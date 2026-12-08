@@ -24,7 +24,7 @@ async function updateRecord(record)
 		$inc: { posts: record.posts, chars: record.chars },
 		$addToSet: {scene: record.scene}
 	};
-	const options = { new: true, upsert: true }
+	const options = { returnDocument: 'after', upsert: true }
 
 	record = await RPP.findOneAndUpdate(query, update, options);
 	return record;

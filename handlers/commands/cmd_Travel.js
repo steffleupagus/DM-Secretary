@@ -23,7 +23,8 @@ async function RefreshLocationData(guild, force = false) {
 		areas = areas.filter(area => !area.disable)
 		areas.forEach(area => {
 			area.roleId.forEach(role => {
-				  	  role = guild.roles.resolve(role)
+				role = guild.roles.resolve(role)
+				if (!role) return;
 				const name = role.name
 				const desc = area.guild || null
 				const opt  = {emoji:area.icon,label:name,value:role.id}
@@ -318,7 +319,7 @@ async function handleInteraction(interaction) {
 			// })
 
 			result = await UpdateLocationRoles(interaction, selectedLocations)
-			if (result)  {
+			if (result) {
 				embed.addFields(result)
 				embed.setDescription(`<@${interaction.member.id}>`)
 				await logChan.send({embeds:[embed]})

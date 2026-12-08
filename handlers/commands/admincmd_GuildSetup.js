@@ -12,7 +12,7 @@ async function updateGuildRank(server, guild, rank=null, role=null, image=null, 
 {
 	let query = { guild: guild, rank: rank }
 	let update;
-	let options = { new: true, upsert: true }
+	let options = { returnDocument: 'after', upsert: true }
 	let record;
 	if (rank && guild)
 	{

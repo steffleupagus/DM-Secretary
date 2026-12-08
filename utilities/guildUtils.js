@@ -178,7 +178,7 @@ class GuildData
 	{
 		const query = { guild: guild, user: user, char: char };
 		const update = { $set: { rank: rank } };
-		const options = { new: true, upsert: true }
+		const options = { returnDocument: 'after', upsert: true }
 		let record;
 		if (rank > 0)		
 			record = await guildRosterSchema.findOneAndUpdate(query, update, options);

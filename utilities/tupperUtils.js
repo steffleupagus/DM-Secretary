@@ -75,7 +75,7 @@ async function logTupperMessage(client, message)
 					{ mId: tupperData.mId },
 					tupperData,
 					{
-						new: true,
+						returnDocument: 'after',
 						upsert: true
 					})
 				await message.react('🛢️');

@@ -189,7 +189,7 @@ async function updateDailyExp(data, type, logDate)
 			reset: newReset
 		},
 		{
-			new: true,
+			returnDocument: 'after',
 			upsert: true
 		})
 	console.log(result, newResult, "\n\n\n")
