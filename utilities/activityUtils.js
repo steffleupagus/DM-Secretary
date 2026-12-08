@@ -67,7 +67,7 @@ async function updateActivityRecord(record) {
 		update["$set"].lastUser = record.userId
 	}
 
-	const options = { new: true, upsert: true }
+	const options = { returnDocument: 'after', upsert: true }
 
 	record = await ChanActivity.findOneAndUpdate(query, update, options);
 

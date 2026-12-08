@@ -846,7 +846,7 @@ async function updateTableRecord(table) {
 		delete table["_id"]
 	}
 	const update = table;
-	const options = { new: true }//, upsert: true }
+	const options = { returnDocument: 'after' }//, upsert: true }
 	const record = await Tables.findOneAndUpdate(query, update, options);
 	return record;
 }

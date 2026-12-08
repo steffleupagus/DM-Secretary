@@ -15,7 +15,7 @@ async function updateDBRecord(area, areaMeta) {
 	let record;
 	let query = { name: area }
 	let update = { $set: {} }
-	const options = { new: true, upsert: true }
+	const options = { returnDocument: 'after', upsert: true }
 
 	//Rename if necessary
 	if (areaMeta.name && areaMeta.name != area)

@@ -114,7 +114,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 
 	const query = {user: user, char:char, chan:message.channel.id}
 	const record = await quest.findOne(query) || query
-	const options = { new: true, upsert: true }
+	const options = { returnDocument: 'after', upsert: true }
 
 	record.damage = record.damage || { count:0, total:0 }
 	record.healing= record.healing|| { count:0, total:0 }
