@@ -624,16 +624,16 @@ console.log(unitTestId)
 /////////////////////////////////////////////////
 /////// Guild toggle menu
 /////////////////////////////////////////////////
-async function showGuildToggleMenu(interaction, config) 
+async function showGuildToggleMenu(interaction, menuArgs)
 {
-	await safeDefer(interaction)	
+	await safeDefer(interaction)
 	await interaction.editReply({ content: 'Guild Role Toggle Menu' });
 
 	//Show the menu embed
 	const embed = getGuildToggleEmbed()
 	const components = getGuildToggleComponents()
 
-	if (config.ephemeral)
+	if (menuArgs.ephemeral)
 		await interaction.editReply({ embeds: [embed], components: components })
 	else
 		await interaction.channel.send({ embeds: [embed], components: components })
