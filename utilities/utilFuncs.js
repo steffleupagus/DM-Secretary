@@ -1,6 +1,5 @@
 const { EmbedBuilder, PermissionsBitField } = require('discord.js');
-const root = process.cwd()
-const SortOrder = require(`${root}/utilities/enums.js`)
+const SortOrder = require(`./enums.js`)
 
 module.exports =
 {

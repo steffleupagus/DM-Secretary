@@ -91,7 +91,7 @@ function checkPermissions(interaction, command)
 		}
 	}
 
-	const botPermissions = command.userPermissions;
+	const botPermissions = command.botPermissions;
 	if (botPermissions)
 	{
 		const chanPerms = interaction.channel.permissionsFor(interaction.client.user);

@@ -7,7 +7,9 @@
   "description": "",
   "main": "bot.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
+    "smoke": "node scripts/smoke.js",
+    "prestart": "node scripts/smoke.js",
     "start": "node bot.js",
     "deploy": "node deployCommands.js"
   },
