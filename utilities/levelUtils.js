@@ -13,7 +13,7 @@ function isLevelMessage(client, message)
 	if (!message) return false;
 	const author  = message.author?.id == client.config.bots.avrae;
 	const channel = ((message.channel.id == client.config.chan.xpSpam)||
-					 (message.channel.id == client.config.chan.dmSpam)||
+					 (message.channel.id == client.config.chan.dmLootSpam)||
 					 (message.channel.id == client.config.chan.retire));
 
 	const content = (message && message.embeds && message.embeds.length > 0);
