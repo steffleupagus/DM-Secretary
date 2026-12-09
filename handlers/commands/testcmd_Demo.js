@@ -48,7 +48,7 @@ async function TestComponentEmbed(interaction) {
 	const buttons = getButtonRow()
 	const select = getSelectRow()
 
-	const file = new AttachmentBuilder('data/sceneData.json');
+	const file = new AttachmentBuilder('data/test/sceneData_raw.json');
 
 	const rows = [buttons,select]
 	await interaction.reply({embeds:[embed], files:[file], components: rows, ...ephemeral})
@@ -63,7 +63,7 @@ async function TestComponentV2(interaction, update = false)
 {
 	const content = `This text is inside a Text Display component! ` + 
 					`You can use **any __markdown__** available inside this component too.`;
-	const file = new AttachmentBuilder('data/duelData.json');
+	const file = new AttachmentBuilder('data/test/duelData.json');
 	const exampleFile = new FileBuilder().setURL('attachment://duelData.json');
 
 	const exampleTextDisplay = new TextDisplayBuilder().setContent(content);
@@ -87,8 +87,8 @@ async function EditComponentV2(interaction)
 	const content = `This text is inside a Text Display component! ` + 
 	`You can use **any __markdown__** available inside this component too.`;
 
-	const file = new AttachmentBuilder('data/sceneData.json');
-	const exampleFile = new FileBuilder().setURL('attachment://sceneData.json');
+	const file = new AttachmentBuilder('data/test/sceneData_raw.json');
+	const exampleFile = new FileBuilder().setURL('attachment://sceneData_raw.json');
 
 	const exampleContainer = new ContainerBuilder()
 	.setAccentColor(0x0099ff)

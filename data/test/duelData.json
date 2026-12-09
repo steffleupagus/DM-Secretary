@@ -1,16 +1,16 @@
 {
 
   "type": "duel",
-  "channel": "1333514474396717169",
-  "message": "1334353990095343669",
+  "channel": "300000000000000001",
+  "message": "400000000000000001",
   "startDate": 1738205182,
   "logDate": 1761859599,
   "matchup": "2 v 1",
   "rounds": "6",
   "chars": [
     {
-      "char": "Ardath",
-      "user": "227960499948486666",
+      "char": "Alpha",
+      "user": "100000000000000001",
       "hpMax": 55,
       "hpCur": 47,
       "level": 5,
@@ -38,8 +38,8 @@
       }
     },
     {
-      "char": "Elizabet Stockhardt",
-      "user": "227960499948486666",
+      "char": "Bravo Two",
+      "user": "100000000000000001",
       "hpMax": 37,
       "hpCur": 0,
       "level": 5,
@@ -67,8 +67,8 @@
       }
     },
     {
-      "char": "Trafellia Beau",
-      "user": "399642969977651211",
+      "char": "Charlie Three",
+      "user": "100000000000000002",
       "hpMax": 47,
       "hpCur": 0,
       "level": 6,
@@ -97,9 +97,9 @@
     }
   ],
   "urls": {
-    "roleplay": "https://discord.com/channels/694275190976413816/1333514474396717169/1334353990095343669",
-    "duel": "https://discord.com/channels/694275190976413816/1333514474396717169/1334353990095343669",
-    "transcript": "https://discord.com/channels/694275190976413816/1333514474396717169/1433567966124970084"
+    "roleplay": "https://discord.com/channels/200000000000000001/300000000000000001/400000000000000001",
+    "duel": "https://discord.com/channels/200000000000000001/300000000000000001/400000000000000001",
+    "transcript": "https://discord.com/channels/200000000000000001/300000000000000001/400000000000000002"
   },
   "errors": {
     "USER_GROUP": "Characters played by the same user are auto-grouped."
