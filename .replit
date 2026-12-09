@@ -120,6 +120,19 @@ author = 3559563
 task = "shell.exec"
 args = "npm run start -- test"
 
+[[workflows.workflow]]
+name = "Smoke Test"
+mode = "sequential"
+author = 3559563
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm run smoke"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm test"
+
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 120000
