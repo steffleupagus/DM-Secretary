@@ -202,6 +202,7 @@ module.exports = {
 	updateDailyExp,
 	resetDailyExp,
 	getRPExpCap,
+	getTableExpCap,
 	calculateSingleDayRPMult,
 	calculateMultiDayRPMult,
 	calculateHybridRPMult,
