@@ -12,6 +12,8 @@
 ///                        [4] does editReply behave the same (one award.json, new content)?
 ///   🗑️ Remove award.json (button)
 ///                        store.remove: [5] does the message keep its text but lose award.json?
+///   ➕ New award.json (button)
+///                        store.write with a brand-new award: [6] one award.json again, readable, with the new data?
 ///
 const { SlashCommandBuilder,
 		ActionRowBuilder,
@@ -33,6 +35,7 @@ function spikeButtons()
 		new ButtonBuilder().setCustomId('storespike.read').setLabel('Read').setEmoji('🔄').setStyle(ButtonStyle.Primary),
 		new ButtonBuilder().setCustomId('storespike.edit').setLabel('Edit via interaction').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
 		new ButtonBuilder().setCustomId('storespike.remove').setLabel('Remove award.json').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+		new ButtonBuilder().setCustomId('storespike.create').setLabel('New award.json').setEmoji('➕').setStyle(ButtonStyle.Success),
 	)];
 }
 
@@ -152,6 +155,28 @@ async function removeButton(interaction)
 	}
 }
 
+/// ➕ New award.json: store.write a brand-new award onto the message (replacing any existing one)
+async function createButton(interaction)
+{
+	await interaction.deferUpdate();
+	try
+	{
+		const award = { schemaVersion: 1, id: null, type: 'scene', status: 'pending', edits: 0, createdAt: Date.now() };
+		await store.write(interaction.message, award, spikeView(award, 'new award.json'));
+		const fresh = await store.refresh(interaction.message);
+		const again = await store.read(fresh);
+		const count = awardCount(fresh);
+		const ok = count === 1 && again.createdAt === award.createdAt && again.id === fresh.id;
+		await interaction.followUp({ content: `**[6] new award.json:** ${count} award.json, status \`${again.status}\`, ` +
+											  `fresh data: ${again.createdAt === award.createdAt} → ${pass(ok)}`, ...ephemeral });
+	}
+	catch (err)
+	{
+		console.error('storespike create failed', err);
+		await interaction.followUp({ content: `❌ **[6] create failed:** \`${err.code ?? err.name}\` ${err.message}`, ...ephemeral });
+	}
+}
+
 async function button(interaction)
 {
 	switch (interaction.customId)
@@ -159,6 +184,7 @@ async function button(interaction)
 		case 'storespike.read':		return readButton(interaction);
 		case 'storespike.edit':		return editButton(interaction);
 		case 'storespike.remove':	return removeButton(interaction);
+		case 'storespike.create':	return createButton(interaction);
 	}
 }
 
