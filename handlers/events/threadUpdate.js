@@ -1,7 +1,5 @@
 const ChanUtils = require(`../../utilities/channelUtils.js`)
 const Tupper = require(`../../utilities/tupperUtils.js`)
-const Mutex = require(`../../utilities/mutexUtils.js`)
-const Awards = require(`../../utilities/awards/index.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 
@@ -22,14 +20,6 @@ async function execute(client, oldThread, newThread)
 				const bump = await newThread.send(".");
 				await bump.delete();
 			}
-		}
-
-		// Dev: an archived duel mechanics thread is auto-closed through the award pipeline
-		// (no player confirmation; the DMs get an AUTO_CLOSED warning). Production waits for the Phase 3 cutover.
-		if (config.DEV && newThread.archived && isDuelMechanicsThread(newThread) && !Mutex.test(newThread.id))
-		{
-			const result = await Awards.autoClose('duel', newThread)
-			if (!result.ok && !result.cancelled) console.error(`Duel auto-close failed in ${newThread.name}`, result.error)
 		}
 
 		if (ChanUtils.isRoleplayThread(newThread) && newThread.archived)
@@ -73,13 +63,6 @@ async function execute(client, oldThread, newThread)
 			}
 		}
 	}
-}
-
-/// A thread under a duel RP channel is that duel's mechanics thread
-function isDuelMechanicsThread(thread)
-{
-	if (!thread.isThread?.()) return false
-	return (config.duelChannels ?? []).some(pair => pair.RP == thread.parentId)
 }
 
 module.exports = {

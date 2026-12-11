@@ -1,6 +1,5 @@
 const { EmbedBuilder, MessageFlags, SlashCommandBuilder } = require('discord.js');
 const DuelUtils	= require(`../../utilities/funcsDuel.js`)
-const Awards	= require(`../../utilities/awards/index.js`)
 const Utils		= require(`../../utilities/utilFuncs.js`)
 //const Log		= require(`../../utilities/loggerUtils.js`)
 const mod		= process.env.mod || "";
@@ -12,12 +11,6 @@ async function execute(interaction, message=null) {
 	const channel	= interaction.channel;
 	const user		= interaction.user;
 	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
-
-	// Dev: the new award pipeline (utilities/awards). Production keeps the old flow until the Phase 3 cutover.
-	if (config.DEV) {
-		await Awards.closeFromInteraction('duel', interaction, { message, ephemeral: !!ephemeral.flags })
-		return
-	}
 
 	try {
 		const response = await DuelUtils.processDuel(channel, user, message);

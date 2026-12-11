@@ -1,26 +1,11 @@
 const { InteractionType } = require('discord.js');
 const Utils = require(`../../utilities/utilFuncs.js`)
-const Awards = require(`../../utilities/awards/index.js`)
 
 const mod = process.env.mod || '';
 const config = require(`../../config/${mod}_config.json`);
 
 async function execute(client, interaction)
 {
-	// Award approval buttons (award:<action>) go to the shared approval module, whatever the award type.
-	// award:ui:* are prompts inside a running award, answered by their own collectors.
-	if (interaction.isMessageComponent() && interaction.customId?.startsWith('award:'))
-	{
-		if (interaction.customId.startsWith('award:ui:')) return;
-		try { await Awards.handleButton(interaction); }
-		catch (error)
-		{
-			console.error("Award button error", error);
-			await reply(interaction, { content: `This action failed:\n${error?.message ?? error}`, components: [], ephemeral: true }).catch(() => {});
-		}
-		return;
-	}
-
 	const commandName = interaction.isMessageComponent() ?
 							(interaction.message?.interaction?.commandName ||
 							 (interaction?.customId?.includes('.') ?
