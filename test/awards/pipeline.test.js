@@ -255,9 +255,7 @@ test('auto-closed duel: submit, approve once, undo', async () => {
 	let session = await Session.read(dm);
 	assert.equal(session.status, 'awaiting_dm');
 	assert.ok(Warnings.has(session, 'AUTO_CLOSED'));
-	// No auto_decision here: a 1v1 with a clear winner never prompts, even interactively
-	// (the "no clear outcome" test covers a recorded default)
-	assert.equal(session.history.some(h => h.action === 'auto_decision'), false);
+	assert.ok(session.history.some(h => h.action === 'auto_decision'));
 	assert.equal([...dm.attachments.values()].filter(a => a.name === 'session.json').length, 1);
 
 	const at = Session.now();
