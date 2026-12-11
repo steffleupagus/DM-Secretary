@@ -1,0 +1,74 @@
+# DM Secretary: notes for Claude Code sessions
+
+A Discord bot (discord.js 14, Node 22, CommonJS, Mongoose) for an RP server. It processes duels, scenes and tables
+into exp/RPP awards that DMs approve.
+
+## Current effort: shared approval & reward pipeline
+
+- **Plan:** `plan_approvalPipeline.md` (merged v2.4, 2026-12-10). It is the authoritative plan. The other
+  `plan_*.md` files cover unrelated work.
+- **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
+  earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
+- **Status:** nothing is implemented yet. Start at **stage 0a** (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
+  Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
+  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10; follow
+  them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both
+  block only stage 7b.
+- **Key decisions:** the daily cap is a per-type **mult** budget that scales exp, gold and loot together, and the
+  overflow mult is paid as RPP (1000 × mult). The cap day is the day the session is **closed** (not approved), and
+  the reset is the host's local midnight. `rewardLedger` keeps one record per character holding the last 7 close
+  days; older days are pruned at the reset. Level 20 characters earn normally and may reassign; NPC entries wait for an assignment.
+  Reassignment (scene/table only, targets level 3–19) moves the whole award, recalculated at the recipient's level;
+  after approval it applies immediately with no DM confirmation; a player can do it once per entry, and staff can
+  reset that. Duel preset buttons are gone (`edit:outcome` +
+  `override` instead), and rejected awards can be reopened. There is no legacy reader: DMs clear old pending messages before each cutover.
+- **Reward kinds:** duel = xp + gold + RPP; table = xp + gold + loot points + RPP; scene = xp + RPP (plan §8.4).
+  The bot pays only RPP (unb-api). Players record gold and loot themselves with `!coins` / `!loot`, but the ledger
+  still records them. Duel gold maths is in the REPLIT false start (`_calculateGold`, `goldPerLevel`). No
+  table gold/loot formula exists anywhere yet.
+- **Tooling:** this Windows machine has no `node` or `python` on PATH (the bot runs on Replit), so `npm test` /
+  `npm run smoke` can't run locally. Edit files directly and ask the owner to run the checks on Replit.
+- **Stage discipline:** one stage per PR. No unrelated file edits in a stage (that was failure F10). Keep
+  `utilities/awards/*` files under ~400 lines.
+
+## Reference material (read-only)
+
+- `C:\Users\jfree\Desktop\False Starts\` holds four failed attempts at the duel approval refactor. The newest is
+  `[[[REPLIT]]] DM-Secretary-DEV` (≈ `DM-Secretary-DEV (Duel Refactor - Committed)`). Useful files there:
+  `utilities/funcsDuel.js` (teams, outcome, pool and gold maths, edit/undo), `utilities/constants.js` (warning
+  catalog), `utilities/funcsScene.updated.js`, `data/test/*` fixtures.
+- **Never read or copy anything in any `content/` folder** (False Starts or here). It is off-limits.
+- Diff these folders against this repo with `diff -rqw --strip-trailing-cr`, because line endings differ (CRLF).
+
+## Running and checking
+
+- `npm run smoke`: loads every module and checks every literal `config.x.y` key exists. It runs before `npm start`.
+  Add new config keys to **both** `config/_config.json` and `config/dev_config.json`.
+- `npm test`: `node --test` (no test files yet; Phase 0 adds them). Keep pure logic Discord-free so it can be tested.
+- Config is chosen by `process.env.mod` (`""` → `_config.json`, `"dev"` → `dev_config.json`). `config.DEV`
+  switches debug channels and the `dev`-suffixed command names (`scenedev`, …), with aliases `scene` / `duel`.
+- Don't run the bot or deploy commands unless asked. Both talk to the live Discord server.
+
+## Code map (award-related)
+
+- Commands: `handlers/commands/cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`,
+  `menuConclude.js` (context menu), `menuEndSceneAuto.js`.
+- Logic: `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `roleplayUtils.js` (broken: undefined
+  names), `expUtils.js` (caps, RP multiplier, `updateDailyExp`), `messageUtils.js` (`getRoleplayData`,
+  `getAllRoleplayData`), `channelUtils.js` (duel pairs; `getPairedRPChannel` doesn't exist yet, and the plan stubs
+  it), `promptUtils.js`, `mutexUtils.js`, `EmbedPaginator.js`.
+- Events: `handlers/events/threadUpdate.js` (archive → auto-close), `interactionCreate.js` (routing).
+- DB: `database/dailyExpSchema.js` (current cap store), `tableSchema.js`, `chanMetaSchema.js`, `levelSchema.js`.
+- RPP is paid through `unb-api` (`unbClient.editUserBalance(guild, user, {cash})`).
+
+## Conventions and gotchas
+
+- **Structured constants:** group them (`CAP.DUEL.EXP`, `SHARE.VICTOR`, `RPP.PER_MULT`), not flat `SNAKE_CASE`.
+- **Interaction routing:** the customId prefix before the first `.` must be a command name (`scene.approve` →
+  `scene` command's `button()`). Commands need `data.name` to load. The plan keeps this and adds
+  `:<channelId>-<messageId>` pointers for buttons that aren't on the DM approval message.
+- The code style is tabs, `///` doc comments and Allman braces in older files. Match the surrounding file.
+- `Mutex.unlock(ch, err)` *throws* `err`. New code should lock/unlock only in `try/finally`.
+- Avoid side effects in render functions. The current scene code applies caps and pays RPP while building
+  embeds, which is a known bug the plan fixes.
+- Timestamps: current code mixes ms and luxon seconds. New code uses ms only, with one day-boundary helper.
