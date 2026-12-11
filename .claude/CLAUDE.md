@@ -5,21 +5,24 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.4, 2026-12-10). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.6, 2026-12-11). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
-- **Status:** nothing is implemented yet. Start at **stage 0a** (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
+- **Status:** stages 0a, 0b and 1a are committed; 1b (constants, record, time, errors) is written, awaiting review (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
   Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
-  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10; follow
+  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised and §16.20 added 2026-12-11); follow
   them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both
   block only stage 7b.
 - **Key decisions:** the daily cap is a per-type **mult** budget that scales exp, gold and loot together, and the
   overflow mult is paid as RPP (1000 × mult). The cap day is the day the session is **closed** (not approved), and
   the reset is the host's local midnight. `rewardLedger` keeps one record per character holding the last 7 close
-  days; older days are pruned at the reset. Level 20 characters earn normally and may reassign; NPC entries wait for an assignment.
-  Reassignment (scene/table only, targets level 3–19) moves the whole award, recalculated at the recipient's level;
-  after approval it applies immediately with no DM confirmation; a player can do it once per entry, and staff can
+  days; older days are pruned at the reset. In scenes and tables, NPC and Level 20 entries stay pending (uncharged,
+  unpaid) until a choice: NPC → assign or take RPP; Level 20 → keep, assign or take RPP. Duel L20s earn normally.
+  Undecided entries on approved awards auto-convert to RPP at close day + 7 and are then locked (no ping;
+  the deadline shows on player views); pending entries are `LEDGER.PENDING` (-1) ledger contributions.
+  Reassignment (scene/table only, targets level 3–20) moves the whole award, recalculated at the recipient's level;
+  after approval it applies immediately with no DM confirmation; a player gets one choice per entry, and staff can
   reset that. Duel preset buttons are gone (`edit:outcome` +
   `override` instead), and rejected awards can be reopened. There is no legacy reader: DMs clear old pending messages before each cutover.
 - **Reward kinds:** duel = xp + gold + RPP; table = xp + gold + loot points + RPP; scene = xp + RPP (plan §8.4).
@@ -68,6 +71,15 @@ into exp/RPP awards that DMs approve.
   `scene` command's `button()`). Commands need `data.name` to load. The plan keeps this and adds
   `:<channelId>-<messageId>` pointers for buttons that aren't on the DM approval message.
 - The code style is tabs, `///` doc comments and Allman braces in older files. Match the surrounding file.
+- **Comments are required and must stay current.** The owner reads the code through its comments. In new and
+  changed code (`utilities/awards/*` and its tests above all):
+  - Every function, constant group and exported object gets a `///` doc comment saying what it does and why.
+  - Every non-obvious block gets a `//` line saying what it does, and why when the reason isn't plain (DST,
+    retries, idempotency, `??` vs `||`, sentinels like `LEDGER.PENDING`).
+  - Every test step (setup, action, each group of assertions) gets a `//` line saying what it checks and why.
+  - When code changes, update or remove the comments it makes wrong, in the same edit. A stale comment counts as
+    a bug. This includes stage references (e.g. "replaced in 1b") once that stage has landed.
+  - Explain intent and reasoning. Don't restate the code (`// add 1`), and don't narrate the change history.
 - `Mutex.unlock(ch, err)` *throws* `err`. New code should lock/unlock only in `try/finally`.
 - Avoid side effects in render functions. The current scene code applies caps and pays RPP while building
   embeds, which is a known bug the plan fixes.

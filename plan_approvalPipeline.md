@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-10 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.4 (§16.11 and §16.19 open; both block only 7b), not started.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.6 (§16.11 and §16.19 open; both block only 7b); stages 0a–1a done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -30,7 +30,7 @@ Success criteria
 | R1 | Keep state in a JSON file attachment that is created, read, updated and deleted, not in JSON-encoded URLs | §6 |
 | R2 | When a duel, scene or table thread is archived, make automatic decisions and post to the DMs for approval with an "auto-closed" warning. No player confirmation | §10 |
 | R3 | For all three types, anything past the daily cap is paid as RPP: `1000 × mult`, where mult is the excess multiplier. The cap is a mult budget that limits exp, gold and loot together (§16.12) | §8.2 |
-| R4 | Level 20 characters earn normally but can choose to assign their award to another of the player's characters (level 3–19), the way NPC awards are assigned (every reward kind is recalculated at the target's level; scenes and tables only) | §8.3 |
+| R4 | Level 20 entries wait for the player's choice, like NPC entries: keep the exp, assign it to another of the player's characters (level 3–20), or take RPP (every reward kind is recalculated at the target's level; scenes and tables only) | §8.3 |
 | R5 | Scene and Table get an issue list for DMs like the duel's. It includes "auto-closed by archive" and "closed manually by someone who was not involved" | §11 |
 | R6 | Paired RP channels or threads come from `ChanUtils.getPairedRPChannel`. `/scene` or `/table` in one runs in all of them. A split scene posts rewards per player instead of one combined post | §12 |
 | R7 | Rewards include **gold for duels** and **gold and loot points for tables** (as well as exp and RPP) | §8.4 |
@@ -232,7 +232,8 @@ type files.**
     team, win, hp: { cur, max },                 // duel only
     rp: { posts, length, days },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
-    reassign: { to /* char|'rpp' */, toLevel, at, by, playerUsed /* one player assign per entry */ } | null,  // §8.3
+    reassign: { to /* char|'rpp'|'keep' */, toLevel, at, by, playerUsed /* one player choice per entry */,
+                auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
     cap: { dayBefore, dayCap, appliedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
     reward: {
       xp:  { calc, override, applied },
@@ -309,7 +310,8 @@ full, permanent record of what was earned and paid.
     '2026-12-10': { used:   { duel: 0, scene: 0, table: 0 },          // applied mult that day, per type
                     awards: [{ awardId, pid, ledger, appliedMult, rppPaid, at }] },
   } }                                                    // pid = source participant key (user:char) in that award
-// unique: { user, char }
+// unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
+// appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never added to `used`
 ```
 
 - `apply(award, pids?)`: for each participant that is **charged** (below), load (or create) the target character's
@@ -317,18 +319,36 @@ full, permanent record of what was earned and paid.
   that contribution already exists, change nothing. Otherwise run `rules/caps.split` (§8.2) against
   `used[ledger]`, add the applied mult and push the contribution. `pids` limits the call to some participants
   (used by a post-approval assign, §8.3).
-- **Who is charged:** every participant with a character and a level, including Level 20 characters, *except*
-  unassigned NPC entries. An NPC entry is charged when it is assigned to a character (the target's record, on the
-  award's close day). A Level 20 reassignment, or a later re-pick, moves the charge: the current contribution is
-  reverted and the new target is charged. "Take RPP" charges no cap.
+- **Who is charged:** every participant with a character and a level, *except* pending entries: NPC and (scene/
+  table) Level 20 entries with no choice yet (§8.3). A pending entry is charged when the choice is made, on the
+  award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
+  re-pick moves the charge: the current contribution is reverted and the new one is charged. "Take RPP" charges
+  no cap.
+- **Pending entries are recorded, not charged (§16.20).** On approval, `apply` writes a pending contribution for
+  each undecided entry, `appliedMult: LEDGER.PENDING` (-1): on the Level 20 character's own record, or for an NPC
+  on the player's `char: null` record, under the award's close day. A choice is the usual revert → apply: `revert`
+  removes the pending contribution (same (awardId, pid) key) and `apply` writes the real one. Undo removes pending
+  contributions with everything else.
+  - **`-1` must never reach the maths.** Code uses `LEDGER.PENDING` and `isPending(c)`, never a bare `-1`, and
+    every usage total goes through one ledger helper that skips pending contributions. Mongo queries match
+    `appliedMult: LEDGER.PENDING` exactly (a `null` sentinel would also match missing fields). The schema sets
+    `min: -1`.
 - `revert(award, pids?)`: remove the matching contributions from that day and subtract their `appliedMult`.
   Exact, with no guessing.
 - `preview(award)`: the same maths, read-only, for the `PREVIEW` stage and the Calcs view.
 - **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
   `TIME.LEDGER_DAYS` and deletes records left empty. `apply` also prunes on read, so a missed job does no harm.
+  - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
+    fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
+    there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
+    player's turn). Same lock, write-ahead and idempotent payout as any assign. Then the day is removed.
+  - **Prune-on-read never drops a day that still holds a pending contribution.** Only the job converts and then
+    prunes, so a missed job converts late but never loses an entry. If the bot was down at midnight, the job runs
+    at start-up as well as at the next reset.
 - **Older than the window:** approving or undoing an award whose close day has already been pruned finds no usage
   for that day. Approve then treats the day as unused, and undo has nothing to remove; both add `LEDGER.WINDOW`
-  for the DM. RPP is still paid or reversed from `award.json`.
+  for the DM. RPP is still paid or reversed from `award.json`. Pending entries on such an award are past their
+  deadline, so approval converts them to RPP immediately (`reassign.auto`).
 - Undo is exact for the award being undone. Awards approved after it keep the split they got at the time.
 - **Payouts** (`payout.js`): pays `effective(rpp.calc) + rpp.overflow` through unb-api. Immediately after each
   successful call it sets `rppPaid` on that participant's ledger contribution (Mongo), *then* `rpp.paid` in
@@ -398,40 +418,57 @@ Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1 }`, matching toda
 - `reassignable(p)` = `p.npc || p.level >= LEVEL.MAX (20)` for **Scene and Table only**. Duels set
   `reassignable: () => false` (§16.3); a Level 20 duelist keeps their award, and the daily cap still converts any
   overflow to RPP.
-- **NPC and Level 20 entries behave differently (§16.18):**
-  - **NPC** entries earn nothing until assigned. They stay pending (issue `AWARD.PENDING_NPC`) and are not charged
-    to any cap (§7).
-  - **Level 20** characters **earn normally**: they get their own exp, gold and loot, charged to their own cap, like
-    any other character. Reassigning is an *option*, not a requirement. The views show `(Level 20 — can reassign)`
-    with issue `AWARD.L20_REASSIGNABLE` (info).
+- **NPC and Level 20 entries both wait for a choice (§16.18).** Their rewards are calculated as usual but are
+  **pending**: nothing is applied, paid or charged to any cap (§7) until a choice is made. Approval doesn't wait
+  for them; the choice can be made before or after approval.
+  - **NPC** entries (issue `AWARD.PENDING_NPC`): **Assign** to a character or **Take RPP**.
+  - **Level 20** entries (issue `AWARD.PENDING_L20`): **Keep** (take the exp, gold and loot on the Level 20
+    character itself, charged to its own cap), **Assign** to another character, or **Take RPP**.
+  - The choice is stored as `reassign.to`: a character name, `'rpp'`, or `'keep'` (Level 20 only).
 - A **👥 Assign** button appears for reassignable entries: on the DM message while pending (DMs only), and on the
-  xpLog post after approval (`<cmd>.assign:<pointer>`; the owning player or a DM).
-- Choices: any of the same player's characters that can earn (unit cap > 0, so **levels 3–19**; the server starts
-  at level 3), or **Take RPP**.
+  xpLog post after approval (`<cmd>.assign:<pointer>`; the owning player or a DM). For Level 20 entries its menu
+  also offers **Keep**.
+- Assign targets: any of the same player's characters that can earn, **levels 3–20** (the server starts at
+  level 3; Level 20 characters can receive a reassigned award like anyone else).
   - **Target character:** the earned **mult** moves, and **every kind** the type awards is recalculated at the
     target's level (§16.13): `xp = expFromMult(type, target.level, mult)`, and for tables
     `gp = round(CAP.TABLE.GP[target.level] × mult)`, `lp = round(CAP.TABLE.LP[target.level] × mult)`. If the target
     already earned in this award, **merge the RP, not the mults** (today's `handleNPC` behaviour): combine both
     entries' RP with `consolidateData`, recompute the mult from the combined RP, and award only the difference
     over the target's own mult. Adding the two mults would overpay, because the hybrid curve isn't linear. The
-    target's daily cap and overflow apply (§8.2). For a Level 20 entry, the L20
-    character's own award is removed.
-  - **Take RPP:** `rpp.calc = round10(RPP.PER_MULT × mult)`, charged to no cap. For a Level 20 entry, the L20
-    character's own award is removed.
-  - **No choice** (default, or auto-close): NPC entries stay pending; Level 20 entries keep their own award.
+    target's daily cap and overflow apply (§8.2). If the target is itself a pending Level 20 entry in the same
+    award, receiving the merge settles that entry as **Keep**.
+  - **Keep** (Level 20 only): the entry's own exp, gold and loot apply to the Level 20 character, charged to its
+    own cap with the usual overflow → RPP (§8.2).
+  - **Take RPP:** `rpp.calc = round10(RPP.PER_MULT × mult)`, charged to no cap.
+  - **No choice** (default, or auto-close): NPC and Level 20 entries both stay pending.
 - **Before approval**, a DM's assign just edits the pending award (re-`calculate`).
 - **After approval (§16.15):** an assign takes effect **immediately**, with no DM confirmation. Under the
-  DM-message mutex: `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to: the L20
-  character itself, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
+  DM-message mutex: `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
+  anything: the L20 character itself after Keep, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
   close day** → `payout.reverse` / `payout.pay` for any RPP that changes (Take RPP, overflow) → rewrite
   `award.json` and the log post. The change is recorded in `history`, diffed to debug, and shown on the DM message
   with issue `AWARD.PLAYER_ASSIGNED` (info), so staff can see it.
-- **Players get one assign per entry.** A player's assign sets `reassign.playerUsed = true`; after that the Assign
+- **Players get one choice per entry.** Any player choice (Assign, Take RPP, or Keep for Level 20) sets
+  `reassign.playerUsed = true`; after that the Assign
   button refuses that player for that entry ("Already reassigned; ask staff to reset it"). **Staff** (DM roles) are
   not limited: they can assign at any time, which doesn't use up the player's turn, and can **Reset assign**
   (`assignReset`) to clear `playerUsed` so the player can choose again after a mistake.
 - Undoing the award reverts any assignment made after approval; the chosen target is kept in `award.json`, so
   re-approving applies it again. `playerUsed` is kept as well.
+- **Choice deadline → automatic RPP (§16.20).** A pending entry on an **approved** award can be decided until its
+  close day leaves the ledger window: the host-local midnight that starts close day + `TIME.LEDGER_DAYS`
+  (`time.choiceDeadline(dayKey)`). Unapproved awards never convert: they have no ledger contributions.
+  - **At the deadline** the daily reset converts the entry to **Take RPP** (§7): `reassign = { to: 'rpp', auto:
+    true, by: null }`, RPP paid, `AWARD.AUTO_RPP` (info) added, `award.json`, the DM message and the log post
+    re-rendered.
+  - **Locked completely.** Once `reassign.auto` is set, `assign` and `assignReset` refuse the entry for everyone,
+    staff included. `assign` also refuses any choice after the deadline even if the job hasn't run yet, so a late
+    click can't race the conversion. The only thing that still touches it is **undo of the whole award**, which
+    reverses the RPP with everything else; re-approving applies the kept RPP choice again.
+  - **No ping.** The player-facing views (the "pending review" summary, the log post with the Assign button) show
+    the deadline on each pending entry as Discord timestamps: "Choose by <t:…:f> (<t:…:R>); after that this
+    becomes RPP" (`TEXT.INSTRUCT.CHOICE_DEADLINE`). After conversion they show "Converted to RPP automatically".
 - Implemented as the `assign` action + `rules/reassign.js`. It replaces `funcsScene.handleNPC` and the
   `NPC_RPP_AMOUNT` logic.
 
@@ -544,7 +581,8 @@ participants, or is the table DM for tables.
 | RP.INSUFFICIENT | all | warn | Below the minimum posts or length (blocks the command when interactive, warning on auto/force) |
 | AWARD.CAPPED | all | info | Daily mult cap reached; exp, gold and loot scaled down, overflow converted to RPP |
 | AWARD.PENDING_NPC | scene/table | info | NPC award awaiting assignment |
-| AWARD.L20_REASSIGNABLE | scene/table | info | Level 20 character earned normally and may reassign the award |
+| AWARD.PENDING_L20 | scene/table | info | Level 20 award awaiting the player's choice: keep, assign or take RPP |
+| AWARD.AUTO_RPP | scene/table | info | No choice was made by the deadline; the NPC / Level 20 entry was converted to RPP and is locked |
 | AWARD.PLAYER_ASSIGNED | scene/table | info | A player reassigned an entry after approval (applied; staff can reset to allow another try) |
 | AWARD.NO_REWARD_TABLE | duel/table | warn | No gold/loot value defined for a character's level |
 | DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `NO_PLAYER`, `NO_VALID_USER`, `NO_HITPOINTS`, `NO_VALID_CHAR`, `USER_PARTICIPANTS`, `CHAR_PARTICIPANTS`, `INVALID_CHARS` |
@@ -581,12 +619,15 @@ const MULT  = { SCENE: { /* today's calculateHybridRPMult numbers */ },
 const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };                 // duel gold (Phase 3) + team xp (Phase 8)
 const RPP   = { PER_MULT: 1000 };
 const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1 };                              // per-kind rounding (§8.2)
-const LEVEL = { MAX: 20, NPC: 0, SKIP: -1 };
+const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
+const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
+const LEDGER = { PENDING: -1 };                                               // appliedMult of a pending entry (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
 const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at host-local midnight (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
-const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…} } };
+const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
+                                        CHOICE_DEADLINE: (ms) => … } };
 const ISSUE = { CLOSE: { AUTO: {…}, UNINVOLVED: {…} }, PART: {…}, AWARD: {…}, DUEL: {…}, … };
 ```
 
@@ -622,13 +663,13 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 ### 14.2 Dependency overview
 
 ```
-0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a → 2b ∥ 2c
+0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a → 2b ∥ 2c → 2d
                    │
 3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (needs 2a; 3a can start after 1f)
-4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a)
+4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a; 4d needs 2d)
 5a → 5b → 5c ∥ 5d                                 (5a after 3c + 4b; 5c after 4b; 5d after 3d)
 6a → 6b → 6c → 6d                                 (after 4b)
-7a → 7b → 7c → 7d(delete)                         (7a after 4a + 2a; 7b needs decision §16.11; 7c after 5c)
+7a → 7b → 7c → 7d(delete)                         (7a after 4a + 2a; 7b needs decision §16.11; 7c after 5c + 2d)
 8.1 ∥ 8.2 ∥ 8.3                                   (after 3e)
 9a ∥ 9b ∥ 9c ∥ 9d                                 (after the relevant deletes)
 ```
@@ -667,11 +708,14 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
   today's `handleNPC` on a fixture), `hybrid` matching today's `calculateHybridRPMult`, and gold for a 1v1 win
   and loss at several level gaps.
 - **1d — Ledger + payout ∥.** `database/rewardLedgerSchema.js` (one record per character), `ledger.js`
-  (`apply/revert/preview/prune`), `payout.js` (dry run only). *Done when:* tests with an in-memory model show
+  (`apply/revert/preview/prune`, `isPending`, `pendingOn(dayKey)`), `payout.js` (dry run only); adds
+  `LEDGER.PENDING` to `constants.js`. *Done when:* tests with an in-memory model show
   that apply is idempotent, apply → revert → apply gives the same usage, an award closed yesterday and approved
   today is charged to yesterday, days past `TIME.LEDGER_DAYS` are pruned (and raise `LEDGER.WINDOW`), pending NPC
-  entries aren't charged until assigned, Level 20 entries are charged to themselves and move to the target on a
-  reassign (and move again on a re-pick), a merge-assign into a character already in the award is applied
+  and Level 20 entries aren't charged until a choice is made, approval writes a `LEDGER.PENDING` contribution for
+  each (NPC on the player's `char: null` record) and **every** scenario's usage totals are unchanged by them,
+  prune-on-read keeps a day that still holds a pending contribution, `pendingOn(dayKey)` finds them, a Level 20 Keep is charged to itself and moves to
+  the target on a later reassign (and moves again on a re-pick), a Level 20 target can be charged, a merge-assign into a character already in the award is applied
   (per-participant key), cutover seeding from `dailyExp` works, and RPP is never paid twice, including on a retry
   after a simulated crash between payout and write.
 - **1e — Issues + render ∥.** `issues.js` (full catalog text from §11.2), `render.js` (participant field, issue
@@ -684,7 +728,7 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
 
 ### Phase 2 — Generic approval actions
 
-Was one PR of nine actions; now three.
+Was one PR of nine actions; now four.
 
 - **2a — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.handleComponent`
   routing with pointers; real `payout.pay/reverse` behind the DEV dry-run switch; the debug backup of the final
@@ -697,12 +741,25 @@ Was one PR of nine actions; now three.
   posted to debug. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
   both show as "Manual override", and both are undone cleanly.
 - **2c — Builder + assign actions ∥.** `raw` (Builder only, validated) and the generic `assign` action using
-  `rules/reassign.js` (NPC/L20 → a level 3–19 character or RPP, from the DM message or a pointer on another
-  message; every kind recalculated at the target's level), applied immediately after approval (charged on the
-  close day), with the one-per-entry player limit and staff `assignReset`. *Done when:* `_echo` with an NPC and an
-  L20 participant can be assigned both ways before and after approval; an L20's own award is removed when it is
-  reassigned; a player's second assign is refused until staff reset it; a staff assign doesn't use up the
+  `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
+  pointer on another message; every kind recalculated at the target's level), applied immediately after approval
+  (charged on the close day), with the one-per-entry player limit and staff `assignReset`. *Done when:* `_echo`
+  with an NPC and an L20 participant leaves both pending (uncharged) through approval; each can be assigned both
+  ways, and the L20 kept, before and after approval; an L20 Keep followed by a staff reassign moves the charge; a
+  player's second choice is refused until staff reset it; a staff assign doesn't use up the
   player's turn; undo reverses it all.
+- **2d — Choice deadline + auto RPP.** Needs 2a (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
+  reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
+  (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
+  once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
+  pending entries at once when the close day is already outside the window; `AWARD.AUTO_RPP` and
+  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the player views (no ping). *Files:* `time.js`, `approval.js`, the job,
+  `constants.js`, `render.js`, tests. *Done when:* with `_echo` and a mocked clock, an approved award's pending
+  NPC and L20 entries convert to RPP at close day + 7 and are paid once (also on a retry after a crash
+  mid-conversion), a pending entry on an unapproved award is untouched, a choice made before the deadline is
+  never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
+  before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
+  re-approve re-applies it, and the player summary shows the deadline timestamp.
 
 ### Phase 3 — Duel on the pipeline (1v1 parity + gold)
 
@@ -743,7 +800,8 @@ Was one PR that moved shared code and changed the scene flow; now five.
   `render.extraComponents`); `cmd_EndScene.js` uses the flag. *Done when:* shadow diffs show only the intended
   changes (overflow RPP, RPP paid at approval instead of at render).
 - **4c — Scene edits.** `edit:reassign` (replaces `handleEdit`); the Assign button on xpLog posts uses 2c's
-  `assign` (replaces `handleNPC`; now also offered to Level 20 characters, who otherwise earn normally). *Done when:* assign and reassign round-trip through undo.
+  `assign` (replaces `handleNPC`; now also offered to Level 20 entries, which stay pending until the player keeps,
+  assigns or takes RPP). *Done when:* assign and reassign round-trip through undo.
 - **4d — Turn scene on.** After a shadow week, DMs clear every pending old-format scene message (§16.6), then the
   flag goes `on`. Config-only PR.
 - **4e — Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
@@ -868,10 +926,18 @@ only stage 7b).
     winning side (recalculating xp and gold), and draws or other adjustments use `override` (§8.4, 3d).
 17. **Rejected sessions — decided.** A DM **Reopen** action puts a rejected award back to `pending`, recalculated,
     for editing and approval (§9).
-18. **Assign targets and Level 20 — decided.** The server starts at level 3, so only level 3–19 characters are
-    assign targets. Level 20 characters **earn exp normally** and *may* reassign their award if they want; only NPC
-    entries wait for an assignment (§8.3).
+18. **Assign targets and Level 20 — decided (revised 2026-12-11).** The server starts at level 3, so level 3–20
+    characters are assign targets (Level 20 characters can receive a reassigned award). In scenes and tables, a
+    Level 20 entry **stays pending like an NPC entry** until the player chooses: **Keep** the exp, **Assign** it to
+    another character, or **Take RPP**. NPC entries choose Assign or Take RPP. Nothing is charged or paid for a
+    pending entry, and any player choice uses the one-per-entry turn (§8.3). Duels are unchanged (§16.3).
 19. **Loot point rounding — OPEN.** Whole numbers (Rec, `ROUND.LP = 1`) or one decimal? Settle with 11; needed by 7b.
+20. **Undecided NPC / Level 20 entries — decided (2026-12-11).** On **approved** awards only, a pending entry
+    converts to **Take RPP** automatically when its close day leaves the ledger window (midnight starting close
+    day + `TIME.LEDGER_DAYS`). After that it is **locked completely**: no player or staff assign or reset; only undo
+    of the whole award reverses it. Players are **not pinged**; the player views show the deadline as a Discord
+    timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
+    (-1), so no separate collection is needed (§7, §8.3; stage 2d).
 
 ## 17. Risks
 
@@ -912,6 +978,13 @@ only stage 7b).
   optional reassignment; assign targets limited to levels 3–19. Sanity pass: merge-assign recomputes the mult from
   merged RP (as `handleNPC` does today), reopen keeps overrides, triggers →
   pipeline dependency direction, assorted stale text.
+- **v2.5 (owner, 2026-12-11):** decision 18 revised. Level 20 entries in scenes and tables stay pending like NPC
+  entries, with a three-way choice (Keep / Assign / Take RPP; `AWARD.PENDING_L20` replaces
+  `AWARD.L20_REASSIGNABLE`), and assign targets are levels 3–20.
+- **v2.6 (owner, 2026-12-11):** decision 20. Undecided NPC / Level 20 entries on approved awards convert to RPP
+  at the ledger window's end and are then locked; the deadline shows on player views (no ping). Pending entries
+  live in the ledger as `LEDGER.PENDING` (-1) contributions, guarded by `isPending` and one usage-total helper.
+  New stage 2d; 4d and 7c depend on it.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the
