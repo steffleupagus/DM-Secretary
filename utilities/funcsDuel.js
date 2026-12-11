@@ -993,5 +993,6 @@ module.exports = {
 	undoApproval,
 	resetDuelButton,
 	generateTranscript,
-	generateTranscriptFromLog
+	generateTranscriptFromLog,
+	calculateExp			// Exported for test/golden
 }

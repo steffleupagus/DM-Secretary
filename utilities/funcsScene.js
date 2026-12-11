@@ -332,7 +332,8 @@ module.exports = {
 	handleEdit,
 	handleNPC,
 	handleReject,
-	handleUndo
+	handleUndo,
+	assignExperience		// Exported for test/golden
 }
 
 

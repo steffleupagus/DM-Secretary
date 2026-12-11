@@ -642,9 +642,9 @@ Small; two PRs so the bug fix isn't buried in test scaffolding.
   `assignUnknownUser` or move them in. Add `ChanUtils.getPairedRPChannel` returning `[]`.
   *Files:* `roleplayUtils.js`, `channelUtils.js`. *Done when:* smoke is green and the table Rewards button no longer
   throws on `processRoleplayData`.
-- **0b — Fixtures + golden tests.** Copy the false-start fixtures into `data/fixtures/`. Write `node --test` golden
+- **0b — Fixtures + golden tests.** Copy the false-start test data into `data/tests/`. Write `node --test` golden
   tests for the *current* `calculateExp` (duel 1v1), `assignExperience` (scene mult) and `calculateHybridRPMult`.
-  *Files:* `data/fixtures/*`, `test/golden/*.test.js`. *Done when:* the tests pass on Replit.
+  *Files:* `data/tests/*`, `test/golden/*.test.js`. *Done when:* the tests pass on Replit.
 
 ### Phase 1 — Foundations (new files only, nothing calls them yet)
 
