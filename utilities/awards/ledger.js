@@ -197,7 +197,25 @@ function createLedger({ daily, payer } = {}) {
 		return { at, by, chars };
 	}
 
-	return { apply, reverse };
+	/// Testing only: forget everything counted on the session's logged day for its characters.
+	/// Pays and refunds nothing. Returns [{ user, char, cleared }] (cleared = the multiplier dropped)
+	async function resetDaily(session) {
+		const day = dayOf(session.loggedAt);
+		const seen = new Set();
+		const chars = [];
+		for (const { user, char } of session.participants ?? []) {
+			if (!user || !char || seen.has(charKey({ user, char }))) continue;
+			seen.add(charKey({ user, char }));
+			const key = { char, user, type: session.type };
+			const days = await daily.get(key);
+			const entry = days.find(d => d.day === day);
+			if (entry) await daily.set(key, days.filter(d => d !== entry));
+			chars.push({ user, char, cleared: entry?.mult ?? 0 });
+		}
+		return chars;
+	}
+
+	return { apply, reverse, resetDaily };
 }
 
 module.exports = {
