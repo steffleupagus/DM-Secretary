@@ -77,6 +77,14 @@ function isDuelRPChannel(channel) {
 	return (pair.RP == channel.id)
 }
 
+/// RP channels/threads can be paired so one scene spans several of them (plan §12)
+/// @channel: a channel or thread
+/// Returns: Promise<Channel[]> of the paired channels, excluding @channel; [] when unpaired
+/// STUB: always [] until the real implementation lands (stage 6d)
+async function getPairedRPChannel(channel) {
+	return [];
+}
+
 async function fetchThreads(channel) {
 	const activeThreads = await channel.threads.fetchActive();
 	const archivedThreads = await channel.threads.fetchArchived();
@@ -157,6 +165,7 @@ module.exports =
 	isDuelRPChannel,
 	getChannelOwner,
 	getDuelChannelPair,
+	getPairedRPChannel,
 	fetchThreads,
 	LocationRoles,
 	refreshLocationRoles,

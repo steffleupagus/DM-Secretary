@@ -9,7 +9,17 @@ const Embed = require(`../utilities/EmbedPaginator.js`)
 const Mutex = require(`../utilities/mutexUtils.js`)
 const Utils = require(`../utilities/utilFuncs.js`)
 
+const mod = process.env.mod || "";
+const config = require(`../config/${mod}_config.json`);
 
+const Debug = config.DEV;
+
+// Same values as funcsScene.js / funcsTable.js
+const NPC = 0;
+const SKIP = -1;
+const MATCH_THRESHOLD = 0.9
+const MIN_RP_THRESHOLD = 100
+const ERROR_CMD_CANCELED = "Command cancelled."
 
 
 
@@ -141,6 +151,95 @@ console.log(`\nChar RP Data: ${charRPData.name}\n`, charRPData)
 
 
 
+///
+/// Collect user IDs for unknown tupper messages - SHOULD be unnecessary in most cases
+/// (Copied from funcsScene.js; the copies are merged during the approval pipeline cleanup.)
+/// @interaction: The interaction passed down from the handler
+/// @name: the name of the character / tupper we're inquiring about
+///
+async function assignUnknownUser(interaction, name)
+{
+	let channel = interaction.channel
+	let guild = interaction.guild
+
+	let embed = new EmbedBuilder()
+		embed.setTitle("Who played `" + name + "`?");
+		embed.setDescription("Couldn't automatically match a character in the scene to the player.\n**@ping** the person who played `"+name+"`\n`s` to `skip` this character\n`c` to `cancel` the command entirely");
+
+	let message = await interaction.editReply({embeds:[embed], ephemeral: interaction.ephemeral});
+	let response = await Prompt.promptUserPing(channel, message, null)
+
+	let authorId = null
+	if (response)
+	{
+		if (("cancel").includes(response))
+			throw new Error(ERROR_CMD_CANCELED);
+		if (("skip").includes(response))
+			return authorId;
+		authorId = response.match(/[0-9]+/g)[0];
+
+		//Verify the author ID
+		var member = guild.members.resolve(authorId);
+		if (member) return authorId;
+		console.error(`User ID ${authorId} is not a member of the server`)
+	}
+	else console.error(`assignUnknownUser NO RESPONSE`)
+	return authorId;
+}
+
+///
+/// Build the embed listing the options for the user to select from
+/// (Copied from funcsScene.js; the copies are merged during the approval pipeline cleanup.)
+///
+function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
+{
+	let title  = "Couldn't find an exact match for `"+charRPData.name+"`";
+	let desc   = "";
+	if (charRPData.char)
+	{
+		title  = `Updating Character: \`${charRPData.char}\``;
+		desc   = `*RP as \`${charRPData.name}\`*\n\n`
+	}
+	let footer = "Select the character from the drop down.\n";
+	if (charRPData.char)
+		footer += "❌ Cancel update.\n"
+	else
+		footer += "❌ Cancel to stop processing the scene.\n"
+	footer += "☑️ Default will be chosen if no selection is made in 30 seconds."
+
+	charRPData.matches.forEach(function(match,idx)
+	{
+		var line = ` • \`${match.name}\` (Level ${match.level})`;
+		const pct = match.rating ? ` - ${Math.round(match.rating * 100) || 0}% Match` : null
+		if (showPctMatch && pct) line += pct
+		desc += line + "\n";
+	});
+	if (npcAssign)
+		desc += ` • \`NPC\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
+	else
+	{
+		desc += ` • \`NPC\` (No level)\n`
+		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
+	}
+	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n"
+
+	let defaultOption = "Will `skip` this character."
+	if (charRPData.match)
+	 	defaultOption = `Will choose the highest % match (\`${charRPData.match.name}\`)`;
+	else if (charRPData.matches?.length == 1)
+		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
+	else if (charRPData.t)
+		defaultOption = "Will treat this character as an `NPC`.";
+	defaultOption = {name:"`☑️` Default",value:defaultOption}
+
+	var embed = new EmbedBuilder();
+	embed.setTitle(title);
+	embed.setDescription(desc);
+	embed.addFields([defaultOption]);
+	embed.setFooter({text:footer});
+	return embed;
+}
+
 function getCharacterPromptButtons(skippable = false)
 {
 	let buttons = [
@@ -162,12 +261,12 @@ async function assignUnknownCharacter(charRPData, interaction = null, npcAssign 
 {
 	let showPctMatch = true;
 	let response = null
+	let charData = {}
 
 	if (interaction)
-	{	
+	{
 		//Get the character list
 		let charList = []
-		let charData = {}
 		charRPData.matches.forEach(option => 
 		{
 			const value = option.name
