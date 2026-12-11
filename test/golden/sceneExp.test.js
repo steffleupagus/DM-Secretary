@@ -3,6 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+// funcsScene loads charUtils, whose singleton queries Mongo (LevelUtils.findLevelData) as soon as it is
+// required. Tests have no DB connection, so stub the query BEFORE loading funcsScene.
+const LevelUtils = require('../../utilities/levelUtils.js');
+LevelUtils.findLevelData = async () => [];
+
 const { assignExperience } = require('../../utilities/funcsScene.js');
 const pcData = require('../../data/tests/scene_pc_Data.json');
 const rpData = require('../../data/tests/scene_rp_Data.json');
