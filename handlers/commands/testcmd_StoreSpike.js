@@ -10,7 +10,8 @@
 ///   ✏️ Edit via interaction (button)
 ///                        swaps award.json with deferUpdate + interaction.editReply instead of message.edit:
 ///                        [4] does editReply behave the same (one award.json, new content)?
-///   🗑️ Delete (button)   deletes the spike message
+///   🗑️ Remove award.json (button)
+///                        store.remove: [5] does the message keep its text but lose award.json?
 ///
 const { SlashCommandBuilder,
 		ActionRowBuilder,
@@ -31,7 +32,7 @@ function spikeButtons()
 	return [new ActionRowBuilder().addComponents(
 		new ButtonBuilder().setCustomId('storespike.read').setLabel('Read').setEmoji('🔄').setStyle(ButtonStyle.Primary),
 		new ButtonBuilder().setCustomId('storespike.edit').setLabel('Edit via interaction').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
-		new ButtonBuilder().setCustomId('storespike.delete').setLabel('Delete').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+		new ButtonBuilder().setCustomId('storespike.remove').setLabel('Remove award.json').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
 	)];
 }
 
@@ -132,13 +133,32 @@ async function editButton(interaction)
 	}
 }
 
+/// 🗑️ Remove award.json: store.remove drops the attachment but keeps the message and its text
+async function removeButton(interaction)
+{
+	await interaction.deferUpdate();
+	try
+	{
+		await store.remove(interaction.message, { content: `${interaction.message.content} · award.json removed` });
+		const fresh = await store.refresh(interaction.message);
+		const count = awardCount(fresh);
+		await interaction.followUp({ content: `**[5] store.remove:** ${count} award.json left, hasAward: ${store.hasAward(fresh)}, ` +
+											  `message kept → ${pass(count === 0 && !!fresh.content)}`, ...ephemeral });
+	}
+	catch (err)
+	{
+		console.error('storespike remove failed', err);
+		await interaction.followUp({ content: `❌ **[5] remove failed:** \`${err.code ?? err.name}\` ${err.message}`, ...ephemeral });
+	}
+}
+
 async function button(interaction)
 {
 	switch (interaction.customId)
 	{
 		case 'storespike.read':		return readButton(interaction);
 		case 'storespike.edit':		return editButton(interaction);
-		case 'storespike.delete':	await interaction.deferUpdate(); return interaction.message.delete();
+		case 'storespike.remove':	return removeButton(interaction);
 	}
 }
 
