@@ -117,6 +117,42 @@ test('duel headings show who won', () => {
 					 ['👑 Win: Aria (10)', '💀 Loss: Bram (10)', 'Cleo (10)']);
 });
 
+/// Duel entry: Aria's numbers with her name, team, result and HP replaced
+const fighter = (char, team, win, cur) => ({ ...ARIA, char, team, win, hp: { cur, max: 40 } });
+
+test('a 1v1 shows HP, but no team or defeated list', () => {
+	const award = makeAward('duel', 'a1', NOW, [fighter('Aria', 0, true, 12), fighter('Bram', 1, false, 0)]);
+	const [page] = render.playerPages(award);
+	assert.ok(page.title.endsWith('Duel Complete (1 v 1)'));
+	assert.deepEqual(page.fields.map(f => f.value), ['<@u1> · HP: <`12`/`40`>', '<@u1> · HP: <`0`/`40`>']);
+});
+
+test('a group duel lists teams and who was knocked out', () => {
+	const award = makeAward('duel', 'a1', NOW,
+		[fighter('Aria', 0, true, 12), fighter('Cleo', 0, true, 0), fighter('Bram', 1, false, 0)]);
+	const [page] = render.playerPages(award);
+	assert.ok(page.title.endsWith('(2 v 1)'));
+	assert.deepEqual(page.fields.map(f => f.value), [
+		'<@u1> · HP: <`12`/`40`>\n-# *Team:* `Aria` | `Cleo`\n-# *Defeated:* `Bram`',
+		'<@u1> · HP: <`0`/`40`>\n-# *Team:* `Aria` | `Cleo`\n-# *Defeated:* `Bram`',
+		// Bram fought alone, so he has no team line. He knocked out Cleo, but not Aria.
+		'<@u1> · HP: <`0`/`40`>\n-# *Defeated:* `Cleo`',
+	]);
+	// DMs see the same lines, with the mult after the HP
+	assert.ok(render.participantField(award, award.participants[0], { dm: true }).value
+		.startsWith('<@u1> · HP: <`12`/`40`> · `1x` cap\n-# *Team:*'));
+});
+
+test('a group duel without an outcome credits nobody, and unreadable HP is not a knockout', () => {
+	const award = makeAward('duel', 'a1', NOW,
+		[fighter('Aria', 0, null, 12), fighter('Cleo', 1, null, 0), fighter('Bram', 2, null, 0)]);
+	const text = () => JSON.stringify(render.playerPages(award));
+	assert.ok(!text().includes('Defeated'));
+	// Set the outcome, but with no max HP for either loser
+	award.participants.forEach((p, i) => { p.win = i === 0; if (i) p.hp.max = 0; });
+	assert.ok(!text().includes('Defeated'));
+});
+
 test('each choice is named on the entry', () => {
 	const award = scene({ user: 'u1', char: 'Vex', level: 20, mult: 1 });
 	const [p] = award.participants;

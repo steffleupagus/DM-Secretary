@@ -3,10 +3,11 @@
 /// Everything is shown only to you. Nothing is saved, charged or paid, and the database isn't used.
 ///
 const { SlashCommandBuilder, MessageFlags, PermissionsBitField } = require('discord.js');
-const { TYPE, MULT } = require('../../utilities/awards/constants.js');
+const { TYPE, MULT, SHARE } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const { hybrid } = require('../../utilities/awards/rules/mult.js');
-const { expFromMult, duelParity } = require('../../utilities/awards/rules/exp.js');
+const { unitCap } = require('../../utilities/awards/rules/caps.js');
+const { expFromMult, multFromExp, duelParity } = require('../../utilities/awards/rules/exp.js');
 const { duelGold } = require('../../utilities/awards/rules/gold.js');
 const issues = require('../../utilities/awards/issues.js');
 const record = require('../../utilities/awards/record.js');
@@ -63,17 +64,61 @@ function fillScene(award, user)
 	issues.add(award, 'PART.UNKNOWN_USER', { name: 'Mysterious Stranger' });
 }
 
-/// Duel: Aria (10) beats Doran (12), with exp and gold from the real rules
-function fillDuel(award, user)
+/// Duel sizes to choose from: the number of characters on each team. The first team always wins.
+const MATCHUPS = ['1 v 1', '2 v 1', '2 v 2', '3 v 2', '1 v 1 v 1 v 1', '2 v 2 v 2'];
+
+/// Who fills the winning team and the others, in order. Long enough for every matchup above.
+const WINNERS = [
+	{ char: 'Aria', level: 10, hp: { cur: 23, max: 78 } },
+	{ char: 'Bram', level: 5, hp: { cur: 31, max: 44 } },
+	{ char: 'Cleo', level: 8, hp: { cur: 12, max: 59 } },
+];
+const LOSERS = [
+	{ char: 'Doran', level: 12, hp: { cur: 0, max: 95 } },
+	{ char: 'Edric', level: 8, hp: { cur: 0, max: 48 } },
+	{ char: 'Fenna', level: 6, hp: { cur: 0, max: 39 } },
+	{ char: 'Garrick', level: 7, hp: { cur: 0, max: 57 } },
+];
+
+///
+/// Exp for a sample duel, per character. A 1v1 uses the real rule. Larger duels have no rule here yet (Phase 8.2), so
+/// this is the false start's: the losers' caps make up the pool, each side gets a share of it (75%, 25%, or 50% for a
+/// winner who was knocked out), split by level and held to the character's own cap. Its special case for losers who
+/// knock out stronger winners is left out, because no sample here reaches it.
+///
+function sampleDuelExp(chars)
 {
-	const sides = [{ char: 'Aria', level: 10, win: true, hpCur: 23 }, { char: 'Doran', level: 12, win: false, hpCur: 0 }];
-	const xp = duelParity(10, 12);
-	const gold = duelGold(sides.map(s => ({ ...s, partial: false })));
-	sides.forEach(({ char, level, win }, i) =>
+	if (chars.length === 2)
 	{
-		const side = win ? xp.winner : xp.loser;
-		const p = record.createParticipant(award.type, { user, char, level, win, mult: side.mult });
-		p.reward.xp.calc = side.xp;
+		const { winner, loser } = duelParity(chars[0].level, chars[1].level);
+		return [winner.xp, loser.xp];
+	}
+	const total = (win) => chars.filter(c => c.win === win).reduce((sum, c) => sum + unitCap(TYPE.DUEL, c.level), 0);
+	return chars.map(({ level, win, partial }) =>
+	{
+		const cap = unitCap(TYPE.DUEL, level);
+		const share = partial ? SHARE.PARTIAL : win ? SHARE.VICTOR : SHARE.DEFEAT;
+		return Math.min(cap, Math.round(total(false) * share * cap / total(win)));
+	});
+}
+
+/// Duel: the first team beats everyone else. In a team of winners the last one was knocked out, so the losers have
+/// someone to list under "Defeated" too.
+function fillDuel(award, user, matchup = MATCHUPS[0])
+{
+	const queue = { win: [...WINNERS], loss: [...LOSERS] };
+	const chars = matchup.split(' v ').flatMap((size, team) =>
+		(team === 0 ? queue.win : queue.loss).splice(0, Number(size)).map((c, i) =>
+		{
+			const partial = team === 0 && i > 0 && i === Number(size) - 1;
+			return { ...c, team, win: team === 0, partial, hp: partial ? { ...c.hp, cur: 0 } : c.hp };
+		}));
+	const xp = sampleDuelExp(chars);
+	const gold = duelGold(chars.map(c => ({ ...c, hpCur: c.hp.cur })));
+	chars.forEach((c, i) =>
+	{
+		const p = record.createParticipant(award.type, { ...c, user, mult: multFromExp(award.type, c.level, xp[i]) });
+		p.reward.xp.calc = xp[i];
 		p.reward.gp.calc = gold[i].gp;
 		award.participants.push(p);
 	});
@@ -93,13 +138,14 @@ function fillTable(award, user)
 ///
 /// Build the sample and render it three ways: [{ label, embeds }].
 ///   channelId, startId  where the sample says it took place (startId may be null)
+///   matchup             duels only: one of MATCHUPS (default 1 v 1)
 ///
-async function buildViews(type, user, channelId, startId = null)
+async function buildViews(type, user, channelId, startId = null, matchup = undefined)
 {
 	const now = Date.now();
 	const award = record.createAward({ type, loggedAt: now, closure: { mode: 'command', by: user, at: now, involved: true } });
 	award.sources = [{ channel: channelId, start: startId }];
-	({ [TYPE.SCENE]: fillScene, [TYPE.DUEL]: fillDuel, [TYPE.TABLE]: fillTable })[type](award, user);
+	({ [TYPE.SCENE]: fillScene, [TYPE.DUEL]: fillDuel, [TYPE.TABLE]: fillTable })[type](award, user, matchup);
 	award.comments.push({ user, text: 'Example DM note', at: now });
 
 	// Waiting for approval: caps are projected, as in the real pipeline
@@ -123,13 +169,17 @@ const data = new SlashCommandBuilder()
 	.setName('awardpreview')
 	.setDescription('DEV: show example award embeds (DM, player and XP log)')
 	.addStringOption(o => o.setName('type').setDescription('What kind of session (default scene)')
-		.addChoices(...Object.values(TYPE).map(type => ({ name: type, value: type }))));
+		.addChoices(...Object.values(TYPE).map(type => ({ name: type, value: type }))))
+	.addStringOption(o => o.setName('matchup').setDescription('Duels: how many characters on each team (default 1 v 1)')
+		.addChoices(...MATCHUPS.map(matchup => ({ name: matchup, value: matchup }))));
 
 async function execute(interaction)
 {
 	await interaction.deferReply(ephemeral);
-	const type = interaction.options.getString('type') ?? TYPE.SCENE;
-	const views = await buildViews(type, interaction.user.id, interaction.channelId, interaction.channel?.lastMessageId);
+	const matchup = interaction.options.getString('matchup') ?? undefined;
+	// Only duels have a matchup, so picking one is enough to ask for a duel
+	const type = interaction.options.getString('type') ?? (matchup ? TYPE.DUEL : TYPE.SCENE);
+	const views = await buildViews(type, interaction.user.id, interaction.channelId, interaction.channel?.lastMessageId, matchup);
 	await interaction.editReply({ content: `Example **${type}** award. Nothing was saved or paid.` });
 	// One message per embed page, as the real views are posted
 	for (const { label, embeds } of views)
@@ -143,7 +193,7 @@ module.exports =
 	whitelistRoles: [ config.role.Builder ],
 	userPermissions: [ PermissionsBitField.Flags.SendMessages ],
 	execute: execute,
-	buildViews,		// For test/awards/preview.test.js
+	buildViews, MATCHUPS,		// For test/awards/preview.test.js
 
 	build: config.DEV
 };

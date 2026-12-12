@@ -234,11 +234,11 @@ type files.**
   sources: [ { channel, start /* msg id */, end /* msg id */,
                roleplay /* duel: RP channel id */, transcript /* msg id, if posted */, truncated } ],  // >1 = split
   split: false,             // sources.length > 1 → per-player log posts (§12)
-  meta: { /* rounds, matchup, tableId, outcome… */ },
+  meta: { /* rounds, tableId, outcome… */ },      // a duel's matchup ("2 v 1") is worked out from the teams
   participants: [{
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
-    team, win, hp: { cur, max },                 // duel only
+    team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
     reassign: { to /* char|'rpp'|'keep' */, toLevel, mult /* mult that moved (§8.3) */, at, by, playerUsed /* one player choice per entry */,

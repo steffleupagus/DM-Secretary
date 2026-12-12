@@ -6,7 +6,7 @@
 /// To show projected caps before approval, pass the award returned by ledger.preview.
 ///
 /// A type can add its own content through `hooks` (from its definition in types/*):
-///   participantExtras(p, award) → [line]    extra lines on a participant, e.g. duel HP
+///   participantExtras(p, award) → [line]    extra lines at the end of a participant
 ///   sourceFields(award) → [field]           extra fields next to the channel, e.g. the table's name
 ///
 const mod = process.env.mod || "";
@@ -43,6 +43,44 @@ function headingOf(award, p)
 	const result = award.type !== TYPE.DUEL || p.win === null ? ''
 		: p.win ? `${config.emoji.crown} Win: ` : `${config.emoji.skull} Loss: `;
 	return clip(`${result}${p.char ?? 'Unnamed'} (${p.npc ? 'NPC' : p.level || 'no level'})`, 256);
+}
+
+/// Character names as "`Aria`<separator>`Bram`". A ` inside a name would end the code formatting early.
+function nameList(names, separator)
+{
+	return names.map(name => `\`${name.replaceAll('`', '\'')}\``).join(separator);
+}
+
+/// Team sizes of a duel, for the title: "2 v 1". Null for other types, or while the teams aren't known.
+function matchupOf(award)
+{
+	if (award.type !== TYPE.DUEL || !award.participants.length || award.participants.some(p => p.team === null))
+		return null;
+	const sizes = new Map();
+	for (const { team } of award.participants)
+		sizes.set(team, (sizes.get(team) ?? 0) + 1);
+	// By team number, so the title doesn't depend on the order the characters are listed in
+	return [...sizes].sort(([a], [b]) => a - b).map(([, size]) => size).join(' v ');
+}
+
+/// "Team" and "Defeated" lines of a duel with more than two characters; in a 1v1 the heading already says it all.
+///   Team      everyone on the character's side, if they weren't alone
+///   Defeated  the characters on the other side of the result who were knocked out
+function teamLines(award, p)
+{
+	const all = award.participants;
+	if (award.type !== TYPE.DUEL || all.length <= 2)
+		return [];
+	const lines = [];
+	const team = p.team === null ? [] : all.filter(c => c.team === p.team);
+	if (team.length > 1)
+		lines.push(clip(`-# *Team:* ${nameList(team.map(c => c.char ?? 'Unnamed'), ' | ')}`, 300));
+	// Nobody is credited until the outcome is set. A max of 0 means the HP couldn't be read, not a knockout.
+	const defeated = p.win === null ? []
+		: all.filter(c => c.win !== null && c.win !== p.win && c.hp?.max > 0 && c.hp.cur <= 0);
+	if (defeated.length)
+		lines.push(clip(`-# *Defeated:* ${nameList(defeated.map(c => c.char ?? 'Unnamed'), ' | ')}`, 300));
+	return lines;
 }
 
 /// '<icon> `600` xp'
@@ -107,7 +145,7 @@ function choiceLine(award, p)
 }
 
 ///
-/// The field for one participant.
+/// The field for one participant. Duels also show the HP left, and the teams when there are more than two characters.
 ///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
 ///   rewards  false = leave out the amounts, the daily cap and "Waiting for a choice" (the players' summary: players
 ///            can only choose after approval, from the XP log post)
@@ -116,12 +154,14 @@ function choiceLine(award, p)
 function participantField(award, p, { dm = false, rewards = true, hooks = {} } = {})
 {
 	const lines = [];
-	// Tupper names that differ from the character's name. A ` inside a name would end the code formatting early.
-	const aliases = p.aliases.filter(a => a !== p.char).map(a => `\`${a.replaceAll('`', '\'')}\``);
+	// Tupper names that differ from the character's name
+	const aliases = p.aliases.filter(a => a !== p.char);
 	if (aliases.length)
-		lines.push(clip(`*RP as ${aliases.join(', ')}*`, 200));
+		lines.push(clip(`*RP as ${nameList(aliases, ', ')}*`, 200));
 
-	lines.push(`<@${p.user}>${dm ? ` · \`${earnedMult(p)}x\` cap` : ''}`);
+	const hp = award.type === TYPE.DUEL && p.hp ? ` · HP: <\`${p.hp.cur}\`/\`${p.hp.max}\`>` : '';
+	lines.push(`<@${p.user}>${hp}${dm ? ` · \`${earnedMult(p)}x\` cap` : ''}`);
+	lines.push(...teamLines(award, p));
 	// Problems with this character go near the top, so they are never what gets cut from a long field
 	lines.push(...issues.linesFor(award, p, dm ? 'dm' : 'all'));
 	const pending = placeFor(award, p).kind === 'pending';
@@ -164,8 +204,9 @@ function baseEmbed(award, footer)
 {
 	const auto = award.closure?.mode === CLOSURE.ARCHIVE;
 	const icon = award.type === TYPE.DUEL ? config.emoji.duel : config.emoji.xp;
+	const matchup = matchupOf(award);
 	return {
-		title: `${icon} ${TEXT.VIEW.LABEL[award.type]} ${auto ? 'Auto-Closed' : 'Complete'}`,
+		title: `${icon} ${TEXT.VIEW.LABEL[award.type]} ${auto ? 'Auto-Closed' : 'Complete'}${matchup ? ` (${matchup})` : ''}`,
 		thumbnail: { url: EMBED.THUMBNAIL[award.type] },
 		footer: { text: auto ? `${TEXT.VIEW.AUTO}\n${footer}` : footer },
 		timestamp: new Date(award.loggedAt).toISOString(),

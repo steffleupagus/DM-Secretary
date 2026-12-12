@@ -2,16 +2,25 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { buildViews } = require('../../handlers/commands/testcmd_AwardPreview.js');
+const { buildViews, MATCHUPS } = require('../../handlers/commands/testcmd_AwardPreview.js');
 
-for (const type of ['scene', 'duel', 'table'])
+/// Every sample: a scene, a table, and a duel of each size
+const SAMPLES = [['scene'], ['table'], ...MATCHUPS.map(matchup => ['duel', matchup])];
+
+for (const [type, matchup] of SAMPLES)
 {
-	test(`the ${type} sample renders all three views`, async () => {
-		const views = await buildViews(type, '100000000000000001', '200000000000000001');
+	test(`the ${type} sample${matchup ? ` (${matchup})` : ''} renders all three views`, async () => {
+		const views = await buildViews(type, '100000000000000001', '200000000000000001', null, matchup);
 		assert.equal(views.length, 3);
 		const [dm, player, log] = views.map(v => JSON.stringify(v.embeds));
 		// Players see no amounts until approval
 		assert.ok(!player.includes('Projected') && !player.includes('Daily cap'));
+		// The title gives the size that was asked for, and only group duels list who was defeated
+		if (matchup)
+		{
+			assert.ok(dm.includes(`(${matchup})`));
+			assert.equal(dm.includes('*Defeated:*'), matchup !== '1 v 1');
+		}
 		// No missing data shows up as text
 		for (const text of [dm, player, log])
 			assert.doesNotMatch(text, /undefined|NaN/);
