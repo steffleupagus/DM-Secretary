@@ -137,6 +137,10 @@ const TEXT = {
 		LEDGER_MISSING:    'This award hasn\'t been added to the daily caps yet.',
 		LEDGER_PAID:       'This award\'s RPP must be taken back first.',
 		PAYOUT_FAILED:     'The RPP payment didn\'t go through.',
+		LOCKED:            'This is already being processed.',
+		DECLINED:          'Canceled: a player said something looks wrong.',
+		NO_DM_CHANNEL:     'The DM channel couldn\'t be reached.',
+		DEBUG_STOP:        'Stopped by the debug settings.',
 	},
 	// Wording of the award embeds
 	VIEW: {
@@ -149,6 +153,13 @@ const TEXT = {
 		AUTO:   'This was closed automatically.',
 	},
 	INSTRUCT: {
+		// Under the summary while players confirm it
+		CONFIRM: '👍 if this looks correct, 👎 to cancel.\n__If your level looks wrong__, press 👎.',
+		CONFIRM_FOOTER: '👍 confirm (all players) / 👎 cancel (any player).\nWill auto-confirm after 30 seconds.',
+		// After a 👎. xpLog is the id of the channel where !xp refreshes a character's level.
+		REFRESH: (xpLog) => `Canceled. If a level was wrong:\n• Go to <#${xpLog}> and run \`!xp\`\n• Come back and run the command again.`,
+		// The command's reply once everything is posted
+		SENT: 'Sent to the DMs for review.',
 		// XP log footer: the commands players use to record their own gold and loot
 		LOG_FOOTER: { GP: '!coins <#>', LP: '!loot <#>' },
 	},
@@ -238,9 +249,9 @@ const ISSUE = {
 	},
 };
 
-/// Embed settings. COLOR.WARN (orange) marks an award with warnings; MARK is the icon per issue severity.
+/// Embed settings. COLOR.WARN (orange) marks an award with warnings, COLOR.ERROR (red) a debug report; MARK is the icon per issue severity.
 const EMBED = {
-	COLOR: { WARN: 0xE67E22 },
+	COLOR: { WARN: 0xE67E22, ERROR: 0xE74C3C },
 	MARK: { info: 'ℹ️', warn: '⚠️', block: '🛑' },
 	THUMBNAIL: { duel: 'https://i.imgur.com/2U90DwW.png', scene: 'https://i.imgur.com/pz8sI6M.png', table: 'https://i.imgur.com/pz8sI6M.png' },
 };

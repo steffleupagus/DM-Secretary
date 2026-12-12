@@ -5,11 +5,11 @@
 /// - Always read from a freshly fetched message. Attachment URLs are signed and expire: never save or cache one.
 /// - No legacy reader (§16.6): a message without `award.json` is an error.
 ///
-/// Stage 1a has no record.js, render.js or errors.js yet, so callers pass the rendered view (`{embeds, components}`)
-/// and an optional `parse` (later `record.parse`, which migrates then validates). Errors carry a `code` and `cause`
-/// in the shape AwardError uses (1b); switching to AwardError is a later stage.
+/// Callers pass the rendered view (`{embeds, components}`, from render.js) and `parse` (`record.parse`, which migrates
+/// then validates), so this file knows nothing about what an award contains.
 ///
 const { AttachmentBuilder } = require('discord.js');
+const { AwardError } = require('./errors.js');
 
 /// The attachment name the award is stored under
 const FILE = 'award.json';
@@ -17,13 +17,10 @@ const FILE = 'award.json';
 const SNOWFLAKE = /^\d{17,20}$/;
 const RETRY_STATUS = [401, 403, 404, 410];	// Expired or stale signed URL: refetch the message once and retry
 
-/// Error with a stable code. A stand-in for AwardError (errors.js), which store.js will switch to in a later stage.
+/// An AwardError with the ids or status that explain it
 function storeError(code, cause)
 {
-	// Same shape as AwardError: the code leads the message, and the details go in cause
-	const err = new Error(`${code}: ${JSON.stringify(cause)}`, { cause });
-	err.code = code;
-	return err;
+	return new AwardError(code, { cause });
 }
 
 /// The award.json attachment on a message, or undefined
@@ -192,5 +189,5 @@ const pointer =
 	},
 };
 
-/// Public surface. findAttachment, toFile and download stay private.
-module.exports = { FILE, create, read, write, remove, refresh, hasAward, pointer };
+/// Public surface. findAttachment and download stay private. toFile is for attaching a copy to a debug report.
+module.exports = { FILE, create, read, write, remove, refresh, hasAward, toFile, pointer };

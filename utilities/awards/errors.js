@@ -4,7 +4,7 @@
 ///   cause        data for the debug report (ids, statuses, validation errors); never shown to players
 ///   cancel       true when the user cancelled: report quietly, no debug ping
 ///   userMessage  overrides the TEXT.ERROR text shown to the user
-/// report(ctx, err), which posts to config.debug[type] with award.json attached, comes with the pipeline (1f).
+/// report.js tells the user and the debug channel about one.
 ///
 const { TEXT } = require('./constants.js');
 

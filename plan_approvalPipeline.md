@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1d done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1e done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -110,7 +110,8 @@ utilities/awards/
   index.js          public surface: close(type, ctx), handleComponent(interaction), registerType(def)
   constants.js      structured constants (CAP, MULT, SHARE, RPP, ROUND, LEVEL, TIME, LIMIT, STAGE, TEXT, ISSUE)
   pipeline.js       stage runner: lock(s) → stages → trace → error harness → unlock (finally)
-  errors.js         AwardError(code, {cause, cancel, userMessage}) + report(ctx, err)
+  errors.js         AwardError(code, {cause, cancel, userMessage}), wrap, describe
+  report.js         report(ctx, err): one line to the user, full details + award.json to config.debug[type]
   record.js         Award/Participant factories, validate, clone, diff, effective(), migrate(schemaVersion)
   store.js          award.json attachment CRUD + pointer helpers
   issues.js         add/group/render issue codes (catalog in constants ISSUE)
@@ -168,7 +169,8 @@ module.exports = {
   lockKeys: (ctx) => ctx.sources.map(s => s.channel.id),   // >1 for pairs
 
   // ── closing (each gets ctx; mutate ctx.award; throw AwardError to stop) ──
-  resolveSource(ctx),     // validate channel(s); fatal if wrong place; owned-channel skip for auto
+  resolveSource?(ctx, channel),   // called for the channel and each pair; a pair that throws becomes SOURCE.PAIR_MISSING.
+                          // validate the channel; fatal if wrong place; owned-channel skip for auto
   sources?(ctx),          // default: [channel, ...await ChanUtils.getPairedRPChannel(channel)]
   gather(ctx),            // raw RP / initiative per source → ctx.raw
   identify(ctx),          // raw → participants; prompts via prompts.js, or auto defaults (§10)
@@ -208,8 +210,13 @@ the maths can be unit tested from fixtures.
 | `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel |
 | `CLOSE` | type (opt) | per source; after an archive trigger, re-archive (and re-lock tables) |
 
-The runner records `{stage, ms, note}` in `ctx.trace`, and the trace goes into the award's `history`. In DEV,
-`config.DEBUG.AWARDS = {trace, step, breakAt, embedData}` turns on stepping. There are **no `DEBUG` consts in
+- `POST_PLAYER` and `CLOSE` are **soft**: the award is already posted, so a failure there is reported to the debug
+  channel and the run carries on.
+- The runner also locks the DM message id from the moment it is posted until the final `store.write` (message ids and
+  trace). The DM actions lock the same id, so an early click can't be overwritten.
+
+The runner records `{stage, ms, note}` in `ctx.trace`, which is saved as `award.trace`. Debugging is passed per run as
+`options.debug = {step, stopAt, failAt}` (the options of `/awardecho`), not through config. There are **no `DEBUG` consts in
 type files.**
 
 ---
@@ -735,8 +742,8 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
   fields, DM embed, player summary, log post; pagination), `layout.js`. *Done when:* snapshot tests render the fixtures,
   including an orange embed with warnings and a paginated large scene.
 - **1f — Pipeline runner + `_echo`.** `pipeline.js` (stages, locks in `try/finally`, trace, `report()`, DEV
-  stepping), `confirm.js`, `prompts.js` (moved prompt helpers, unchanged), `types/index.js`, `types/_echo.js`,
-  and a DEV-only test command. *Done when:* `_echo` runs end to end in DEV with `dryRun` and posts a readable
+  stepping), `confirm.js`, `report.js`, `types/index.js`, `types/_echo.js`, and a DEV-only test command
+  (`/awardecho`). `prompts.js` moved to 4a with the scene code it depends on. *Done when:* `_echo` runs end to end in DEV with `dryRun` and posts a readable
   trace.
 
 ### Phase 2 — Generic approval actions
@@ -900,7 +907,7 @@ Mostly deletions; split so each is easy to verify.
   with the attachment to `config.debug[type]` (reusing `Log.EMBED`). Cancellations aren't logged in full.
 - `dryRun` replaces the `testmode` fork: same pipeline, but it posts ephemerally or to debug, and payouts are
   logged instead of sent.
-- DEV stepping (`config.DEBUG.AWARDS.step`, `breakAt`) lives only in `pipeline.js`.
+- DEV stepping (`options.debug`) lives only in `pipeline.js`.
 - `node --test` covers rules, ledger, store, record and render snapshots, plus a pipeline run with `auto:true` on
   fixtures. `npm run smoke` passes at every phase.
 
