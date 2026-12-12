@@ -168,6 +168,8 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.deepEqual(award.messages.log.map(m => m.id), [...s.log.all.keys()]);
 	assert.equal(s.log.all.size, 1);
 	assert.ok(s.start.reactions.has(config.emoji.yes));
+	// The DM message links to that post
+	assert.ok(textOf(s.message).includes(render.link(LOG, award.messages.log[0].id)));
 	// The DM message says who approved it
 	assert.ok(textOf(s.message).includes(`Approved by <@${STAFF}>`));
 	assert.deepEqual(s.buttons(), ['awardecho.undo']);
@@ -177,16 +179,13 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.equal(s.deps.mutex.test(s.message.id), false);
 });
 
-test('each action reports its changes to the debug channel, without another copy of the data', async (t) => {
+test('an action that works posts nothing to the debug channel', async (t) => {
 	const s = await setup(t);
 	await s.click('approve');
-	const report = [...s.debug.all.values()].at(-1);
-	assert.ok(report.view.embeds[0].description.includes('status: "pending" → "approved"'));
-	// award.json stays on the DM message only
-	assert.deepEqual(report.attachments, []);
-	// With a link to the DM message, and without pinging the person it names
-	assert.ok(report.view.embeds[0].description.includes(s.message.id));
-	assert.deepEqual(report.view.allowedMentions, { parse: [] });
+	await s.click('undo');
+	// What changed is in the award's history; debug is only for problems
+	assert.equal(s.debug.all.size, 0);
+	assert.equal(s.saved().history.length, 2);
 });
 
 test('approve → undo → approve ends up the same, even with a restart between clicks', async (t) => {
@@ -203,6 +202,7 @@ test('approve → undo → approve ends up the same, even with a restart between
 	assert.ok(undone.participants.every(p => p.cap === null && !p.reward.rpp.paid));
 	assert.deepEqual(s.sent, [[USER, paid], [USER, -paid]]);
 	assert.equal(s.log.all.size, 0);
+	assert.ok(!textOf(s.message).includes('Reward log'), 'no link to a deleted post');
 	assert.equal(s.start.reactions.size, 0);
 	assert.deepEqual(await s.deps.ledger.pendingOn(dayKey), []);
 	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
@@ -289,6 +289,17 @@ test('a failed payment leaves the award resumable, and approving again finishes 
 	assert.deepEqual(s.buttons(), ['awardecho.approve']);
 	assert.ok(textOf(s.message).includes('click Approve again'));
 	assert.deepEqual(s.told, [TEXT.ERROR.PAYOUT_FAILED]);
+	// The debug report has everything needed to look into it: the error, who clicked, the DM message and the award as it
+	// was at that moment, with the caps already charged
+	const [problem] = s.debug.all.values();
+	const [embed] = problem.view.embeds;
+	const field = (name) => embed.fields.find(f => f.name === name).value;
+	assert.ok(embed.title.includes('PAYOUT_FAILED') && embed.description.includes('502'));
+	assert.deepEqual([field('Stage'), field('By')], ['approve', `<@${STAFF}>`]);
+	assert.ok(field('Award').endsWith(s.message.id));
+	const attached = JSON.parse(s.discord.files.get(problem.attachments[0].url));
+	assert.equal(attached.status, 'applying');
+	assert.ok(attached.participants[0].cap);
 	assert.equal(s.log.all.size, 0);
 	// The next click pays and finishes
 	assert.equal((await s.click('approve')).ok, true);

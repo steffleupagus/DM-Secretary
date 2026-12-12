@@ -208,6 +208,14 @@ function commentFields(award)
 	return fieldsFrom('Notes', award.comments.map(c => `<@${c.user}>: ${c.text}`));
 }
 
+/// Links from the DM message to the XP log post(s) of an approval or rejection. No posts (pending, undone, or rejected
+/// silently) → no field. Paired sessions have a post per player, so those lines say whose it is.
+function logFields(award)
+{
+	return fieldsFrom('Reward log', award.messages.log.map(({ channel, id, user }) =>
+		`${user ? `<@${user}> · ` : ''}[View post](${link(channel, id)})`));
+}
+
 /// What every page of a view shares. The timestamp shows in each reader's own time zone.
 function baseEmbed(award, footer)
 {
@@ -225,8 +233,8 @@ function baseEmbed(award, footer)
 // ── Views ───────────────────────────────────────────────────────────────
 
 ///
-/// The DM approval message: general issues first, then participants (each with their own issues), notes, channel and
-/// approval state.
+/// The DM approval message: general issues first, then participants (each with their own issues), notes, channel, links
+/// to the XP log and approval state.
 /// → [embed, …], one message each. Buttons and award.json go on the last, which always has the approval state.
 ///
 function dmPages(award, hooks = {})
@@ -244,7 +252,7 @@ function dmPages(award, hooks = {})
 		...issues.fields(award, 'dm'),
 		...award.participants.map(p => participantField(award, p, { dm: true, hooks })),
 		...commentFields(award),
-	], [...sourceFields(award, hooks), approval]);
+	], [...sourceFields(award, hooks), ...logFields(award), approval]);
 }
 
 ///

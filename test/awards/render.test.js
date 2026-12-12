@@ -87,6 +87,22 @@ test('DM embed: no colour without warnings, and it names who approved', () => {
 	assert.equal(render.dmPages(award)[0].fields.at(-1).value, '✅ Approved by <@dm2>');
 });
 
+test('DM embed links to the XP log posts, once there are any', () => {
+	const award = scene(ARIA);
+	award.status = 'approved';
+	const names = () => render.dmPages(award)[0].fields.map(f => f.name);
+	assert.ok(!names().includes('Reward log'));
+	// One shared post
+	award.messages.log = [{ channel: '333', id: '444', user: null }];
+	const value = () => render.dmPages(award)[0].fields.find(f => f.name === 'Reward log').value;
+	assert.equal(value(), `[View post](${render.link('333', '444')})`);
+	// The approval state stays last
+	assert.deepEqual(names().slice(-3), ['Channel', 'Reward log', 'Approval']);
+	// Paired sessions: one line per player
+	award.messages.log = [{ channel: '333', id: '444', user: 'u1' }, { channel: '333', id: '555', user: 'u2' }];
+	assert.equal(value(), `<@u1> · [View post](${render.link('333', '444')})\n<@u2> · [View post](${render.link('333', '555')})`);
+});
+
 test('manual overrides are shown to DMs with the original value', () => {
 	const award = scene(ARIA);
 	const [p] = award.participants;

@@ -24,7 +24,6 @@ const config = require(`../../config/${mod}_config.json`);
 const { STATUS, SEVERITY, TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
-const { clip } = require('./layout.js');
 const { createPayout } = require('./payout.js');
 const { report } = require('./report.js');
 const issues = require('./issues.js');
@@ -266,24 +265,6 @@ async function save(ctx)
 	await store.write(message, award, { embeds: [last], components });
 }
 
-/// Post what the action changed to the debug channel, with a link to the DM message. award.json isn't attached: the DM
-/// message already holds it (§16.10).
-async function logAction(ctx, entry)
-{
-	const { action, client, message, type } = ctx;
-	const changes = entry.diff.map(({ path, from, to }) => `${path}: ${JSON.stringify(from)} → ${JSON.stringify(to)}`).join('\n');
-	const channel = await client.channels.fetch(config.debug[type]);
-	await channel.send({
-		embeds: [{
-			title: `${config.emoji.gear} ${TEXT.VIEW.LABEL[type]}: ${action}`,
-			// ``` in a name or note would end the code block early
-			description: `${render.link(message.channelId, message.id)} by <@${entry.user}>\n`
-						 + `\`\`\`\n${clip(changes.replaceAll('```', '\'\'\''), 3500) || 'No changes'}\n\`\`\``,
-		}],
-		allowedMentions: { parse: [] },		// The name is for reading: don't ping anyone
-	});
-}
-
 // ── Running an action ───────────────────────────────────────────────────
 
 /// Refuse an action that doesn't fit the award as it is now (the button may be out of date)
@@ -369,10 +350,8 @@ async function handle(name, interaction, deps = {})
 		}
 		await action.run(ctx);
 
-		const entry = { at: Date.now(), user: interaction.user.id, action: ctx.action, diff: record.diff(before, ctx.award) };
-		ctx.award.history.push(entry);
+		ctx.award.history.push({ at: Date.now(), user: interaction.user.id, action: ctx.action, diff: record.diff(before, ctx.award) });
 		await save(ctx);
-		await soft(ctx, () => logAction(ctx, entry));
 	}
 	catch (err)
 	{

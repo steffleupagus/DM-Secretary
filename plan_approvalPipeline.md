@@ -301,8 +301,8 @@ const pointer = { encode: (m) => `${m.channelId}-${m.id}`, resolve: async (clien
 - The xpLog posts are views. They carry pointers back to the DM message, not their own copy of the data.
 - Concurrency: a per-message mutex around read → modify → write (single bot process).
 - Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`.
-- **No copies (§16.10):** `award.json` lives only on the DM message. Each action's report in `config.debug[type]` shows what
-  changed and links to that message. Only error reports attach the award, because the failed state may never be saved.
+- **No copies (§16.10):** `award.json` lives only on the DM message, and an action that works posts nothing to debug.
+  Only error reports attach the award, because the failed state may never be saved.
 
 ## 7. Ledger: cap usage by close day, one record per character (§16.8)
 
@@ -465,7 +465,7 @@ kind)` picks the step. `LP` may change with §16.19.
   DM-message mutex: `payout.reverse(award, [pid])` → `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
   anything: the L20 character itself after Keep, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
   close day** → `payout.pay(award, [pid])` (Take RPP, overflow) → rewrite
-  `award.json` and the log post. The change is recorded in `history`, diffed to debug, and shown on the DM message
+  `award.json` and the log post. The change is recorded in `history` and shown on the DM message
   with issue `AWARD.PLAYER_ASSIGNED` (info), so staff can see it.
 - **Players get one choice per entry.** Any player choice (Assign, Take RPP, or Keep for Level 20) sets
   `reassign.playerUsed = true`; after that the Assign
@@ -533,8 +533,8 @@ player's one assign per entry, or a staff assign, which applies immediately.
 
 | Action | Effect |
 |---|---|
-| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → result field + Undo → react ✅ on each source start → `status:'approved'` |
-| `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post → `status:'rejected'`. The rejected message keeps a **Reopen** button |
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → result field with links to the log post(s) + Undo → react ✅ on each source start → `status:'approved'` |
+| `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
 | `note` | Comment modal → `comments` (shown on DM and log embeds) |
 | `override` | Pick a participant → modal for `mult` or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"). A reason is required |
@@ -546,8 +546,9 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `inspect` | Ephemeral summary of history, trace and closure. The full data is the `award.json` attachment |
 | `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), validated by `record.validate` |
 
-Every action appends `{at, user, action, diff}` to `history` (`Utils.deepDiff`) and posts the diff to
-`config.debug[type]`.
+Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
+`config.debug[type]` unless something goes wrong; then `report()` posts the error, who clicked, a link to the DM message
+and the award as it was at that moment (§16.10).
 
 ## 10. Archive auto-close (R2)
 
@@ -756,8 +757,8 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
 Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and real payments deserve their own review).
 
 - **2a-1 — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
-  with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`); a debug
-  report of the changes after every action, without `award.json` (§16.10). Payouts still use the dry-run payer. A dry run outside DEV gets no
+  with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`);
+  full error reports in debug, and nothing there when an action works (§16.10). Payouts still use the dry-run payer. A dry run outside DEV gets no
   buttons. Old pending messages are cleared by DMs before
   each cutover (§16.6), so no legacy code is needed. *Done when:* with `_echo`, approve → undo → approve
   gives the same ledger totals, payouts and final `award.json` (apart from history and log post ids); a double click does nothing;
@@ -766,8 +767,8 @@ Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and
 - **2a-2 — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
   local-midnight prune job (`handlers/timers/`, also run at start-up). Needed by 2d and 3e. *Done when:* the payer is
   tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
-- **2b — Annotation actions ∥.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with history diffs
-  posted to debug. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
+- **2b — Annotation actions ∥.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
+  `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
   both show as "Manual override", and both are undone cleanly.
 - **2c — Builder + assign actions ∥.** `raw` (Builder only, validated) and the generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
@@ -980,8 +981,8 @@ only stage 7b).
    (§7). **The cap day is the day the session is closed**, not the day it is approved. To allow for late approvals,
    the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
 9. **Duel order — decided.** 1v1 parity plus gold first (Phase 3), teams later (Phase 8).
-10. **Backup — decided (revised 2026-12-11): none.** `award.json` stays only on the DM message and isn't attached to
-    the debug reports of each action (§6).
+10. **Backup — decided (revised 2026-12-11): none.** `award.json` stays only on the DM message. The debug
+    channel gets a report, with the award attached, only when something goes wrong (§6).
 11. **Table gold and loot values — OPEN (deferred).** The per-level `CAP.TABLE.GP` and `CAP.TABLE.LP` tables.
     Planned shape: `cap[level] × mult`. Blocks stage 7b only.
 12. **Daily caps for gold/loot — decided.** The daily cap is a **mult** budget that caps exp, gold and loot together:
@@ -1021,7 +1022,7 @@ only stage 7b).
 | Risk | Mitigation |
 |---|---|
 | Large or split scenes overflow embed limits | `render` paginates (`layout.paginate`, which keeps the channel and approval fields together on the last page; `EmbedPaginator` can't); JSON and buttons go on the last page; pages are recorded |
-| DM message deleted → award data lost | Recent cap usage (last `TIME.LEDGER_DAYS` days) survives in the ledger; the debug reports keep what each action changed, but not the full award (no backup, §16.10); restrict Manage Messages in the DM channel |
+| DM message deleted → award data lost | Recent cap usage (last `TIME.LEDGER_DAYS` days) survives in the ledger; there is no other copy of the award (§16.10); restrict Manage Messages in the DM channel |
 | Edit races on one message | Per-message mutex (single process) |
 | Attachment fetch fails or URL expired | Always re-fetch the message; retry once; `report()` with UI restored |
 | Crash between ledger/payout and `store.write` | Write-ahead `status:'applying'` / `'reverting'`, so a retry resumes the action; `ledger.apply` is idempotent per (award, participant); payout checks the ledger contribution's `rppPaid` before paying (§7) |

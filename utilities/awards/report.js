@@ -7,6 +7,7 @@ const config = require(`../../config/${mod}_config.json`);
 const { TEXT, EMBED } = require('./constants.js');
 const { wrap, describe } = require('./errors.js');
 const { clip } = require('./layout.js');
+const render = require('./render.js');
 const store = require('./store.js');
 
 /// The stages that ran, one per line: "GATHER · 120 ms · 2 characters"
@@ -17,7 +18,8 @@ function traceText(trace)
 
 ///
 /// Report an error from a pipeline run or a DM action. Never throws: failing to report must not hide the error.
-///   ctx    { type, stage, client, channel, interaction, award, trace }; any of them may be missing
+///   ctx    { type, stage, client, channel, interaction, message, award, trace }; any of them may be missing.
+///          `message` is the DM approval message, once there is one
 ///   quiet  true = don't tell the user (their part worked; only something behind the scenes failed)
 /// A cancel only tells the user, because nothing is broken.
 /// → the AwardError
@@ -31,6 +33,8 @@ async function report(ctx, err, { quiet = false } = {})
 	if (error.cancel)
 		return error;
 
+	// Whoever ran the command or clicked the button; nobody when a thread was archived
+	const by = ctx.interaction?.user?.id ?? ctx.award?.closure?.by;
 	try
 	{
 		const details = describe(error);
@@ -45,10 +49,12 @@ async function report(ctx, err, { quiet = false } = {})
 				fields: [
 					{ name: 'Stage', value: ctx.stage ?? 'None', inline: true },
 					{ name: 'Channel', value: ctx.channel ? `<#${ctx.channel.id}>` : 'None', inline: true },
-					{ name: 'By', value: ctx.award?.closure?.by ? `<@${ctx.award.closure.by}>` : 'Automatic', inline: true },
+					{ name: 'By', value: by ? `<@${by}>` : 'Automatic', inline: true },
+					{ name: 'Award', value: ctx.message ? render.link(ctx.message.channelId, ctx.message.id) : 'Not posted' },
 					{ name: 'Trace', value: clip(traceText(ctx.trace ?? []) || 'None', 1024) },
 				],
 			}],
+			// The award as it was when it failed, which may differ from what the DM message has saved
 			files: ctx.award ? [store.toFile(ctx.award)] : [],
 			allowedMentions: { parse: [] },		// The mentions are for reading: don't ping anyone
 		});
