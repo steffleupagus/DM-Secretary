@@ -1,3 +1,4 @@
+const path = require('path');
 const { SlashCommandBuilder,
 		EmbedBuilder,
 		MessageFlags,
@@ -16,6 +17,23 @@ const Prompt = require(`../../utilities/promptUtils.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const ephemeral = {flags:MessageFlags.Ephemeral};
+
+/// The sample JSON files the demos attach, from the data/ folder
+const SAMPLE = { DUEL: 'duelData.json', SCENE: 'sceneData.json' };
+
+/// Build the upload for a sample JSON file
+function jsonAttachment(name)
+{
+	// Resolve from this file, so it works whatever folder the bot was started in
+	return new AttachmentBuilder(path.join(__dirname, '../../data', name), { name });
+}
+
+/// Build the v2 component that displays an uploaded file. Components v2 messages don't show
+/// attachments on their own: the upload stays hidden unless a component references it by name.
+function fileComponent(name)
+{
+	return new FileBuilder().setURL(`attachment://${name}`);
+}
 
 function getSelectRow() {
 	const id = "demo.locations"
@@ -41,6 +59,7 @@ function getButtonRow() {
 	const row = Prompt.createButtonRow(options)
 	return row;
 }
+/// Demo: an embed with buttons, a select menu and a JSON attachment
 async function TestComponentEmbed(interaction) {
 	let embed = new EmbedBuilder();
 		embed.setTitle("Interaction Demo");
@@ -48,23 +67,31 @@ async function TestComponentEmbed(interaction) {
 	const buttons = getButtonRow()
 	const select = getSelectRow()
 
-	const file = new AttachmentBuilder('data/sceneData.json');
+	// Embed messages show uploads by themselves, so no file component is needed here
+	const file = jsonAttachment(SAMPLE.SCENE);
 
 	const rows = [buttons,select]
 	await interaction.reply({embeds:[embed], files:[file], components: rows, ...ephemeral})
 }
+/// Demo: a modal with one text input, echoed back once submitted
 async function TestModal(interaction) {
-	const modal = await Prompt.createModal();
-	console.log(modal)
-	interaction.showModal(modal)
+	// A unique id, so a submit from an earlier, cancelled modal can be told apart from this one
+	const id = `demo.modal.${interaction.id}`;
+	const submitted = await Prompt.promptModal(interaction, "Modal Demo", id);
+	// Nothing to answer if it timed out, or if the submit belongs to another modal
+	if (submitted?.customId !== id) return;
+
+	await submitted.reply({content:`Modal input: ${submitted.fields.getTextInputValue("input")}`,
+							...ephemeral})
 }
 
+/// Demo: a components v2 message with a section and a JSON attachment.
+/// update = true edits the existing demo message instead of sending a new one.
 async function TestComponentV2(interaction, update = false)
 {
 	const content = `This text is inside a Text Display component! ` + 
 					`You can use **any __markdown__** available inside this component too.`;
-	const file = new AttachmentBuilder('data/duelData.json');
-	const exampleFile = new FileBuilder().setURL('attachment://duelData.json');
+	const file = jsonAttachment(SAMPLE.DUEL);
 
 	const exampleTextDisplay = new TextDisplayBuilder().setContent(content);
 	const exampleSection = new SectionBuilder()
@@ -77,18 +104,18 @@ async function TestComponentV2(interaction, update = false)
 		button.setCustomId('showContainer').setLabel('Button inside a Section').setStyle(ButtonStyle.Primary),
 	);
 
-	const reply = { components: [exampleSection], files: [file],
+	const reply = { components: [exampleSection, fileComponent(SAMPLE.DUEL)], files: [file],
 					flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 	await (update ? interaction.update(reply) : interaction.reply(reply));
 }
 
+/// Swap the v2 demo message to its container layout, with a different JSON attachment
 async function EditComponentV2(interaction)
 {
 	const content = `This text is inside a Text Display component! ` + 
 	`You can use **any __markdown__** available inside this component too.`;
 
-	const file = new AttachmentBuilder('data/sceneData.json');
-	const exampleFile = new FileBuilder().setURL('attachment://sceneData.json');
+	const file = jsonAttachment(SAMPLE.SCENE);
 
 	const exampleContainer = new ContainerBuilder()
 	.setAccentColor(0x0099ff)
@@ -106,7 +133,8 @@ async function EditComponentV2(interaction)
 			.setButtonAccessory((button) =>
 				button.setCustomId('showSimple').setLabel('Button inside a Section').setStyle(ButtonStyle.Primary),
 			),
-	);
+	)
+	.addFileComponents(fileComponent(SAMPLE.SCENE));
 
 	await interaction.update({
 		components: [exampleContainer],
@@ -115,20 +143,19 @@ async function EditComponentV2(interaction)
 	});
 }
 
+/// The features /demo can show, keyed by the value of its `feature` option.
+/// Adding an entry here also adds it to the command's choices.
+const FEATURES = {
+	embed:	{ name: 'Embed + components',	run: TestComponentEmbed },
+	v2:		{ name: 'Components v2',		run: TestComponentV2 },
+	modal:	{ name: 'Modal',				run: TestModal },
+};
+
+/// Run the demo picked in the `feature` option
 async function execute(interaction)
 {
-	const user  = interaction.user;
-	const client = interaction.client;
-	const guildId = interaction.guildId;
-	const messageId = interaction.targetId;
-
-	//// Test Component Embed
-	if (false) await TestComponentEmbed(interaction);
-
-	//// Test modal
-	if (false) await TestModal(interaction);
-
-	if (false) await TestComponentV2(interaction);
+	// The option is required and limited to the FEATURES keys, so the lookup always succeeds
+	await FEATURES[interaction.options.getString('feature', true)].run(interaction);
 }
 
 async function button(interaction)
@@ -156,6 +183,8 @@ async function select(interaction)
 const data = new SlashCommandBuilder()
 	.setName('demo')
 	.setDescription('Demo Features')
+	.addStringOption(o => o.setName('feature').setDescription('Which feature to demo').setRequired(true)
+		.addChoices(...Object.entries(FEATURES).map(([value, { name }]) => ({ name, value }))))
 
 const userPermissions = [	PermissionsBitField.Flags.SendMessages	];
 module.exports =
