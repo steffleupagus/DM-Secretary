@@ -28,8 +28,8 @@ for (const [type, matchup] of SAMPLES)
 		for (const text of [dm, player, log])
 			assert.doesNotMatch(text, /undefined|NaN/);
 		// The sample is meant to show the daily cap: projected before approval, final afterwards
-		assert.ok(dm.includes('Projected: ') && dm.includes('Daily cap reached'));
-		assert.ok(log.includes('Daily cap reached') && !log.includes('Projected: '));
+		assert.ok(dm.includes('Projected: ') && dm.includes('Daily cap: '));
+		assert.ok(log.includes('Daily cap: ') && !log.includes('Projected: '));
 	});
 }
 

@@ -23,7 +23,7 @@ into exp/RPP awards that DMs approve.
   days; older days are pruned at the reset. In scenes and tables, NPC and Level 20 entries stay pending (uncharged,
   unpaid) until a choice: NPC → assign or take RPP; Level 20 → keep, assign or take RPP. Duel L20s earn normally.
   Undecided entries on approved awards auto-convert to RPP at close day + 7 and are then locked (no ping;
-  the deadline shows on player views); pending entries are `LEDGER.PENDING` (-1) ledger contributions.
+  the deadline shows on the XP log post); pending entries are `LEDGER.PENDING` (-1) ledger contributions.
   Reassignment (scene/table only, targets level 3–20) moves the whole award, recalculated at the recipient's level;
   after approval it applies immediately with no DM confirmation; a player gets one choice per entry, and staff can
   reset that. Duel preset buttons are gone (`edit:outcome` +

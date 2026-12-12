@@ -75,7 +75,7 @@ function sorted(award)
 }
 
 /// Lines for one participant's own issues, shown in their field: "⚠️ **Not enough RP**: 1 posts, 112 characters."
-/// The DERIVED ones are left out, because the field already says them ("Daily cap reached → …", "Waiting for …").
+/// The DERIVED ones are left out, because the field already says them ("Daily cap: 3600 / 3600", "Waiting for …").
 function linesFor(award, p, audience = 'dm')
 {
 	return sorted(award)

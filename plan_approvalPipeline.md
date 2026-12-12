@@ -426,7 +426,8 @@ kind)` picks the step. `LP` may change with §16.19.
 - Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
   applied (600 xp) and 0.5 overflow (500 RPP). A table character at a 50% ratio gets half their gold and loot too.
 - Before approval, DMs see it as **projected** (from `ledger.preview`). After approval, players see it in the log
-  as "Daily cap reached → <icon> N RPP"; the overflow isn't repeated on the amounts line. It is reverted on undo (`payout.reverse`).
+  as RPP next to the exp ("600 xp · 500 RPP"), with "Daily cap: used / cap" on the line below. It is reverted on undo
+  (`payout.reverse`).
 - DM overrides: `multOverride` changes the earning and recalculates every kind. For duels, whose gold comes from
   the purse split rather than a mult, gold is scaled by the same proportion (`multOverride / mult`); if `mult` is
   0, gold is left unchanged and the DM sets it with a per-kind override. A per-kind
@@ -486,7 +487,7 @@ kind)` picks the step. `LP` may change with §16.19.
     staff included. `assign` also refuses any choice after the deadline even if the job hasn't run yet, so a late
     click can't race the conversion. The only thing that still touches it is **undo of the whole award**, which
     reverses the RPP with everything else; re-approving applies the kept RPP choice again.
-  - **No ping.** The log post (with the Assign button) and any later player-facing view show
+  - **No ping.** The log post (with the Assign button) and any later player-facing view, but not the players' summary, show
     the deadline on each pending entry as Discord timestamps: "Choose by <t:…:f> (<t:…:R>); after that this
     becomes RPP" (`TEXT.INSTRUCT.CHOICE_DEADLINE`). After conversion they show "Converted to RPP automatically".
 - Implemented as the `assign` action + `rules/reassign.js`. It replaces `funcsScene.handleNPC` and the
@@ -496,7 +497,8 @@ kind)` picks the step. `LP` may change with §16.19.
 
 Gold and loot are calculated in the type's pure `calculate` and stored per participant as `reward.gp` / `reward.lp`.
 They appear in the DM and log views and can be overridden per kind. The players' summary shows no amounts of any kind:
-they can still change before approval. The log footer (`TEXT.INSTRUCT.LOG_FOOTER`)
+they can still change before approval. It doesn't show NPC / Level 20 choices either, and is never edited after it is
+posted. The log footer (`TEXT.INSTRUCT.LOG_FOOTER`)
 says "Record your rewards", then one line per kind someone in the post received: `Exp: !xp <#>`, `Gold: !coins <#>`,
 `Loot: !loot <#>`. The daily mult cap scales them
 with exp (§8.2); the overflow is paid once, as RPP.
@@ -786,13 +788,13 @@ Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
   once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
   pending entries at once when the close day is already outside the window; `AWARD.AUTO_RPP` and
-  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the player views (no ping). *Files:* `time.js`, `approval.js`, the job,
+  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the XP log post (no ping). *Files:* `time.js`, `approval.js`, the job,
   `constants.js`, `render.js`, tests. *Done when:* with `_echo` and a mocked clock, an approved award's pending
   NPC and L20 entries convert to RPP at close day + 7 and are paid once (also on a retry after a crash
   mid-conversion), a pending entry on an unapproved award is untouched, a choice made before the deadline is
   never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
   before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
-  re-approve re-applies it, and the player summary shows the deadline timestamp.
+  re-approve re-applies it, and the XP log post shows the deadline timestamp.
 - **2e — `/expcap` on the ledger ∥.** After 1f; needed by 3e. `/expcap` reads `dailyExp` directly, so once a type is
   switched on it would no longer see that type's new awards.
   - **Reading.** Per character and type: if today's ledger day has a `seed` for the type (written by the first charge
@@ -1009,7 +1011,7 @@ only stage 7b).
 20. **Undecided NPC / Level 20 entries — decided (2026-12-11).** On **approved** awards only, a pending entry
     converts to **Take RPP** automatically when its close day leaves the ledger window (midnight starting close
     day + `TIME.LEDGER_DAYS`). After that it is **locked completely**: no player or staff assign or reset; only undo
-    of the whole award reverses it. Players are **not pinged**; the player views show the deadline as a Discord
+    of the whole award reverses it. Players are **not pinged**; the XP log post shows the deadline as a Discord
     timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
     (-1), so no separate collection is needed (§7, §8.3; stage 2d).
 21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
@@ -1062,7 +1064,7 @@ only stage 7b).
   entries, with a three-way choice (Keep / Assign / Take RPP; `AWARD.PENDING_L20` replaces
   `AWARD.L20_REASSIGNABLE`), and assign targets are levels 3–20.
 - **v2.6 (owner, 2026-12-11):** decision 20. Undecided NPC / Level 20 entries on approved awards convert to RPP
-  at the ledger window's end and are then locked; the deadline shows on player views (no ping). Pending entries
+  at the ledger window's end and are then locked; the deadline shows on the XP log post (no ping). Pending entries
   live in the ledger as `LEDGER.PENDING` (-1) contributions, guarded by `isPending` and one usage-total helper.
   New stage 2d; 4d and 7c depend on it.
 - **v2.7 (owner, 2026-12-11):** decision 21. Duel exp keeps today's exact values (`ROUND.DUEL.XP = 1`, picked by

@@ -19,6 +19,7 @@ const record = require('./record.js');
 const { expFromMult } = require('./rules/exp.js');
 const { tidy } = require('./rules/round.js');
 const { placeFor, earnedMult } = require('./ledger.js');
+const { owed } = require('./payout.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -99,39 +100,31 @@ function amountText(kind, amount)
 
 ///
 /// What an entry gets, and how full its daily cap is:
-///   "600 xp | [Cap: 3600 / 3600]"       amounts after the cap if that has been worked out, otherwise before it
-///   "Daily cap reached → 500 RPP"       only if something went past the cap
-/// The overflow RPP is named only on the second line, so if that is all there is, the first has just the cap.
+///   "600 xp · 500 RPP"                  amounts after the cap if that has been worked out, otherwise before it. RPP
+///                                       includes whatever went past the cap.
+///   "Daily cap: 3600 / 3600"            only once the cap has been worked out
 ///
 function rewardLines(award, p)
 {
 	const parts = [];
 	for (const kind of REWARD_KINDS[award.type])
 	{
-		// RPP here is the entry's own (Take RPP, or a DM's override), without the overflow
-		const amount = p.reward[kind].applied ?? record.effective(p, kind);
+		const amount = kind === KIND.RPP ? owed(p) : p.reward[kind].applied ?? record.effective(p, kind);
 		// Leave out zeros: most entries have no RPP, and Take RPP has nothing else
 		if (amount > 0)
 			parts.push(amountText(kind, amount));
 	}
-	const overflow = p.reward.rpp.overflow;
-	const first = [];
-	if (parts.length || !overflow)
-		first.push(parts.join(' · ') || '*No reward*');
+	// With a cap result but no approval, the numbers come from ledger.preview
+	const projected = award.status === STATUS.PENDING && p.cap;
+	const lines = [`${projected ? 'Projected: ' : ''}${parts.join(' · ') || '*No reward*'}`];
 	if (p.cap)
 	{
 		// Shown in exp, as players are used to. The cap is the charged character's, not the original entry's.
 		const { level } = placeFor(award, p);
 		const toExp = (mult) => expFromMult(award.type, level, mult);
 		const used = tidy(p.cap.dayBefore + p.cap.appliedMult);
-		first.push(`[Cap: ||\`${toExp(used)}\` / \`${toExp(p.cap.dayCap)}\`||]`);
+		lines.push(`Daily cap: ||\`${toExp(used)}\` / \`${toExp(p.cap.dayCap)}\`||`);
 	}
-
-	// With a cap result but no approval, the numbers come from ledger.preview
-	const projected = award.status === STATUS.PENDING && p.cap;
-	const lines = [`${projected ? 'Projected: ' : ''}${first.join(' | ')}`];
-	if (overflow > 0)
-		lines.push(`Daily cap reached → ${amountText(KIND.RPP, overflow)}`);
 	return lines;
 }
 
@@ -162,10 +155,11 @@ function choiceLine(award, p)
 }
 
 ///
-/// The field for one participant. Duels also show the HP left, and the teams when there are more than two characters.
+/// The field for one participant, in this order: player, problems, amount of RP, rewards and daily cap, manual
+/// overrides, NPC / Level 20 choice. Duels also show the HP left, and the teams when there are more than two characters.
 ///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
-///   rewards  false = leave out the amounts, the daily cap and "Waiting for a choice" (the players' summary: players
-///            can only choose after approval, from the XP log post)
+///   rewards  false = leave out the amounts, the daily cap and the choice (the players' summary: it is posted before
+///            approval and never edited, so a choice shown there would go out of date)
 ///   hooks  see the top of the file
 ///
 function participantField(award, p, { dm = false, rewards = true, hooks = {} } = {})
@@ -181,19 +175,16 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 	lines.push(...teamLines(award, p));
 	// Problems with this character go near the top, so they are never what gets cut from a long field
 	lines.push(...issues.linesFor(award, p, dm ? 'dm' : 'all'));
-	const pending = placeFor(award, p).kind === 'pending';
-	const choice = choiceLine(award, p);
-	if (choice && (rewards || !pending))
-		lines.push(choice);
+	if (dm && award.type !== TYPE.DUEL)
+		lines.push(`**Days:** \`${p.rp.days}\` | **Posts:** \`${p.rp.posts}\` | **Length:** \`${p.rp.length}\``);
 	// An undecided entry has no reward yet; showing one would look like a promise
-	if (rewards && !pending)
+	if (rewards && placeFor(award, p).kind !== 'pending')
 		lines.push(...rewardLines(award, p));
 	if (dm)
-	{
 		lines.push(...overrideLines(award, p));
-		if (award.type !== TYPE.DUEL)
-			lines.push(`**Days:** \`${p.rp.days}\` | **Posts:** \`${p.rp.posts}\` | **Length:** \`${p.rp.length}\``);
-	}
+	const choice = rewards && choiceLine(award, p);
+	if (choice)
+		lines.push(choice);
 	lines.push(...(hooks.participantExtras?.(p, award) ?? []));
 	// One participant is one field: anything past the limit is cut rather than spilling into a second
 	return { name: headingOf(award, p), value: clip(lines.join('\n'), 1024) };
@@ -302,7 +293,7 @@ function dmComponents(award, command)
 
 /// The "pending review" summary posted in the players' channel, also shown when they confirm. Shows who took part and
 /// the issues players may see, but no amounts: they can still change before approval (DM edits, other awards using up
-/// the daily cap), and players would take them as final. NPC and Level 20 choices aren't mentioned yet either.
+/// the daily cap), and players would take them as final. NPC and Level 20 choices aren't mentioned either.
 /// → [embed, …], one message each
 function playerPages(award, hooks = {})
 {

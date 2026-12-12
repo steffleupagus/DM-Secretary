@@ -58,15 +58,15 @@ test('DM embed: projected cap, NPC waiting, warning colour and tail', async () =
 			{ name: 'Aria (10)', value: [
 				'*RP as `Ari\'s`*',
 				'<@u1> · `1x` cap',
-				`Projected: ${XP} \`600\` xp | [Cap: ||\`3600\` / \`3600\`||]`,
-				`Daily cap reached → ${RPP} \`500\` RPP`,
 				'**Days:** `1` | **Posts:** `4` | **Length:** `5000`',
+				`Projected: ${XP} \`600\` xp · ${RPP} \`500\` RPP`,
+				'Daily cap: ||`3600` / `3600`||',
 			].join('\n') },
 			// The NPC shows no reward yet
 			{ name: 'Innkeeper (NPC)', value: [
 				'<@u2> · `0.8x` cap',
-				'⏳ Waiting for a choice: assign it or take RPP',
 				'**Days:** `1` | **Posts:** `3` | **Length:** `4000`',
+				'⏳ Waiting for a choice: assign it or take RPP',
 			].join('\n') },
 			{ name: 'Notes', value: '<@dm1>: Nice scene' },
 			{ name: 'Channel', value: `<#111> · [Start](https://discord.com/channels/${config.GUILDID}/111/222)` },
@@ -188,12 +188,12 @@ test('each choice is named on the entry', () => {
 	// Waiting: a Level 20 entry has three options
 	assert.equal(render.participantField(award, p).value, '<@u1>\n⏳ Waiting for a choice: keep it, assign it or take RPP');
 	assign('scene', p, 'keep');
-	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Kept on this character\n${XP} \`5700\` xp`);
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${XP} \`5700\` xp\n${GROUP} Kept on this character`);
 	// Assigned: exp at the target's level
 	assign('scene', p, 'Aria', { toLevel: 10 });
-	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Assigned to **Aria** (10)\n${XP} \`1200\` xp`);
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${XP} \`1200\` xp\n${GROUP} Assigned to **Aria** (10)`);
 	assign('scene', p, 'rpp');
-	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Taken as RPP\n${RPP} \`1000\` RPP`);
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${RPP} \`1000\` RPP\n${GROUP} Taken as RPP`);
 });
 
 test('the scene fixture renders: one field per character, nothing missing', () => {
@@ -258,6 +258,9 @@ test('player summary hides DM details and DM-only issues', () => {
 	assert.equal(page.fields[0].value, '<@u1>');
 	// The NPC's player can't choose until the award is approved, so the summary doesn't mention it
 	assert.equal(page.fields[1].value, '<@u2>');
+	// Nor does it name a choice a DM has already made: the XP log post does that
+	assign('scene', award.participants[1], 'Aria', { toLevel: 10 });
+	assert.equal(render.playerPages(award)[0].fields[1].value, '<@u2>');
 });
 
 test('player summary shows no amounts or caps, even from a preview', async () => {
@@ -279,24 +282,34 @@ test('log post: one for everyone, with the amounts that were applied', async () 
 	const [embed] = posts[0].embeds;
 	assert.equal(embed.description, '✅ Scene Approved');
 	// No longer "Projected"
-	assert.equal(embed.fields[0].value, ['<@u1>', `${XP} \`600\` xp | [Cap: ||\`3600\` / \`3600\`||]`,
-										 `Daily cap reached → ${RPP} \`500\` RPP`].join('\n'));
+	assert.equal(embed.fields[0].value, ['<@u1>', `${XP} \`600\` xp · ${RPP} \`500\` RPP`,
+										 'Daily cap: ||`3600` / `3600`||'].join('\n'));
 	// Scenes pay no gold or loot, so only the exp command is listed
 	assert.equal(embed.footer.text, 'Record your rewards\nExp: !xp <#>');
 });
 
-test('an entry that is all overflow names the RPP once, next to the cap alone', async () => {
+test('an entry that is all overflow shows only RPP', async () => {
 	// Aria's day is already full, so her whole 1 mult becomes RPP
 	const ledger = createLedger({ store: memoryStore(), clock: () => NOW });
 	await ledger.apply(makeAward('scene', 'earlier', NOW, [{ ...ARIA, mult: 3 }]));
 	const award = scene(ARIA);
 	const { award: preview } = await ledger.preview(award);
-	const full = ['[Cap: ||`3600` / `3600`||]', `Daily cap reached → ${RPP} \`1000\` RPP`];
-	// Before approval the first line left carries the "Projected" mark
-	assert.equal(render.participantField(preview, preview.participants[0]).value, ['<@u1>', `Projected: ${full[0]}`, full[1]].join('\n'));
+	const rpp = `${RPP} \`1000\` RPP`, cap = 'Daily cap: ||`3600` / `3600`||';
+	// No "0 xp" next to it, before or after approval
+	assert.equal(render.participantField(preview, preview.participants[0]).value, ['<@u1>', `Projected: ${rpp}`, cap].join('\n'));
 	await ledger.apply(award);
 	award.status = 'approved';
-	assert.equal(render.participantField(award, award.participants[0]).value, ['<@u1>', ...full].join('\n'));
+	assert.equal(render.participantField(award, award.participants[0]).value, ['<@u1>', rpp, cap].join('\n'));
+});
+
+test('DMs see an assigned entry in the same order, with the choice last', () => {
+	const award = scene(NPC);
+	const [p] = award.participants;
+	assign('scene', p, 'Aria', { toLevel: 10 });
+	// Player, amount of RP, rewards, choice
+	const lines = render.participantField(award, p, { dm: true }).value.split('\n');
+	assert.deepEqual([lines.length, lines[0].startsWith('<@u2>'), lines[1].startsWith('**Days:**'), lines[2].startsWith(XP), lines[3]],
+					 [4, true, true, true, `${GROUP} Assigned to **Aria** (10)`]);
 });
 
 test('log post: paired sessions get one post per player', () => {
