@@ -202,6 +202,46 @@ test('migrate runs each step in order up to the target', () => {
 	assert.throws(() => record.migrate({ schemaVersion: 1 }, { 1: (a) => a }, 3), { code: 'RECORD_VERSION' }, 'gap at 2');
 });
 
+test('sparse leaves every null out of award.json, and parse puts them back', () => {
+	for (const type of ['duel', 'scene', 'table'])
+	{
+		// Every part that can hold nulls: an unnamed NPC, a source without messages, an archive close, a history diff
+		const award = sampleAward(type);
+		award.participants.push(record.createParticipant(type, { user: 'u3', npc: true }));
+		award.participants[0].reward.xp.calc = null;
+		Object.assign(award.sources[0], { start: null, end: null, roleplay: null, transcript: null });
+		award.closure.by = null;
+		award.history.push({ at: LOGGED, user: 'u1', action: 'approve', diff: [{ path: 'participants[0].cap', from: null, to: 1 }] });
+		const full = record.clone(award);
+
+		// No null is left, which also catches a new factory field missing from the list. The award itself is unchanged.
+		const text = JSON.stringify(record.sparse(award));
+		assert.ok(!text.includes('null'), text);
+		assert.deepEqual(award, full);
+		// Reading gives back exactly the same award
+		assert.deepEqual(record.parse(JSON.parse(text)), full);
+	}
+});
+
+test('sparse keeps 0, false, empty values and nulls it could not put back', () => {
+	// An override of 0 is a real override, and issue data is compared as a whole, so its nulls must stay
+	const award = sampleAward('scene');
+	award.participants[0].reward.xp.override = 0;
+	award.issues.push({ code: 'AWARD.PENDING_NPC', data: { user: 'u1', char: null } });
+	const out = record.sparse(award);
+	assert.equal(out.participants[0].reward.xp.override, 0);
+	assert.equal(out.participants[0].npc, false);
+	assert.deepEqual(out.comments, []);
+	assert.deepEqual(out.issues, award.issues);
+});
+
+test('a required field missing from award.json is still an error', () => {
+	// Only fields that may be null are filled in
+	const json = record.sparse(sampleAward('scene'));
+	delete json.participants[0].mult;
+	assert.throws(() => record.parse(json), { code: 'RECORD_INVALID' });
+});
+
 test('parse round-trips award.json text', () => {
 	// Through JSON text and back (as store.read does) gives an equal award
 	const award = sampleAward();

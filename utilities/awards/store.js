@@ -5,11 +5,12 @@
 /// - Always read from a freshly fetched message. Attachment URLs are signed and expire: never save or cache one.
 /// - No legacy reader (§16.6): a message without `award.json` is an error.
 ///
-/// Callers pass the rendered view (`{embeds, components}`, from render.js) and `parse` (`record.parse`, which migrates
-/// then validates), so this file knows nothing about what an award contains.
+/// Callers pass the rendered view (`{embeds, components}`, from render.js) and `parse` (`record.parse`, which puts
+/// back the nulls `record.sparse` leaves out of the file), so this file knows nothing about what an award contains.
 ///
 const { AttachmentBuilder } = require('discord.js');
 const { AwardError } = require('./errors.js');
+const { sparse } = require('./record.js');
 
 /// The attachment name the award is stored under
 const FILE = 'award.json';
@@ -37,11 +38,11 @@ function hasAward(message)
 	return !!findAttachment(message);
 }
 
-/// Build the attachment for an award. Pretty-printed so it stays readable when downloaded from Discord.
+/// Build the attachment for an award, without its null fields. Pretty-printed so it stays readable when downloaded from Discord.
 function toFile(award)
 {
 	// Serialise to a Buffer in memory: nothing is written to disk
-	return new AttachmentBuilder(Buffer.from(JSON.stringify(award, null, 2)), { name: FILE });
+	return new AttachmentBuilder(Buffer.from(JSON.stringify(sparse(award), null, 2)), { name: FILE });
 }
 
 /// Fetch a message again, skipping the cache, so its attachment URLs are fresh
@@ -108,7 +109,7 @@ async function create(channel, award, view = {})
 {
 	// The view and the file go out in the same send, so the message is never without its data
 	const message = await channel.send({ ...view, files: [toFile(award)] });
-	// Update the in-memory award to match; the JSON already sent still has id null
+	// Update the in-memory award to match; the JSON already sent has no id
 	award.id = message.id;
 	return message;
 }

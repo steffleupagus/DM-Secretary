@@ -11,6 +11,7 @@ const { TEXT } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const { createPayout } = require('../../utilities/awards/payout.js');
 const issues = require('../../utilities/awards/issues.js');
+const record = require('../../utilities/awards/record.js');
 const { expFromMult } = require('../../utilities/awards/rules/exp.js');
 const render = require('../../utilities/awards/render.js');
 const store = require('../../utilities/awards/store.js');
@@ -136,7 +137,7 @@ async function setup(t, { characters, award = null } = {})
 	return {
 		discord, deps, boot, memory, sent, told, shown, scene, start, message,
 		log: discord.get(LOG), debug: discord.get(config.debug.scene),
-		saved: () => JSON.parse(discord.files.get(message.attachments[0].url)),
+		saved: () => record.parse(JSON.parse(discord.files.get(message.attachments[0].url))),
 		buttons: () => message.view.components.flatMap(row => row.components.map(b => b.custom_id)),
 		click: (action, { interaction, ...replace } = {}) =>
 			Awards.handleComponent('test', interactionFor(action, interaction), { ...deps, ...replace }),

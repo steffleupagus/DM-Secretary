@@ -68,7 +68,7 @@ function setup({ answer = true, pairs = [] } = {})
 }
 
 /// The award.json in a sent or edited payload
-const savedAward = (payload) => JSON.parse(payload.files[0].attachment.toString());
+const savedAward = (payload) => record.parse(JSON.parse(payload.files[0].attachment.toString()));
 
 /// Hide the expected error output of a failing run
 const quiet = (t) => t.mock.method(console, 'error', () => {});

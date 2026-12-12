@@ -273,6 +273,9 @@ Rules
 - **Effective amount** = `override ?? calc` (`record.effective(p, kind)`). Ledger and payout read only this.
 - `cap`, `applied`, `rpp.overflow` and `rpp.paid` are written **only** by `ledger.apply` / `payout.pay`, and
   cleared by `revert` / `reverse`. `applied = roundTo(effective × cap.ratio, roundStep(type, kind))` for xp, gp and lp alike (§8.2).
+- **`award.json` is sparse:** a field that is null ("not set") is left out of the file. `record.sparse` drops it on save and
+  `record.parse` puts it back on read, from one list (`NULLABLE`), so in memory every field exists and code can test
+  `=== null`. A new field that starts as null must be added to the list. 0, false and empty lists are kept.
 - **All timestamps are ms.** Day boundaries come only from `time.js`.
 - **No URLs are stored**, only channel and message ids. `render.link(channelId, messageId?)` builds
   `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from
@@ -290,11 +293,11 @@ async function read(message) {               // READ
   if (!att) throw new AwardError('STORE_NO_DATA', { cause: { url: message.url } })  // no legacy reader (§16.6)
   const res = await fetch(att.url)           // Node 22 global fetch
   if (!res.ok) throw new AwardError('STORE_READ', { cause: { status: res.status, url: message.url } })
-  return record.migrate(record.validate(await res.json()))
+  return record.parse(await res.json())      // migrate → put back the nulls → validate
 }
 async function write(message, award, extra = {}) {   // UPDATE (CREATE is the same files[] on channel.send)
   award.id = message.id
-  const file = new AttachmentBuilder(Buffer.from(JSON.stringify(award, null, 2)), { name: FILE })
+  const file = new AttachmentBuilder(Buffer.from(JSON.stringify(record.sparse(award), null, 2)), { name: FILE })
   return message.edit({ embeds: render.dmEmbed(award), components: extra.components ?? render.dmComponents(award),
                         attachments: [], files: [file] })           // drop old file, attach new, one call
 }
@@ -1044,7 +1047,7 @@ The last stage. It starts only when every stage above is finished, and it ends w
 
 - `award.history`, `trace` and `closure` live in `award.json`. `inspect` summarises them, and the attachment
   shows the whole life of the award.
-- To reproduce a bug: download `award.json` and feed it to the pure `calculate` / `render` / `rules/caps.split`
+- To reproduce a bug: download `award.json`, run it through `record.parse` and feed it to the pure `calculate` / `render` / `rules/caps.split`
   functions in a test.
 - Every error is an `AwardError` with a code. `report()` gives the user a short message and posts a full embed
   with the attachment to `config.debug[type]` (reusing `Log.EMBED`). Cancellations aren't logged in full.

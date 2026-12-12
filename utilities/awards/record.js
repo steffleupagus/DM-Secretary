@@ -1,6 +1,7 @@
 ///
 /// Award records (plan §5): factories, validation, effective amounts, clone, diff and schema migration.
-/// Pure: no Discord, no DB. `parse(json)` is what store.read will use: migrate first, then validate.
+/// Pure: no Discord, no DB. `parse(json)` is what store.read uses: migrate, put back the nulls that
+/// `sparse` leaves out of award.json, then validate.
 ///
 const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, LEVEL, issueDef } = require('./constants.js');
 const { AwardError } = require('./errors.js');
@@ -230,6 +231,72 @@ function validate(award)
 	return award;
 }
 
+// ── Sparse award.json ───────────────────────────────────────────────────
+
+/// The fields that may be null, meaning "not set". They are left out of award.json while null and put back on read, so
+/// the code can always test `=== null`. A new field that starts as null belongs here too.
+const NULLABLE = {
+	AWARD: ['id', 'closure'],
+	MESSAGES: ['dm'],
+	CLOSURE: ['by'],
+	SOURCE: ['start', 'end', 'roleplay', 'transcript'],
+	PARTICIPANT: ['char', 'level', 'team', 'win', 'hp', 'multOverride', 'reassign', 'cap'],
+	REWARD: ['calc', 'override', 'applied'],
+	RPP: ['calc', 'override', 'paid'],
+	CHANGE: ['from', 'to'],					// One change in a history entry's diff
+};
+
+/// Call visit(object, fields) for every part of an award with fields that may be null.
+/// Missing or malformed parts are passed over: reporting those is validate's job.
+function eachNullable(award, visit)
+{
+	const isObj = (v) => v !== null && typeof v === 'object';
+	const one = (v, fields) => { if (isObj(v)) visit(v, fields); };
+	const list = (v) => (Array.isArray(v) ? v.filter(isObj) : []);
+
+	one(award, NULLABLE.AWARD);
+	one(award.messages, NULLABLE.MESSAGES);
+	one(award.closure, NULLABLE.CLOSURE);
+	for (const source of list(award.sources))
+		one(source, NULLABLE.SOURCE);
+	for (const p of list(award.participants))
+	{
+		one(p, NULLABLE.PARTICIPANT);
+		// RPP is paid rather than applied, so its fields differ from the other kinds'
+		for (const [kind, reward] of Object.entries(p.reward ?? {}))
+			one(reward, kind === KIND.RPP ? NULLABLE.RPP : NULLABLE.REWARD);
+	}
+	for (const entry of list(award.history))
+		for (const change of list(entry.diff))
+			one(change, NULLABLE.CHANGE);
+}
+
+/// A copy of the award for award.json, without the fields that are null.
+/// Only listed fields are dropped: a null anywhere else couldn't be put back.
+function sparse(award)
+{
+	// A copy, because the caller goes on using the full award
+	const out = clone(award);
+	eachNullable(out, (part, fields) =>
+	{
+		for (const field of fields)
+			if (part[field] === null)
+				delete part[field];
+	});
+	return out;
+}
+
+/// Put back the nulls that sparse left out. Changes the award it is given.
+function fillNulls(award)
+{
+	eachNullable(award, (part, fields) =>
+	{
+		for (const field of fields)
+			part[field] ??= null;
+	});
+	return award;
+}
+
 // ── Migration ───────────────────────────────────────────────────────────
 
 /// Upgrade an award to SCHEMA_VERSION, one version at a time. Newer-than-known versions are refused.
@@ -257,8 +324,8 @@ function migrate(award, migrations = MIGRATIONS, target = SCHEMA_VERSION)
 /// JSON from award.json → a current, valid award (store.read's parse hook)
 function parse(json)
 {
-	// Upgrade first, so validation always runs against the current schema
-	return validate(migrate(json));
+	// Upgrade first, so the nulls and the validation always follow the current schema
+	return validate(fillNulls(migrate(json)));
 }
 
 /// Public surface. checkParticipant and the small type checks stay private.
@@ -266,5 +333,5 @@ module.exports = {
 	SCHEMA_VERSION,
 	createAward, createParticipant, createReward,
 	pid, effective, effectiveMult, clone, diff,
-	check, validate, migrate, parse,
+	check, validate, migrate, sparse, parse,
 };
