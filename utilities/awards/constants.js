@@ -160,8 +160,9 @@ const TEXT = {
 		REFRESH: (xpLog) => `Canceled. If a level was wrong:\n• Go to <#${xpLog}> and run \`!xp\`\n• Come back and run the command again.`,
 		// The command's reply once everything is posted
 		SENT: 'Sent to the DMs for review.',
-		// XP log footer: the commands players use to record their own gold and loot
-		LOG_FOOTER: { GP: '!coins <#>', LP: '!loot <#>' },
+		// XP log footer: the commands players use to record their own rewards, one line each under TITLE.
+		// RPP isn't here because the bot pays it.
+		LOG_FOOTER: { TITLE: 'Record your rewards', XP: 'Exp: !xp <#>', GP: 'Gold: !coins <#>', LP: 'Loot: !loot <#>' },
 	},
 };
 

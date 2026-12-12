@@ -494,8 +494,9 @@ kind)` picks the step. `LP` may change with §16.19.
 
 Gold and loot are calculated in the type's pure `calculate` and stored per participant as `reward.gp` / `reward.lp`.
 They appear in the DM and log views and can be overridden per kind. The players' summary shows no amounts of any kind:
-they can still change before approval. The log footer tells players how to
-record them (`TEXT.INSTRUCT.LOG_FOOTER.GP` = `!coins <#>`, `.LP` = `!loot <#>`). The daily mult cap scales them
+they can still change before approval. The log footer (`TEXT.INSTRUCT.LOG_FOOTER`)
+says "Record your rewards", then one line per kind someone in the post received: `Exp: !xp <#>`, `Gold: !coins <#>`,
+`Loot: !loot <#>`. The daily mult cap scales them
 with exp (§8.2); the overflow is paid once, as RPP.
 
 | Type | Gold | Loot points |

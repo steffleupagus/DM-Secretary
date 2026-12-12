@@ -3,7 +3,7 @@
 /// Everything is shown only to you. Nothing is saved, charged or paid, and the database isn't used.
 ///
 const { SlashCommandBuilder, MessageFlags, PermissionsBitField } = require('discord.js');
-const { TYPE, MULT, SHARE } = require('../../utilities/awards/constants.js');
+const { TYPE, MULT, SHARE, CLOSURE, SEVERITY, issueDef } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const { hybrid } = require('../../utilities/awards/rules/mult.js');
 const { unitCap } = require('../../utilities/awards/rules/caps.js');
@@ -135,23 +135,97 @@ function fillTable(award, user)
 	}
 }
 
+/// The `problems` choices: every issue, or only one severity
+const PROBLEMS = [
+	{ name: 'Everything', value: 'all' },
+	{ name: 'Notes', value: SEVERITY.INFO },
+	{ name: 'Warnings', value: SEVERITY.WARN },
+	{ name: 'Blocking errors (duels only)', value: SEVERITY.BLOCK },
+];
+
+///
+/// Made-up data for every issue in the catalog, except the ones issues.refresh works out itself (daily cap, NPC and
+/// Level 20 choices). Each gets the award and who(n): the { user, char } of the nth character, starting over when
+/// there are fewer, so that character-specific issues are spread out.
+///
+const PROBLEM_DATA = {
+	'CLOSE.AUTO': () => ({}),
+	'CLOSE.UNINVOLVED': (award, who) => ({ user: who(0).user }),
+	'CLOSE.FORCED': () => ({}),
+	'SOURCE.PAIR_MISSING': (award) => ({ channel: award.sources[0].channel }),
+	'SOURCE.SPLIT': () => ({ count: 2 }),
+	'SOURCE.TRUNCATED': (award) => ({ channel: award.sources[0].channel }),
+	'SOURCE.LONG_SPAN': () => ({ days: 45 }),
+	'SOURCE.ACTIVE_INIT': () => ({}),
+	'PART.UNKNOWN_USER': () => ({ name: 'Mysterious Stranger' }),
+	'PART.NO_LEVEL': (award, who) => who(2),
+	'PART.LOW_MATCH': (award, who) => ({ ...who(0), name: 'Ari of the Vale' }),
+	'PART.SOLO': (award, who) => ({ user: who(0).user }),
+	'PART.MULTI_CHAR': (award, who) => ({ user: who(0).user, chars: [who(0).char, who(1).char] }),
+	'PART.NO_VSHEET': (award, who) => who(1),
+	'RP.INSUFFICIENT': (award, who) => ({ ...who(5), posts: 1, length: 120 }),
+	'AWARD.AUTO_RPP': (award, who) => who(4),
+	'AWARD.PLAYER_ASSIGNED': (award, who) => ({ ...who(3), to: 'Cleo' }),
+	'AWARD.NO_REWARD_TABLE': (award, who) => ({ ...who(0), level: award.participants[0].level }),
+	'DUEL.OUTCOME_UNRESOLVED': () => ({}),
+	'CHAN.OWNED': () => ({}),
+	'LEDGER.WINDOW': () => ({ dayKey: '2026-01-01' }),
+};
+
+/// Replace the sample's issues with the chosen ones that can appear on its type. They show the wording and layout;
+/// some of them couldn't happen together in a real award.
+function fillProblems(award, problems)
+{
+	award.issues = [];
+	const who = (n) =>
+	{
+		const { user, char } = award.participants[n % award.participants.length];
+		return { user, char };
+	};
+	for (const [code, makeData] of Object.entries(PROBLEM_DATA))
+	{
+		const { severity, types } = issueDef(code);
+		if (types.includes(award.type) && (problems === 'all' || problems === severity))
+			issues.add(award, code, makeData(award, who));
+	}
+	// Two issues also change the rest of the embed. An automatic close has its own title and footer:
+	if (award.issues.some(i => i.code === 'CLOSE.AUTO'))
+		award.closure.mode = CLOSURE.ARCHIVE;
+	// …and without an outcome nobody has won or earned anything yet
+	if (award.issues.some(i => i.code === 'DUEL.OUTCOME_UNRESOLVED'))
+		for (const p of award.participants)
+		{
+			p.win = null;
+			p.mult = p.reward.xp.calc = p.reward.gp.calc = 0;
+		}
+}
+
 ///
 /// Build the sample and render it three ways: [{ label, embeds }].
-///   channelId, startId  where the sample says it took place (startId may be null)
-///   matchup             duels only: one of MATCHUPS (default 1 v 1)
+///   channelId  where the sample says it took place
+///   startId    the message it started at, if any
+///   matchup    duels only: one of MATCHUPS (default 1 v 1)
+///   problems   a PROBLEMS value: show those issues instead of the usual ones, and only the DM message, because
+///              players don't see them
 ///
-async function buildViews(type, user, channelId, startId = null, matchup = undefined)
+async function buildViews(type, user, channelId, { startId = null, matchup, problems } = {})
 {
 	const now = Date.now();
 	const award = record.createAward({ type, loggedAt: now, closure: { mode: 'command', by: user, at: now, involved: true } });
 	award.sources = [{ channel: channelId, start: startId }];
 	({ [TYPE.SCENE]: fillScene, [TYPE.DUEL]: fillDuel, [TYPE.TABLE]: fillTable })[type](award, user, matchup);
+	if (problems)
+		fillProblems(award, problems);
 	award.comments.push({ user, text: 'Example DM note', at: now });
 
 	// Waiting for approval: caps are projected, as in the real pipeline
 	const ledger = sampleLedger();
 	const { award: pending } = await ledger.preview(award);
 	issues.refresh(pending);
+	const dmView = { label: 'DM approval message', embeds: render.dmPages(pending) };
+	if (problems)
+		return [dmView];
+
 	// The same award after a DM approves it
 	const approved = { ...record.clone(award), id: 'sample' };
 	await ledger.apply(approved);
@@ -159,7 +233,7 @@ async function buildViews(type, user, channelId, startId = null, matchup = undef
 	approved.history.push({ action: 'approve', user, at: now });
 
 	return [
-		{ label: 'DM approval message', embeds: render.dmPages(pending) },
+		dmView,
 		{ label: 'Player summary, posted in their channel while they wait', embeds: render.playerPages(pending) },
 		{ label: 'XP log post, after approval', embeds: render.logPosts(approved).flatMap(post => post.embeds) },
 	];
@@ -171,15 +245,19 @@ const data = new SlashCommandBuilder()
 	.addStringOption(o => o.setName('type').setDescription('What kind of session (default scene)')
 		.addChoices(...Object.values(TYPE).map(type => ({ name: type, value: type }))))
 	.addStringOption(o => o.setName('matchup').setDescription('Duels: how many characters on each team (default 1 v 1)')
-		.addChoices(...MATCHUPS.map(matchup => ({ name: matchup, value: matchup }))));
+		.addChoices(...MATCHUPS.map(matchup => ({ name: matchup, value: matchup }))))
+	.addStringOption(o => o.setName('problems').setDescription('Show sample notes, warnings or errors in the DM message')
+		.addChoices(...PROBLEMS));
 
 async function execute(interaction)
 {
 	await interaction.deferReply(ephemeral);
 	const matchup = interaction.options.getString('matchup') ?? undefined;
-	// Only duels have a matchup, so picking one is enough to ask for a duel
-	const type = interaction.options.getString('type') ?? (matchup ? TYPE.DUEL : TYPE.SCENE);
-	const views = await buildViews(type, interaction.user.id, interaction.channelId, interaction.channel?.lastMessageId, matchup);
+	const problems = interaction.options.getString('problems') ?? undefined;
+	// Only duels have a matchup or blocking errors, so picking either is enough to ask for a duel
+	const type = interaction.options.getString('type') ?? (matchup || problems === SEVERITY.BLOCK ? TYPE.DUEL : TYPE.SCENE);
+	const views = await buildViews(type, interaction.user.id, interaction.channelId,
+								   { startId: interaction.channel?.lastMessageId, matchup, problems });
 	await interaction.editReply({ content: `Example **${type}** award. Nothing was saved or paid.` });
 	// One message per embed page, as the real views are posted
 	for (const { label, embeds } of views)

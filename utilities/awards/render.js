@@ -45,6 +45,13 @@ function headingOf(award, p)
 	return clip(`${result}${p.char ?? 'Unnamed'} (${p.npc ? 'NPC' : p.level || 'no level'})`, 256);
 }
 
+/// A mult as text: "0.837x". At most 3 decimals, for reading only: the award keeps the exact mult, because duel exp is
+/// worked out from it and a rounded one would change the amount.
+function multText(mult)
+{
+	return `${Math.round(mult * 1000) / 1000}x`;
+}
+
 /// Character names as "`Aria`<separator>`Bram`". A ` inside a name would end the code formatting early.
 function nameList(names, separator)
 {
@@ -123,7 +130,7 @@ function overrideLines(award, p)
 {
 	const lines = [];
 	if (p.multOverride !== null)
-		lines.push(`${config.emoji.edit} Manual override: \`${p.multOverride}x\` (was \`${p.mult}x\`)`);
+		lines.push(`${config.emoji.edit} Manual override: \`${multText(p.multOverride)}\` (was \`${multText(p.mult)}\`)`);
 	for (const kind of REWARD_KINDS[award.type])
 		if (p.reward[kind].override !== null)
 			lines.push(`${config.emoji.edit} Manual override: ${amountText(kind, p.reward[kind].override)} (was \`${p.reward[kind].calc}\`)`);
@@ -160,7 +167,7 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 		lines.push(clip(`*RP as ${nameList(aliases, ', ')}*`, 200));
 
 	const hp = award.type === TYPE.DUEL && p.hp ? ` · HP: <\`${p.hp.cur}\`/\`${p.hp.max}\`>` : '';
-	lines.push(`<@${p.user}>${hp}${dm ? ` · \`${earnedMult(p)}x\` cap` : ''}`);
+	lines.push(`<@${p.user}>${hp}${dm ? ` · \`${multText(earnedMult(p))}\` cap` : ''}`);
 	lines.push(...teamLines(award, p));
 	// Problems with this character go near the top, so they are never what gets cut from a long field
 	lines.push(...issues.linesFor(award, p, dm ? 'dm' : 'all'));
@@ -246,7 +253,7 @@ function playerPages(award, hooks = {})
 {
 	return paginate({
 		...baseEmbed(award, TEXT.VIEW.WRONG),
-		description: `${TEXT.VIEW.WAIT}\nAwards will be posted in <#${config.chan.xpLog}> once verified.`,
+		description: `${TEXT.VIEW.WAIT} Awards will be posted in <#${config.chan.xpLog}> once verified.`,
 	}, [
 		...award.participants.map(p => participantField(award, p, { rewards: false, hooks })),
 		...issues.fields(award, 'all'),
@@ -268,10 +275,11 @@ function logPosts(award, hooks = {})
 	{
 		const shown = award.participants.filter(p => user === null || p.user === user);
 		// Remind players how to record what the bot doesn't pay, but only for kinds someone in this post received
-		const commands = rejected ? [] : [KIND.GP, KIND.LP]
+		const { LOG_FOOTER } = TEXT.INSTRUCT;
+		const commands = rejected ? [] : [KIND.XP, KIND.GP, KIND.LP]
 			.filter(kind => shown.some(p => p.reward[kind]?.applied > 0))
-			.map(kind => `${UNIT[kind].name}: ${TEXT.INSTRUCT.LOG_FOOTER[kind.toUpperCase()]}`);
-		const base = baseEmbed(award, commands.length ? `Record your ${commands.join(' · ')}` : `Cap day: ${award.dayKey}`);
+			.map(kind => LOG_FOOTER[kind.toUpperCase()]);
+		const base = baseEmbed(award, commands.length ? [LOG_FOOTER.TITLE, ...commands].join('\n') : `Cap day: ${award.dayKey}`);
 		return {
 			user,
 			embeds: paginate({ ...base, description: `${rejected ? '❌' : '✅'} ${label} ${rejected ? 'Rejected' : 'Approved'}` }, [

@@ -117,6 +117,17 @@ test('duel headings show who won', () => {
 					 ['👑 Win: Aria (10)', '💀 Loss: Bram (10)', 'Cleo (10)']);
 });
 
+test('mults are shown with at most 3 decimals, but stay exact in the award', () => {
+	const mult = 0.8366666666666667;
+	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, mult }]);
+	const [p] = award.participants;
+	assert.ok(render.participantField(award, p, { dm: true }).value.includes('`0.837x` cap'));
+	// The same goes for both numbers of a manual override
+	p.multOverride = 2 / 3;
+	assert.ok(render.participantField(award, p, { dm: true }).value.includes('`0.667x` (was `0.837x`)'));
+	assert.equal(p.mult, mult);
+});
+
 /// Duel entry: Aria's numbers with her name, team, result and HP replaced
 const fighter = (char, team, win, cur) => ({ ...ARIA, char, team, win, hp: { cur, max: 40 } });
 
@@ -252,8 +263,8 @@ test('log post: one for everyone, with the amounts that were applied', async () 
 	// No longer "Projected"
 	assert.equal(embed.fields[0].value, [`<@u1>`, `${XP} \`600\` xp · ${RPP} \`500\` RPP`,
 										 'Daily cap: ||`3600` / `3600`||', 'Daily cap reached → +500 RPP'].join('\n'));
-	// Scenes pay no gold or loot, so there is no reminder to record any
-	assert.equal(embed.footer.text, 'Cap day: 2026-12-11');
+	// Scenes pay no gold or loot, so only the exp command is listed
+	assert.equal(embed.footer.text, 'Record your rewards\nExp: !xp <#>');
 });
 
 test('log post: paired sessions get one post per player', () => {
@@ -268,7 +279,7 @@ test('log post: paired sessions get one post per player', () => {
 	]);
 });
 
-test('log post: gold reminds players of the command', async () => {
+test('log post: the footer lists a command for each kind received', async () => {
 	// A duel worth 42 gold
 	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, mult: 0.75 }]);
 	award.sources = [{ channel: '111' }];
@@ -277,9 +288,16 @@ test('log post: gold reminds players of the command', async () => {
 	award.status = 'approved';
 	const [embed] = render.logPosts(award)[0].embeds;
 	assert.ok(embed.fields[0].value.includes(`${XP} \`900\` xp · ${GP} \`42\` gold`));
-	assert.equal(embed.footer.text, 'Record your gold: !coins <#>');
+	assert.equal(embed.footer.text, 'Record your rewards\nExp: !xp <#>\nGold: !coins <#>');
 	// Without a start message there is only the channel
 	assert.equal(embed.fields[1].value, '<#111>');
+	// A table can pay all three
+	const table = makeAward('table', 'a2', NOW, [ARIA]);
+	for (const kind of ['xp', 'gp', 'lp'])
+		table.participants[0].reward[kind].applied = 5;
+	table.status = 'approved';
+	assert.equal(render.logPosts(table)[0].embeds[0].footer.text,
+				 'Record your rewards\nExp: !xp <#>\nGold: !coins <#>\nLoot: !loot <#>');
 });
 
 test('log post: a rejected award lists who took part, without rewards', () => {
@@ -288,6 +306,8 @@ test('log post: a rejected award lists who took part, without rewards', () => {
 	award.comments.push({ user: 'dm1', text: 'Out of character', at: NOW });
 	const [embed] = render.logPosts(award)[0].embeds;
 	assert.equal(embed.description, '❌ Scene Rejected');
+	// Nothing to record, so the footer has no commands
+	assert.equal(embed.footer.text, 'Cap day: 2026-12-11');
 	assert.equal(embed.fields[0].value, '<@u1>');
 	// The reason is shown with the notes
 	assert.deepEqual(embed.fields[1], { name: 'Notes', value: '<@dm1>: Out of character' });
