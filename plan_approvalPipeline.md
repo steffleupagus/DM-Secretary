@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1c done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1d done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -127,6 +127,7 @@ utilities/awards/
   confirm.js        player confirmation stage (skipped when auto or no interaction)
   prompts.js        the only player prompts: unknown user, character pick, (duel) winner
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
+  layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
   triggers.js       command / context menu / archive / table-close entry → sources (pairs) → close()
   participants/
@@ -258,8 +259,8 @@ Rules
   cleared by `revert` / `reverse`. `applied = roundTo(effective × cap.ratio, roundStep(type, kind))` for xp, gp and lp alike (§8.2).
 - **All timestamps are ms.** Day boundaries come only from `time.js`.
 - **No URLs are stored**, only channel and message ids. `render.link(channelId, messageId?)` builds
-  `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from the
-  client at runtime). This keeps `award.json` small and means links never go stale in the data.
+  `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from
+  `config.GUILDID`). This keeps `award.json` small and means links never go stale in the data.
 - **No guild id is stored** (here or in `rewardLedger`): the bot runs in one server. Code that needs the guild
   (unb-api payouts, fetching channels) gets it at runtime from the interaction or client.
 - The embed is never parsed. It is regenerated from the JSON on every write.
@@ -428,7 +429,7 @@ kind)` picks the step. `LP` may change with §16.19.
 - `reassignable(p)` = `p.npc || p.level >= LEVEL.MAX (20)` for **Scene and Table only**. Duels set
   `reassignable: () => false` (§16.3); a Level 20 duelist keeps their award, and the daily cap still converts any
   overflow to RPP.
-- **NPC and Level 20 entries both wait for a choice (§16.18).** Their rewards are calculated as usual but are
+- **NPC and Level 20 entries both wait for a choice (§16.18)**, unless they earned no mult (nothing to choose). Their rewards are calculated as usual but are
   **pending**: nothing is applied, paid or charged to any cap (§7) until a choice is made. Approval doesn't wait
   for them; the choice can be made before or after approval.
   - **NPC** entries (issue `AWARD.PENDING_NPC`): **Assign** to a character or **Take RPP**.
@@ -562,8 +563,9 @@ Every action appends `{at, user, action, diff}` to `history` (`Utils.deepDiff`) 
 ## 11. Issues (R5)
 
 Issues are `{code, data}` on the award. `constants.ISSUE.<GROUP>.<NAME>` = `{ name, severity: 'info'|'warn'|'block',
-audience: 'dm'|'all', render(data), help }`. They are grouped by code into `⚠️` fields, and the embed turns orange
-when any warning exists. `block` disables Approve.
+audience: 'dm'|'all', render(data), help, perChar }`. General issues are grouped by code into `⚠️` fields at the top.
+Issues about one character (`perChar`, data has `{user, char}`) are shown inside that character's field instead. The
+embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
 
 ### 11.1 Closure attribution (every type)
 
@@ -730,7 +732,7 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
   (per-participant key), cutover seeding from `dailyExp` works, and RPP is never paid twice, including on a retry
   after a simulated crash between payout and write.
 - **1e — Issues + render ∥.** `issues.js` (full catalog text from §11.2), `render.js` (participant field, issue
-  fields, DM embed, player summary, log post; pagination). *Done when:* snapshot tests render the fixtures,
+  fields, DM embed, player summary, log post; pagination), `layout.js`. *Done when:* snapshot tests render the fixtures,
   including an orange embed with warnings and a paginated large scene.
 - **1f — Pipeline runner + `_echo`.** `pipeline.js` (stages, locks in `try/finally`, trace, `report()`, DEV
   stepping), `confirm.js`, `prompts.js` (moved prompt helpers, unchanged), `types/index.js`, `types/_echo.js`,
@@ -958,7 +960,7 @@ only stage 7b).
 
 | Risk | Mitigation |
 |---|---|
-| Large or split scenes overflow embed limits | `render` paginates (`EmbedPaginator`); JSON and buttons go on the last page; pages are recorded |
+| Large or split scenes overflow embed limits | `render` paginates (`layout.paginate`, which keeps the channel and approval fields together on the last page; `EmbedPaginator` can't); JSON and buttons go on the last page; pages are recorded |
 | DM message deleted → award data lost | Recent cap usage (last `TIME.LEDGER_DAYS` days) survives in the ledger; the final `award.json` is backed up to debug on approve/reject (§16.10); restrict Manage Messages in the DM channel |
 | Edit races on one message | Per-message mutex (single process) |
 | Attachment fetch fails or URL expired | Always re-fetch the message; retry once; `report()` with UI restored |

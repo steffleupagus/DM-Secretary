@@ -120,7 +120,7 @@ const STAGE = {
 	CLOSE:       'Closing the session…',
 };
 
-/// Text skeleton: user-facing error text by AwardError code, and instructions (more added by 1e/1f)
+/// User-facing text: errors by AwardError code, the award views (render.js), and instructions
 const TEXT = {
 	// AwardError code → message shown to the user (see errors.js)
 	ERROR: {
@@ -138,6 +138,16 @@ const TEXT = {
 		LEDGER_PAID:       'This award\'s RPP must be taken back first.',
 		PAYOUT_FAILED:     'The RPP payment didn\'t go through.',
 	},
+	// Wording of the award embeds
+	VIEW: {
+		LABEL:  { duel: 'Duel', scene: 'Scene', table: 'Table' },
+		// What the Approval field says in each state (applying / reverting only show if an action was cut short)
+		STATUS: { pending: '*Pending*', applying: '*Approval interrupted: click Approve again*', approved: '✅ Approved',
+				  reverting: '*Undo interrupted: click Undo again*', rejected: '❌ Rejected', void: '*Void*' },
+		WAIT:   '***Please wait** for the DM staff to confirm this before you add your rewards.*',
+		WRONG:  'If any of this looks incorrect, inform a `@DM On Duty`.',
+		AUTO:   'This was closed automatically.',
+	},
 	INSTRUCT: {
 		// XP log footer: the commands players use to record their own gold and loot
 		LOG_FOOTER: { GP: '!coins <#>', LP: '!loot <#>' },
@@ -145,66 +155,94 @@ const TEXT = {
 };
 
 ///
-/// Issue catalog skeleton (§11.2): code → { severity, audience, types }. Text, render() and help come in 1e.
-/// severity: info | warn | block (block disables Approve). audience: dm | all.
+/// Issue catalog (§11.2): every warning and note an award can carry, as ISSUE.<GROUP>.<NAME>. An award stores only
+/// { code: 'GROUP.NAME', data }; the wording lives here, so fixing a text fixes old awards too.
+///   severity  info | warn (turns the embed orange) | block (also disables Approve)
+///   audience  dm = only DMs see it; all = players see it too
+///   types     award types it can appear on
+///   name      heading for the group of issues with this code
+///   render    data → one line about one occurrence ('' if the name says it all)
+///   help      what to do about it (optional)
+///   perChar   true = about one character: data has { user, char }, and it is shown with that character's rewards
+///             instead of at the top. Its text leaves the character out, because the heading already says who.
 ///
 const SEVERITY = { INFO: 'info', WARN: 'warn', BLOCK: 'block' };
 // Shorthands for the catalog below: every type, and the RP-based types
 const ALL = Object.values(TYPE), RP_TYPES = [TYPE.SCENE, TYPE.TABLE];
-/// One catalog entry: how serious it is, which award types it can appear on, and who sees it (DMs only or all)
-const issue = (severity, types = ALL, audience = 'dm') => ({ severity, types, audience });
+/// One catalog entry
+const issue = (severity, name, render, { types = ALL, audience = 'dm', help = null, perChar = false } = {}) =>
+	({ severity, types, audience, name, render, help, perChar });
 const { INFO, WARN, BLOCK } = SEVERITY;
 
-/// Every issue code, grouped as ISSUE.<GROUP>.<NAME>; an award stores the code as 'GROUP.NAME'
+/// Every issue code. The order here is the display order within a severity.
 const ISSUE = {
 	// How the session was closed
 	CLOSE: {
-		AUTO:       issue(WARN),
-		UNINVOLVED: issue(WARN),
-		FORCED:     issue(INFO),
+		AUTO:       issue(WARN, 'Auto-closed', () => 'The thread was archived. Players did not confirm this.'),
+		UNINVOLVED: issue(WARN, 'Closed by an outsider', ({ user }) => `Closed by <@${user}>, who did not take part.`),
+		FORCED:     issue(INFO, 'Closed from a message', () => 'Closed from the message menu, so the RP minimums were not enforced.'),
 	},
 	// The channels the RP was read from
 	SOURCE: {
-		PAIR_MISSING: issue(WARN, RP_TYPES),
-		SPLIT:        issue(INFO, RP_TYPES),
-		TRUNCATED:    issue(WARN),
-		LONG_SPAN:    issue(INFO, RP_TYPES),
-		ACTIVE_INIT:  issue(WARN, [TYPE.DUEL]),
+		PAIR_MISSING: issue(WARN, 'Paired channel missing', ({ channel }) => `Couldn't read <#${channel}>.`,
+							{ types: RP_TYPES, help: 'RP in that channel was not counted.' }),
+		SPLIT:        issue(INFO, 'Paired channels', ({ count }) => `Combined from ${count} channels. Rewards are posted per player.`,
+							{ types: RP_TYPES }),
+		TRUNCATED:    issue(WARN, 'Too many messages', ({ channel }) => `Hit the message limit in <#${channel}>.`,
+							{ help: 'Older RP may be missing.' }),
+		LONG_SPAN:    issue(INFO, 'Long session', ({ days }) => `Spans ${days} days.`, { types: RP_TYPES }),
+		ACTIVE_INIT:  issue(WARN, 'Initiative still active', () => 'The duel may not be finished.', { types: [TYPE.DUEL] }),
 	},
 	// Identifying participants and their characters
 	PART: {
-		UNKNOWN_USER: issue(WARN, RP_TYPES),
-		NO_LEVEL:     issue(WARN),
-		LOW_MATCH:    issue(WARN, RP_TYPES),
-		SOLO:         issue(INFO, RP_TYPES),
-		MULTI_CHAR:   issue(WARN, [TYPE.TABLE]),
-		NO_VSHEET:    issue(WARN, [TYPE.TABLE]),
+		UNKNOWN_USER: issue(WARN, 'Unknown player', ({ name }) => `Couldn't tell who played **${name}**. Skipped.`, { types: RP_TYPES }),
+		NO_LEVEL:     issue(WARN, 'Character not set up', () => '', { perChar: true, help: 'Treated as an NPC. The player should run `!setup`.' }),
+		LOW_MATCH:    issue(WARN, 'Unsure character match', ({ name }) => `matched from \`${name}\`.`,
+							{ types: RP_TYPES, perChar: true }),
+		SOLO:         issue(INFO, 'Only one player', ({ user }) => `Only <@${user}> took part.`, { types: RP_TYPES }),
+		MULTI_CHAR:   issue(WARN, 'More than one character', ({ user, chars }) => `<@${user}> played ${chars.join(', ')}.`,
+							{ types: [TYPE.TABLE], help: 'Only one character per player earns.' }),
+		NO_VSHEET:    issue(WARN, 'No character sheet', () => 'the player never ran `!vsheet`.',
+							{ types: [TYPE.TABLE], perChar: true }),
 	},
 	// Amount of roleplay
 	RP: {
-		INSUFFICIENT: issue(WARN),
+		INSUFFICIENT: issue(WARN, 'Not enough RP', ({ posts, length }) => `${posts} posts, ${length} characters.`, { perChar: true }),
 	},
 	// Rewards: caps, NPC / Level 20 assignment, missing reward tables
 	AWARD: {
-		CAPPED:           issue(INFO, ALL, 'all'),
-		PENDING_NPC:      issue(INFO, RP_TYPES, 'all'),
-		PENDING_L20:      issue(INFO, RP_TYPES, 'all'),
-		PLAYER_ASSIGNED:  issue(INFO, RP_TYPES),
-		NO_REWARD_TABLE:  issue(WARN, [TYPE.DUEL, TYPE.TABLE]),
+		CAPPED:          issue(INFO, 'Daily cap reached', ({ rpp }) => `the excess becomes ${rpp} RPP.`, { audience: 'all', perChar: true }),
+		PENDING_NPC:     issue(INFO, 'NPC awaiting a choice', () => '',
+							   { types: RP_TYPES, audience: 'all', perChar: true, help: 'Assign it to a character, or take RPP.' }),
+		PENDING_L20:     issue(INFO, 'Level 20 awaiting a choice', () => '',
+							   { types: RP_TYPES, audience: 'all', perChar: true, help: 'Keep it, assign it to another character, or take RPP.' }),
+		AUTO_RPP:        issue(INFO, 'Converted to RPP', () => 'no choice was made in time.', { types: RP_TYPES, perChar: true }),
+		PLAYER_ASSIGNED: issue(INFO, 'Reassigned by the player', ({ to }) => `to ${to}.`,
+							   { types: RP_TYPES, perChar: true, help: 'Staff can reset this to allow another choice.' }),
+		NO_REWARD_TABLE: issue(WARN, 'No gold or loot value', ({ level }) => `nothing is defined for level ${level}.`,
+							   { types: [TYPE.DUEL, TYPE.TABLE], perChar: true }),
 	},
 	// Duel-only problems
 	DUEL: {
-		OUTCOME_UNRESOLVED: issue(BLOCK, [TYPE.DUEL]),
+		OUTCOME_UNRESOLVED: issue(BLOCK, 'No clear winner', () => 'The outcome couldn\'t be worked out.',
+								  { types: [TYPE.DUEL], help: 'Set the outcome before approving.' }),
 		// Ported from the false start in Phase 3: USER_GROUP, MANUAL_GROUP, INVALID_OUTCOME, NO_PLAYER, …
 	},
 	// Channel notes
 	CHAN: {
-		OWNED: issue(INFO, [TYPE.SCENE]),
+		OWNED: issue(INFO, 'Personal channel', () => 'This is a player\'s own channel.', { types: [TYPE.SCENE] }),
 	},
 	// Cap ledger: the close day is too old to check
 	LEDGER: {
-		WINDOW: issue(WARN),
+		WINDOW: issue(WARN, 'Closed too long ago', ({ dayKey }) => `The daily caps for ${dayKey} are no longer kept, so they couldn't be checked.`),
 	},
+};
+
+/// Embed settings. COLOR.WARN (orange) marks an award with warnings; MARK is the icon per issue severity.
+const EMBED = {
+	COLOR: { WARN: 0xE67E22 },
+	MARK: { info: 'ℹ️', warn: '⚠️', block: '🛑' },
+	THUMBNAIL: { duel: 'https://i.imgur.com/2U90DwW.png', scene: 'https://i.imgur.com/pz8sI6M.png', table: 'https://i.imgur.com/pz8sI6M.png' },
 };
 
 /// 'GROUP.NAME' → catalog entry, or undefined
@@ -236,6 +274,6 @@ function deepFreeze(obj)
 module.exports = deepFreeze({
 	TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS,
 	ASSIGN,
-	CAP, MULT, SHARE, RPP, ROUND, LEVEL, RP, LIMIT, TIME, LEDGER, STAGE, TEXT,
+	CAP, MULT, SHARE, RPP, ROUND, LEVEL, RP, LIMIT, TIME, LEDGER, STAGE, TEXT, EMBED,
 	SEVERITY, ISSUE, issueDef,
 });

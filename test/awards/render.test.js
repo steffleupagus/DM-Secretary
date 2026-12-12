@@ -1,0 +1,250 @@
+/// render.js tests (stage 1e): the exact embeds for small awards, and the rules for large, split and rejected ones.
+// Pin the time zone before anything uses Date, so the cap day is the same on every machine
+process.env.TZ = 'America/Chicago';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config render.js picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const { createLedger } = require('../../utilities/awards/ledger.js');
+const issues = require('../../utilities/awards/issues.js');
+const record = require('../../utilities/awards/record.js');
+const render = require('../../utilities/awards/render.js');
+const { memoryStore, makeAward, assign } = require('./helpers/ledgerHelpers.js');
+const pcData = require('../../data/tests/scene_pc_Data.json');
+
+// Noon on 11 December
+const NOW = Date.parse('2026-12-11T18:00:00Z');
+const { xp: XP, gp: GP, rpp: RPP, edit: EDIT, group: GROUP } = config.emoji;
+
+const ARIA = { user: 'u1', char: 'Aria', level: 10, mult: 1, rp: { posts: 4, length: 5000, days: 1 } };
+const NPC  = { user: 'u2', char: 'Innkeeper', level: 0, npc: true, mult: 0.8, rp: { posts: 3, length: 4000, days: 1 } };
+
+/// A scene award from one channel (id 111, starting at message 222)
+function scene(...entries)
+{
+	const award = makeAward('scene', 'a1', NOW, entries);
+	award.sources = [{ channel: '111', start: '222' }];
+	return award;
+}
+
+/// A ledger where Aria has already used 2.5 of today's 3 scene mult
+async function busyLedger()
+{
+	const ledger = createLedger({ store: memoryStore(), clock: () => NOW });
+	await ledger.apply(makeAward('scene', 'earlier', NOW, [{ ...ARIA, mult: 2.5 }]));
+	return ledger;
+}
+
+// ── DM embed ────────────────────────────────────────────────────────────
+
+test('DM embed: projected cap, NPC waiting, warning colour and tail', async () => {
+	const award = scene({ ...ARIA, aliases: ['Aria', 'Ari`s'] }, NPC);
+	award.comments.push({ user: 'dm1', text: 'Nice scene', at: NOW });
+	issues.add(award, 'CLOSE.AUTO');
+	award.closure = { mode: 'archive', by: null, at: NOW, involved: false };
+	// The projected split comes from a preview; the award itself isn't applied
+	const { award: preview } = await (await busyLedger()).preview(award);
+	assert.deepEqual(render.dmPages(preview), [{
+		title: `${XP} Scene Auto-Closed`,
+		thumbnail: { url: 'https://i.imgur.com/pz8sI6M.png' },
+		footer: { text: 'This was closed automatically.\nCap day: 2026-12-11' },
+		timestamp: '2026-12-11T18:00:00.000Z',
+		color: 0xE67E22,
+		fields: [
+			{ name: '⚠️ Auto-closed', value: 'The thread was archived. Players did not confirm this.' },
+			// Half of her 1 mult fits the cap. The alias equal to her name is dropped; the ` in the other is made safe.
+			{ name: 'Aria (10)', value: [
+				'*RP as `Ari\'s`*',
+				'<@u1> · `1x` cap',
+				`Projected: ${XP} \`600\` xp · ${RPP} \`500\` RPP`,
+				'Daily cap: ||`3600` / `3600`||',
+				'Daily cap reached → +500 RPP',
+				'**Days:** `1` | **Posts:** `4` | **Length:** `5000`',
+			].join('\n') },
+			// The NPC shows no reward yet
+			{ name: 'Innkeeper (NPC)', value: [
+				'<@u2> · `0.8x` cap',
+				'⏳ Waiting for a choice: assign it or take RPP',
+				'**Days:** `1` | **Posts:** `3` | **Length:** `4000`',
+			].join('\n') },
+			{ name: 'Notes', value: '<@dm1>: Nice scene' },
+			{ name: 'Channel', value: `<#111> · [Start](https://discord.com/channels/${config.GUILDID}/111/222)` },
+			{ name: 'Approval', value: '*Pending*' },
+		],
+	}]);
+});
+
+test('DM embed: no colour without warnings, and it names who approved', () => {
+	const award = scene(ARIA);
+	// An info note isn't a reason to turn orange
+	issues.add(award, 'PART.SOLO', { user: 'u1' });
+	assert.equal(render.dmPages(award)[0].color, undefined);
+	// Approved, undone and approved again: the latest approval counts
+	award.status = 'approved';
+	award.history.push({ action: 'approve', user: 'dm1' }, { action: 'undo', user: 'dm1' }, { action: 'approve', user: 'dm2' });
+	assert.equal(render.dmPages(award)[0].fields.at(-1).value, '✅ Approved by <@dm2>');
+});
+
+test('manual overrides are shown to DMs with the original value', () => {
+	const award = scene(ARIA);
+	const [p] = award.participants;
+	p.multOverride = 2;
+	p.reward.xp.override = 900;
+	const value = render.participantField(award, p, { dm: true }).value;
+	assert.ok(value.includes(`${EDIT} Manual override: \`2x\` (was \`1x\`)`));
+	assert.ok(value.includes(`${EDIT} Manual override: ${XP} \`900\` xp (was \`1200\`)`));
+	// Players see the new amount without the note
+	const shown = render.participantField(award, p).value;
+	assert.equal(shown, `<@u1>\n${XP} \`900\` xp`);
+});
+
+test('a character\'s own problems are shown in their field, and still turn the embed orange', () => {
+	const award = scene(ARIA);
+	issues.add(award, 'RP.INSUFFICIENT', { user: 'u1', char: 'Aria', posts: 1, length: 112 });
+	const [page] = render.dmPages(award);
+	assert.equal(page.color, 0xE67E22);
+	// No separate field at the top; the warning sits right under the player's name
+	assert.deepEqual(page.fields.map(f => f.name), ['Aria (10)', 'Channel', 'Approval']);
+	assert.equal(page.fields[0].value.split('\n')[1], '⚠️ **Not enough RP**: 1 posts, 112 characters.');
+});
+
+test('duel headings show who won', () => {
+	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, win: true }, { ...ARIA, char: 'Bram', win: false }, { ...ARIA, char: 'Cleo' }]);
+	// Cleo's result isn't decided yet, so there is no icon
+	assert.deepEqual(award.participants.map(p => render.participantField(award, p).name),
+					 ['👑 Win: Aria (10)', '💀 Loss: Bram (10)', 'Cleo (10)']);
+});
+
+test('each choice is named on the entry', () => {
+	const award = scene({ user: 'u1', char: 'Vex', level: 20, mult: 1 });
+	const [p] = award.participants;
+	// Waiting: a Level 20 entry has three options
+	assert.equal(render.participantField(award, p).value, '<@u1>\n⏳ Waiting for a choice: keep it, assign it or take RPP');
+	assign('scene', p, 'keep');
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Kept on this character\n${XP} \`5700\` xp`);
+	// Assigned: exp at the target's level
+	assign('scene', p, 'Aria', { toLevel: 10 });
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Assigned to **Aria** (10)\n${XP} \`1200\` xp`);
+	assign('scene', p, 'rpp');
+	assert.equal(render.participantField(award, p).value, `<@u1>\n${GROUP} Taken as RPP\n${RPP} \`1000\` RPP`);
+});
+
+test('the scene fixture renders: one field per character, nothing missing', () => {
+	// The fixture's level -1 characters were never matched to a player: show them as NPCs
+	const award = scene(...pcData.map(c => ({ user: c.user, char: c.char, aliases: [c.name], level: Math.max(0, c.level),
+											  npc: c.level < 1, mult: c.xp, rp: c.rp })));
+	issues.refresh(award);
+	const fields = render.dmPages(award).flatMap(page => page.fields);
+	for (const c of pcData)
+		assert.equal(fields.filter(f => f.name.startsWith(`${c.char} (`)).length, 1, c.char);
+	// No gap in the data shows up as text, and no field is empty (Discord refuses those)
+	for (const { name, value } of fields)
+	{
+		assert.doesNotMatch(name + value, /undefined|null|NaN/);
+		assert.ok(name && value);
+	}
+	// Vera Wick wrote too little to earn anything, so nobody is asked about her
+	assert.ok(fields.find(f => f.name.startsWith('Vera Wick')).value.includes('*No reward*'));
+});
+
+test('a large scene is paginated, with the approval state on the last page', () => {
+	// 60 characters with long extra lines, added through the type hook
+	const award = scene(...Array.from({ length: 60 }, (_, i) => ({ ...ARIA, char: `Char ${i}` })));
+	const pages = render.dmPages(award, { participantExtras: () => ['x'.repeat(300)] });
+	assert.ok(pages.length > 1);
+	for (const page of pages)
+	{
+		// Discord's limits: 25 fields, 1024 per value, 6000 for the whole embed
+		const size = page.title.length + page.footer.text.length + page.fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
+		assert.ok(page.fields.length <= 25 && size <= 6000);
+		assert.ok(page.fields.every(f => f.value.length <= 1024));
+	}
+	// Everyone is shown exactly once
+	const names = pages.flatMap(p => p.fields).map(f => f.name).filter(n => n.startsWith('Char '));
+	assert.equal(new Set(names).size, 60);
+	assert.equal(names.length, 60);
+	assert.equal(pages.at(-1).fields.at(-1).name, 'Approval');
+});
+
+test('rendering never changes the award', async () => {
+	const { award } = await (await busyLedger()).preview(scene(ARIA, NPC));
+	const before = record.clone(award);
+	render.dmPages(award);
+	render.playerPages(award);
+	render.logPosts(award);
+	assert.deepEqual(award, before);
+});
+
+// ── Player summary ──────────────────────────────────────────────────────
+
+test('player summary hides DM details and DM-only issues', () => {
+	const award = scene(ARIA, NPC);
+	issues.add(award, 'PART.UNKNOWN_USER', { name: 'Pip' });
+	issues.refresh(award);
+	const [page] = render.playerPages(award);
+	// Tells players to wait, and where the result will appear
+	assert.ok(page.description.includes('Please wait') && page.description.includes(`<#${config.chan.xpLog}>`));
+	// No warning colour, no unknown-player warning, no mult or RP length
+	assert.equal(page.color, undefined);
+	assert.deepEqual(page.fields.map(f => f.name), ['Aria (10)', 'Innkeeper (NPC)']);
+	assert.equal(page.fields[0].value, `<@u1>\n${XP} \`1200\` xp`);
+	// The NPC's player is told once that a choice is needed
+	assert.equal(page.fields[1].value, '<@u2>\n⏳ Waiting for a choice: assign it or take RPP');
+});
+
+// ── XP log posts ────────────────────────────────────────────────────────
+
+test('log post: one for everyone, with the amounts that were applied', async () => {
+	const award = scene(ARIA);
+	await (await busyLedger()).apply(award);
+	award.status = 'approved';
+	const posts = render.logPosts(award);
+	assert.equal(posts.length, 1);
+	assert.equal(posts[0].user, null);
+	const [embed] = posts[0].embeds;
+	assert.equal(embed.description, '✅ Scene Approved');
+	// No longer "Projected"
+	assert.equal(embed.fields[0].value, [`<@u1>`, `${XP} \`600\` xp · ${RPP} \`500\` RPP`,
+										 'Daily cap: ||`3600` / `3600`||', 'Daily cap reached → +500 RPP'].join('\n'));
+	// Scenes pay no gold or loot, so there is no reminder to record any
+	assert.equal(embed.footer.text, 'Cap day: 2026-12-11');
+});
+
+test('log post: paired sessions get one post per player', () => {
+	const award = scene(ARIA, { ...NPC, user: 'u1' }, { ...ARIA, user: 'u2', char: 'Bram' });
+	award.split = true;
+	award.status = 'approved';
+	const posts = render.logPosts(award);
+	// u1 gets both of their own entries, u2 only Bram
+	assert.deepEqual(posts.map(post => [post.user, post.embeds[0].fields.map(f => f.name)]), [
+		['u1', ['Aria (10)', 'Innkeeper (NPC)', 'Channel']],
+		['u2', ['Bram (10)', 'Channel']],
+	]);
+});
+
+test('log post: gold reminds players of the command', async () => {
+	// A duel worth 42 gold
+	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, mult: 0.75 }]);
+	award.sources = [{ channel: '111' }];
+	award.participants[0].reward.gp.calc = 42;
+	await createLedger({ store: memoryStore(), clock: () => NOW }).apply(award);
+	award.status = 'approved';
+	const [embed] = render.logPosts(award)[0].embeds;
+	assert.ok(embed.fields[0].value.includes(`${XP} \`900\` xp · ${GP} \`42\` gold`));
+	assert.equal(embed.footer.text, 'Record your gold: !coins <#>');
+	// Without a start message there is only the channel
+	assert.equal(embed.fields[1].value, '<#111>');
+});
+
+test('log post: a rejected award lists who took part, without rewards', () => {
+	const award = scene(ARIA);
+	award.status = 'rejected';
+	award.comments.push({ user: 'dm1', text: 'Out of character', at: NOW });
+	const [embed] = render.logPosts(award)[0].embeds;
+	assert.equal(embed.description, '❌ Scene Rejected');
+	assert.equal(embed.fields[0].value, '<@u1>');
+	// The reason is shown with the notes
+	assert.deepEqual(embed.fields[1], { name: 'Notes', value: '<@dm1>: Out of character' });
+});

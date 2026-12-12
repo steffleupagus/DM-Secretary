@@ -149,6 +149,15 @@ test('pending NPC and Level 20 entries are recorded but never counted', async ()
 	assert.deepEqual(await ledger.pendingOn(TODAY), []);
 });
 
+test('NPC and Level 20 entries that earned nothing don\'t wait for a choice', async () => {
+	const { ledger } = setup();
+	// Too little RP for any mult: there is nothing to keep, assign or convert
+	const award = makeAward('scene', 'a1', NOW, [{ ...NPC, mult: 0 }, { ...VEX, mult: 0 }]);
+	await ledger.apply(award);
+	assert.deepEqual(await ledger.pendingOn(TODAY), []);
+	assert.deepEqual(award.participants.map(p => p.reward.xp.applied), [0, 0]);
+});
+
 test('usedOn skips pending contributions and other types', () => {
 	// One day with a seed, two scene charges, a pending scene entry and a duel
 	const day = { seed: { scene: 0.5 }, awards: [

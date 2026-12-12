@@ -81,8 +81,9 @@ function placeFor(award, p)
 	// An NPC's name isn't one of the player's characters, so it goes on their char: null record
 	const own = p.npc ? null : p.char;
 	const choice = p.reassign?.to ?? null;
-	// Only scenes and tables can be reassigned; a Level 20 duelist just earns (§16.3)
-	if (award.type !== TYPE.DUEL && (p.npc || p.level >= LEVEL.MAX))
+	// Only scenes and tables can be reassigned; a Level 20 duelist just earns (§16.3).
+	// An entry that earned no mult has nothing to assign, so nobody is asked about it.
+	if (award.type !== TYPE.DUEL && (p.npc || p.level >= LEVEL.MAX) && record.effectiveMult(p) > 0)
 	{
 		if (choice === null)
 			return { kind: 'pending', char: own, level: p.level };
