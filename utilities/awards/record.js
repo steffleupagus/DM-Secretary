@@ -31,8 +31,7 @@ function createAward({ type, loggedAt = Date.now(), closure = null, sources = []
 		participants: [],
 		issues: [],								// [{ code, data }] warnings and notes for the DMs
 		comments: [],							// [{ user, text, at }] notes. reject: a rejection's reason; dm: only DMs see it
-		showCalcs: false,						// The Calcs button: show DMs how the amounts were worked out
-		messages: { dm: null, pages: [], log: [], player: [] },	// Ids of every message that shows this award
+		messages: { dm: null, pages: [], notes: [], log: [], player: [] },	// Ids of every message that shows this award
 		history: [],							// Every DM action, with a diff
 		trace: [],								// Timing of each closing stage, for debugging
 	};

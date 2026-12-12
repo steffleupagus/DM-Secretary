@@ -1,8 +1,9 @@
 ///
 /// What the DMs' buttons do to a posted award (plan §9): approve, reject, reopen, undo, note, override, calcs and
-/// inspect. What they ask first is in ask.js, and the override itself in edits.js.
+/// inspect. What they ask first is in ask.js, the override itself in edits.js, and the award's other messages in
+/// notes.js.
 ///
-/// Every action that changes an award runs the same way (handle → change): lock the DM message, read award.json from a
+/// Every action that changes an award runs the same way (handle → runLocked): lock the DM message, read award.json from a
 /// fresh copy of it, check that the action fits the award's status, do the work, then save the award and its embed
 /// together. The lock and the status check are what make a double click harmless.
 ///
@@ -21,16 +22,17 @@
 ///   lock           the id of the message while it is locked by this click
 ///   deps           { ledger, payout, mutex, askReason, askNote, askOverride }
 ///
-const { MessageFlags, RESTJSONErrorCodes } = require('discord.js');
+const { MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { STATUS, SEVERITY, TEXT } = require('./constants.js');
+const { STATUS, SEVERITY } = require('./constants.js');
 const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
 const { createPayout, payerFor } = require('./payout.js');
-const { inspectPages } = require('./details.js');
+const { calcPages, inspectPages } = require('./details.js');
 const { override, recalculate } = require('./edits.js');
 const { report, traceText } = require('./report.js');
+const { soft, postLog, deleteLog, updateLog, updateNotes, updatePosts } = require('./notes.js');
 const ask = require('./ask.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
@@ -39,63 +41,8 @@ const store = require('./store.js');
 const types = require('./types/index.js');
 const Mutex = require('../mutexUtils.js');
 
-/// Discord's errors for something that is already deleted
-const GONE = [RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel];
-/// Where the players' reward posts go. DEV has its own channel.
-const LOG_CHANNEL = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
-
-/// Do something that isn't worth failing the action for. A problem only goes to the debug channel.
-async function soft(ctx, run)
-{
-	try { await run(); }
-	catch (err) { await report(ctx, err, { quiet: true }); }
-}
-
-/// Delete one of our messages by its saved { channel, id }. Already gone counts as done; other errors are thrown.
-async function deleteMessage(client, ref)
-{
-	try
-	{
-		const channel = await client.channels.fetch(ref.channel);
-		await channel.messages.delete(ref.id);
-	}
-	catch (err)
-	{
-		if (!GONE.includes(err?.code))
-			throw err;
-	}
-}
-
-/// The award's XP log posts as they should look now, one { embed, user } per message
-function logEntries({ award, def })
-{
-	return render.logPosts(award, def.render).flatMap(({ user, embeds }) => embeds.map(embed => ({ embed, user })));
-}
-
-/// Post the result in the XP log. The ids are kept in award.messages.log so it can be deleted again.
-async function postLog(ctx)
-{
-	const { award, client } = ctx;
-	const channel = await client.channels.fetch(LOG_CHANNEL);
-	// The order is always the same, so a resumed approval skips as many as were already sent
-	for (const { user, embed } of logEntries(ctx).slice(award.messages.log.length))
-	{
-		const { id } = await channel.send({ embeds: [embed] });
-		award.messages.log.push({ channel: LOG_CHANNEL, id, user });
-	}
-}
-
-/// Delete the award's XP log posts, forgetting each one as it goes so a retry doesn't start over
-async function deleteLog({ award, client })
-{
-	while (award.messages.log.length)
-	{
-		await deleteMessage(client, award.messages.log.at(-1));
-		award.messages.log.pop();
-	}
-}
 
 /// Add (or remove) ✅ on the message each source's RP starts at. The message may be gone, so this is never fatal.
 async function markSources(ctx, approved)
@@ -118,6 +65,26 @@ function updateIssues(award, found = [])
 	for (const { code, data } of found)
 		issues.add(award, code, data);
 	issues.refresh(award);
+}
+
+///
+/// The award as DMs see it: while it waits for approval, a copy with the projected daily caps. They are only shown,
+/// never saved.
+///
+async function projected({ award, deps })
+{
+	if (award.status !== STATUS.PENDING)
+		return award;
+	const preview = await deps.ledger.preview(award);
+	updateIssues(preview.award, preview.issues);
+	return preview.award;
+}
+
+/// Show embeds only to the DM who clicked, one message each
+async function showPrivately({ interaction }, embeds)
+{
+	for (const embed of embeds)
+		await interaction.followUp({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────
@@ -173,28 +140,32 @@ async function reopen(ctx)
 	await deleteLog(ctx);
 }
 
-/// Add a DM's note. The players' posts show it too, if there are any yet.
+/// Add a DM's note, to the notes post and to the players' posts
 async function note(ctx)
 {
-	const { award, interaction, answer, client } = ctx;
+	const { award, interaction, answer } = ctx;
 	award.comments.push({ user: interaction.user.id, text: answer.text, at: Date.now() });
-	// Not posted yet, or rejected silently: there is nothing to update
-	if (!award.messages.log.length)
-		return;
-	await soft(ctx, async () => updatePosts(ctx, award.messages.log, logEntries(ctx), await client.channels.fetch(LOG_CHANNEL)));
+	await updateNotes(ctx);
+	await updateLog(ctx);
 }
 
-/// Show or hide how the amounts were worked out, for everyone looking at the DM message
-function calcs({ award })
+/// Change an amount (edits.js), and add the change and its reason to the notes post
+async function change(ctx)
 {
-	award.showCalcs = !award.showCalcs;
+	await override(ctx);
+	await updateNotes(ctx);
+}
+
+/// Show the clicker how the amounts were worked out
+async function calcs(ctx)
+{
+	await showPrivately(ctx, calcPages(await projected(ctx), render.headingOf));
 }
 
 /// Show the clicker what happened to the award
-async function inspect({ award, interaction })
+async function inspect(ctx)
 {
-	for (const embed of inspectPages(award, traceText(award.trace)))
-		await interaction.followUp({ embeds: [embed], flags: MessageFlags.Ephemeral });
+	await showPrivately(ctx, inspectPages(ctx.award, traceText(ctx.award.trace)));
 }
 
 /// The statuses in which nothing is half done
@@ -207,59 +178,25 @@ const SETTLED = [STATUS.PENDING, STATUS.APPROVED, STATUS.REJECTED];
 ///   ask        asks the DM something first → ctx.answer
 ///   popUp      true = `ask` answers the click with a pop-up
 ///   view       true = only shows something: no lock, nothing saved
-///   noHistory  true = saved, but not worth a line in the history
 ///
 const ACTIONS = {
 	approve:  { from: [STATUS.PENDING], marker: STATUS.APPLYING, run: approve },
 	undo:     { from: [STATUS.APPROVED], marker: STATUS.REVERTING, run: undo },
 	reject:   { from: [STATUS.PENDING], run: reject, ask: ctx => ctx.deps.askReason(ctx) },
 	reopen:   { from: [STATUS.REJECTED], run: reopen },
-	override: { from: [STATUS.PENDING], run: override, ask: ctx => ctx.deps.askOverride(ctx) },
+	override: { from: [STATUS.PENDING], run: change, ask: ctx => ctx.deps.askOverride(ctx) },
 	note:     { from: SETTLED, run: note, ask: ctx => ctx.deps.askNote(ctx), popUp: true },
-	calcs:    { from: SETTLED, run: calcs, noHistory: true },
+	calcs:    { from: SETTLED, run: calcs, view: true },
 	inspect:  { from: SETTLED, run: inspect, view: true },
 };
 
 // ── Saving ──────────────────────────────────────────────────────────────
 
-///
-/// Bring messages that were already posted up to date: edit the ones there are, and add or delete some if the number
-/// changed. A problem with one is reported but doesn't stop the rest.
-///   refs   the saved { channel, id, … } of each message, changed in place
-///   posts  [{ embed, …extra }] in the same order; the extra keys are saved with the id
-///
-async function updatePosts(ctx, refs, posts, channel)
-{
-	const { client } = ctx;
-	for (const [i, { embed, ...extra }] of posts.entries())
-		await soft(ctx, async () =>
-		{
-			if (refs[i])
-			{
-				await (await store.pointer.resolve(client, store.pointer.fromIds(refs[i].channel, refs[i].id))).edit({ embeds: [embed] });
-				Object.assign(refs[i], extra);
-			}
-			else
-				// Discord can't insert a message above, so an extra page ends up below; its title has the page number
-				refs.push({ channel: channel.id, id: (await channel.send({ embeds: [embed] })).id, ...extra });
-		});
-	for (const ref of refs.splice(posts.length))
-		await soft(ctx, () => deleteMessage(client, ref));
-}
-
 /// Save the award and redraw the DM message from it
 async function save(ctx)
 {
-	const { award, def, deps, message } = ctx;
-	// While it waits for approval, DMs see the projected caps. They are only shown, never saved.
-	let shown = award;
-	if (award.status === STATUS.PENDING)
-	{
-		const preview = await deps.ledger.preview(award);
-		shown = preview.award;
-		updateIssues(shown, preview.issues);
-	}
-	const pages = render.dmPages(shown, def.render);
+	const { award, def, message } = ctx;
+	const pages = render.dmPages(await projected(ctx), def.render);
 	const last = pages.pop();
 	await updatePosts(ctx, award.messages.pages, pages.map(embed => ({ embed })), message.channel);
 	const components = [...render.dmComponents(award, def.command), ...(await def.render?.extraComponents?.(ctx) ?? [])];
@@ -290,9 +227,15 @@ async function recover(ctx, marker, before)
 		award.history = before.history;
 		await soft(ctx, () => save(ctx));
 	}
-	else if (before?.status === STATUS.PENDING)
+	else
+	{
 		// A rejection that couldn't be saved: the award is still pending, so don't leave its log post behind
-		await soft(ctx, () => deleteLog(ctx));
+		if (before.status === STATUS.PENDING)
+			await soft(ctx, () => deleteLog(ctx));
+		// A note or change that couldn't be saved: show only what was there before, or remove a post that was new
+		if (render.notesOf(award).length !== render.notesOf(before).length)
+			await updateNotes(ctx, before);
+	}
 }
 
 /// Read the award from a fresh copy of the DM message (the click carries the message as it was then), and check that
@@ -310,7 +253,7 @@ async function load(ctx, action)
 /// Run an action that changes the award: lock the DM message, read the award, do the work and save it.
 /// A lock taken here is remembered in ctx.lock, for handle to release.
 ///
-async function change(ctx, action)
+async function runLocked(ctx, action)
 {
 	const { click, deps } = ctx;
 	// Nothing may be awaited between checking the lock and taking it, or two clicks could both pass
@@ -335,8 +278,7 @@ async function change(ctx, action)
 	}
 	await action.run(ctx);
 
-	if (!action.noHistory)
-		award.history.push({ at: Date.now(), user: click.user.id, action: ctx.action, diff: record.diff(ctx.before, award) });
+	award.history.push({ at: Date.now(), user: click.user.id, action: ctx.action, diff: record.diff(ctx.before, award) });
 	await save(ctx);
 }
 
@@ -377,7 +319,7 @@ async function handle(name, interaction, deps = {})
 		if (action.view)
 			await action.run(ctx);
 		else
-			await change(ctx, action);
+			await runLocked(ctx, action);
 	}
 	catch (err)
 	{

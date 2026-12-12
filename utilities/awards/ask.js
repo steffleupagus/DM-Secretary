@@ -15,8 +15,9 @@ const Prompt = require('../promptUtils.js');
 /// How long a DM has for each step (ms). No action has more than three, and together they must stay under the 15 minutes
 /// Discord lets us respond to one click.
 const ASK_TIME = 4 * 60_000;
-/// Longest reason or note, so that it fits in an embed field with the name of who wrote it
-const TEXT_MAX = 900;
+/// Longest reason or note. An embed field holds 1024 characters, and the date, the writer and the changed character go in
+/// front of it.
+const TEXT_MAX = 850;
 /// Discord's limits: options per select menu, rows per message, and a pop-up's title and labels
 const OPTIONS_MAX = 25, ROWS_MAX = 5, LABEL_MAX = 45;
 

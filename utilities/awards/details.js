@@ -1,8 +1,8 @@
 ///
 /// The details DMs can ask for: how an entry's amounts were worked out (Calcs), and what happened to an award
-/// (Inspect). Pure text and embeds, like render.js, which shows the Calcs lines in each character's field.
+/// (Inspect). Both are shown only to the DM who clicked. Pure text and embeds, like render.js.
 ///
-const { KIND, REWARD_KINDS, TEXT } = require('./constants.js');
+const { KIND, REWARD_KINDS, STATUS, TEXT } = require('./constants.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 const { placeFor, earnedMult } = require('./ledger.js');
 const { unitCap, rppFromMult } = require('./rules/caps.js');
@@ -10,7 +10,7 @@ const { unitCap, rppFromMult } = require('./rules/caps.js');
 /// History entries and changes per entry in Inspect. award.json has all of them.
 const HISTORY_MAX = 15, CHANGES_MAX = 6;
 /// Parts of the award left out of Inspect's changes: bookkeeping, or already clear from the action itself
-const SKIP = /^(status|messages|issues|comments|showCalcs)\b/;
+const SKIP = /^(status|messages|issues|comments)\b/;
 
 /// A mult as text: "0.837x". At most 3 decimals, for reading only: the award keeps the exact mult, because duel exp is
 /// worked out from it and a rounded one would change the amount.
@@ -20,8 +20,8 @@ function multText(mult)
 }
 
 ///
-/// How an entry's amounts were worked out, in small print: exp from the mult, the daily cap, and the type's own steps
-/// (p.calc, a list of { label: value }).
+/// How an entry's amounts were worked out, one line per step: the type's own steps (p.calc, a list of { label: value }),
+/// the exp from the mult, the DMs' changes, and the daily cap.
 ///
 function calcLines(award, p)
 {
@@ -33,12 +33,18 @@ function calcLines(award, p)
 		if (['string', 'number'].includes(typeof value))
 			lines.push(`${label}: ${value}`);
 
+	if (p.multOverride !== null)
+		lines.push(`Mult: ${multText(p.mult)}, changed by a DM to ${multText(p.multOverride)}`);
 	if (kind === 'charge')
 		lines.push(`Exp: ${unitCap(award.type, level)} at level ${level} × ${multText(earned)} = ${p.reward.xp.calc}`);
 	else if (kind === 'pending')
 		lines.push(`If taken as RPP: 1000 × ${multText(earned)} = ${rppFromMult(earned)}`);
 	else if (p.reward.rpp.calc > 0)
 		lines.push(`RPP: 1000 × ${multText(earned)} = ${p.reward.rpp.calc}`);
+
+	for (const reward of REWARD_KINDS[award.type])
+		if (p.reward[reward].override !== null)
+			lines.push(`${TEXT.OVERRIDE.FIELDS[reward]}: ${p.reward[reward].calc}, changed by a DM to ${p.reward[reward].override}`);
 
 	if (p.cap)
 	{
@@ -52,7 +58,23 @@ function calcLines(award, p)
 				lines.push(`Every other reward × ${Math.round(ratio * 100)}%`);
 		}
 	}
-	return lines.map(line => `-# ${line}`);
+	return lines;
+}
+
+///
+/// The Calcs view: a field per character with the steps above. Pass the award with projected caps while it is pending.
+///   headingOf  (award, p) → a character's heading (render.js, which needs this file, so it is passed in)
+/// → [embed, …], one message each
+///
+function calcPages(award, headingOf)
+{
+	const projected = award.status === STATUS.PENDING;
+	return paginate({ title: TEXT.CALCS.TITLE, ...(projected && { footer: { text: TEXT.CALCS.PROJECTED } }) },
+					award.participants.map(p => ({
+						name: headingOf(award, p),
+						// Someone who earned nothing may have no steps at all, and Discord refuses an empty field
+						value: clip(calcLines(award, p).join('\n') || 'Nothing earned', 1024),
+					})));
 }
 
 /// A changed value as short text. A missing one (undefined isn't kept in JSON) shows as "none".
@@ -97,4 +119,4 @@ function inspectPages(award, traceText)
 	]);
 }
 
-module.exports = { multText, calcLines, inspectPages };
+module.exports = { multText, calcLines, calcPages, inspectPages };

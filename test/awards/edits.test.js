@@ -152,13 +152,29 @@ test('Calcs explains exp, the cap and the overflow', async () => {
 	// A step from the type itself comes first; one with no text is left out
 	aria.calc = { Length: 5000, merge: { before: 1 } };
 	assert.deepEqual(details.calcLines(award, aria), [
-		'-# Length: 5000',
-		'-# Exp: 1200 at level 10 × 1x = 1200',
-		'-# Cap: 2.5x used before + 0.5x now, of 3x a day',
-		'-# Past the cap: 0.5x × 1000 = 500 RPP',
+		'Length: 5000',
+		'Exp: 1200 at level 10 × 1x = 1200',
+		'Cap: 2.5x used before + 0.5x now, of 3x a day',
+		'Past the cap: 0.5x × 1000 = 500 RPP',
 	]);
 	// Nothing is worked out for an undecided NPC, except what it would be worth as RPP
-	assert.deepEqual(details.calcLines(award, npc), ['-# If taken as RPP: 1000 × 0.8x = 800']);
+	assert.deepEqual(details.calcLines(award, npc), ['If taken as RPP: 1000 × 0.8x = 800']);
+});
+
+test('Calcs names what a DM changed, and has text for everyone', () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA, { ...NPC, mult: 0 }]);
+	const [aria] = award.participants;
+	aria.multOverride = 2;
+	aria.reward.xp.calc = 2400;
+	aria.reward.xp.override = 900;
+	assert.deepEqual(details.calcLines(award, aria), [
+		'Mult: 0.75x, changed by a DM to 2x',
+		'Exp: 1200 at level 10 × 2x = 2400',
+		'Exp: 2400, changed by a DM to 900',
+	]);
+	// The NPC earned nothing, so it has no steps; Discord refuses an empty field
+	const [page] = details.calcPages(award, (_, p) => p.char);
+	assert.deepEqual(page.fields[1], { name: 'Innkeeper', value: 'Nothing earned' });
 });
 
 test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {

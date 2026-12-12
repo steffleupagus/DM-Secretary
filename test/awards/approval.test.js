@@ -150,6 +150,9 @@ const comparable = (award) => ({ ...award, history: null, messages: { ...award.m
 /// Text of a message's embeds
 const textOf = (message) => JSON.stringify(message.view.embeds);
 
+/// Text of the notes post, which is below the DM message. '' if there is none.
+const notesOf = (s) => (s.saved().messages.notes ?? []).map(({ channel, id }) => textOf(s.discord.get(channel).all.get(id))).join('');
+
 /// Click options that answer the override questions: character number `i`'s `field` becomes `value` (null = remove it)
 const CAST = ['Echo Hero', 'Echo Innkeeper', 'Echo Legend'];
 const answer = (i, field, value, reason = 'Because') =>
@@ -494,9 +497,9 @@ test('a mult override works out the rewards again, and removing it restores them
 	assert.deepEqual([hero.mult, hero.multOverride], [before.participants[0].mult, 2]);
 	assert.equal(hero.reward.xp.calc, expFromMult('scene', 10, 2));
 	assert.deepEqual(others, before.participants.slice(1));
-	// DMs see that it was changed, and why
-	const text = textOf(s.message);
-	assert.ok(text.includes('Manual override: `2x`') && text.includes('Great scene'));
+	// DMs see that it was changed on the DM message, and why in the notes post
+	assert.ok(textOf(s.message).includes('Manual override: `2x`') && !textOf(s.message).includes('Great scene'));
+	assert.ok(notesOf(s).includes('Great scene') && notesOf(s).includes('Echo Hero'));
 	// The history says who changed what
 	const { user, action, diff } = s.saved().history.at(-1);
 	assert.deepEqual([user, action], [STAFF, 'override']);
@@ -564,21 +567,44 @@ test('an override that no longer fits when it is sent is refused', async (t) => 
 	assert.deepEqual(other.saved().history, []);
 });
 
-test('a note shows on the DM message, and on log posts that are already there', async (t) => {
+test('notes go to one post of their own, and to log posts that are already there', async (t) => {
 	const s = await setup(t);
 	const add = (text) => s.click('note', { askNote: async () => ({ text }) });
 	assert.equal((await add('Lovely RP')).ok, true);
-	assert.ok(textOf(s.message).includes('Lovely RP'));
+	// The two posts link to each other, and the DM message doesn't have the note itself
+	const [ref] = s.saved().messages.notes;
+	assert.ok(notesOf(s).includes('Lovely RP') && notesOf(s).includes(render.link(s.message.channelId, s.message.id)));
+	assert.ok(textOf(s.message).includes(render.link(ref.channel, ref.id)) && !textOf(s.message).includes('Lovely RP'));
 	assert.equal(s.log.all.size, 0);
 	await s.click('approve');
 	const [post] = s.log.all.values();
 	assert.ok(textOf(post).includes('Lovely RP'));
-	// Added after approval: the same post is edited, and the award stays approved
+	// Added after approval: the same two posts are edited, and the award stays approved
 	await add('One more thing');
 	assert.equal(s.log.all.size, 1);
-	assert.ok(textOf(post).includes('One more thing') && textOf(s.message).includes('One more thing'));
+	assert.ok(textOf(post).includes('One more thing') && notesOf(s).includes('One more thing'));
+	assert.deepEqual(s.saved().messages.notes, [ref]);
 	assert.equal(s.saved().status, 'approved');
 	assert.deepEqual(s.saved().history.map(h => h.action), ['note', 'approve', 'note']);
+});
+
+test('a note that can\'t be saved is taken out of the notes post again', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	const add = (text) => s.click('note', { askNote: async () => ({ text }) });
+	const { edit } = s.message;
+	const fail = async () => { throw new Error('503'); };
+	// The first note: its new post is removed
+	s.message.edit = fail;
+	assert.equal((await add('Lost')).ok, false);
+	const left = [...s.message.channel.all.values()].filter(m => textOf(m).includes('Lost'));
+	assert.deepEqual(left, []);
+	// A later one: the post goes back to what was saved
+	s.message.edit = edit;
+	await add('Kept');
+	s.message.edit = fail;
+	await add('Lost too');
+	assert.ok(notesOf(s).includes('Kept') && !notesOf(s).includes('Lost too'));
 });
 
 test('a note\'s pop-up is the first response to the click', async (t) => {
@@ -596,19 +622,26 @@ test('a note\'s pop-up is the first response to the click', async (t) => {
 	assert.deepEqual(s.saved().comments.map(c => [c.user, c.text]), [[STAFF, 'Typed']]);
 });
 
-test('Calcs switches the breakdown on and off for DMs, and isn\'t in the history', async (t) => {
+test('Calcs explains the amounts privately and changes nothing', async (t) => {
 	const s = await setup(t);
-	const line = 'at level 10 × ';
-	assert.ok(!textOf(s.message).includes(line));
-	await s.click('calcs');
-	assert.ok(textOf(s.message).includes(line) && textOf(s.message).includes('Past the cap: '));
-	// It stays on through an approval, but never shows in the players' post
+	const before = s.saved(), shownToAll = textOf(s.message);
+	// Even while another action has the award locked
+	s.deps.mutex.lock(s.message.id);
+	assert.equal((await s.click('calcs')).ok, true);
+	s.deps.mutex.unlock(s.message.id);
+	// Everyone's steps, with the projected cap: the hero's day is already full
+	const text = JSON.stringify(s.shown);
+	for (const part of ['Echo Hero (10)', 'Echo Innkeeper (NPC)', 'at level 10 × ', 'Past the cap: ', 'Projected'])
+		assert.ok(text.includes(part), part);
+	// The DM message and the award are as they were
+	assert.equal(textOf(s.message), shownToAll);
+	assert.deepEqual(s.saved(), before);
+	// After approval the numbers are final
 	await s.click('approve');
-	assert.ok(textOf(s.message).includes(line));
-	assert.ok(!textOf([...s.log.all.values()][0]).includes(line));
+	s.shown.length = 0;
 	await s.click('calcs');
-	assert.ok(!textOf(s.message).includes(line));
-	assert.deepEqual(s.saved().history.map(h => h.action), ['approve']);
+	const final = JSON.stringify(s.shown);
+	assert.ok(final.includes('Past the cap: ') && !final.includes('Projected'));
 });
 
 test('Inspect shows the history privately and changes nothing', async (t) => {

@@ -87,7 +87,7 @@ async function override({ award, def, interaction, answer })
 	else
 		p.reward[field].override = value;
 
-	// The reason becomes a note that only DMs see
+	// The change and its reason become a note that only DMs see
 	const shown = value === null ? 'as calculated' : field === 'mult' ? multText(value) : value;
 	award.comments.push({ user: interaction.user.id, at: Date.now(), dm: true,
 						  text: `**${p.char ?? 'Unnamed'}**, ${TEXT.OVERRIDE.FIELDS[field]} → ${shown}: ${reason}` });

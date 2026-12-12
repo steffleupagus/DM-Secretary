@@ -131,9 +131,10 @@ utilities/awards/
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
   layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
+  notes.js          the notes post, and the award's other messages: earlier pages, XP log posts (post, update, delete)
   ask.js            what the actions ask first: private menus and pop-ups (reject reason, note, override)
   edits.js          overrides: which amounts can change, typed amounts, recalculate (calculate + mult overrides on top)
-  details.js        text of the Calcs breakdown and the Inspect view
+  details.js        the two private views: Calcs breakdown and Inspect
   triggers.js       command / context menu / archive / table-close entry → sources (pairs) → close()
   participants/
     roleplay.js     shared identify for Scene/Table (fixed processRoleplayData + consolidateData)
@@ -258,8 +259,7 @@ type files.**
   }],
   issues: [{ code, data }],          // text lives in constants ISSUE (§11)
   comments: [{ user, text, at, reject? /* a rejection's reason */, dm? /* only DMs see it */ }],
-  showCalcs: false,                  // the Calcs toggle
-  messages: { dm: {channel,id}, pages: [{channel,id}], log: [{channel,id,user?}], player: [{channel,id}] },
+  messages: { dm: {channel,id}, pages: [{channel,id}], notes: [{channel,id}], log: [{channel,id,user?}], player: [{channel,id}] },
   history: [{ at, user, action, diff }],
   trace: [{ stage, ms, note }],
 }
@@ -544,12 +544,12 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
-| `note` | Comment modal → `comments` (shown on DM and log embeds). Also after approval or rejection: posts already in the log are edited |
-| `override` | Pick a participant → modal for `mult` or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it). A reason is required, and is kept as a note only DMs see. An undecided NPC / Level 20 offers only `mult` |
+| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited |
+| `override` | Pick a participant → modal for `mult` or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Phase 8), scene/table `reassign` (re-pick a character; replaces `handleEdit`) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
 | `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
 | `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
-| `calcs` | Toggle (`showCalcs`, for everyone on the DM message; not in `history`): exp from mult, cap use and overflow, plus the type's own `participant.calc` steps |
+| `calcs` | Ephemeral message with each character's steps: the type's own `participant.calc`, exp from mult, DM changes, cap use and overflow (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
 | `inspect` | Ephemeral summary of history, trace and closure; takes no lock. The full data is the `award.json` attachment |
 | `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), validated by `record.validate` |

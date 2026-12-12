@@ -68,11 +68,37 @@ test('DM embed: projected cap, NPC waiting, warning colour and tail', async () =
 				'**Days:** `1` | **Posts:** `3` | **Length:** `4000`',
 				'⏳ Waiting for a choice: assign it or take RPP',
 			].join('\n') },
-			{ name: 'Notes', value: '<@dm1>: Nice scene' },
+			// Only how many notes there are; the text is in the notes post
+			{ name: 'Notes and changes', value: '`1`' },
 			{ name: 'Channel', value: `<#111> · [Start](https://discord.com/channels/${config.GUILDID}/111/222)` },
 			{ name: 'Approval', value: '*Pending*' },
 		],
 	}]);
+});
+
+test('notes: the DM message stays the same size however many there are', () => {
+	const award = scene(ARIA);
+	award.messages.notes = [{ channel: '333', id: '444' }, { channel: '333', id: '555' }];
+	// 50 notes of the longest length a pop-up accepts
+	award.comments = Array.from({ length: 50 }, (_, i) => ({ user: '1'.repeat(19), text: `${i} `.padEnd(850, 'x'), at: NOW }));
+	const pages = render.dmPages(award);
+	assert.equal(pages.length, 1);
+	// A count, and a link to the newest page
+	assert.deepEqual(pages[0].fields.find(f => f.name === 'Notes and changes').value, `\`50\` - [Link](${render.link('333', '555')})`);
+
+	// The notes post has all of them in full, spread over pages that fit Discord's limits and all link back
+	const notes = render.notePages(award, 'https://approval');
+	assert.ok(notes.length > 1);
+	for (const page of notes)
+	{
+		const size = page.title.length + (page.description?.length ?? 0) + page.fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
+		assert.ok(page.url === 'https://approval' && page.fields.length <= 25 && size <= 6000);
+	}
+	const text = notes.flatMap(page => page.fields).map(f => f.value).join('\n');
+	for (const { text: note } of award.comments)
+		assert.ok(text.includes(note));
+	// No notes, no post
+	assert.deepEqual(render.notePages(scene(ARIA), 'https://approval'), []);
 });
 
 test('DM embed: no colour without warnings, and it names who approved', () => {

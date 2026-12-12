@@ -1,6 +1,6 @@
 ///
-/// Views of an award: the DM approval embed and its buttons, the players' summary and the XP log post (plan §5, §9,
-/// §12).
+/// Views of an award: the DM approval embed and its buttons, the notes post, the players' summary and the XP
+/// log post (plan §5, §9, §12).
 ///
 /// Everything here only READS the award and returns plain embed and button objects. Nothing is applied, paid or saved
 /// while rendering (the old scene code paid RPP while building its embed).
@@ -20,7 +20,7 @@ const { expFromMult } = require('./rules/exp.js');
 const { tidy } = require('./rules/round.js');
 const { placeFor, earnedMult } = require('./ledger.js');
 const { owed } = require('./payout.js');
-const { multText, calcLines } = require('./details.js');
+const { multText } = require('./details.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -150,10 +150,8 @@ function choiceLine(award, p)
 
 ///
 /// The field for one participant, in this order: player, problems, amount of RP, rewards and daily cap, manual
-/// overrides, NPC / Level 20 choice, calculations. Duels also show the HP left, and the teams when there are more than
-/// two characters.
-///   dm     adds what only DMs need: mult, amount of RP, manual overrides, all of this character's issues, and how the
-///          amounts were worked out while Calcs is on
+/// overrides, NPC / Level 20 choice. Duels also show the HP left, and the teams when there are more than two characters.
+///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
 ///   rewards  false = leave out the amounts, the daily cap and the choice (the players' summary: it is posted before
 ///            approval and never edited, so a choice shown there would go out of date)
 ///   hooks  see the top of the file
@@ -181,8 +179,6 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 	const choice = rewards && choiceLine(award, p);
 	if (choice)
 		lines.push(choice);
-	if (dm && award.showCalcs)
-		lines.push(...calcLines(award, p));
 	lines.push(...(hooks.participantExtras?.(p, award) ?? []));
 	// One participant is one field: anything past the limit is cut rather than spilling into a second
 	return { name: headingOf(award, p), value: clip(lines.join('\n'), 1024) };
@@ -195,10 +191,31 @@ function sourceFields(award, hooks)
 	return [...fieldsFrom(award.sources.length > 1 ? 'Channels' : 'Channel', lines), ...(hooks.sourceFields?.(award) ?? [])];
 }
 
-/// Fields for the DMs' notes. The ones meant only for DMs (why an amount was changed) are left out of players' posts.
-function commentFields(award, { dm = false } = {})
+/// One note as text: "@DM: Nice scene"
+function noteText({ user, text })
 {
-	return fieldsFrom('Notes', award.comments.filter(c => dm || !c.dm).map(c => `<@${c.user}>: ${c.text}`));
+	return `<@${user}>: ${text}`;
+}
+
+/// The award's notes and changes, oldest first. A rejection's reason isn't one: it belongs to the rejection.
+function notesOf(award)
+{
+	return award.comments.filter(c => !c.reject);
+}
+
+///
+/// What the DM message says about notes: how many there are, with a link to the newest page of the notes post, and the
+/// reason for a rejection. Never the notes themselves, so staff can't make the approval post grow by writing more.
+///
+function noteFields(award)
+{
+	const fields = fieldsFrom('Rejection reason', award.comments.filter(c => c.reject).map(noteText));
+	const count = notesOf(award).length;
+	// No link if the notes post couldn't be sent; the next note tries again
+	const post = award.messages.notes?.at(-1);
+	if (count)
+		fields.push({ name: 'Notes and changes', value: `\`${count}\`${post ? ` - [Link](${link(post.channel, post.id)})` : ''}` });
+	return fields;
 }
 
 /// The Approval field: the award's state, who decided it, and a link to the XP log post if there is one:
@@ -240,8 +257,8 @@ function baseEmbed(award, footer)
 // ── Views ───────────────────────────────────────────────────────────────
 
 ///
-/// The DM approval message: general issues first, then participants (each with their own issues), notes, channel and
-/// approval state.
+/// The DM approval message: general issues first, then participants (each with their own issues), a link to the
+/// notes, channel and approval state.
 /// → [embed, …], one message each. Buttons and award.json go on the last, which always has the approval state.
 ///
 function dmPages(award, hooks = {})
@@ -253,8 +270,22 @@ function dmPages(award, hooks = {})
 	return paginate(base, [
 		...issues.fields(award, 'dm'),
 		...award.participants.map(p => participantField(award, p, { dm: true, hooks })),
-		...commentFields(award, { dm: true }),
+		...noteFields(award),
 	], [...sourceFields(award, hooks), ...approvalFields(award)]);
+}
+
+///
+/// The notes post: every note and change with who made it and when, oldest first. Each page's title links back to the
+/// approval post (`approvalUrl`).
+/// → [embed, …], one message each; [] without notes
+///
+function notePages(award, approvalUrl)
+{
+	const lines = notesOf(award).map(c => `<t:${Math.floor(c.at / 1000)}:f> ${noteText(c)}`);
+	if (!lines.length)
+		return [];
+	return paginate({ title: `${config.emoji.edit} ${TEXT.VIEW.LABEL[award.type]} notes and changes`, url: approvalUrl,
+					  description: `For this [approval post](${approvalUrl})` }, fieldsFrom('Notes', lines));
 }
 
 ///
@@ -334,10 +365,11 @@ function logPosts(award, hooks = {})
 			embeds: paginate({ ...base, description: `${rejected ? '❌' : '✅'} ${label} ${rejected ? 'Rejected' : 'Approved'}` }, [
 				// A rejected award gives nothing, so it only names who took part
 				...shown.map(p => rejected ? { name: headingOf(award, p), value: `<@${p.user}>` } : participantField(award, p, { hooks })),
-				...commentFields(award),
+				// Why an amount was changed (dm) is only for DMs
+				...fieldsFrom('Notes', award.comments.filter(c => !c.dm).map(noteText)),
 			], sourceFields(award, hooks)),
 		};
 	});
 }
 
-module.exports = { link, headingOf, participantField, dmPages, dmComponents, playerPages, logPosts };
+module.exports = { link, headingOf, participantField, notesOf, dmPages, notePages, dmComponents, playerPages, logPosts };
