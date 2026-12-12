@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.6 (§16.11 and §16.19 open; both block only 7b); stages 0a–1a done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1a done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -230,7 +230,7 @@ type files.**
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
     team, win, hp: { cur, max },                 // duel only
-    rp: { posts, length, days },
+    rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
     reassign: { to /* char|'rpp'|'keep' */, toLevel, at, by, playerUsed /* one player choice per entry */,
                 auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
@@ -254,7 +254,7 @@ type files.**
 Rules
 - **Effective amount** = `override ?? calc` (`record.effective(p, kind)`). Ledger and payout read only this.
 - `cap`, `applied`, `rpp.overflow` and `rpp.paid` are written **only** by `ledger.apply` / `payout.pay`, and
-  cleared by `revert` / `reverse`. `applied = roundTo(effective × cap.ratio, ROUND[kind])` for xp, gp and lp alike.
+  cleared by `revert` / `reverse`. `applied = roundTo(effective × cap.ratio, roundStep(type, kind))` for xp, gp and lp alike (§8.2).
 - **All timestamps are ms.** Day boundaries come only from `time.js`.
 - **No URLs are stored**, only channel and message ids. `render.link(channelId, messageId?)` builds
   `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from the
@@ -394,12 +394,14 @@ remaining    = max(0, DAY_MULT − used[type])
 appliedMult  = min(earned, remaining)
 overflowMult = earned − appliedMult
 ratio        = earned > 0 ? appliedMult / earned : 1
-applied[k]   = roundTo(effective(p, k) × ratio, ROUND[k])   // k = xp, gp, lp: one cap for all three kinds
+applied[k]   = roundTo(effective(p, k) × ratio, roundStep(type, k))   // k = xp, gp, lp: one cap for all three kinds
 rpp.overflow = roundTo(RPP.PER_MULT × overflowMult, ROUND.RPP)   // RPP.PER_MULT = 1000
 ```
 
-Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1 }`, matching today's `mround(…, 10)` for exp).
-`LP` may change with §16.19.
+Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } }`), matching today's
+`mround(…, 10)` for scene and table exp. A type group overrides one kind for that type: **duel exp rounds to whole
+exp, not 10**, so today's exact parity values (563, 187, …) are paid unchanged (§16.21). `rules/caps.roundStep(type,
+kind)` picks the step. `LP` may change with §16.19.
 
 - One formula for all three types and all three kinds. It matches the existing NPC rate (`1000 × mult`), and for
   scenes the excess mult is relative to `getRPExpCap` as before (§16.2).
@@ -618,7 +620,7 @@ const MULT  = { SCENE: { /* today's calculateHybridRPMult numbers */ },
                 TABLE: { /* own copy, tuned independently (§16.1) */ } };
 const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };                 // duel gold (Phase 3) + team xp (Phase 8)
 const RPP   = { PER_MULT: 1000 };
-const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1 };                              // per-kind rounding (§8.2)
+const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } };             // per-kind rounding; DUEL overrides (§8.2)
 const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
 const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
 const LEDGER = { PENDING: -1 };                                               // appliedMult of a pending entry (§7)
@@ -700,7 +702,7 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
   `record.js` (factories, `validate`, `effective`, `clone`, `diff`, `migrate`), `time.js` (`dayKey`, `nextReset`),
   `errors.js`. *Done when:* tests cover `effective/validate/migrate` and `dayKey` across the local-midnight boundary (with
   `TZ` set in the test so it doesn't depend on the machine running it).
-- **1c — Rules ∥.** `rules/caps.js` (mult cap `split` → applied mult, overflow mult, ratio), `rules/exp.js`,
+- **1c — Rules ∥.** `rules/caps.js` (+ `rules/round.js`, shared rounding) (mult cap `split` → applied mult, overflow mult, ratio), `rules/exp.js`,
   `rules/mult.js` (`hybrid` with `MULT.SCENE` / `MULT.TABLE` parameters), `rules/reassign.js` (all kinds at the
   target's level), plus duel gold maths (`rules/gold.js`, ported from `_calculateGold`). Pure functions only.
   *Done when:* unit tests cover every cap table lookup, mult↔exp round-trips, the cap scaling xp/gp/lp by the same
@@ -938,6 +940,9 @@ only stage 7b).
     of the whole award reverses it. Players are **not pinged**; the player views show the deadline as a Discord
     timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
     (-1), so no separate collection is needed (§7, §8.3; stage 2d).
+21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
+    exact parity values (e.g. 563), rounding only to whole exp when the daily cap scales it (`ROUND.DUEL.XP = 1`).
+    Scene and table exp still round to 10 (§8.2).
 
 ## 17. Risks
 
@@ -985,6 +990,8 @@ only stage 7b).
   at the ledger window's end and are then locked; the deadline shows on player views (no ping). Pending entries
   live in the ledger as `LEDGER.PENDING` (-1) contributions, guarded by `isPending` and one usage-total helper.
   New stage 2d; 4d and 7c depend on it.
+- **v2.7 (owner, 2026-12-11):** decision 21. Duel exp keeps today's exact values (`ROUND.DUEL.XP = 1`, picked by
+  `rules/caps.roundStep`); scene and table exp still round to 10. Participant RP gains `dates` for merging (§5).
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the

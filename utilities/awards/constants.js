@@ -69,7 +69,9 @@ const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };
 const RPP = { PER_MULT: 1000 };
 
 /// Rounding step per reward kind (§8.2). LP may change with §16.19.
-const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1 };
+/// A type group (DUEL) overrides a kind for that type only: duel exp keeps today's exact values, like 563,
+/// rounded to whole exp instead of to 10 (§16.21). rules/caps.roundStep(type, kind) picks the right one.
+const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } };
 
 /// Level markers. Assign targets are MIN_TARGET..MAX_TARGET, Level 20 included (§16.18).
 /// In scenes and tables, an entry at MAX waits for a choice like an NPC entry (keep, assign or take RPP).

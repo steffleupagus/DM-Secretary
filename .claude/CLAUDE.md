@@ -5,13 +5,13 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.6, 2026-12-11). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.7, 2026-12-11). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
 - **Status:** stages 0a, 0b and 1a are committed; 1b (constants, record, time, errors) is written, awaiting review (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
   Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
-  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised and §16.20 added 2026-12-11); follow
+  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised, §16.20-21 added 2026-12-11); follow
   them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both
   block only stage 7b.
 - **Key decisions:** the daily cap is a per-type **mult** budget that scales exp, gold and loot together, and the
