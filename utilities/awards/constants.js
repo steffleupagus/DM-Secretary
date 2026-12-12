@@ -99,6 +99,10 @@ const LIMIT = {
 /// PROMPT is how long (ms) a player prompt waits for an answer.
 const TIME = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };
 
+/// Ledger values (§7). PENDING is the appliedMult of an NPC / Level 20 entry still waiting for a choice: never a real
+/// amount, so test it with ledger.isPending and never add it up. RETRIES: attempts when another write got in first.
+const LEDGER = { PENDING: -1, RETRIES: 5 };
+
 /// Closing stages (§4.2): key → status text shown while the stage runs
 const STAGE = {
 	RESOLVE:     'Verifying channels…',
@@ -128,6 +132,11 @@ const TEXT = {
 		STORE_NO_MESSAGE:  'The approval message couldn\'t be found.',
 		RECORD_INVALID:    'The award data is invalid.',
 		RECORD_VERSION:    'The award data is from a newer version of the bot.',
+		LEDGER_BUSY:       'The daily cap record is busy. Try again in a moment.',
+		LEDGER_MISMATCH:   'The daily cap record doesn\'t match this award.',
+		LEDGER_MISSING:    'This award hasn\'t been added to the daily caps yet.',
+		LEDGER_PAID:       'This award\'s RPP must be taken back first.',
+		PAYOUT_FAILED:     'The RPP payment didn\'t go through.',
 	},
 	INSTRUCT: {
 		// XP log footer: the commands players use to record their own gold and loot
@@ -227,6 +236,6 @@ function deepFreeze(obj)
 module.exports = deepFreeze({
 	TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS,
 	ASSIGN,
-	CAP, MULT, SHARE, RPP, ROUND, LEVEL, RP, LIMIT, TIME, STAGE, TEXT,
+	CAP, MULT, SHARE, RPP, ROUND, LEVEL, RP, LIMIT, TIME, LEDGER, STAGE, TEXT,
 	SEVERITY, ISSUE, issueDef,
 });

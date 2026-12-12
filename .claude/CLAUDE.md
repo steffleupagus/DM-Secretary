@@ -9,7 +9,7 @@ into exp/RPP awards that DMs approve.
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
-- **Status:** stages 0a, 0b and 1a are committed; 1b (constants, record, time, errors) is written, awaiting review (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
+- **Status:** stages 0a-1c are done and their tests pass on Replit; 1d (ledger + payout) is written, awaiting tests on Replit; 1e (issues + render) is next (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
   Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
   PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised, §16.20-21 added 2026-12-11); follow
   them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both
@@ -47,7 +47,7 @@ into exp/RPP awards that DMs approve.
 
 - `npm run smoke`: loads every module and checks every literal `config.x.y` key exists. It runs before `npm start`.
   Add new config keys to **both** `config/_config.json` and `config/dev_config.json`.
-- `npm test`: `node --test` (no test files yet; Phase 0 adds them). Keep pure logic Discord-free so it can be tested.
+- `npm test`: `node --test` (tests live in `test/golden/` and `test/awards/`). Keep pure logic Discord-free so it can be tested.
 - Config is chosen by `process.env.mod` (`""` → `_config.json`, `"dev"` → `dev_config.json`). `config.DEV`
   switches debug channels and the `dev`-suffixed command names (`scenedev`, …), with aliases `scene` / `duel`.
 - Don't run the bot or deploy commands unless asked. Both talk to the live Discord server.

@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1a done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1c done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -122,6 +122,7 @@ utilities/awards/
     gold.js         duel gold (purse split) and table gp/lp from mult
     reassign.js     NPC / Level-20 reassignment maths (all kinds at the target's level)
   ledger.js         apply / revert / preview / prune (per-character cap usage by close day)
+  ledgerStore.js    Mongo reads and writes for the ledger (tests swap in an in-memory store)
   payout.js         RPP via unb-api: pay / reverse, idempotent, DEV dry run
   confirm.js        player confirmation stage (skipped when auto or no interaction)
   prompts.js        the only player prompts: unknown user, character pick, (duel) winner
@@ -232,7 +233,7 @@ type files.**
     team, win, hp: { cur, max },                 // duel only
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
-    reassign: { to /* char|'rpp'|'keep' */, toLevel, at, by, playerUsed /* one player choice per entry */,
+    reassign: { to /* char|'rpp'|'keep' */, toLevel, mult /* mult that moved (§8.3) */, at, by, playerUsed /* one player choice per entry */,
                 auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
     cap: { dayBefore, dayCap, appliedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
     reward: {
@@ -305,20 +306,26 @@ full, permanent record of what was earned and paid.
 
 ```js
 // database/rewardLedgerSchema.js  (collection rewardLedger / rewardLedger_dev)
-{ user, char,
+{ user, char, rev,                                       // rev goes up on every write (stale writes are refused)
   days: {                                                // keyed by close dayKey, at most TIME.LEDGER_DAYS entries
-    '2026-12-10': { used:   { duel: 0, scene: 0, table: 0 },          // applied mult that day, per type
-                    awards: [{ awardId, pid, ledger, appliedMult, rppPaid, at }] },
+    '2026-12-10': { seed:   { duel, scene, table },      // from dailyExp on the switch-on day only (§14)
+                    awards: [{ awardId, pid, ledger, appliedMult, dayBefore, rppPaid, at }] },
   } }                                                    // pid = source participant key (user:char) in that award
 // unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
-// appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never added to `used`
+// appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never counted as usage
 ```
 
 - `apply(award, pids?)`: for each participant that is **charged** (below), load (or create) the target character's
   record and its `days[award.dayKey]` entry. The idempotency key is **(awardId, pid)**, not the award alone: if
   that contribution already exists, change nothing. Otherwise run `rules/caps.split` (§8.2) against
-  `used[ledger]`, add the applied mult and push the contribution. `pids` limits the call to some participants
-  (used by a post-approval assign, §8.3).
+  that day's usage and push the contribution. `pids` limits the call to some participants (used by a
+  post-approval assign, §8.3). If the contribution exists but doesn't match the entry's current choice, it
+  refuses (`LEDGER_MISMATCH`): the caller forgot to revert first.
+- **Usage is never stored.** `usedOn(day, type)` adds it up (seed + contributions), so there is no running total to
+  drift or to repair.
+- **Simultaneous approvals.** Each award has its own lock, so two awards can write one character's record at once.
+  A write succeeds only if `rev` is unchanged since the read; otherwise it re-reads and tries again
+  (`LEDGER.RETRIES`, then `LEDGER_BUSY`).
 - **Who is charged:** every participant with a character and a level, *except* pending entries: NPC and (scene/
   table) Level 20 entries with no choice yet (§8.3). A pending entry is charged when the choice is made, on the
   award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
@@ -330,14 +337,14 @@ full, permanent record of what was earned and paid.
   removes the pending contribution (same (awardId, pid) key) and `apply` writes the real one. Undo removes pending
   contributions with everything else.
   - **`-1` must never reach the maths.** Code uses `LEDGER.PENDING` and `isPending(c)`, never a bare `-1`, and
-    every usage total goes through one ledger helper that skips pending contributions. Mongo queries match
-    `appliedMult: LEDGER.PENDING` exactly (a `null` sentinel would also match missing fields). The schema sets
-    `min: -1`.
-- `revert(award, pids?)`: remove the matching contributions from that day and subtract their `appliedMult`.
-  Exact, with no guessing.
+    every usage total goes through `usedOn`, which skips pending contributions. The schema sets `min: -1`.
+- `revert(award, pids?)`: remove the matching contributions from that day, whichever of the player's characters
+  they are on. Exact, with no guessing. It refuses (`LEDGER_PAID`) while `rppPaid` is set, because the marker would
+  be lost: always `payout.reverse` first.
 - `preview(award)`: the same maths, read-only, for the `PREVIEW` stage and the Calcs view.
 - **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
-  `TIME.LEDGER_DAYS` and deletes records left empty. `apply` also prunes on read, so a missed job does no harm.
+  `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
+  entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
   - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
     fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
     there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
@@ -354,7 +361,8 @@ full, permanent record of what was earned and paid.
   successful call it sets `rppPaid` on that participant's ledger contribution (Mongo), *then* `rpp.paid` in
   `award.json`. Before paying it checks both, so a retry after a crash never pays twice. `reverse` pays the
   negative and clears both. Take-RPP payouts with no cap contribution get a zero-mult contribution so they have a
-  `rppPaid` marker too. DEV is a dry run that logs instead of sending.
+  `rppPaid` marker too. DEV is a dry run that logs instead of sending. One gap remains: a crash in the instant
+  between the unb-api call and its marker can't be detected, and the retry would pay again.
 - **Write-ahead:** approve first saves `award.json` with `status:'applying'`, undo with `status:'reverting'`, before
   any side effect. If an action finds the award in one of those states (a crash mid-action), it resumes the same
   action; every step is idempotent, so resuming is safe.
@@ -389,8 +397,8 @@ budget per type, and it limits exp, gold and loot together (§16.12).
 Inside `ledger.apply`, for each participant (`rules/caps.split`):
 
 ```
-earned       = effectiveMult(p)                         // multOverride ?? mult
-remaining    = max(0, DAY_MULT − used[type])
+earned       = reassign.mult ?? effectiveMult(p)        // the mult that moved, else multOverride ?? mult
+remaining    = max(0, DAY_MULT − usedOn(day, type))
 appliedMult  = min(earned, remaining)
 overflowMult = earned − appliedMult
 ratio        = earned > 0 ? appliedMult / earned : 1
@@ -446,9 +454,9 @@ kind)` picks the step. `LP` may change with §16.19.
   - **No choice** (default, or auto-close): NPC and Level 20 entries both stay pending.
 - **Before approval**, a DM's assign just edits the pending award (re-`calculate`).
 - **After approval (§16.15):** an assign takes effect **immediately**, with no DM confirmation. Under the
-  DM-message mutex: `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
+  DM-message mutex: `payout.reverse(award, [pid])` → `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
   anything: the L20 character itself after Keep, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
-  close day** → `payout.reverse` / `payout.pay` for any RPP that changes (Take RPP, overflow) → rewrite
+  close day** → `payout.pay(award, [pid])` (Take RPP, overflow) → rewrite
   `award.json` and the log post. The change is recorded in `history`, diffed to debug, and shown on the DM message
   with issue `AWARD.PLAYER_ASSIGNED` (info), so staff can see it.
 - **Players get one choice per entry.** Any player choice (Assign, Take RPP, or Keep for Level 20) sets
@@ -623,7 +631,7 @@ const RPP   = { PER_MULT: 1000 };
 const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } };             // per-kind rounding; DUEL overrides (§8.2)
 const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
 const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
-const LEDGER = { PENDING: -1 };                                               // appliedMult of a pending entry (§7)
+const LEDGER = { PENDING: -1, RETRIES: 5 };                                   // pending appliedMult; write retries (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
 const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at host-local midnight (§16.7)
@@ -646,7 +654,7 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
   capped amounts can't match. The diff compares `calc` (before caps), and shows the old capped amount next to a
   projection made from `dailyExp` for information only.
 - **Cutover seeding.** When a type switches to `on`, the first `ledger.apply` for a character on the current day
-  seeds that day's `used[type]` from the character's `dailyExp` record (exp ÷ unit cap), if `dailyExp`'s reset is
+  sets that day's `seed[type]` from the character's `dailyExp` record (exp ÷ unit cap), if `dailyExp`'s reset is
   still in the future. A flag can then be switched mid-day without anyone earning twice. Seeding is removed with
   `dailyExpSchema` in 9b.
 
@@ -709,7 +717,8 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
   ratio, overflow→RPP at and past the cap, reassign recalculation and the RP-merge difference maths (matching
   today's `handleNPC` on a fixture), `hybrid` matching today's `calculateHybridRPMult`, and gold for a 1v1 win
   and loss at several level gaps.
-- **1d — Ledger + payout ∥.** `database/rewardLedgerSchema.js` (one record per character), `ledger.js`
+- **1d — Ledger + payout ∥.** `database/rewardLedgerSchema.js` (one record per character), `ledgerStore.js` (Mongo
+  reads and writes), `ledger.js`
   (`apply/revert/preview/prune`, `isPending`, `pendingOn(dayKey)`), `payout.js` (dry run only); adds
   `LEDGER.PENDING` to `constants.js`. *Done when:* tests with an in-memory model show
   that apply is idempotent, apply → revert → apply gives the same usage, an award closed yesterday and approved
@@ -749,7 +758,8 @@ Was one PR of nine actions; now four.
   with an NPC and an L20 participant leaves both pending (uncharged) through approval; each can be assigned both
   ways, and the L20 kept, before and after approval; an L20 Keep followed by a staff reassign moves the charge; a
   player's second choice is refused until staff reset it; a staff assign doesn't use up the
-  player's turn; undo reverses it all.
+  player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
+  works from the RP and ignores it today); undo reverses it all.
 - **2d — Choice deadline + auto RPP.** Needs 2a (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
