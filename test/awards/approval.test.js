@@ -584,7 +584,9 @@ test('a note shows on the DM message, and on log posts that are already there', 
 test('a note\'s pop-up is the first response to the click', async (t) => {
 	const s = await setup(t);
 	let modal = null;
-	const submit = { deferUpdate: async () => {}, fields: { getTextInputValue: (id) => id === 'note' ? 'Typed' : null } };
+	// The pop-up is an interaction of its own, with the same user. From here on, replies go to it.
+	const submit = { user: { id: STAFF }, deferUpdate: async () => {}, followUp: async (p) => { s.told.push(p.content); },
+					 fields: { getTextInputValue: (id) => id === 'note' ? 'Typed' : null } };
 	const { ok } = await s.click('note', { interaction: {
 		id: '1', deferUpdate: async () => assert.fail('deferred before the pop-up'),
 		showModal: async (m) => { modal = m.toJSON(); }, awaitModalSubmit: async () => submit,
