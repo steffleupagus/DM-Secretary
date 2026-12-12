@@ -207,7 +207,7 @@ the maths can be unit tested from fixtures.
 | `PREVIEW` | pipeline | `ledger.preview` → projected cap/overflow, shown to DMs as "projected" |
 | `CONFIRM` | pipeline | `confirm.js`; skipped when `ctx.auto` or no interaction |
 | `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons (+ Travel via `render.extraComponents`) **with `award.json` in the same send**. The DM message id becomes the award id. `ctx.dryRun` → ephemeral or debug channel |
-| `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel |
+| `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel (who took part; no amounts, caps or pending choices) |
 | `CLOSE` | type (opt) | per source; after an archive trigger, re-archive (and re-lock tables) |
 
 - `POST_PLAYER` and `CLOSE` are **soft**: the award is already posted, so a failure there is reported to the debug
@@ -484,7 +484,7 @@ kind)` picks the step. `LP` may change with §16.19.
     staff included. `assign` also refuses any choice after the deadline even if the job hasn't run yet, so a late
     click can't race the conversion. The only thing that still touches it is **undo of the whole award**, which
     reverses the RPP with everything else; re-approving applies the kept RPP choice again.
-  - **No ping.** The player-facing views (the "pending review" summary, the log post with the Assign button) show
+  - **No ping.** The log post (with the Assign button) and any later player-facing view show
     the deadline on each pending entry as Discord timestamps: "Choose by <t:…:f> (<t:…:R>); after that this
     becomes RPP" (`TEXT.INSTRUCT.CHOICE_DEADLINE`). After conversion they show "Converted to RPP automatically".
 - Implemented as the `assign` action + `rules/reassign.js`. It replaces `funcsScene.handleNPC` and the
@@ -493,7 +493,8 @@ kind)` picks the step. `LP` may change with §16.19.
 ### 8.4 Gold and loot (R7)
 
 Gold and loot are calculated in the type's pure `calculate` and stored per participant as `reward.gp` / `reward.lp`.
-They appear in the DM, player and log views and can be overridden per kind. The log footer tells players how to
+They appear in the DM and log views and can be overridden per kind. The players' summary shows no amounts of any kind:
+they can still change before approval. The log footer tells players how to
 record them (`TEXT.INSTRUCT.LOG_FOOTER.GP` = `!coins <#>`, `.LP` = `!loot <#>`). The daily mult cap scales them
 with exp (§8.2); the overflow is paid once, as RPP.
 

@@ -189,9 +189,17 @@ test('player summary hides DM details and DM-only issues', () => {
 	// No warning colour, no unknown-player warning, no mult or RP length
 	assert.equal(page.color, undefined);
 	assert.deepEqual(page.fields.map(f => f.name), ['Aria (10)', 'Innkeeper (NPC)']);
-	assert.equal(page.fields[0].value, `<@u1>\n${XP} \`1200\` xp`);
-	// The NPC's player is told once that a choice is needed
-	assert.equal(page.fields[1].value, '<@u2>\n⏳ Waiting for a choice: assign it or take RPP');
+	// Only who she is: amounts can still change before approval
+	assert.equal(page.fields[0].value, '<@u1>');
+	// The NPC's player can't choose until the award is approved, so the summary doesn't mention it
+	assert.equal(page.fields[1].value, '<@u2>');
+});
+
+test('player summary shows no amounts or caps, even from a preview', async () => {
+	// The pipeline passes the projected award, which has the numbers filled in
+	const { award } = await (await busyLedger()).preview(scene(ARIA));
+	const [page] = render.playerPages(award);
+	assert.deepEqual(page.fields, [{ name: 'Aria (10)', value: '<@u1>' }]);
 });
 
 // ── XP log posts ────────────────────────────────────────────────────────

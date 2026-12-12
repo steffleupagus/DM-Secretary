@@ -109,9 +109,11 @@ function choiceLine(award, p)
 ///
 /// The field for one participant.
 ///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
+///   rewards  false = leave out the amounts, the daily cap and "Waiting for a choice" (the players' summary: players
+///            can only choose after approval, from the XP log post)
 ///   hooks  see the top of the file
 ///
-function participantField(award, p, { dm = false, hooks = {} } = {})
+function participantField(award, p, { dm = false, rewards = true, hooks = {} } = {})
 {
 	const lines = [];
 	// Tupper names that differ from the character's name. A ` inside a name would end the code formatting early.
@@ -122,11 +124,12 @@ function participantField(award, p, { dm = false, hooks = {} } = {})
 	lines.push(`<@${p.user}>${dm ? ` · \`${earnedMult(p)}x\` cap` : ''}`);
 	// Problems with this character go near the top, so they are never what gets cut from a long field
 	lines.push(...issues.linesFor(award, p, dm ? 'dm' : 'all'));
+	const pending = placeFor(award, p).kind === 'pending';
 	const choice = choiceLine(award, p);
-	if (choice)
+	if (choice && (rewards || !pending))
 		lines.push(choice);
 	// An undecided entry has no reward yet; showing one would look like a promise
-	if (placeFor(award, p).kind !== 'pending')
+	if (rewards && !pending)
 	{
 		// With a cap result but no approval, the numbers come from ledger.preview
 		const projected = award.status === STATUS.PENDING && p.cap;
@@ -194,7 +197,9 @@ function dmPages(award, hooks = {})
 	], [...sourceFields(award, hooks), approval]);
 }
 
-/// The "pending review" summary posted in the players' channel. Shows only the issues players may see.
+/// The "pending review" summary posted in the players' channel, also shown when they confirm. Shows who took part and
+/// the issues players may see, but no amounts: they can still change before approval (DM edits, other awards using up
+/// the daily cap), and players would take them as final. NPC and Level 20 choices aren't mentioned yet either.
 /// → [embed, …], one message each
 function playerPages(award, hooks = {})
 {
@@ -202,7 +207,7 @@ function playerPages(award, hooks = {})
 		...baseEmbed(award, TEXT.VIEW.WRONG),
 		description: `${TEXT.VIEW.WAIT}\nAwards will be posted in <#${config.chan.xpLog}> once verified.`,
 	}, [
-		...award.participants.map(p => participantField(award, p, { hooks })),
+		...award.participants.map(p => participantField(award, p, { rewards: false, hooks })),
 		...issues.fields(award, 'all'),
 	]);
 }
