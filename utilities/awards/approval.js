@@ -266,11 +266,11 @@ async function save(ctx)
 	await store.write(message, award, { embeds: [last], components });
 }
 
-/// Post what the action changed to the debug channel, with a copy of award.json in case the DM message is ever
-/// deleted (§16.10)
+/// Post what the action changed to the debug channel, with a link to the DM message. award.json isn't attached: the DM
+/// message already holds it (§16.10).
 async function logAction(ctx, entry)
 {
-	const { award, action, client, message, type } = ctx;
+	const { action, client, message, type } = ctx;
 	const changes = entry.diff.map(({ path, from, to }) => `${path}: ${JSON.stringify(from)} → ${JSON.stringify(to)}`).join('\n');
 	const channel = await client.channels.fetch(config.debug[type]);
 	await channel.send({
@@ -280,7 +280,6 @@ async function logAction(ctx, entry)
 			description: `${render.link(message.channelId, message.id)} by <@${entry.user}>\n`
 						 + `\`\`\`\n${clip(changes.replaceAll('```', '\'\'\''), 3500) || 'No changes'}\n\`\`\``,
 		}],
-		files: [store.toFile(award)],
 		allowedMentions: { parse: [] },		// The name is for reading: don't ping anyone
 	});
 }

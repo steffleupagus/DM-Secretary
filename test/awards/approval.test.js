@@ -177,14 +177,16 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.equal(s.deps.mutex.test(s.message.id), false);
 });
 
-test('the final award.json is backed up to the debug channel', async (t) => {
+test('each action reports its changes to the debug channel, without another copy of the data', async (t) => {
 	const s = await setup(t);
 	await s.click('approve');
-	const backup = [...s.debug.all.values()].at(-1);
-	assert.deepEqual(JSON.parse(s.discord.files.get(backup.attachments[0].url)), s.saved());
+	const report = [...s.debug.all.values()].at(-1);
+	assert.ok(report.view.embeds[0].description.includes('status: "pending" → "approved"'));
+	// award.json stays on the DM message only
+	assert.deepEqual(report.attachments, []);
 	// With a link to the DM message, and without pinging the person it names
-	assert.ok(backup.view.embeds[0].description.includes(s.message.id));
-	assert.deepEqual(backup.view.allowedMentions, { parse: [] });
+	assert.ok(report.view.embeds[0].description.includes(s.message.id));
+	assert.deepEqual(report.view.allowedMentions, { parse: [] });
 });
 
 test('approve → undo → approve ends up the same, even with a restart between clicks', async (t) => {
