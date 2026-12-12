@@ -19,7 +19,6 @@ const record = require('./record.js');
 const { expFromMult } = require('./rules/exp.js');
 const { tidy } = require('./rules/round.js');
 const { placeFor, earnedMult } = require('./ledger.js');
-const { owed } = require('./payout.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -98,32 +97,41 @@ function amountText(kind, amount)
 	return `${UNIT[kind].icon} \`${amount}\` ${UNIT[kind].name}`;
 }
 
-/// What an entry gets: the amounts after the daily cap if that has been worked out, otherwise before it
-function rewardText(award, p)
+///
+/// What an entry gets, and how full its daily cap is:
+///   "600 xp | [Cap: 3600 / 3600]"       amounts after the cap if that has been worked out, otherwise before it
+///   "Daily cap reached → 500 RPP"       only if something went past the cap
+/// The overflow RPP is named only on the second line, so if that is all there is, the first has just the cap.
+///
+function rewardLines(award, p)
 {
 	const parts = [];
 	for (const kind of REWARD_KINDS[award.type])
 	{
-		const amount = kind === KIND.RPP ? owed(p) : p.reward[kind].applied ?? record.effective(p, kind);
+		// RPP here is the entry's own (Take RPP, or a DM's override), without the overflow
+		const amount = p.reward[kind].applied ?? record.effective(p, kind);
 		// Leave out zeros: most entries have no RPP, and Take RPP has nothing else
 		if (amount > 0)
 			parts.push(amountText(kind, amount));
 	}
-	return parts.join(' · ') || '*No reward*';
-}
+	const overflow = p.reward.rpp.overflow;
+	const first = [];
+	if (parts.length || !overflow)
+		first.push(parts.join(' · ') || '*No reward*');
+	if (p.cap)
+	{
+		// Shown in exp, as players are used to. The cap is the charged character's, not the original entry's.
+		const { level } = placeFor(award, p);
+		const toExp = (mult) => expFromMult(award.type, level, mult);
+		const used = tidy(p.cap.dayBefore + p.cap.appliedMult);
+		first.push(`[Cap: ||\`${toExp(used)}\` / \`${toExp(p.cap.dayCap)}\`||]`);
+	}
 
-/// Lines about an entry's daily cap: how full the day is, and the RPP the excess became
-function capLines(award, p)
-{
-	if (!p.cap)
-		return [];
-	// Shown in exp, as players are used to. The cap is the charged character's, not the original entry's.
-	const { level } = placeFor(award, p);
-	const toExp = (mult) => expFromMult(award.type, level, mult);
-	const used = tidy(p.cap.dayBefore + p.cap.appliedMult);
-	const lines = [`Daily cap: ||\`${toExp(used)}\` / \`${toExp(p.cap.dayCap)}\`||`];
-	if (p.cap.overflowMult > 0)
-		lines.push(`Daily cap reached → +${p.reward.rpp.overflow} RPP`);
+	// With a cap result but no approval, the numbers come from ledger.preview
+	const projected = award.status === STATUS.PENDING && p.cap;
+	const lines = [`${projected ? 'Projected: ' : ''}${first.join(' | ')}`];
+	if (overflow > 0)
+		lines.push(`Daily cap reached → ${amountText(KIND.RPP, overflow)}`);
 	return lines;
 }
 
@@ -179,11 +187,7 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 		lines.push(choice);
 	// An undecided entry has no reward yet; showing one would look like a promise
 	if (rewards && !pending)
-	{
-		// With a cap result but no approval, the numbers come from ledger.preview
-		const projected = award.status === STATUS.PENDING && p.cap;
-		lines.push(`${projected ? 'Projected: ' : ''}${rewardText(award, p)}`, ...capLines(award, p));
-	}
+		lines.push(...rewardLines(award, p));
 	if (dm)
 	{
 		lines.push(...overrideLines(award, p));

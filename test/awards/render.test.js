@@ -58,9 +58,8 @@ test('DM embed: projected cap, NPC waiting, warning colour and tail', async () =
 			{ name: 'Aria (10)', value: [
 				'*RP as `Ari\'s`*',
 				'<@u1> · `1x` cap',
-				`Projected: ${XP} \`600\` xp · ${RPP} \`500\` RPP`,
-				'Daily cap: ||`3600` / `3600`||',
-				'Daily cap reached → +500 RPP',
+				`Projected: ${XP} \`600\` xp | [Cap: ||\`3600\` / \`3600\`||]`,
+				`Daily cap reached → ${RPP} \`500\` RPP`,
 				'**Days:** `1` | **Posts:** `4` | **Length:** `5000`',
 			].join('\n') },
 			// The NPC shows no reward yet
@@ -280,10 +279,24 @@ test('log post: one for everyone, with the amounts that were applied', async () 
 	const [embed] = posts[0].embeds;
 	assert.equal(embed.description, '✅ Scene Approved');
 	// No longer "Projected"
-	assert.equal(embed.fields[0].value, [`<@u1>`, `${XP} \`600\` xp · ${RPP} \`500\` RPP`,
-										 'Daily cap: ||`3600` / `3600`||', 'Daily cap reached → +500 RPP'].join('\n'));
+	assert.equal(embed.fields[0].value, ['<@u1>', `${XP} \`600\` xp | [Cap: ||\`3600\` / \`3600\`||]`,
+										 `Daily cap reached → ${RPP} \`500\` RPP`].join('\n'));
 	// Scenes pay no gold or loot, so only the exp command is listed
 	assert.equal(embed.footer.text, 'Record your rewards\nExp: !xp <#>');
+});
+
+test('an entry that is all overflow names the RPP once, next to the cap alone', async () => {
+	// Aria's day is already full, so her whole 1 mult becomes RPP
+	const ledger = createLedger({ store: memoryStore(), clock: () => NOW });
+	await ledger.apply(makeAward('scene', 'earlier', NOW, [{ ...ARIA, mult: 3 }]));
+	const award = scene(ARIA);
+	const { award: preview } = await ledger.preview(award);
+	const full = ['[Cap: ||`3600` / `3600`||]', `Daily cap reached → ${RPP} \`1000\` RPP`];
+	// Before approval the first line left carries the "Projected" mark
+	assert.equal(render.participantField(preview, preview.participants[0]).value, ['<@u1>', `Projected: ${full[0]}`, full[1]].join('\n'));
+	await ledger.apply(award);
+	award.status = 'approved';
+	assert.equal(render.participantField(award, award.participants[0]).value, ['<@u1>', ...full].join('\n'));
 });
 
 test('log post: paired sessions get one post per player', () => {

@@ -426,7 +426,7 @@ kind)` picks the step. `LP` may change with §16.19.
 - Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
   applied (600 xp) and 0.5 overflow (500 RPP). A table character at a 50% ratio gets half their gold and loot too.
 - Before approval, DMs see it as **projected** (from `ledger.preview`). After approval, players see it in the log
-  as "Daily cap reached → +N RPP". It is reverted on undo (`payout.reverse`).
+  as "Daily cap reached → <icon> N RPP"; the overflow isn't repeated on the amounts line. It is reverted on undo (`payout.reverse`).
 - DM overrides: `multOverride` changes the earning and recalculates every kind. For duels, whose gold comes from
   the purse split rather than a mult, gold is scaled by the same proportion (`multOverride / mult`); if `mult` is
   0, gold is left unchanged and the DM sets it with a per-kind override. A per-kind
