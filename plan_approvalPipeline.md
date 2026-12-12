@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-12 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.12 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-2 done; 2b written.
+**Updated:** 2026-12-12 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.13 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-2 done; 2b written.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -710,7 +710,7 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 ### 14.2 Dependency overview
 
 ```
-0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2h after 2b; 3d and 4c need it. 2i after 2b. 2a-2 after 2a-1; 2d and 3e need it. 2e after 1f, 2f and 2g after 2b; 3e needs all three)
+0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2h after 2b; 3d and 4c need it. 2i after 2b. 2j after 2b, before 2f. 2a-2 after 2a-1; 2d and 3e need it. 2e after 1f, 2f and 2g after 2b; 3e needs all three)
                    │
 3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (needs 2a; 3a can start after 1f)
 4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a; 4d needs 2d)
@@ -831,7 +831,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   character with only `dailyExp` records sees the same numbers as today; after a first ledger award the numbers include
   both the seeded exp and the new award; a reset gives back the full cap, and an award approved before it can still be
   undone with its RPP taken back exactly once.
-- **2f — Cap waiver ∥.** After 2b; before 3e, so that it is there when duels go live. Lets Staff give a player the exp
+- **2f — Cap waiver ∥.** After 2b and 2j; before 3e, so that it is there when duels go live. Lets Staff give a player the exp
   of one session regardless of the daily cap (§8.2, §16.23).
   - **Maths.** `rules/caps.split` takes the waiver and returns `waivedMult`; `ratio` covers applied + waived, so gold and
     loot follow the exp. An amount larger than the excess waives only the excess.
@@ -890,6 +890,20 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
 
   *Files:* `ask.js`, `edits.js`, `approval.js`, `details.js`, tests. *Done when:* a changed note is right on every post, and
   deleting the only note removes the notes post; Clear all gives exactly the calculated amounts.
+- **2j — Duel and table test awards.** After 2b; before 2f, so the cap waiver can be tried on every type. Duels and tables use
+  parts of the approval post that the scene test never reaches (gold, loot, HP, winners, a cap of 1 mult, whole-number exp),
+  and would otherwise first be tried by hand in 3c and 7a. `/awardecho` gets a `type` option: scene (default), duel or table.
+  - **Duel:** a made-up 1v1 with HP, a winner and a loser, using the real exp and gold maths (`rules/exp.js`, `rules/gold.js`).
+    A second option makes the loser Level 20, which earns normally in a duel (§16.3).
+  - **Table:** the scene cast with the table maths and cap. Gold and loot are placeholder amounts inside the test type only,
+    until §16.11 is decided. A mult override works them out from the real tables, so until 7b it shows them as not set.
+  - **Buttons** all start with `awardecho.`, so a click must use the definition that fits the saved `award.type`.
+  - Still DEV only and a dry run, with payouts only logged. It doesn't replace 3c and 7a: made-up characters can't test reading
+    an initiative, finding the players or closing a channel.
+
+  *Files:* `types/_echo.js`, `types/index.js`, `testcmd_AwardEcho.js`, `index.js` or `approval.js` (routing), tests. *Done when:* each
+  type goes through approve → undo → approve, reject → reopen, a note, an override and Calcs in DEV with the right amounts and
+  cap; the scene test is unchanged.
 
 ### Phase 3 — Duel on the pipeline (1v1 parity + gold)
 
@@ -1184,6 +1198,7 @@ only stage 7b).
   scene edit (move, merge, NPC, Skip).
 - **v2.12 (owner, 2026-12-12):** decision 26. New stages 2h (Skip, Raw; Raw moved from 2c), 2i (change notes, clear overrides)
   and 8.4 (team editor, several winners); un-merge added to 4c.
+- **v2.13 (owner, 2026-12-12):** new stage 2j: `/awardecho` can also make up a duel or a table award; built before 2f.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the
