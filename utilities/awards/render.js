@@ -20,6 +20,7 @@ const { expFromMult } = require('./rules/exp.js');
 const { tidy } = require('./rules/round.js');
 const { placeFor, earnedMult } = require('./ledger.js');
 const { owed } = require('./payout.js');
+const { multText, calcLines } = require('./details.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -45,13 +46,6 @@ function headingOf(award, p)
 	const result = award.type !== TYPE.DUEL || p.win === null ? ''
 		: p.win ? `${config.emoji.crown} Win: ` : `${config.emoji.skull} Loss: `;
 	return clip(`${result}${p.char ?? 'Unnamed'} (${p.npc ? 'NPC' : p.level || 'no level'})`, 256);
-}
-
-/// A mult as text: "0.837x". At most 3 decimals, for reading only: the award keeps the exact mult, because duel exp is
-/// worked out from it and a rounded one would change the amount.
-function multText(mult)
-{
-	return `${Math.round(mult * 1000) / 1000}x`;
 }
 
 /// Character names as "`Aria`<separator>`Bram`". A ` inside a name would end the code formatting early.
@@ -156,8 +150,10 @@ function choiceLine(award, p)
 
 ///
 /// The field for one participant, in this order: player, problems, amount of RP, rewards and daily cap, manual
-/// overrides, NPC / Level 20 choice. Duels also show the HP left, and the teams when there are more than two characters.
-///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
+/// overrides, NPC / Level 20 choice, calculations. Duels also show the HP left, and the teams when there are more than
+/// two characters.
+///   dm     adds what only DMs need: mult, amount of RP, manual overrides, all of this character's issues, and how the
+///          amounts were worked out while Calcs is on
 ///   rewards  false = leave out the amounts, the daily cap and the choice (the players' summary: it is posted before
 ///            approval and never edited, so a choice shown there would go out of date)
 ///   hooks  see the top of the file
@@ -185,6 +181,8 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 	const choice = rewards && choiceLine(award, p);
 	if (choice)
 		lines.push(choice);
+	if (dm && award.showCalcs)
+		lines.push(...calcLines(award, p));
 	lines.push(...(hooks.participantExtras?.(p, award) ?? []));
 	// One participant is one field: anything past the limit is cut rather than spilling into a second
 	return { name: headingOf(award, p), value: clip(lines.join('\n'), 1024) };
@@ -197,10 +195,10 @@ function sourceFields(award, hooks)
 	return [...fieldsFrom(award.sources.length > 1 ? 'Channels' : 'Channel', lines), ...(hooks.sourceFields?.(award) ?? [])];
 }
 
-/// Fields for the DMs' notes
-function commentFields(award)
+/// Fields for the DMs' notes. The ones meant only for DMs (why an amount was changed) are left out of players' posts.
+function commentFields(award, { dm = false } = {})
 {
-	return fieldsFrom('Notes', award.comments.map(c => `<@${c.user}>: ${c.text}`));
+	return fieldsFrom('Notes', award.comments.filter(c => dm || !c.dm).map(c => `<@${c.user}>: ${c.text}`));
 }
 
 /// The Approval field: the award's state, who decided it, and a link to the XP log post if there is one:
@@ -255,13 +253,13 @@ function dmPages(award, hooks = {})
 	return paginate(base, [
 		...issues.fields(award, 'dm'),
 		...award.participants.map(p => participantField(award, p, { dm: true, hooks })),
-		...commentFields(award),
+		...commentFields(award, { dm: true }),
 	], [...sourceFields(award, hooks), ...approvalFields(award)]);
 }
 
 ///
-/// The buttons that fit each status: the action (see ACTIONS in approval.js), label, icon and style. While an approval
-/// or undo is unfinished, its own button is the only one, because it has to be completed first. Void has none.
+/// The buttons that fit each status, in rows: the action (see ACTIONS in approval.js), label, icon and style. While an
+/// approval or undo is unfinished, its own button is the only one, because it has to be completed first. Void has none.
 ///
 const BUTTONS = (() =>
 {
@@ -269,26 +267,31 @@ const BUTTONS = (() =>
 	const reject = { action: 'reject', label: 'Reject', emoji: config.emoji.no, style: ButtonStyle.Danger };
 	const undo = { action: 'undo', label: 'Undo', emoji: config.emoji.undo, style: ButtonStyle.Primary };
 	const reopen = { action: 'reopen', label: 'Reopen', emoji: config.emoji.redo, style: ButtonStyle.Primary };
+	// The ones that don't decide anything are grey and have no icon
+	const [note, override, calcs, inspect] = ['Note', 'Override', 'Calcs', 'Inspect']
+		.map(label => ({ action: label.toLowerCase(), label, style: ButtonStyle.Secondary }));
 	return {
-		[STATUS.PENDING]: [approve, reject], [STATUS.APPLYING]: [approve],
-		[STATUS.APPROVED]: [undo], [STATUS.REVERTING]: [undo],
-		[STATUS.REJECTED]: [reopen],
+		[STATUS.PENDING]: [[approve, reject], [note, override, calcs, inspect]], [STATUS.APPLYING]: [[approve]],
+		[STATUS.APPROVED]: [[undo, note, calcs, inspect]], [STATUS.REVERTING]: [[undo]],
+		[STATUS.REJECTED]: [[reopen, note, calcs, inspect]],
 	};
 })();
 
 ///
 /// The buttons under the DM approval message. `command` is the command that receives the clicks: interactionCreate
 /// reads it from the customId, "<command>.<action>".
-/// → [row], or [] if nothing can be done
+/// → [row, …], or [] if nothing can be done
 ///
 function dmComponents(award, command)
 {
-	const buttons = (BUTTONS[award.status] ?? []).map(({ action, label, emoji, style }) => ({
-		type: ComponentType.Button, style, label, emoji: { name: emoji }, custom_id: `${command}.${action}`,
-		// A serious problem has to be fixed first. An approval that already started must still be finished.
-		disabled: action === 'approve' && award.status === STATUS.PENDING && issues.has(award, SEVERITY.BLOCK),
+	return (BUTTONS[award.status] ?? []).map(row => ({
+		type: ComponentType.ActionRow,
+		components: row.map(({ action, label, emoji, style }) => ({
+			type: ComponentType.Button, style, label, ...(emoji && { emoji: { name: emoji } }), custom_id: `${command}.${action}`,
+			// A serious problem has to be fixed first. An approval that already started must still be finished.
+			disabled: action === 'approve' && award.status === STATUS.PENDING && issues.has(award, SEVERITY.BLOCK),
+		})),
 	}));
-	return buttons.length ? [{ type: ComponentType.ActionRow, components: buttons }] : [];
 }
 
 /// The "pending review" summary posted in the players' channel, also shown when they confirm. Shows who took part and
@@ -337,4 +340,4 @@ function logPosts(award, hooks = {})
 	});
 }
 
-module.exports = { link, participantField, dmPages, dmComponents, playerPages, logPosts };
+module.exports = { link, headingOf, participantField, dmPages, dmComponents, playerPages, logPosts };

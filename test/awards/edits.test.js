@@ -1,0 +1,183 @@
+/// Override tests (stage 2b): the maths and typed amounts (edits.js), the questions (ask.js) and the Calcs and Inspect
+/// text (details.js). approval.test.js covers the buttons themselves.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { TEXT } = require('../../utilities/awards/constants.js');
+const ask = require('../../utilities/awards/ask.js');
+const details = require('../../utilities/awards/details.js');
+const { fieldsFor, parseAmount, recalculate } = require('../../utilities/awards/edits.js');
+const { createLedger } = require('../../utilities/awards/ledger.js');
+const { expFromMult } = require('../../utilities/awards/rules/exp.js');
+const { memoryStore, makeAward, assign } = require('./helpers/ledgerHelpers.js');
+
+const NOW = Date.parse('2026-12-11T18:00:00Z');
+const ARIA = { user: 'u1', char: 'Aria', level: 10, mult: 0.75 };
+const NPC = { user: 'u1', char: 'Innkeeper', level: 0, npc: true, mult: 0.8 };
+
+// ── Amounts ─────────────────────────────────────────────────────────────
+
+test('typed amounts: what is accepted, and what is refused rather than guessed', () => {
+	// [field, text, result]
+	for (const [field, text, amount] of [
+		['mult', '1.5', 1.5], ['mult', ' 2x ', 2], ['mult', '.5', 0.5], ['mult', '0', 0],
+		['xp', '1200', 1200], ['gp', '1,200', 1200], ['rpp', '1,200,000', 1200000], ['xp', '0', 0],
+		// Empty = remove the override. 0 above is a real amount.
+		['mult', '', null], ['xp', '  ', null],
+	])
+		assert.equal(parseAmount(field, text), amount, `${field} "${text}"`);
+	// "1,5" could be 1.5 or 15; rewards are whole numbers; nothing is negative or absurdly large
+	for (const [field, text] of [['mult', '1,5'], ['mult', '-1'], ['mult', '1500'], ['mult', 'lots'], ['mult', '.'],
+								 ['xp', '12.5'], ['xp', '1,20'], ['xp', '-5'], ['xp', '12000000'], ['xp', '1200 xp']])
+		assert.throws(() => parseAmount(field, text), { code: 'BAD_AMOUNT' }, `${field} "${text}"`);
+});
+
+test('a duel\'s mult override scales the gold by the same proportion', async () => {
+	const award = makeAward('duel', 'a1', NOW, [ARIA, { ...ARIA, char: 'Bram', mult: 0 }]);
+	// What a type's calculate does: the same amounts every time, whatever was there before
+	const def = { calculate: (a) => { for (const p of a.participants) p.reward.gp.calc = 40; } };
+	for (const p of award.participants)
+		p.multOverride = 1.5;
+	// Twice, because it must not scale an amount that is already scaled
+	await recalculate(def, award);
+	await recalculate(def, award);
+	const [aria, bram] = award.participants;
+	assert.equal(aria.reward.gp.calc, 80);
+	assert.equal(aria.reward.xp.calc, expFromMult('duel', 10, 1.5));
+	// From a mult of 0 there is no proportion: the gold stays
+	assert.equal(bram.reward.gp.calc, 40);
+	// The mult itself is untouched
+	assert.equal(aria.mult, 0.75);
+});
+
+test('which amounts can be changed depends on what the entry can earn', () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA, NPC]);
+	const [aria, npc] = award.participants;
+	assert.deepEqual(fieldsFor(award, aria), ['mult', 'xp', 'rpp']);
+	// An NPC waiting for a choice has no amounts yet; taken as RPP it has only that
+	assert.deepEqual(fieldsFor(award, npc), ['mult']);
+	assign('scene', npc, 'rpp');
+	assert.deepEqual(fieldsFor(award, npc), ['mult', 'rpp']);
+	// An override that is already there can always be removed, even if the entry can't earn it any more
+	npc.reward.xp.override = 100;
+	assert.deepEqual(fieldsFor(award, npc), ['mult', 'xp', 'rpp']);
+	// Duels have gold
+	const duel = makeAward('duel', 'a2', NOW, [ARIA]);
+	assert.ok(fieldsFor(duel, duel.participants[0]).includes('gp'));
+});
+
+// ── Questions ───────────────────────────────────────────────────────────
+
+///
+/// A DM who makes `picks` in the menus, in order, then types `typed` in the pop-up. `seen` collects what they were shown.
+///
+function dm(picks, typed)
+{
+	const seen = { menus: [], modal: null, deleted: 0 };
+	const choices = picks.map((value, i) => ({
+		id: String(i), values: [value],
+		update: async ({ components }) => { seen.menus.push(components.map(row => row.toJSON().components[0])); },
+		showModal: async (modal) => { seen.modal = modal.toJSON(); },
+		awaitModalSubmit: async () => ({ deferUpdate: async () => {}, fields: { getTextInputValue: (id) => typed[id] } }),
+	}));
+	const interaction = {
+		followUp: async ({ components }) =>
+		{
+			seen.menus.push(components.map(row => row.toJSON().components[0]));
+			// No choice left = the DM stopped answering, which discord.js reports as an error
+			return { id: 'menu', awaitMessageComponent: async () => choices.shift() ?? Promise.reject(new Error('time')) };
+		},
+		deleteReply: async () => { seen.deleted++; },
+	};
+	return { seen, interaction };
+}
+
+test('the override questions: who, what, then the amount and reason', async () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA, NPC]);
+	award.participants[0].reward.xp.override = 900;
+	const { seen, interaction } = dm(['0', 'xp'], { value: '1,000', reason: 'Nice' });
+	assert.deepEqual(await ask.askOverride({ award, interaction }), { pid: 'u1:Aria', field: 'xp', value: 1000, reason: 'Nice' });
+	const [[who], [what]] = seen.menus;
+	assert.deepEqual(who.options.map(o => o.label), ['Aria (10)', 'Innkeeper (NPC)']);
+	assert.deepEqual(what.options.map(o => o.value), ['mult', 'xp', 'rpp']);
+	// The box starts with the current override, and its label has the calculated amount
+	const [value, reason] = seen.modal.components.map(row => row.components[0]);
+	assert.equal(value.value, '900');
+	assert.ok(value.label.includes(String(award.participants[0].reward.xp.calc)));
+	// Empty is allowed for the amount (remove it), but there is always a reason
+	assert.deepEqual([value.required, reason.required], [false, true]);
+	assert.equal(seen.deleted, 1);
+});
+
+test('an NPC without a choice goes straight to its mult', async () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA, NPC]);
+	const { seen, interaction } = dm(['1'], { value: '', reason: 'Back' });
+	assert.deepEqual(await ask.askOverride({ award, interaction }), { pid: 'u1:Innkeeper', field: 'mult', value: null, reason: 'Back' });
+	assert.equal(seen.menus.length, 1);
+});
+
+test('no answer, or an unreadable amount, stops it and removes the menu', async () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA]);
+	const silent = dm([], {});
+	await assert.rejects(ask.askOverride({ award, interaction: silent.interaction }), { code: 'CANCELED' });
+	const typo = dm(['0', 'mult'], { value: '1,5', reason: 'x' });
+	await assert.rejects(ask.askOverride({ award, interaction: typo.interaction }), { code: 'BAD_AMOUNT' });
+	assert.deepEqual([silent.seen.deleted, typo.seen.deleted], [1, 1]);
+});
+
+test('a large award gets a menu per 25 characters', async () => {
+	const award = makeAward('scene', 'a1', NOW, Array.from({ length: 60 }, (_, i) => ({ ...ARIA, char: `Char ${i}` })));
+	const { seen, interaction } = dm(['59', 'mult'], { value: '1', reason: 'x' });
+	// The last character is in the third menu
+	assert.equal((await ask.askOverride({ award, interaction })).pid, 'u1:Char 59');
+	const [who] = seen.menus;
+	assert.deepEqual(who.map(menu => menu.options.length), [25, 25, 10]);
+	// Discord refuses two menus with the same id
+	assert.equal(new Set(who.map(menu => menu.custom_id)).size, 3);
+});
+
+test('pop-up labels fit in Discord\'s 45 characters', () => {
+	const { OVERRIDE, NOTE, REJECT } = TEXT;
+	for (const label of [OVERRIDE.VALUE('1200000'), OVERRIDE.VALUE('12.345x'), OVERRIDE.REASON, NOTE.INPUT, NOTE.TITLE, REJECT.INPUT, REJECT.TITLE])
+		assert.ok(label.length <= 45, label);
+});
+
+// ── Calcs and Inspect ───────────────────────────────────────────────────
+
+test('Calcs explains exp, the cap and the overflow', async () => {
+	const ledger = createLedger({ store: memoryStore(), clock: () => NOW });
+	await ledger.apply(makeAward('scene', 'earlier', NOW, [{ ...ARIA, mult: 2.5 }]));
+	const { award } = await ledger.preview(makeAward('scene', 'a1', NOW, [{ ...ARIA, mult: 1 }, NPC]));
+	const [aria, npc] = award.participants;
+	// A step from the type itself comes first; one with no text is left out
+	aria.calc = { Length: 5000, merge: { before: 1 } };
+	assert.deepEqual(details.calcLines(award, aria), [
+		'-# Length: 5000',
+		'-# Exp: 1200 at level 10 × 1x = 1200',
+		'-# Cap: 2.5x used before + 0.5x now, of 3x a day',
+		'-# Past the cap: 0.5x × 1000 = 500 RPP',
+	]);
+	// Nothing is worked out for an undecided NPC, except what it would be worth as RPP
+	assert.deepEqual(details.calcLines(award, npc), ['-# If taken as RPP: 1000 × 0.8x = 800']);
+});
+
+test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA]);
+	award.closure = { mode: 'archive', by: null };
+	// 40 actions that each change a lot
+	const diff = Array.from({ length: 30 }, (_, i) => ({ path: `participants[0].calc.step${i}`, from: 'a'.repeat(99), to: i }));
+	award.history = Array.from({ length: 40 }, (_, i) => ({ at: NOW, user: 'dm1', action: `action${i}`, diff: [{ path: 'status', from: 'a', to: 'b' }, ...diff] }));
+	const pages = details.inspectPages(award, 'GATHER · 5 ms\n'.repeat(500));
+	const text = JSON.stringify(pages);
+	// Newest first, with a count of what isn't shown
+	assert.ok(text.indexOf('**action39**') < text.indexOf('**action38**'));
+	assert.ok(!text.includes('**action24**') && text.includes('…and 25 earlier') && text.includes('…and 24 more'));
+	// The status is clear from the action itself
+	assert.ok(!text.includes('`status`'));
+	for (const page of pages)
+		for (const field of page.fields)
+			assert.ok(field.value.length > 0 && field.value.length <= 1024, field.name);
+	// An award with nothing in it yet still has text in every field, which Discord requires
+	for (const { value } of details.inspectPages(makeAward('scene', 'a2', NOW, []), '')[0].fields)
+		assert.ok(value);
+});

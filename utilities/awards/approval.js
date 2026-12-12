@@ -1,9 +1,10 @@
 ///
-/// What the DMs' buttons do to a posted award (plan §9): approve, reject, reopen and undo.
+/// What the DMs' buttons do to a posted award (plan §9): approve, reject, reopen, undo, note, override, calcs and
+/// inspect. What they ask first is in ask.js, and the override itself in edits.js.
 ///
-/// Every action runs the same way (handle): lock the DM message, read award.json from a fresh copy of it, check that
-/// the action fits the award's status, do the work, then save the award and its embed together. The lock and the
-/// status check are what make a double click harmless.
+/// Every action that changes an award runs the same way (handle → change): lock the DM message, read award.json from a
+/// fresh copy of it, check that the action fits the award's status, do the work, then save the award and its embed
+/// together. The lock and the status check are what make a double click harmless.
 ///
 /// Approve and undo have side effects that can't be rolled back (daily caps, RPP, log posts), so they first save the
 /// award as 'applying' / 'reverting'. If they are cut short, by an error or a restart, the award stays that way and
@@ -12,31 +13,32 @@
 /// `ctx` is the state of one click:
 ///   def, type      the type definition and its award type
 ///   action         the action's key in ACTIONS
-///   interaction, client, channel
+///   click          the click itself
+///   interaction    what replies go to: the click, or for a note the pop-up it opened. Also client and channel
 ///   message        the DM message that holds award.json
-///   award          the award, changed in place by the action
-///   answer         what the DM chose (reject only): { reason, silent }
-///   deps           { ledger, payout, mutex, askReason }
+///   award          the award, changed in place by the action;  before: a copy of it as it was read
+///   answer         what the DM chose or typed, from the action's question in ask.js
+///   lock           the id of the message while it is locked by this click
+///   deps           { ledger, payout, mutex, askReason, askNote, askOverride }
 ///
-const { MessageFlags, ModalBuilder, RESTJSONErrorCodes, TextInputStyle } = require('discord.js');
+const { MessageFlags, RESTJSONErrorCodes } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { STATUS, SEVERITY, TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
 const { createPayout, payerFor } = require('./payout.js');
-const { report } = require('./report.js');
+const { inspectPages } = require('./details.js');
+const { override, recalculate } = require('./edits.js');
+const { report, traceText } = require('./report.js');
+const ask = require('./ask.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
 const render = require('./render.js');
 const store = require('./store.js');
 const types = require('./types/index.js');
 const Mutex = require('../mutexUtils.js');
-const Prompt = require('../promptUtils.js');
 
-/// How long a DM has for the reject menu, and again for typing the reason (ms). Together they must stay under the
-/// 15 minutes Discord lets us respond to one click.
-const ASK_TIME = 5 * 60_000;
 /// Discord's errors for something that is already deleted
 const GONE = [RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel];
 /// Where the players' reward posts go. DEV has its own channel.
@@ -66,14 +68,19 @@ async function deleteMessage(client, ref)
 	}
 }
 
+/// The award's XP log posts as they should look now, one { embed, user } per message
+function logEntries({ award, def })
+{
+	return render.logPosts(award, def.render).flatMap(({ user, embeds }) => embeds.map(embed => ({ embed, user })));
+}
+
 /// Post the result in the XP log. The ids are kept in award.messages.log so it can be deleted again.
 async function postLog(ctx)
 {
-	const { award, def, client } = ctx;
-	const posts = render.logPosts(award, def.render).flatMap(({ user, embeds }) => embeds.map(embed => ({ user, embed })));
+	const { award, client } = ctx;
 	const channel = await client.channels.fetch(LOG_CHANNEL);
 	// The order is always the same, so a resumed approval skips as many as were already sent
-	for (const { user, embed } of posts.slice(award.messages.log.length))
+	for (const { user, embed } of logEntries(ctx).slice(award.messages.log.length))
 	{
 		const { id } = await channel.send({ embeds: [embed] });
 		award.messages.log.push({ channel: LOG_CHANNEL, id, user });
@@ -111,53 +118,6 @@ function updateIssues(award, found = [])
 	for (const { code, data } of found)
 		issues.add(award, code, data);
 	issues.refresh(award);
-}
-
-// ── Asking for a reject reason ──────────────────────────────────────────
-
-///
-/// Ask the DM how to reject: with a typed reason, without one, or without telling the players. The menu is visible
-/// only to them, and nothing is locked while they decide. Cancelling or not answering stops the action.
-/// → { reason, silent }
-///
-async function askReason({ interaction })
-{
-	const { TITLE, PROMPT, INPUT, OPTIONS } = TEXT.REJECT;
-	const menu = await interaction.followUp({
-		content: PROMPT,
-		// No dot in the id: interactionCreate would take the part before it for a command name
-		components: [Prompt.createSelectRow('rejectReason', [...OPTIONS], 1, 1, PROMPT)],
-		flags: MessageFlags.Ephemeral,
-	});
-	try
-	{
-		const choice = await menu.awaitMessageComponent({ time: ASK_TIME }).catch(() => null);
-		const value = choice?.values[0] ?? 'cancel';
-		if (value !== 'explain')
-		{
-			await choice?.deferUpdate();
-			if (value === 'cancel')
-				throw new AwardError('CANCELED', { cancel: true });
-			return { reason: null, silent: value === 'silent' };
-		}
-
-		// The id is unique to this click, so an abandoned pop-up from an earlier one can't answer for it
-		const customId = `rejectReason-${choice.id}`;
-		const input = Prompt.createTextInput({ customId: 'reason', label: INPUT, style: TextInputStyle.Paragraph,
-											   required: true, min: 1, max: 900 });
-		await choice.showModal(new ModalBuilder().setCustomId(customId).setTitle(TITLE).addComponents(input));
-		// Closing the pop-up sends nothing, so that ends up here as a timeout
-		const answer = await choice.awaitModalSubmit({ time: ASK_TIME, filter: i => i.customId === customId }).catch(() => null);
-		if (!answer)
-			throw new AwardError('CANCELED', { cancel: true });
-		await answer.deferUpdate();
-		return { reason: answer.fields.getTextInputValue('reason'), silent: false };
-	}
-	finally
-	{
-		// Remove the menu whatever the answer was
-		await interaction.deleteReply(menu.id).catch(console.error);
-	}
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────
@@ -204,7 +164,7 @@ async function reject(ctx)
 async function reopen(ctx)
 {
 	const { award, def } = ctx;
-	await def.calculate(award);
+	await recalculate(def, award);
 	award.comments = award.comments.filter(c => !c.reject);
 	award.status = STATUS.PENDING;
 	updateIssues(award);
@@ -213,36 +173,77 @@ async function reopen(ctx)
 	await deleteLog(ctx);
 }
 
+/// Add a DM's note. The players' posts show it too, if there are any yet.
+async function note(ctx)
+{
+	const { award, interaction, answer, client } = ctx;
+	award.comments.push({ user: interaction.user.id, text: answer.text, at: Date.now() });
+	// Not posted yet, or rejected silently: there is nothing to update
+	if (!award.messages.log.length)
+		return;
+	await soft(ctx, async () => updatePosts(ctx, award.messages.log, logEntries(ctx), await client.channels.fetch(LOG_CHANNEL)));
+}
+
+/// Show or hide how the amounts were worked out, for everyone looking at the DM message
+function calcs({ award })
+{
+	award.showCalcs = !award.showCalcs;
+}
+
+/// Show the clicker what happened to the award
+async function inspect({ award, interaction })
+{
+	for (const embed of inspectPages(award, traceText(award.trace)))
+		await interaction.followUp({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+/// The statuses in which nothing is half done
+const SETTLED = [STATUS.PENDING, STATUS.APPROVED, STATUS.REJECTED];
+
 ///
 /// Action → how it runs. The key is the button's customId part, and the name in the award's history.
-///   from    the status it works on
-///   marker  the status saved before its side effects start; the action also accepts this one, to resume
-///   ask     asks the DM something first → ctx.answer
+///   from       the status(es) it works on
+///   marker     the status saved before its side effects start; the action also accepts this one, to resume
+///   ask        asks the DM something first → ctx.answer
+///   popUp      true = `ask` answers the click with a pop-up
+///   view       true = only shows something: no lock, nothing saved
+///   noHistory  true = saved, but not worth a line in the history
 ///
 const ACTIONS = {
-	approve: { from: STATUS.PENDING, marker: STATUS.APPLYING, run: approve },
-	undo:    { from: STATUS.APPROVED, marker: STATUS.REVERTING, run: undo },
-	reject:  { from: STATUS.PENDING, run: reject, ask: ctx => ctx.deps.askReason(ctx) },
-	reopen:  { from: STATUS.REJECTED, run: reopen },
+	approve:  { from: [STATUS.PENDING], marker: STATUS.APPLYING, run: approve },
+	undo:     { from: [STATUS.APPROVED], marker: STATUS.REVERTING, run: undo },
+	reject:   { from: [STATUS.PENDING], run: reject, ask: ctx => ctx.deps.askReason(ctx) },
+	reopen:   { from: [STATUS.REJECTED], run: reopen },
+	override: { from: [STATUS.PENDING], run: override, ask: ctx => ctx.deps.askOverride(ctx) },
+	note:     { from: SETTLED, run: note, ask: ctx => ctx.deps.askNote(ctx), popUp: true },
+	calcs:    { from: SETTLED, run: calcs, noHistory: true },
+	inspect:  { from: SETTLED, run: inspect, view: true },
 };
 
 // ── Saving ──────────────────────────────────────────────────────────────
 
-/// Show the earlier pages of a large award, whose last page is the DM message itself. The number of pages can change.
-async function updatePages(ctx, embeds)
+///
+/// Bring messages that were already posted up to date: edit the ones there are, and add or delete some if the number
+/// changed. A problem with one is reported but doesn't stop the rest.
+///   refs   the saved { channel, id, … } of each message, changed in place
+///   posts  [{ embed, …extra }] in the same order; the extra keys are saved with the id
+///
+async function updatePosts(ctx, refs, posts, channel)
 {
-	const { award, client, message } = ctx;
-	const refs = award.messages.pages;
-	for (const [i, embed] of embeds.entries())
+	const { client } = ctx;
+	for (const [i, { embed, ...extra }] of posts.entries())
 		await soft(ctx, async () =>
 		{
 			if (refs[i])
+			{
 				await (await store.pointer.resolve(client, store.pointer.fromIds(refs[i].channel, refs[i].id))).edit({ embeds: [embed] });
+				Object.assign(refs[i], extra);
+			}
 			else
 				// Discord can't insert a message above, so an extra page ends up below; its title has the page number
-				refs.push({ channel: message.channelId, id: (await message.channel.send({ embeds: [embed] })).id });
+				refs.push({ channel: channel.id, id: (await channel.send({ embeds: [embed] })).id, ...extra });
 		});
-	for (const ref of refs.splice(embeds.length))
+	for (const ref of refs.splice(posts.length))
 		await soft(ctx, () => deleteMessage(client, ref));
 }
 
@@ -260,7 +261,7 @@ async function save(ctx)
 	}
 	const pages = render.dmPages(shown, def.render);
 	const last = pages.pop();
-	await updatePages(ctx, pages);
+	await updatePosts(ctx, award.messages.pages, pages.map(embed => ({ embed })), message.channel);
 	const components = [...render.dmComponents(award, def.command), ...(await def.render?.extraComponents?.(ctx) ?? [])];
 	await store.write(message, award, { embeds: [last], components });
 }
@@ -270,7 +271,7 @@ async function save(ctx)
 /// Refuse an action that doesn't fit the award as it is now (the button may be out of date)
 function checkAllowed(award, { from, marker }, action)
 {
-	if (award.status !== from && award.status !== marker)
+	if (!from.includes(award.status) && award.status !== marker)
 		throw new AwardError('WRONG_STATUS', { cancel: true });
 	// The button is disabled too. A resumed approval was checked when it started.
 	if (action === 'approve' && award.status === STATUS.PENDING && issues.has(award, SEVERITY.BLOCK))
@@ -294,6 +295,51 @@ async function recover(ctx, marker, before)
 		await soft(ctx, () => deleteLog(ctx));
 }
 
+/// Read the award from a fresh copy of the DM message (the click carries the message as it was then), and check that
+/// the action fits it
+async function load(ctx, action)
+{
+	const { customId, message } = ctx.click;
+	const pointer = store.pointer.fromCustomId(customId);
+	ctx.message = pointer ? await store.pointer.resolve(ctx.client, pointer) : await store.refresh(message);
+	ctx.award = await store.read(ctx.message, { parse: record.parse });
+	checkAllowed(ctx.award, action, ctx.action);
+}
+
+///
+/// Run an action that changes the award: lock the DM message, read the award, do the work and save it.
+/// A lock taken here is remembered in ctx.lock, for handle to release.
+///
+async function change(ctx, action)
+{
+	const { click, deps } = ctx;
+	// Nothing may be awaited between checking the lock and taking it, or two clicks could both pass
+	const pointer = store.pointer.fromCustomId(click.customId);
+	const id = pointer ? store.pointer.decode(pointer).messageId : click.message.id;
+	if (deps.mutex.test(id))
+		throw new AwardError('LOCKED', { cancel: true });
+	deps.mutex.lock(id);
+	ctx.lock = id;
+
+	// Read it now that nobody else can change it, even if it was read before asking something
+	await load(ctx, action);
+	const { award } = ctx;
+	ctx.before = record.clone(award);
+	if (action.marker)
+	{
+		// Write-ahead. The embed is left alone, because its text for this status says the action was interrupted.
+		// The button stays enabled: after a restart it is the only way to continue.
+		award.status = action.marker;
+		await store.write(ctx.message, award, { components: render.dmComponents(award, ctx.def.command) });
+		ctx.started = true;
+	}
+	await action.run(ctx);
+
+	if (!action.noHistory)
+		award.history.push({ at: Date.now(), user: click.user.id, action: ctx.action, diff: record.diff(ctx.before, award) });
+	await save(ctx);
+}
+
 ///
 /// Handle a click on one of an award's buttons: '<command>.<action>', plus ':<pointer>' when the button isn't on the
 /// DM message itself (store.pointer). Whoever can see the button may use it: the DM channel is staff only.
@@ -306,69 +352,49 @@ async function handle(name, interaction, deps = {})
 	const def = types.get(name);
 	const ledger = deps.ledger ?? createLedger();
 	const [button] = interaction.customId.split(':');
-	const pointer = store.pointer.fromCustomId(interaction.customId);
 	const ctx = {
-		def, type: def.type, action: button.slice(button.indexOf('.') + 1), interaction,
+		def, type: def.type, action: button.slice(button.indexOf('.') + 1), click: interaction, interaction,
 		client: interaction.client, channel: interaction.channel,
-		message: null, award: null, answer: null, started: false,
-		deps: { ledger, payout: deps.payout ?? createPayout({ ledger, payer: payerFor() }), mutex: deps.mutex ?? Mutex,
-				askReason: deps.askReason ?? askReason },
+		message: null, award: null, before: null, answer: null, lock: null, started: false,
+		deps: { ...ask, mutex: Mutex, payout: createPayout({ ledger, payer: payerFor() }), ...deps, ledger },
 	};
 	// report.js shows this as the stage
 	ctx.stage = ctx.action;
 
-	let lock = null, before = null, error = null;
+	let error = null;
 	const action = Object.hasOwn(ACTIONS, ctx.action) ? ACTIONS[ctx.action] : null;
 	try
 	{
-		// Discord gives 3 seconds to respond to a click
-		await interaction.deferUpdate();
+		// Discord gives 3 seconds to respond to a click. A pop-up is itself the response, and must be the first.
+		if (!action?.popUp)
+			await interaction.deferUpdate();
 		if (!action)
 			throw new TypeError(`Unknown award action ${interaction.customId}`);
+		// Check before asking too, so nobody answers questions for nothing. There is no time for it before a pop-up.
+		if (action.view || (action.ask && !action.popUp))
+			await load(ctx, action);
 		ctx.answer = await action.ask?.(ctx) ?? null;
-
-		// Nothing may be awaited between checking the lock and taking it, or two clicks could both pass
-		const id = pointer ? store.pointer.decode(pointer).messageId : interaction.message.id;
-		if (ctx.deps.mutex.test(id))
-			throw new AwardError('LOCKED', { cancel: true });
-		ctx.deps.mutex.lock(id);
-		lock = id;
-
-		// The click carries the message as it was then, so fetch it again now that nobody else can change it
-		ctx.message = pointer ? await store.pointer.resolve(ctx.client, pointer) : await store.refresh(interaction.message);
-		ctx.award = await store.read(ctx.message, { parse: record.parse });
-		checkAllowed(ctx.award, action, ctx.action);
-		before = record.clone(ctx.award);
-
-		if (action.marker)
-		{
-			// Write-ahead. The embed is left alone, because its text for this status says the action was interrupted.
-			// The button stays enabled: after a restart it is the only way to continue.
-			ctx.award.status = action.marker;
-			await store.write(ctx.message, ctx.award, { components: render.dmComponents(ctx.award, def.command) });
-			ctx.started = true;
-		}
-		await action.run(ctx);
-
-		ctx.award.history.push({ at: Date.now(), user: interaction.user.id, action: ctx.action, diff: record.diff(before, ctx.award) });
-		await save(ctx);
+		if (action.view)
+			await action.run(ctx);
+		else
+			await change(ctx, action);
 	}
 	catch (err)
 	{
 		// Reported first, so the attached award shows the moment it failed. Quiet, because report.js would answer by
 		// editing the reply, and here that is the DM message.
 		error = await report(ctx, err, { quiet: true });
-		if (before)
-			await recover(ctx, action.marker, before);
+		if (ctx.before)
+			await recover(ctx, action.marker, ctx.before);
 		// Someone who cancelled knows it already
 		if (error.code !== 'CANCELED')
-			await interaction.followUp({ content: error.userMessage, flags: MessageFlags.Ephemeral }).catch(console.error);
+			await ctx.interaction.followUp({ content: error.userMessage, flags: MessageFlags.Ephemeral }).catch(console.error);
 	}
 	finally
 	{
 		// Only a lock taken here: a refused click must not release someone else's
-		if (lock)
-			ctx.deps.mutex.unlock(lock);
+		if (ctx.lock)
+			ctx.deps.mutex.unlock(ctx.lock);
 	}
 	return { ok: !error, award: ctx.award, error };
 }

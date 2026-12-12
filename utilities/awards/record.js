@@ -30,7 +30,8 @@ function createAward({ type, loggedAt = Date.now(), closure = null, sources = []
 		meta,									// Type-specific extras (duel outcome, table id, …)
 		participants: [],
 		issues: [],								// [{ code, data }] warnings and notes for the DMs
-		comments: [],							// DM notes
+		comments: [],							// [{ user, text, at }] notes. reject: a rejection's reason; dm: only DMs see it
+		showCalcs: false,						// The Calcs button: show DMs how the amounts were worked out
 		messages: { dm: null, pages: [], log: [], player: [] },	// Ids of every message that shows this award
 		history: [],							// Every DM action, with a diff
 		trace: [],								// Timing of each closing stage, for debugging
@@ -63,7 +64,7 @@ function createParticipant(type, { user, char = null, aliases = [], level = null
 		reassign: null,							// NPC / Level 20 reassignment, if any (§8.3)
 		cap: null,								// Daily-cap result, written by the ledger on approval
 		reward,
-		calc: {},								// Breakdown for the Calcs view
+		calc: {},								// The type's own steps for the Calcs view: { label: value }
 	};
 }
 

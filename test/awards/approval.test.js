@@ -1,4 +1,4 @@
-/// approval.js tests (stage 2a): approve, undo, reject and reopen on an award the pipeline really posted.
+/// approval.js tests (stages 2a and 2b): every DM button on an award the pipeline really posted.
 /// No Discord connection: channels and messages are stand-ins that keep their content, so each click reads back the
 /// award.json that the last one saved.
 const test = require('node:test');
@@ -11,6 +11,7 @@ const { TEXT } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const { createPayout } = require('../../utilities/awards/payout.js');
 const issues = require('../../utilities/awards/issues.js');
+const { expFromMult } = require('../../utilities/awards/rules/exp.js');
 const render = require('../../utilities/awards/render.js');
 const store = require('../../utilities/awards/store.js');
 const echo = require('../../utilities/awards/types/_echo.js');
@@ -18,6 +19,11 @@ const Mutex = require('../../utilities/mutexUtils.js');
 const { memoryStore, makeAward } = require('./helpers/ledgerHelpers.js');
 
 const USER = '100000000000000001', STAFF = '100000000000000002', SCENE = '200000000000000001';
+/// The buttons on an award in each settled state
+const buttonsOf = (...actions) => actions.map(a => `awardecho.${a}`);
+const PENDING = buttonsOf('approve', 'reject', 'note', 'override', 'calcs', 'inspect');
+const APPROVED = buttonsOf('undo', 'note', 'calcs', 'inspect');
+const REJECTED = buttonsOf('reopen', 'note', 'calcs', 'inspect');
 const LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 // _echo, but its RP starts at the message ctx.args.start, so there is something to react to
@@ -89,7 +95,7 @@ function makeDiscord()
 ///   message        the DM message;  saved() is the award.json on it right now
 ///   click(action)  click a button, as STAFF. Options replace parts of deps or of the interaction.
 ///   sent           every RPP payment as [user, amount]
-///   told           the private messages the clicker got
+///   told           the private messages the clicker got;  shown: the embeds only they saw
 /// Echo Hero already earned a full day (3 mult) elsewhere, so the whole award overflows and is paid as RPP.
 ///
 async function setup(t, { characters, award = null } = {})
@@ -97,7 +103,7 @@ async function setup(t, { characters, award = null } = {})
 	const discord = makeDiscord();
 	t.mock.method(globalThis, 'fetch', async (url) => ({ ok: true, status: 200, json: async () => JSON.parse(discord.files.get(url)) }));
 	const memory = memoryStore();
-	const sent = [], told = [];
+	const sent = [], told = [], shown = [];
 	/// A ledger, payout and lock table as after a restart: only the database is shared
 	const boot = () =>
 	{
@@ -125,10 +131,10 @@ async function setup(t, { characters, award = null } = {})
 
 	const interactionFor = (action, extra) => ({
 		customId: `awardecho.${action}`, user: { id: STAFF }, client: discord.client, channel: message.channel, message,
-		deferUpdate: async () => {}, followUp: async (p) => { told.push(p.content); }, ...extra,
+		deferUpdate: async () => {}, followUp: async (p) => { (p.embeds ? shown : told).push(p.embeds ?? p.content); }, ...extra,
 	});
 	return {
-		discord, deps, boot, memory, sent, told, scene, start, message,
+		discord, deps, boot, memory, sent, told, shown, scene, start, message,
 		log: discord.get(LOG), debug: discord.get(config.debug.scene),
 		saved: () => JSON.parse(discord.files.get(message.attachments[0].url)),
 		buttons: () => message.view.components.flatMap(row => row.components.map(b => b.custom_id)),
@@ -144,11 +150,16 @@ const comparable = (award) => ({ ...award, history: null, messages: { ...award.m
 /// Text of a message's embeds
 const textOf = (message) => JSON.stringify(message.view.embeds);
 
+/// Click options that answer the override questions: character number `i`'s `field` becomes `value` (null = remove it)
+const CAST = ['Echo Hero', 'Echo Innkeeper', 'Echo Legend'];
+const answer = (i, field, value, reason = 'Because') =>
+	({ askOverride: async () => ({ pid: `${USER}:${CAST[i]}`, field, value, reason }) });
+
 // ── Approve and undo ────────────────────────────────────────────────────
 
-test('a posted award has Approve and Reject buttons for its command', async (t) => {
+test('a posted award has buttons for its command', async (t) => {
 	const s = await setup(t);
-	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
+	assert.deepEqual(s.buttons(), PENDING);
 });
 
 test('approve charges, pays, posts the log and leaves an Undo button', async (t) => {
@@ -172,7 +183,7 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.ok(textOf(s.message).includes(render.link(LOG, award.messages.log[0].id)));
 	// The DM message says who approved it
 	assert.ok(textOf(s.message).includes(`Approved by <@${STAFF}>`));
-	assert.deepEqual(s.buttons(), ['awardecho.undo']);
+	assert.deepEqual(s.buttons(), APPROVED);
 	// The history has the action and what it changed
 	assert.deepEqual(award.history.map(h => [h.user, h.action]), [[STAFF, 'approve']]);
 	assert.ok(award.history[0].diff.some(d => d.path === 'status' && d.from === 'pending' && d.to === 'approved'));
@@ -195,7 +206,7 @@ test('approve → undo → approve ends up the same, even with a restart between
 	const usage = structuredClone(await s.memory.all()).map(r => [r.char, r.days[dayKey].awards.map(c => [c.pid, c.appliedMult, c.rppPaid])]);
 	const paid = first.participants[0].reward.rpp.paid;
 
-	// Undo: RPP taken back, log post and ✅ gone, nothing left in the caps, and both buttons back
+	// Undo: RPP taken back, log post and ✅ gone, nothing left in the caps, and all buttons back
 	assert.equal((await s.click('undo', s.boot())).ok, true);
 	const undone = s.saved();
 	assert.equal(undone.status, 'pending');
@@ -205,7 +216,7 @@ test('approve → undo → approve ends up the same, even with a restart between
 	assert.ok(!textOf(s.message).includes('[Link]'), 'no link to a deleted post');
 	assert.equal(s.start.reactions.size, 0);
 	assert.deepEqual(await s.deps.ledger.pendingOn(dayKey), []);
-	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
+	assert.deepEqual(s.buttons(), PENDING);
 	// DMs see projected caps again, though none are saved
 	assert.ok(textOf(s.message).includes('Projected: '));
 
@@ -363,7 +374,7 @@ test('reject with a reason tells the players; reopen removes both, and it can be
 	const before = s.saved();
 	await s.click('reject', { askReason: async () => ({ reason: 'Out of character', silent: false }) });
 	assert.equal(s.saved().status, 'rejected');
-	assert.deepEqual(s.buttons(), ['awardecho.reopen']);
+	assert.deepEqual(s.buttons(), REJECTED);
 	// The reason is on the DM message and in the players' post, which has no rewards
 	const [post] = s.log.all.values();
 	assert.ok(textOf(s.message).includes('Out of character') && textOf(post).includes('Out of character'));
@@ -392,15 +403,17 @@ test('a silent rejection posts nothing to the log', async (t) => {
 
 test('reopen keeps the DMs\' own notes and manual changes', async (t) => {
 	const s = await setup(t);
-	// Stand in for the note and override actions (2b) by saving an edited award
+	await s.click('note', { askNote: async () => ({ text: 'Keep me' }) });
+	const before = s.saved().participants;
+	await s.click('override', answer(0, 'mult', 2));
+	await s.click('override', answer(0, 'xp', 900));
 	const edited = s.saved();
-	edited.comments.push({ user: STAFF, text: 'Keep me', at: Date.now() });
-	edited.participants[0].reward.xp.override = 900;
-	await store.write(s.message, edited, {});
+	assert.notDeepEqual(edited.participants, before);
 	await s.click('reject', { askReason: async () => ({ reason: 'Wrong amount', silent: true }) });
 	await s.click('reopen');
-	assert.deepEqual(s.saved().comments.map(c => c.text), ['Keep me']);
-	assert.equal(s.saved().participants[0].reward.xp.override, 900);
+	// Only the rejection's reason is gone. The amounts were worked out again, with the overrides still on top.
+	assert.deepEqual(s.saved().comments, edited.comments);
+	assert.deepEqual(s.saved().participants, edited.participants);
 });
 
 /// A reject menu that answers by itself: picks `value`, then types `reason` in the pop-up (null = closes it).
@@ -468,4 +481,144 @@ test('an unknown button is reported and changes nothing', async (t) => {
 	const { error } = await s.click('constructor');
 	assert.equal(error.code, 'UNKNOWN');
 	assert.equal(s.saved().status, 'pending');
+});
+
+// ── Note, override, calcs and inspect ───────────────────────────────────
+
+test('a mult override works out the rewards again, and removing it restores them', async (t) => {
+	const s = await setup(t);
+	const before = s.saved();
+	assert.equal((await s.click('override', answer(0, 'mult', 2, 'Great scene'))).ok, true);
+	const [hero, ...others] = s.saved().participants;
+	// The earned mult is kept next to the override; only this character changed
+	assert.deepEqual([hero.mult, hero.multOverride], [before.participants[0].mult, 2]);
+	assert.equal(hero.reward.xp.calc, expFromMult('scene', 10, 2));
+	assert.deepEqual(others, before.participants.slice(1));
+	// DMs see that it was changed, and why
+	const text = textOf(s.message);
+	assert.ok(text.includes('Manual override: `2x`') && text.includes('Great scene'));
+	// The history says who changed what
+	const { user, action, diff } = s.saved().history.at(-1);
+	assert.deepEqual([user, action], [STAFF, 'override']);
+	assert.ok(diff.some(d => d.path === 'participants[0].multOverride' && d.from === null && d.to === 2));
+
+	// An empty value removes it, down to the same amounts
+	await s.click('override', answer(0, 'mult', null));
+	assert.deepEqual(s.saved().participants, before.participants);
+	assert.ok(!textOf(s.message).includes('Manual override'));
+});
+
+test('a kind override changes only that kind, and is what gets paid', async (t) => {
+	const s = await setup(t);
+	const before = s.saved().participants[0];
+	await s.click('override', answer(0, 'rpp', 250, 'Won a bet'));
+	const hero = s.saved().participants[0];
+	assert.deepEqual(hero, { ...before, reward: { ...before.reward, rpp: { ...before.reward.rpp, override: 250 } } });
+	assert.ok(textOf(s.message).includes('Manual override: '));
+	// Approved: the 250 comes on top of the RPP for going past the cap
+	await s.click('approve');
+	const { rpp } = s.saved().participants[0].reward;
+	assert.ok(rpp.overflow > 0);
+	assert.deepEqual(s.sent, [[USER, 250 + rpp.overflow]]);
+	// Players see the amount, but neither the override nor the reason
+	const [post] = s.log.all.values();
+	assert.ok(!textOf(post).includes('Won a bet') && !textOf(post).includes('Manual override'));
+});
+
+test('undo takes back an overridden award exactly, and keeps the overrides', async (t) => {
+	const s = await setup(t);
+	await s.click('override', answer(0, 'mult', 2));
+	await s.click('override', answer(0, 'xp', 900));
+	const edited = s.saved();
+	await s.click('approve');
+	assert.equal(s.saved().participants[0].cap.overflowMult, 2);
+	await s.click('undo');
+	assert.deepEqual(comparable(s.saved()), comparable(edited));
+	// Every RPP that was paid has come back, and no cap usage is left
+	assert.equal(s.sent.reduce((sum, [, amount]) => sum + amount, 0), 0);
+	const left = (await s.memory.all()).flatMap(r => r.days[edited.dayKey]?.awards ?? []).filter(c => c.awardId === edited.id);
+	assert.deepEqual(left, []);
+});
+
+test('amounts can only be changed while the award is pending', async (t) => {
+	const s = await setup(t);
+	await s.click('approve');
+	const before = s.saved();
+	// Refused before any question is asked
+	const { error } = await s.click('override', { askOverride: async () => assert.fail('asked anyway') });
+	assert.equal(error.code, 'WRONG_STATUS');
+	assert.deepEqual(s.saved(), before);
+});
+
+test('an override that no longer fits when it is sent is refused', async (t) => {
+	const s = await setup(t);
+	// The award is approved by someone else while this DM is still typing
+	const late = { askOverride: async () => { await s.click('approve'); return { pid: `${USER}:Echo Hero`, field: 'xp', value: 1, reason: 'x' }; } };
+	assert.equal((await s.click('override', late)).error.code, 'WRONG_STATUS');
+	assert.equal(s.saved().participants[0].reward.xp.override, null);
+	// The same for a character who isn't in the award, and for exp on an NPC nobody has assigned
+	const other = await setup(t);
+	const nobody = { askOverride: async () => ({ pid: `${USER}:Nobody`, field: 'xp', value: 1, reason: 'x' }) };
+	for (const typed of [nobody, answer(1, 'xp', 1)])
+		assert.equal((await other.click('override', typed)).error.code, 'WRONG_STATUS');
+	assert.deepEqual(other.saved().history, []);
+});
+
+test('a note shows on the DM message, and on log posts that are already there', async (t) => {
+	const s = await setup(t);
+	const add = (text) => s.click('note', { askNote: async () => ({ text }) });
+	assert.equal((await add('Lovely RP')).ok, true);
+	assert.ok(textOf(s.message).includes('Lovely RP'));
+	assert.equal(s.log.all.size, 0);
+	await s.click('approve');
+	const [post] = s.log.all.values();
+	assert.ok(textOf(post).includes('Lovely RP'));
+	// Added after approval: the same post is edited, and the award stays approved
+	await add('One more thing');
+	assert.equal(s.log.all.size, 1);
+	assert.ok(textOf(post).includes('One more thing') && textOf(s.message).includes('One more thing'));
+	assert.equal(s.saved().status, 'approved');
+	assert.deepEqual(s.saved().history.map(h => h.action), ['note', 'approve', 'note']);
+});
+
+test('a note\'s pop-up is the first response to the click', async (t) => {
+	const s = await setup(t);
+	let modal = null;
+	const submit = { deferUpdate: async () => {}, fields: { getTextInputValue: (id) => id === 'note' ? 'Typed' : null } };
+	const { ok } = await s.click('note', { interaction: {
+		id: '1', deferUpdate: async () => assert.fail('deferred before the pop-up'),
+		showModal: async (m) => { modal = m.toJSON(); }, awaitModalSubmit: async () => submit,
+	} });
+	assert.equal(ok, true);
+	assert.ok(modal.custom_id);
+	assert.deepEqual(s.saved().comments.map(c => [c.user, c.text]), [[STAFF, 'Typed']]);
+});
+
+test('Calcs switches the breakdown on and off for DMs, and isn\'t in the history', async (t) => {
+	const s = await setup(t);
+	const line = 'at level 10 × ';
+	assert.ok(!textOf(s.message).includes(line));
+	await s.click('calcs');
+	assert.ok(textOf(s.message).includes(line) && textOf(s.message).includes('Past the cap: '));
+	// It stays on through an approval, but never shows in the players' post
+	await s.click('approve');
+	assert.ok(textOf(s.message).includes(line));
+	assert.ok(!textOf([...s.log.all.values()][0]).includes(line));
+	await s.click('calcs');
+	assert.ok(!textOf(s.message).includes(line));
+	assert.deepEqual(s.saved().history.map(h => h.action), ['approve']);
+});
+
+test('Inspect shows the history privately and changes nothing', async (t) => {
+	const s = await setup(t);
+	await s.click('override', answer(0, 'mult', 2));
+	const before = s.saved();
+	// It works even while another action has the award locked
+	s.deps.mutex.lock(s.message.id);
+	assert.equal((await s.click('inspect')).ok, true);
+	const text = JSON.stringify(s.shown);
+	// Who did what, with the character's name instead of a number
+	assert.ok(text.includes('**override**') && text.includes('Echo Hero.multOverride'));
+	assert.ok(text.includes('GATHER'), 'the closing stages');
+	assert.deepEqual(s.saved(), before);
 });

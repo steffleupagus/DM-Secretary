@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.9 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-1 done; 2a-2 written.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.9 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-2 done; 2b written.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -131,6 +131,9 @@ utilities/awards/
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
   layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
+  ask.js            what the actions ask first: private menus and pop-ups (reject reason, note, override)
+  edits.js          overrides: which amounts can change, typed amounts, recalculate (calculate + mult overrides on top)
+  details.js        text of the Calcs breakdown and the Inspect view
   triggers.js       command / context menu / archive / table-close entry → sources (pairs) → close()
   participants/
     roleplay.js     shared identify for Scene/Table (fixed processRoleplayData + consolidateData)
@@ -251,10 +254,11 @@ type files.**
       gp:  { calc, override, applied },   // duel, table (§8.4)
       lp:  { calc, override, applied },   // table (§8.4)
     },
-    calc: { /* breakdown for the Calcs view */ },
+    calc: { /* the type's own steps for the Calcs view: { label: value } */ },
   }],
   issues: [{ code, data }],          // text lives in constants ISSUE (§11)
-  comments: [{ user, text, at }],
+  comments: [{ user, text, at, reject? /* a rejection's reason */, dm? /* only DMs see it */ }],
+  showCalcs: false,                  // the Calcs toggle
   messages: { dm: {channel,id}, pages: [{channel,id}], log: [{channel,id,user?}], player: [{channel,id}] },
   history: [{ at, user, action, diff }],
   trace: [{ stage, ms, note }],
@@ -540,14 +544,14 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
-| `note` | Comment modal → `comments` (shown on DM and log embeds) |
-| `override` | Pick a participant → modal for `mult` or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"). A reason is required |
+| `note` | Comment modal → `comments` (shown on DM and log embeds). Also after approval or rejection: posts already in the log are edited |
+| `override` | Pick a participant → modal for `mult` or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it). A reason is required, and is kept as a note only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Phase 8), scene/table `reassign` (re-pick a character; replaces `handleEdit`) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
 | `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
 | `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
-| `calcs` | Toggle the `participant.calc` breakdown plus projected overflow |
+| `calcs` | Toggle (`showCalcs`, for everyone on the DM message; not in `history`): exp from mult, cap use and overflow, plus the type's own `participant.calc` steps |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
-| `inspect` | Ephemeral summary of history, trace and closure. The full data is the `award.json` attachment |
+| `inspect` | Ephemeral summary of history, trace and closure; takes no lock. The full data is the `award.json` attachment |
 | `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), validated by `record.validate` |
 
 Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
@@ -782,7 +786,8 @@ Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and
   ways, and the L20 kept, before and after approval; an L20 Keep followed by a staff reassign moves the charge; a
   player's second choice is refused until staff reset it; a staff assign doesn't use up the
   player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
-  works from the RP and ignores it today); undo reverses it all.
+  works from the RP and ignores it today); `edits.recalculate` (run by override and reopen) keeps an assigned entry's
+  amounts at the target's level (today it would put them back to the entry's own); undo reverses it all.
 - **2d — Choice deadline + auto RPP.** Needs 2a-2 (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)

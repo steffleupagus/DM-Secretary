@@ -143,6 +143,7 @@ const TEXT = {
 		DEBUG_STOP:        'Stopped by the debug settings.',
 		WRONG_STATUS:      'This award has changed since, so that can\'t be done now.',
 		BLOCKED:           'Fix the problems marked 🛑 before approving.',
+		BAD_AMOUNT:        'That isn\'t an amount I can read. Use a mult like 1.5, or a whole number for a reward.',
 	},
 	// Wording of the award embeds
 	VIEW: {
@@ -178,6 +179,19 @@ const TEXT = {
 			{ value: 'cancel', label: 'Cancel' },
 		],
 	},
+	// The pop-up for a DM's note. Players see notes in the XP log, so it says so.
+	NOTE: { TITLE: 'Add a note', INPUT: 'Note (players see it in the XP log)' },
+	// Changing an amount by hand (ask.js). VALUE gets the calculated amount. FIELDS and HELP are per thing to change;
+	// HELP.kind is for any single reward. The pop-up's labels can't be longer than 45 characters.
+	OVERRIDE: {
+		WHO: 'Whose award do you want to change?', WHAT: 'What do you want to change?',
+		VALUE: (calculated) => `New amount (empty = calculated, ${calculated})`,
+		REASON: 'Reason (only DMs see it)',
+		FIELDS: { mult: 'Mult', xp: 'Exp', gp: 'Gold', lp: 'Loot', rpp: 'RPP' },
+		HELP: { mult: 'Works out every reward again.', kind: 'Changes only this reward, before the daily cap.',
+				rpp: 'On top of the RPP for going past the daily cap.' },
+	},
+	INSPECT: { TITLE: 'Award details', FOOTER: 'The full data is in award.json on the approval message.' },
 };
 
 ///

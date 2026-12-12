@@ -43,7 +43,7 @@ async function execute(interaction)
 	});
 }
 
-/// Approve, Reject, Reopen and Undo on the test award
+/// Every button on the test award
 async function button(interaction)
 {
 	await Awards.handleComponent('_echo', interaction);
