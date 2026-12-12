@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.7 (§16.11 and §16.19 open; both block only 7b); stages 0a–1e done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.8 (§16.11 and §16.19 open; both block only 7b); stages 0a–1e done.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -693,6 +693,7 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 7a → 7b → 7c → 7d(delete)                         (7a after 4a + 2a; 7b needs decision §16.11; 7c after 5c + 2d)
 8.1 ∥ 8.2 ∥ 8.3                                   (after 3e)
 9a ∥ 9b ∥ 9c ∥ 9d                                 (after the relevant deletes)
+10a                                               (last: after everything above; planning only)
 ```
 
 ### Phase 0 — Baseline
@@ -899,6 +900,29 @@ Mostly deletions; split so each is easy to verify.
   `rewardLedger` records from the approved `award.json` files in that window (found via the debug backups).
 - **9d ∥ `utilities/awards/README.md`.** How to add a type, the stage contract, how to debug an award.
 
+### Phase 10 — Plan the components v2 migration (planning only)
+
+The last stage. It starts only when every stage above is finished, and it ends with a reviewed plan, not code.
+
+- **10a — Write and review a components v2 plan.** Write a new plan file, `plan_componentsV2.md`, for moving all the
+  bot's messages from embeds to Discord components v2: the award pipeline and the other commands. Then review it
+  with the owner. **Don't carry out any of it**: no code, config or message changes. Work starts only if the owner
+  separately approves the new plan. It should cover at least:
+  - An inventory of everything that sends, edits or reads embeds, and whether each one is worth moving.
+  - `store.js`: the DEV spike (`/storespike format:v2`, 2026-12-11) showed that a v2 message's `award.json` is not in
+    `message.attachments`, so `store.read` fails with `STORE_NO_DATA`. It can be read from the URL in the file
+    component. `findAttachment` would need to look there too, and every view would need the file component and the
+    `IsComponentsV2` flag (but not the file component after a remove).
+  - Rendering: `render.js`, `layout.js` and `confirm.js` page by embed limits, and v2 has its own text and component
+    limits. v2 messages also can't have `content` or `embeds`, which the pipeline's status edits and error reports
+    set.
+  - Existing messages: approved awards that can still be undone or reassigned are embeds, and a message can't go
+    back once it is switched to v2. Decide whether to support both formats or convert on edit.
+  - Stages sized by §14.1, with tests, a rollout order, a way back, and open questions for the owner.
+
+  *Files:* `plan_componentsV2.md` only. *Depends on:* all earlier stages. *Done when:* the owner has reviewed the plan
+  and their decisions are recorded in it, with nothing implemented.
+
 ## 15. Debuggability and testing
 
 - `award.history`, `trace` and `closure` live in `award.json`. `inspect` summarises them, and the attachment
@@ -964,6 +988,9 @@ only stage 7b).
 21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
     exact parity values (e.g. 563), rounding only to whole exp when the daily cap scales it (`ROUND.DUEL.XP = 1`).
     Scene and table exp still round to 10 (§8.2).
+22. **Embeds or components v2 — decided (2026-12-11): embeds only.** Every stage of this plan uses standard embeds.
+    Moving to components v2 gets its own plan, written and reviewed at the very end (10a) and not carried out as part
+    of this one.
 
 ## 17. Risks
 
@@ -1013,6 +1040,8 @@ only stage 7b).
   New stage 2d; 4d and 7c depend on it.
 - **v2.7 (owner, 2026-12-11):** decision 21. Duel exp keeps today's exact values (`ROUND.DUEL.XP = 1`, picked by
   `rules/caps.roundStep`); scene and table exp still round to 10. Participant RP gains `dates` for merging (§5).
+- **v2.8 (owner, 2026-12-11):** decision 22. The pipeline stays on embeds; new final stage 10a writes and reviews a
+  separate components v2 plan without carrying it out.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the
