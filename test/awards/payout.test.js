@@ -5,8 +5,10 @@ process.env.TZ = 'America/Chicago';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+// The same config payout.js picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const { createLedger } = require('../../utilities/awards/ledger.js');
-const { createPayout, dryRunPayer } = require('../../utilities/awards/payout.js');
+const { createPayout, dryRunPayer, payerFor } = require('../../utilities/awards/payout.js');
 const { memoryStore, makeAward, assign } = require('./helpers/ledgerHelpers.js');
 
 // Noon on 11 December
@@ -128,8 +130,60 @@ test('a failed payment is reported and stays unpaid, so it can be retried', asyn
 });
 
 test('the default payer only logs', async () => {
-	// Nothing in this stage can move real RPP
+	// createPayout uses it unless told otherwise, so forgetting the payer can't move real RPP
 	const lines = [];
 	await dryRunPayer(line => lines.push(line)).pay('u1', -500);
 	assert.deepEqual(lines, ['[payout dry run] u1: -500 RPP']);
+});
+
+/// An UnbelievaBoat client that records its calls. `connects` counts how often one was made.
+function unbStub()
+{
+	const stub = { connects: 0, calls: [] };
+	stub.connect = () =>
+	{
+		stub.connects++;
+		return { editUserBalance: async (...args) => { stub.calls.push(args); } };
+	};
+	return stub;
+}
+
+test('production pays through UnbelievaBoat, with one client', async () => {
+	const unb = unbStub();
+	const payer = payerFor({ DEV: false, PRODUCTION: true }, unb.connect);
+	// No client until there is something to pay
+	assert.equal(unb.connects, 0);
+	await payer.pay('u1', 500);
+	await payer.pay('u1', -500);
+	assert.equal(unb.connects, 1);
+	// Cash is added or taken away in our server; the bank isn't touched
+	assert.deepEqual(unb.calls, [[config.GUILDID, 'u1', { cash: 500 }], [config.GUILDID, 'u1', { cash: -500 }]]);
+});
+
+test('DEV, or an unclear config, never reaches UnbelievaBoat', async (t) => {
+	t.mock.method(console, 'log', () => {});
+	const unb = unbStub();
+	for (const settings of [{ DEV: true, PRODUCTION: false }, { DEV: true, PRODUCTION: true }, { DEV: false, PRODUCTION: false }, {}])
+		await payerFor(settings, unb.connect).pay('u1', 500);
+	// Not even a client was made
+	assert.equal(unb.connects, 0);
+	// The real DEV config is one of those
+	const dev = require('../../config/dev_config.json');
+	await payerFor(dev, unb.connect).pay('u1', 500);
+	assert.equal(unb.connects, 0);
+});
+
+test('an UnbelievaBoat error is reported as a failed payment and can be retried', async () => {
+	const { ledger } = setup();
+	const award = overflowing();
+	await ledger.apply(award);
+	// Fails the first time only
+	let tries = 0;
+	const connect = () => ({ editUserBalance: async () => { if (!tries++) throw new Error('503'); } });
+	const payout = createPayout({ ledger, payer: payerFor({ DEV: false, PRODUCTION: true }, connect) });
+	await assert.rejects(payout.pay(award), { code: 'PAYOUT_FAILED' });
+	assert.equal(award.participants[0].reward.rpp.paid, null);
+	await payout.pay(award);
+	assert.equal(award.participants[0].reward.rpp.paid, 1000);
+	assert.equal(tries, 2);
 });

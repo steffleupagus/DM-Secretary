@@ -9,8 +9,8 @@ into exp/RPP awards that DMs approve.
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
-- **Status:** stages 0a-1f are done and their tests pass on Replit; 2a-1 (approve/reject/reopen/undo, dry-run payouts) is
-  written, awaiting tests and a DEV run; 2a-2 (real payer + daily reset job) is next, and 2e (`/expcap` on the ledger) must land before 3e (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
+- **Status:** stages 0a-2a-1 are done and their tests pass on Replit; 2a-2 (real payer + daily reset job) is written,
+  awaiting tests and a DEV run; 2b and 2c (any order) are next, and 2e (`/expcap` on the ledger) must land before 3e (§14). Each stage (`0a`, `1a`, `3c`, …) is one PR.
   Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
   PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised, §16.20-22 added 2026-12-11); follow
   them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both

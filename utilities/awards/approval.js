@@ -24,7 +24,7 @@ const config = require(`../../config/${mod}_config.json`);
 const { STATUS, SEVERITY, TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
-const { createPayout } = require('./payout.js');
+const { createPayout, payerFor } = require('./payout.js');
 const { report } = require('./report.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
@@ -311,7 +311,7 @@ async function handle(name, interaction, deps = {})
 		def, type: def.type, action: button.slice(button.indexOf('.') + 1), interaction,
 		client: interaction.client, channel: interaction.channel,
 		message: null, award: null, answer: null, started: false,
-		deps: { ledger, payout: deps.payout ?? createPayout({ ledger }), mutex: deps.mutex ?? Mutex,
+		deps: { ledger, payout: deps.payout ?? createPayout({ ledger, payer: payerFor() }), mutex: deps.mutex ?? Mutex,
 				askReason: deps.askReason ?? askReason },
 	};
 	// report.js shows this as the stage

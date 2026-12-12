@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.9 (§16.11 and §16.19 open; both block only 7b); stages 0a–1f done; 2a-1 written.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.9 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-1 done; 2a-2 written.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -124,7 +124,8 @@ utilities/awards/
     reassign.js     NPC / Level-20 reassignment maths (all kinds at the target's level)
   ledger.js         apply / revert / preview / prune (per-character cap usage by close day)
   ledgerStore.js    Mongo reads and writes for the ledger (tests swap in an in-memory store)
-  payout.js         RPP via unb-api: pay / reverse, idempotent, DEV dry run
+  payout.js         RPP via unb-api: pay / reverse, idempotent; only production pays, DEV logs
+  resetJob.js       daily ledger clean-up at local midnight and at start-up (handlers/timers/awardReset.js)
   confirm.js        player confirmation stage (skipped when auto or no interaction)
   prompts.js        the only player prompts: unknown user, character pick, (duel) winner
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
@@ -370,7 +371,8 @@ full, permanent record of what was earned and paid.
   `award.json`. Before paying it checks both, so a retry after a crash never pays twice. `reverse` pays the
   negative and clears both. Take-RPP payouts with no cap contribution get a zero-mult contribution so they have a
   `rppPaid` marker too. DEV is a dry run that logs instead of sending. One gap remains: a crash in the instant
-  between the unb-api call and its marker can't be detected, and the retry would pay again.
+  between the unb-api call and its marker, or a lost reply to a payment that did go through, can't be detected, and the
+  retry would pay again.
 - **Write-ahead:** approve first saves `award.json` with `status:'applying'`, undo with `status:'reverting'`, before
   any side effect. If an action finds the award in one of those states (a crash mid-action), it resumes the same
   action; every step is idempotent, so resuming is safe.
@@ -765,7 +767,7 @@ Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and
   a restart between clicks still works; an award left in `applying` resumes on the next click without paying
   twice; an action that doesn't fit the status is refused; reject → reopen → approve works and leaves no reject post.
 - **2a-2 — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
-  local-midnight prune job (`handlers/timers/`, also run at start-up). Needed by 2d and 3e. *Done when:* the payer is
+  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). Needed by 2d and 3e. *Done when:* the payer is
   tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
 - **2b — Annotation actions ∥.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
   `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
@@ -1028,7 +1030,7 @@ only stage 7b).
 | Crash between ledger/payout and `store.write` | Write-ahead `status:'applying'` / `'reverting'`, so a retry resumes the action; `ledger.apply` is idempotent per (award, participant); payout checks the ledger contribution's `rppPaid` before paying (§7) |
 | unb-api or Mongo outage mid-approve | Fail loudly, keep the buttons enabled, retry safely (idempotent apply) |
 | Award approved or undone more than `TIME.LEDGER_DAYS` after its session closed | Its day's usage was pruned, so the cap isn't checked/undone exactly; `LEDGER.WINDOW` warns the DM; raise `LEDGER_DAYS` if this happens often |
-| Host timezone changes (Replit) | The reset follows the host clock by decision (§16.7); `time.js` logs the resolved zone at startup so a shift is visible |
+| Host timezone changes (Replit) | The reset follows the host clock by decision (§16.7); `awardReset.js` logs the resolved zone at startup so a shift is visible |
 | Rate limits from pair fan-out and per-player posts | Post sequentially; one summary per source |
 | Behaviour drift while porting | Shadow mode + amount diff before each flag flip |
 | Scope creep returns | Phase 3 is 1v1 xp parity plus gold and the outcome edit, nothing more (teams wait for Phase 8); every stage is its own PR within the §14.1 size rules; no unrelated file edits in a stage PR |
