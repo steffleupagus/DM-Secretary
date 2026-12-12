@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.8 (§16.11 and §16.19 open; both block only 7b); stages 0a–1f done; 2a-1 written.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.9 (§16.11 and §16.19 open; both block only 7b); stages 0a–1f done; 2a-1 written.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -686,7 +686,7 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 ### 14.2 Dependency overview
 
 ```
-0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2a-2 after 2a-1; 2d and 3e need it)
+0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2a-2 after 2a-1; 2d and 3e need it. 2e after 1f; 3e needs it)
                    │
 3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (needs 2a; 3a can start after 1f)
 4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a; 4d needs 2d)
@@ -753,7 +753,7 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
 
 ### Phase 2 — Generic approval actions
 
-Was one PR of nine actions; now five. 2a was split in two under §14.1 (size, and real payments deserve their own review).
+Was one PR of nine actions; now six. 2a was split in two under §14.1 (size, and real payments deserve their own review).
 
 - **2a-1 — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
   with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`); the debug
@@ -790,6 +790,22 @@ Was one PR of nine actions; now five. 2a was split in two under §14.1 (size, an
   never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
   before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
   re-approve re-applies it, and the player summary shows the deadline timestamp.
+- **2e — `/expcap` on the ledger ∥.** After 1f; needed by 3e. `/expcap` reads `dailyExp` directly, so once a type is
+  switched on it would no longer see that type's new awards.
+  - **Reading.** Per character and type: if today's ledger day has a `seed` for the type (written by the first charge
+    of the day, §14), the ledger is complete, so show `usedOn` from it. Otherwise show `dailyExp` as today. No feature
+    flag is needed, so this can ship before any cutover. A contribution still counts on its close day, so yesterday's
+    award approved today doesn't show up under today.
+  - **Display.** Still exp, as players know it: `used × unitCap(type, level)` out of `DAY_MULT × unitCap(type, level)`,
+    with the reset from `time.nextReset()`. Tables get a row too. NPC entries (`char: null`) aren't shown.
+  - **Staff "Reset Daily Exp" button.** It must not delete contributions: undo needs them, and they hold the `rppPaid`
+    marker that stops a double payment. A new `ledger.forgive(user, char)` marks today's as `forgiven: true`, `usedOn`
+    skips those, and today's seeds become 0. The old `dailyExp` records are still deleted too.
+
+  *Files:* `cmd_ExpCap.js`, `ledger.js`, `ledgerStore.js` (if needed), `rewardLedgerSchema.js`, tests. *Done when:* a
+  character with only `dailyExp` records sees the same numbers as today; after a first ledger award the numbers include
+  both the seeded exp and the new award; a reset gives back the full cap, and an award approved before it can still be
+  undone with its RPP taken back exactly once.
 
 ### Phase 3 — Duel on the pipeline (1v1 parity + gold)
 
@@ -813,7 +829,7 @@ Was one PR that touched the parser, maths, UI, flags and deletions; now six.
   `duel.decline` button maps to `reject`. *Done when:* changing the winner on a fixture duel recalculates xp and gold
   for both sides, and an override can reproduce each old preset's xp.
 - **3e — Turn duel on.** After a week of shadow with no xp differences (except intended overflow RPP), DMs approve or reject every pending old-format duel message (§16.6), then set `DUEL` to `on` in
-  production. Config-only PR.
+  production. Config-only PR. Needs 2a-2 (real payouts) and 2e (`/expcap`).
 - **3f — Delete old duel approval code.** After a week `on`, remove the
   old approval/encode/undo functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
@@ -901,7 +917,8 @@ Already one PR each, ported from the false starts; can run in parallel after 3e.
 Mostly deletions; split so each is easy to verify.
 
 - **9a ∥ Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers.
-- **9b ∥ Retire `dailyExpSchema`.** After at least one daily reset with everything on `rewardLedger`.
+- **9b ∥ Retire `dailyExpSchema`.** After at least one daily reset with everything on `rewardLedger`. Includes the fallback in
+  `/expcap` (2e), which then treats a day without ledger records as unused, and the clean-up in `levelUtils.PurgeUser`.
 - **9c ∥ `ledger verify [user]`.** Admin command that rebuilds or checks the last `TIME.LEDGER_DAYS` days of
   `rewardLedger` records from the approved `award.json` files in that window (found via the debug backups).
 - **9d ∥ `utilities/awards/README.md`.** How to add a type, the stage contract, how to debug an award.
@@ -1048,6 +1065,8 @@ only stage 7b).
   `rules/caps.roundStep`); scene and table exp still round to 10. Participant RP gains `dates` for merging (§5).
 - **v2.8 (owner, 2026-12-11):** decision 22. The pipeline stays on embeds; new final stage 10a writes and reviews a
   separate components v2 plan without carrying it out.
+- **v2.9 (2026-12-11):** 2a split into 2a-1 (actions) and 2a-2 (real payouts and reset job). New stage 2e moves
+  `/expcap` and its staff reset to the ledger before duels are switched on (3e).
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the
