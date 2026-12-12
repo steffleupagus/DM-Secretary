@@ -87,20 +87,23 @@ test('DM embed: no colour without warnings, and it names who approved', () => {
 	assert.equal(render.dmPages(award)[0].fields.at(-1).value, '✅ Approved by <@dm2>');
 });
 
-test('DM embed links to the XP log posts, once there are any', () => {
+test('the approval line links to the XP log post', () => {
 	const award = scene(ARIA);
 	award.status = 'approved';
-	const names = () => render.dmPages(award)[0].fields.map(f => f.name);
-	assert.ok(!names().includes('Reward log'));
-	// One shared post
+	award.history.push({ action: 'approve', user: 'dm1' });
+	const approval = () => render.dmPages(award)[0].fields.at(-1);
+	// One shared post: on the same line
 	award.messages.log = [{ channel: '333', id: '444', user: null }];
-	const value = () => render.dmPages(award)[0].fields.find(f => f.name === 'Reward log').value;
-	assert.equal(value(), `[View post](${render.link('333', '444')})`);
-	// The approval state stays last
-	assert.deepEqual(names().slice(-3), ['Channel', 'Reward log', 'Approval']);
+	assert.deepEqual(approval(), { name: 'Approval', value: `✅ Approved by <@dm1> - [Link](${render.link('333', '444')})` });
 	// Paired sessions: one line per player
 	award.messages.log = [{ channel: '333', id: '444', user: 'u1' }, { channel: '333', id: '555', user: 'u2' }];
-	assert.equal(value(), `<@u1> · [View post](${render.link('333', '444')})\n<@u2> · [View post](${render.link('333', '555')})`);
+	assert.equal(approval().value, ['✅ Approved by <@dm1>', `<@u1> - [Link](${render.link('333', '444')})`,
+									`<@u2> - [Link](${render.link('333', '555')})`].join('\n'));
+	// A rejection links to its post the same way
+	award.status = 'rejected';
+	award.history.push({ action: 'reject', user: 'dm2' });
+	award.messages.log = [{ channel: '333', id: '444', user: null }];
+	assert.equal(approval().value, `❌ Rejected by <@dm2> - [Link](${render.link('333', '444')})`);
 });
 
 test('manual overrides are shown to DMs with the original value', () => {

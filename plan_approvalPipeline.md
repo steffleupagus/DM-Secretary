@@ -533,7 +533,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 
 | Action | Effect |
 |---|---|
-| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → result field with links to the log post(s) + Undo → react ✅ on each source start → `status:'approved'` |
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
 | `note` | Comment modal → `comments` (shown on DM and log embeds) |

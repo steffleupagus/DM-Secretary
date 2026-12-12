@@ -208,12 +208,26 @@ function commentFields(award)
 	return fieldsFrom('Notes', award.comments.map(c => `<@${c.user}>: ${c.text}`));
 }
 
-/// Links from the DM message to the XP log post(s) of an approval or rejection. No posts (pending, undone, or rejected
-/// silently) → no field. Paired sessions have a post per player, so those lines say whose it is.
-function logFields(award)
+/// The Approval field: the award's state, who decided it, and a link to the XP log post if there is one:
+/// "✅ Approved by @DM - [Link](…)". Paired sessions have a post per player, so each gets its own line with their name.
+/// Usually one field; more only if a long list of players doesn't fit.
+function approvalFields(award)
 {
-	return fieldsFrom('Reward log', award.messages.log.map(({ channel, id, user }) =>
-		`${user ? `<@${user}> · ` : ''}[View post](${link(channel, id)})`));
+	// Who approved or rejected it, from the latest matching action
+	const action = { [STATUS.APPROVED]: 'approve', [STATUS.REJECTED]: 'reject' }[award.status];
+	const by = award.history.findLast(h => h.action === action)?.user;
+	let state = TEXT.VIEW.STATUS[award.status] + (action && by ? ` by <@${by}>` : '');
+
+	const perPlayer = [];
+	for (const { channel, id, user } of award.messages.log)
+	{
+		const post = ` - [Link](${link(channel, id)})`;
+		if (user)
+			perPlayer.push(`<@${user}>${post}`);
+		else
+			state += post;
+	}
+	return fieldsFrom('Approval', [state, ...perPlayer]);
 }
 
 /// What every page of a view shares. The timestamp shows in each reader's own time zone.
@@ -233,17 +247,12 @@ function baseEmbed(award, footer)
 // ── Views ───────────────────────────────────────────────────────────────
 
 ///
-/// The DM approval message: general issues first, then participants (each with their own issues), notes, channel, links
-/// to the XP log and approval state.
+/// The DM approval message: general issues first, then participants (each with their own issues), notes, channel and
+/// approval state.
 /// → [embed, …], one message each. Buttons and award.json go on the last, which always has the approval state.
 ///
 function dmPages(award, hooks = {})
 {
-	// Who approved or rejected it, from the latest matching action
-	const action = { [STATUS.APPROVED]: 'approve', [STATUS.REJECTED]: 'reject' }[award.status];
-	const by = award.history.findLast(h => h.action === action)?.user;
-	const approval = { name: 'Approval', value: TEXT.VIEW.STATUS[award.status] + (action && by ? ` by <@${by}>` : '') };
-
 	const base = baseEmbed(award, `Cap day: ${award.dayKey}`);
 	// Orange if anything needs a DM's attention
 	if (issues.has(award, SEVERITY.WARN))
@@ -252,7 +261,7 @@ function dmPages(award, hooks = {})
 		...issues.fields(award, 'dm'),
 		...award.participants.map(p => participantField(award, p, { dm: true, hooks })),
 		...commentFields(award),
-	], [...sourceFields(award, hooks), ...logFields(award), approval]);
+	], [...sourceFields(award, hooks), ...approvalFields(award)]);
 }
 
 ///

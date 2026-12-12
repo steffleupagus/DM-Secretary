@@ -202,7 +202,7 @@ test('approve → undo → approve ends up the same, even with a restart between
 	assert.ok(undone.participants.every(p => p.cap === null && !p.reward.rpp.paid));
 	assert.deepEqual(s.sent, [[USER, paid], [USER, -paid]]);
 	assert.equal(s.log.all.size, 0);
-	assert.ok(!textOf(s.message).includes('Reward log'), 'no link to a deleted post');
+	assert.ok(!textOf(s.message).includes('[Link]'), 'no link to a deleted post');
 	assert.equal(s.start.reactions.size, 0);
 	assert.deepEqual(await s.deps.ledger.pendingOn(dayKey), []);
 	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
