@@ -1,0 +1,458 @@
+/// approval.js tests (stage 2a): approve, undo, reject and reopen on an award the pipeline really posted.
+/// No Discord connection: channels and messages are stand-ins that keep their content, so each click reads back the
+/// award.json that the last one saved.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config approval.js picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const Awards = require('../../utilities/awards/index.js');
+const { TEXT } = require('../../utilities/awards/constants.js');
+const { createLedger } = require('../../utilities/awards/ledger.js');
+const { createPayout } = require('../../utilities/awards/payout.js');
+const issues = require('../../utilities/awards/issues.js');
+const render = require('../../utilities/awards/render.js');
+const store = require('../../utilities/awards/store.js');
+const echo = require('../../utilities/awards/types/_echo.js');
+const Mutex = require('../../utilities/mutexUtils.js');
+const { memoryStore, makeAward } = require('./helpers/ledgerHelpers.js');
+
+const USER = '100000000000000001', STAFF = '100000000000000002', SCENE = '200000000000000001';
+const LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
+
+// _echo, but its RP starts at the message ctx.args.start, so there is something to react to
+Awards.registerType('test', { ...echo, gather: (ctx) => { ctx.sources[0].start = ctx.args.start; return echo.gather(ctx); } });
+
+// ── Stand-ins ───────────────────────────────────────────────────────────
+
+/// A Discord with channels that appear when first fetched. `files` holds every uploaded attachment by URL.
+function makeDiscord()
+{
+	const files = new Map(), channels = new Map();
+	let nextId = 300000000000000000n;
+
+	function makeMessage(channel)
+	{
+		const message = {
+			id: String(nextId++), channelId: channel.id, channel, view: {}, attachments: [], reactions: new Set(),
+			/// Apply a send or edit the way Discord does: only the parts in the payload change
+			apply({ files: added = [], attachments, ...view })
+			{
+				if (attachments)
+					message.attachments = [];
+				for (const file of added)
+				{
+					const url = `https://cdn.test/${files.size}`;
+					files.set(url, file.attachment.toString());
+					message.attachments.push({ name: file.name, url });
+				}
+				// Copied, because later changes to our objects can't reach a message that was already sent
+				Object.assign(message.view, structuredClone(view));
+				return message;
+			},
+			edit: async (payload) => message.apply(payload),
+			fetch: async () => message,
+			delete: async () => { channel.all.delete(message.id); },
+			react: async (emoji) => { message.reactions.add(emoji); },
+		};
+		// Same shape as discord.js: reactions.resolve(emoji)?.users.remove()
+		message.reactions.resolve = (emoji) =>
+			message.reactions.has(emoji) ? { users: { remove: async () => message.reactions.delete(emoji) } } : null;
+		return message;
+	}
+
+	function makeChannel(id)
+	{
+		const channel = {
+			id, all: new Map(),
+			async send(payload)
+			{
+				const message = makeMessage(channel).apply(payload);
+				channel.all.set(message.id, message);
+				return message;
+			},
+			messages: {
+				fetch: async ({ message }) => channel.all.get(message) ?? Promise.reject(new Error('Unknown Message')),
+				// 10008 is Discord's code for a message that doesn't exist
+				delete: async (id) => { if (!channel.all.delete(id)) throw Object.assign(new Error('Unknown Message'), { code: 10008 }); },
+			},
+		};
+		return channel;
+	}
+
+	const get = (id) => channels.get(id) ?? channels.set(id, makeChannel(id)).get(id);
+	return { files, get, client: { channels: { fetch: async (id) => get(id) } } };
+}
+
+///
+/// Post a test award and return what a test needs to click on it:
+///   message        the DM message;  saved() is the award.json on it right now
+///   click(action)  click a button, as STAFF. Options replace parts of deps or of the interaction.
+///   sent           every RPP payment as [user, amount]
+///   told           the private messages the clicker got
+/// Echo Hero already earned a full day (3 mult) elsewhere, so the whole award overflows and is paid as RPP.
+///
+async function setup(t, { characters, award = null } = {})
+{
+	const discord = makeDiscord();
+	t.mock.method(globalThis, 'fetch', async (url) => ({ ok: true, status: 200, json: async () => JSON.parse(discord.files.get(url)) }));
+	const memory = memoryStore();
+	const sent = [], told = [];
+	/// A ledger, payout and lock table as after a restart: only the database is shared
+	const boot = () =>
+	{
+		const ledger = createLedger({ store: memory });
+		const payer = { pay: async (user, amount) => { sent.push([user, amount]); } };
+		return { ledger, payout: createPayout({ ledger, payer }), mutex: new Mutex.constructor() };
+	};
+	const deps = boot();
+	const scene = discord.get(SCENE);
+	const start = await scene.send({ content: 'RP starts here' });
+
+	let message;
+	if (award)
+		message = await store.create(discord.get(config.debug.scene), award, {});
+	else
+	{
+		const interaction = { user: { id: USER }, channel: scene, client: discord.client, editReply: async () => {},
+							  followUp: async () => ({ delete: async () => {} }) };
+		const result = await Awards.close('test', { interaction, args: { characters, start: start.id } },
+										  { ...deps, getPairs: async () => [], ask: async () => true });
+		assert.equal(result.ok, true);
+		message = result.message;
+		await deps.ledger.apply(makeAward('scene', 'earlier', result.award.loggedAt, [{ user: USER, char: 'Echo Hero', level: 10, mult: 3 }]));
+	}
+
+	const interactionFor = (action, extra) => ({
+		customId: `awardecho.${action}`, user: { id: STAFF }, client: discord.client, channel: message.channel, message,
+		deferUpdate: async () => {}, followUp: async (p) => { told.push(p.content); }, ...extra,
+	});
+	return {
+		discord, deps, boot, memory, sent, told, scene, start, message,
+		log: discord.get(LOG), debug: discord.get(config.debug.scene),
+		saved: () => JSON.parse(discord.files.get(message.attachments[0].url)),
+		buttons: () => message.view.components.flatMap(row => row.components.map(b => b.custom_id)),
+		click: (action, { interaction, ...replace } = {}) =>
+			Awards.handleComponent('test', interactionFor(action, interaction), { ...deps, ...replace }),
+	};
+}
+
+/// Hide the expected error output of a failing action
+const quiet = (t) => t.mock.method(console, 'error', () => {});
+/// An award without the parts that differ between two approvals: the history and the ids of the log posts
+const comparable = (award) => ({ ...award, history: null, messages: { ...award.messages, log: null } });
+/// Text of a message's embeds
+const textOf = (message) => JSON.stringify(message.view.embeds);
+
+// ── Approve and undo ────────────────────────────────────────────────────
+
+test('a posted award has Approve and Reject buttons for its command', async (t) => {
+	const s = await setup(t);
+	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
+});
+
+test('approve charges, pays, posts the log and leaves an Undo button', async (t) => {
+	const s = await setup(t);
+	const { ok } = await s.click('approve');
+	assert.equal(ok, true);
+	const award = s.saved();
+	assert.equal(award.status, 'approved');
+	// The hero's day was already full, so the whole award became RPP, paid once. Nobody else is owed any.
+	const [hero] = award.participants;
+	assert.equal(hero.cap.appliedMult, 0);
+	assert.ok(hero.reward.rpp.paid > 0);
+	assert.deepEqual(s.sent, [[USER, hero.reward.rpp.paid]]);
+	// The NPC and the Level 20 are recorded as waiting for a choice
+	assert.equal((await s.deps.ledger.pendingOn(award.dayKey)).length, 2);
+	// One log post, remembered for undo, and a ✅ where the RP started
+	assert.deepEqual(award.messages.log.map(m => m.id), [...s.log.all.keys()]);
+	assert.equal(s.log.all.size, 1);
+	assert.ok(s.start.reactions.has(config.emoji.yes));
+	// The DM message says who approved it
+	assert.ok(textOf(s.message).includes(`Approved by <@${STAFF}>`));
+	assert.deepEqual(s.buttons(), ['awardecho.undo']);
+	// The history has the action and what it changed
+	assert.deepEqual(award.history.map(h => [h.user, h.action]), [[STAFF, 'approve']]);
+	assert.ok(award.history[0].diff.some(d => d.path === 'status' && d.from === 'pending' && d.to === 'approved'));
+	assert.equal(s.deps.mutex.test(s.message.id), false);
+});
+
+test('the final award.json is backed up to the debug channel', async (t) => {
+	const s = await setup(t);
+	await s.click('approve');
+	const backup = [...s.debug.all.values()].at(-1);
+	assert.deepEqual(JSON.parse(s.discord.files.get(backup.attachments[0].url)), s.saved());
+	// With a link to the DM message, and without pinging the person it names
+	assert.ok(backup.view.embeds[0].description.includes(s.message.id));
+	assert.deepEqual(backup.view.allowedMentions, { parse: [] });
+});
+
+test('approve → undo → approve ends up the same, even with a restart between clicks', async (t) => {
+	const s = await setup(t);
+	await s.click('approve');
+	const first = s.saved(), dayKey = first.dayKey;
+	const usage = structuredClone(await s.memory.all()).map(r => [r.char, r.days[dayKey].awards.map(c => [c.pid, c.appliedMult, c.rppPaid])]);
+	const paid = first.participants[0].reward.rpp.paid;
+
+	// Undo: RPP taken back, log post and ✅ gone, nothing left in the caps, and both buttons back
+	assert.equal((await s.click('undo', s.boot())).ok, true);
+	const undone = s.saved();
+	assert.equal(undone.status, 'pending');
+	assert.ok(undone.participants.every(p => p.cap === null && !p.reward.rpp.paid));
+	assert.deepEqual(s.sent, [[USER, paid], [USER, -paid]]);
+	assert.equal(s.log.all.size, 0);
+	assert.equal(s.start.reactions.size, 0);
+	assert.deepEqual(await s.deps.ledger.pendingOn(dayKey), []);
+	assert.deepEqual(s.buttons(), ['awardecho.approve', 'awardecho.reject']);
+	// DMs see projected caps again, though none are saved
+	assert.ok(textOf(s.message).includes('Projected: '));
+
+	// Approving again gives the same award, caps and payment
+	assert.equal((await s.click('approve', s.boot())).ok, true);
+	assert.deepEqual(comparable(s.saved()), comparable(first));
+	const again = (await s.memory.all()).map(r => [r.char, r.days[dayKey].awards.map(c => [c.pid, c.appliedMult, c.rppPaid])]);
+	assert.deepEqual(again, usage);
+	assert.deepEqual(s.sent.at(-1), [USER, paid]);
+	assert.equal(s.sent.length, 3);
+	assert.deepEqual(s.saved().history.map(h => h.action), ['approve', 'undo', 'approve']);
+});
+
+test('a double click does nothing the second time', async (t) => {
+	const s = await setup(t);
+	// Two clicks at once: one is refused while the other works
+	const results = await Promise.all([s.click('approve'), s.click('approve')]);
+	assert.deepEqual(results.map(r => r.error?.code ?? 'ok').sort(), ['LOCKED', 'ok']);
+	// A click that arrives late is refused because of the status
+	assert.equal((await s.click('approve')).error.code, 'WRONG_STATUS');
+	assert.equal(s.sent.length, 1);
+	assert.equal(s.log.all.size, 1);
+	// Both were told why, and the message still shows the approved award
+	assert.deepEqual(s.told, [TEXT.ERROR.LOCKED, TEXT.ERROR.WRONG_STATUS]);
+	assert.equal(s.saved().status, 'approved');
+});
+
+test('an approved award can\'t be rejected', async (t) => {
+	const s = await setup(t);
+	await s.click('approve');
+	const { error } = await s.click('reject', { askReason: async () => ({ reason: null, silent: false }) });
+	assert.equal(error.code, 'WRONG_STATUS');
+	assert.equal(s.saved().status, 'approved');
+});
+
+test('a serious problem disables Approve and refuses the click', async (t) => {
+	// Only duels have one so far: nobody could tell who won
+	const award = makeAward('duel', null, Date.now(), [{ user: USER, char: 'Aria', level: 10, mult: 0.75 }]);
+	issues.add(award, 'DUEL.OUTCOME_UNRESOLVED');
+	const [approve, reject] = render.dmComponents(award, 'duel')[0].components;
+	assert.deepEqual([approve.disabled, reject.disabled], [true, false]);
+	// A click from an out-of-date message changes nothing
+	const s = await setup(t, { award });
+	const { error } = await s.click('approve');
+	assert.equal(error.code, 'BLOCKED');
+	assert.equal(s.saved().status, 'pending');
+	assert.deepEqual(await s.memory.all(), []);
+});
+
+test('all pages of a large award are updated', async (t) => {
+	const s = await setup(t, { characters: 60 });
+	assert.ok(s.saved().messages.pages.length > 0);
+	await s.click('approve');
+	const { pages } = s.saved().messages;
+	for (const { channel, id } of pages)
+		assert.ok(!textOf(s.discord.get(channel).all.get(id)).includes('Projected'), id);
+	// No earlier page was left behind with old numbers
+	assert.equal([...s.message.channel.all.values()].filter(m => textOf(m).includes('Projected')).length, 0);
+});
+
+test('a button on another message works through its pointer', async (t) => {
+	const s = await setup(t);
+	const pointer = store.pointer.encode(s.message);
+	// The message it was clicked on holds no award
+	const { ok } = await s.click(`approve:${pointer}`, { interaction: { message: s.start } });
+	assert.equal(ok, true);
+	assert.equal(s.saved().status, 'approved');
+});
+
+// ── Interrupted actions ─────────────────────────────────────────────────
+
+test('a failed payment leaves the award resumable, and approving again finishes it', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	const failing = createPayout({ ledger: s.deps.ledger, payer: { pay: async () => { throw new Error('502'); } } });
+	const { error } = await s.click('approve', { payout: failing });
+	assert.equal(error.code, 'PAYOUT_FAILED');
+	// Only Approve is left, the message says why, and the failed attempt isn't in the history
+	assert.equal(s.saved().status, 'applying');
+	assert.deepEqual(s.saved().history, []);
+	assert.deepEqual(s.buttons(), ['awardecho.approve']);
+	assert.ok(textOf(s.message).includes('click Approve again'));
+	assert.deepEqual(s.told, [TEXT.ERROR.PAYOUT_FAILED]);
+	assert.equal(s.log.all.size, 0);
+	// The next click pays and finishes
+	assert.equal((await s.click('approve')).ok, true);
+	assert.equal(s.saved().status, 'approved');
+	assert.equal(s.sent.length, 1);
+	assert.equal(s.log.all.size, 1);
+});
+
+test('a crash after paying doesn\'t pay again', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	// Only the first save (the write-ahead) gets through, as if the bot died before the last one
+	const { edit } = s.message;
+	let edits = 0;
+	s.message.edit = async (payload) => { if (edits++) throw new Error('crash'); return edit(payload); };
+	assert.equal((await s.click('approve')).ok, false);
+	assert.equal(s.sent.length, 1);
+	// award.json knows nothing of the payment, only that an approval was started; its button still works
+	assert.equal(s.saved().status, 'applying');
+	assert.equal(s.saved().participants[0].reward.rpp.paid, null);
+	assert.deepEqual(s.buttons(), ['awardecho.approve']);
+	// After the restart
+	s.message.edit = edit;
+	assert.equal((await s.click('approve', s.boot())).ok, true);
+	assert.equal(s.sent.length, 1, 'paid once');
+	assert.equal(s.saved().participants[0].reward.rpp.paid, s.sent[0][1]);
+});
+
+test('an undo that fails halfway is finished by the next click, without taking RPP twice', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	await s.click('approve');
+	// The log post can't be deleted at first (any error except "already gone")
+	const remove = s.log.messages.delete;
+	s.log.messages.delete = async () => { throw new Error('503'); };
+	assert.equal((await s.click('undo')).ok, false);
+	assert.equal(s.saved().status, 'reverting');
+	assert.deepEqual(s.buttons(), ['awardecho.undo']);
+	s.log.messages.delete = remove;
+	assert.equal((await s.click('undo')).ok, true);
+	assert.equal(s.saved().status, 'pending');
+	assert.equal(s.log.all.size, 0);
+	// One payment and one refund
+	assert.equal(s.sent.length, 2);
+});
+
+test('undo works when the log post and the RP are already deleted', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	await s.click('approve');
+	s.log.all.clear();
+	await s.start.delete();
+	assert.equal((await s.click('undo')).ok, true);
+	assert.deepEqual(s.saved().messages.log, []);
+});
+
+// ── Reject and reopen ───────────────────────────────────────────────────
+
+test('reject with a reason tells the players; reopen removes both, and it can be approved', async (t) => {
+	const s = await setup(t);
+	const before = s.saved();
+	await s.click('reject', { askReason: async () => ({ reason: 'Out of character', silent: false }) });
+	assert.equal(s.saved().status, 'rejected');
+	assert.deepEqual(s.buttons(), ['awardecho.reopen']);
+	// The reason is on the DM message and in the players' post, which has no rewards
+	const [post] = s.log.all.values();
+	assert.ok(textOf(s.message).includes('Out of character') && textOf(post).includes('Out of character'));
+	assert.ok(textOf(post).includes('Scene Rejected'));
+	// Nothing was charged or paid
+	assert.deepEqual(s.sent, []);
+	assert.deepEqual(await s.deps.ledger.pendingOn(before.dayKey), []);
+
+	// Reopened: the same award as before, without the reason or the post
+	assert.equal((await s.click('reopen')).ok, true);
+	assert.deepEqual(comparable(s.saved()), comparable(before));
+	assert.equal(s.log.all.size, 0);
+
+	// Approving it works as usual: one post, the approval
+	assert.equal((await s.click('approve')).ok, true);
+	assert.equal(s.log.all.size, 1);
+	assert.ok(textOf([...s.log.all.values()][0]).includes('Scene Approved'));
+});
+
+test('a silent rejection posts nothing to the log', async (t) => {
+	const s = await setup(t);
+	await s.click('reject', { askReason: async () => ({ reason: null, silent: true }) });
+	assert.equal(s.saved().status, 'rejected');
+	assert.equal(s.log.all.size, 0);
+});
+
+test('reopen keeps the DMs\' own notes and manual changes', async (t) => {
+	const s = await setup(t);
+	// Stand in for the note and override actions (2b) by saving an edited award
+	const edited = s.saved();
+	edited.comments.push({ user: STAFF, text: 'Keep me', at: Date.now() });
+	edited.participants[0].reward.xp.override = 900;
+	await store.write(s.message, edited, {});
+	await s.click('reject', { askReason: async () => ({ reason: 'Wrong amount', silent: true }) });
+	await s.click('reopen');
+	assert.deepEqual(s.saved().comments.map(c => c.text), ['Keep me']);
+	assert.equal(s.saved().participants[0].reward.xp.override, 900);
+});
+
+/// A reject menu that answers by itself: picks `value`, then types `reason` in the pop-up (null = closes it).
+/// `seen` collects what was shown and removed.
+function menuStub(value, reason = null)
+{
+	const seen = { modal: null, deleted: [] };
+	const choice = {
+		id: '1', values: [value], deferUpdate: async () => {}, showModal: async (modal) => { seen.modal = modal.toJSON(); },
+		awaitModalSubmit: async ({ filter }) =>
+		{
+			// Someone else's pop-up must not count as the answer
+			assert.equal(filter({ customId: 'other' }), false);
+			assert.equal(filter({ customId: seen.modal.custom_id }), true);
+			if (reason === null)
+				throw new Error('time');
+			return { deferUpdate: async () => {}, fields: { getTextInputValue: () => reason } };
+		},
+	};
+	const menu = { id: 'menu', awaitMessageComponent: async () => choice };
+	return { seen, interaction: { followUp: async () => menu, deleteReply: async (id) => { seen.deleted.push(id); } } };
+}
+
+test('the reject menu: a typed reason, and no reason', async (t) => {
+	const s = await setup(t);
+	const typed = menuStub('explain', 'Too short');
+	assert.equal((await s.click('reject', { interaction: typed.interaction })).ok, true);
+	assert.equal(s.saved().comments[0].text, 'Too short');
+	assert.deepEqual(typed.seen.deleted, ['menu'], 'the menu is cleaned up');
+	// "None" skips the pop-up but still tells the players
+	await s.click('reopen');
+	const none = menuStub('none');
+	await s.click('reject', { interaction: none.interaction });
+	assert.equal(none.seen.modal, null);
+	assert.deepEqual(s.saved().comments, []);
+	assert.equal(s.log.all.size, 1);
+});
+
+test('cancelling the reject menu, or closing the pop-up, changes nothing', async (t) => {
+	const s = await setup(t);
+	const before = s.saved();
+	for (const { interaction } of [menuStub('cancel'), menuStub('explain')])
+	{
+		const { error } = await s.click('reject', { interaction });
+		assert.equal(error.code, 'CANCELED');
+		// Nothing was locked while they decided
+		assert.equal(s.deps.mutex.test(s.message.id), false);
+	}
+	assert.deepEqual(s.saved(), before);
+});
+
+test('a rejection that can\'t be saved leaves no log post behind', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	s.message.edit = async () => { throw new Error('503'); };
+	const { ok } = await s.click('reject', { askReason: async () => ({ reason: null, silent: false }) });
+	assert.equal(ok, false);
+	assert.equal(s.log.all.size, 0);
+	assert.equal(s.saved().status, 'pending');
+});
+
+test('an unknown button is reported and changes nothing', async (t) => {
+	quiet(t);
+	const s = await setup(t);
+	const { error } = await s.click('constructor');
+	assert.equal(error.code, 'UNKNOWN');
+	assert.equal(s.saved().status, 'pending');
+});

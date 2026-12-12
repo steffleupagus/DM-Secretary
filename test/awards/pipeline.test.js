@@ -84,6 +84,8 @@ test('a dry run goes through every stage and shows a readable trace', async () =
 	const [post] = s.debug.messages;
 	assert.equal(post.payload.content, undefined);
 	assert.deepEqual(record.check(savedAward(post.payload)), []);
+	// Test awards only have working buttons in DEV, where nothing they do is real
+	assert.equal(post.payload.components.length, config.DEV ? 1 : 0);
 	// The final save has the message's own id and the trace
 	const final = savedAward(post.edits[0]);
 	assert.deepEqual([final.id, final.messages.dm.id, final.status], [post.id, post.id, 'pending']);

@@ -154,7 +154,9 @@ async function postDM(ctx)
 
 	const { award } = ctx;
 	const pages = render.dmPages(ctx.preview, ctx.def.render);
-	ctx.view = { embeds: [pages.pop()], components: await ctx.def.render?.extraComponents?.(ctx) ?? [] };
+	// A dry run outside DEV is only for comparing amounts, so it gets no buttons: they would charge and pay for real
+	const buttons = ctx.dryRun && !config.DEV ? [] : render.dmComponents(award, ctx.def.command);
+	ctx.view = { embeds: [pages.pop()], components: [...buttons, ...(await ctx.def.render?.extraComponents?.(ctx) ?? [])] };
 	// One ping, on the first message. Types can add roles of their own.
 	const roles = [config.role.Helper, ...(ctx.def.pingRoles ?? [])];
 	const ping = ctx.dryRun || config.DEV ? {} : { content: roles.map(r => `<@&${r}>`).join(' ') };
@@ -173,7 +175,7 @@ async function postDM(ctx)
 		await Promise.all(early.map(m => m.delete().catch(console.error)));
 		throw err;
 	}
-	// The DM buttons lock this id too, so a quick click waits its turn until the final save in finish()
+	// The DM buttons lock this id too, so a quick click is refused until the final save in finish() is done
 	holdLock(ctx, ctx.message.id);
 	award.messages.dm = { channel: channelId, id: ctx.message.id };
 	return render.link(channelId, ctx.message.id);

@@ -1,10 +1,12 @@
 ///
 /// /awardecho (DEV only): run the award pipeline on made-up characters (utilities/awards/types/_echo.js).
-/// Always a dry run: it posts to the scene debug channel, pings nobody, and leaves this channel as it is.
+/// Always a dry run: it posts to the scene debug channel, pings nobody, and leaves this channel as it is. The buttons on
+/// that post do work: they use the DEV daily-cap records and the debug XP log, and RPP payments are only logged.
 /// Options try out several pages, automatic closing, stepping through the stages, and stopping or failing in one.
 ///
 const { SlashCommandBuilder, MessageFlags, PermissionsBitField } = require('discord.js');
-const { close, STAGES } = require('../../utilities/awards/pipeline.js');
+const Awards = require('../../utilities/awards/index.js');
+const { STAGES } = require('../../utilities/awards/pipeline.js');
 const { CLOSURE } = require('../../utilities/awards/constants.js');
 
 const mod = process.env.mod || "";
@@ -26,7 +28,7 @@ async function execute(interaction)
 {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	const auto = interaction.options.getBoolean('auto') ?? false;
-	await close('_echo', {
+	await Awards.close('_echo', {
 		interaction,
 		dryRun: true,
 		auto,
@@ -41,12 +43,19 @@ async function execute(interaction)
 	});
 }
 
+/// Approve, Reject, Reopen and Undo on the test award
+async function button(interaction)
+{
+	await Awards.handleComponent('_echo', interaction);
+}
+
 module.exports =
 {
 	data: data,
 	whitelistRoles: [ config.role.Builder ],
 	userPermissions: [ PermissionsBitField.Flags.SendMessages ],
 	execute: execute,
+	button: button,
 
 	build: config.DEV
 };

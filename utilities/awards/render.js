@@ -1,8 +1,9 @@
 ///
-/// Views of an award: the DM approval embed, the players' summary and the XP log post (plan §5, §9, §12).
+/// Views of an award: the DM approval embed and its buttons, the players' summary and the XP log post (plan §5, §9,
+/// §12).
 ///
-/// Everything here only READS the award and returns plain embed objects. Nothing is applied, paid or saved while
-/// rendering (the old scene code paid RPP while building its embed).
+/// Everything here only READS the award and returns plain embed and button objects. Nothing is applied, paid or saved
+/// while rendering (the old scene code paid RPP while building its embed).
 /// To show projected caps before approval, pass the award returned by ledger.preview.
 ///
 /// A type can add its own content through `hooks` (from its definition in types/*):
@@ -11,6 +12,7 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const { ButtonStyle, ComponentType } = require('discord.js');
 const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, ASSIGN, SEVERITY, TEXT, EMBED } = require('./constants.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
@@ -245,6 +247,38 @@ function dmPages(award, hooks = {})
 	], [...sourceFields(award, hooks), approval]);
 }
 
+///
+/// The buttons that fit each status: the action (see ACTIONS in approval.js), label, icon and style. While an approval
+/// or undo is unfinished, its own button is the only one, because it has to be completed first. Void has none.
+///
+const BUTTONS = (() =>
+{
+	const approve = { action: 'approve', label: 'Approve', emoji: config.emoji.yes, style: ButtonStyle.Success };
+	const reject = { action: 'reject', label: 'Reject', emoji: config.emoji.no, style: ButtonStyle.Danger };
+	const undo = { action: 'undo', label: 'Undo', emoji: config.emoji.undo, style: ButtonStyle.Primary };
+	const reopen = { action: 'reopen', label: 'Reopen', emoji: config.emoji.redo, style: ButtonStyle.Primary };
+	return {
+		[STATUS.PENDING]: [approve, reject], [STATUS.APPLYING]: [approve],
+		[STATUS.APPROVED]: [undo], [STATUS.REVERTING]: [undo],
+		[STATUS.REJECTED]: [reopen],
+	};
+})();
+
+///
+/// The buttons under the DM approval message. `command` is the command that receives the clicks: interactionCreate
+/// reads it from the customId, "<command>.<action>".
+/// → [row], or [] if nothing can be done
+///
+function dmComponents(award, command)
+{
+	const buttons = (BUTTONS[award.status] ?? []).map(({ action, label, emoji, style }) => ({
+		type: ComponentType.Button, style, label, emoji: { name: emoji }, custom_id: `${command}.${action}`,
+		// A serious problem has to be fixed first. An approval that already started must still be finished.
+		disabled: action === 'approve' && award.status === STATUS.PENDING && issues.has(award, SEVERITY.BLOCK),
+	}));
+	return buttons.length ? [{ type: ComponentType.ActionRow, components: buttons }] : [];
+}
+
 /// The "pending review" summary posted in the players' channel, also shown when they confirm. Shows who took part and
 /// the issues players may see, but no amounts: they can still change before approval (DM edits, other awards using up
 /// the daily cap), and players would take them as final. NPC and Level 20 choices aren't mentioned yet either.
@@ -291,4 +325,4 @@ function logPosts(award, hooks = {})
 	});
 }
 
-module.exports = { link, participantField, dmPages, playerPages, logPosts };
+module.exports = { link, participantField, dmPages, dmComponents, playerPages, logPosts };

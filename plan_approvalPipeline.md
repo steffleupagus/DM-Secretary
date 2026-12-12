@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.8 (§16.11 and §16.19 open; both block only 7b); stages 0a–1e done.
+**Updated:** 2026-12-11 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.8 (§16.11 and §16.19 open; both block only 7b); stages 0a–1f done; 2a-1 written.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -518,12 +518,14 @@ with exp (§8.2); the overflow is paid once, as RPP.
 Every action:
 1. Locks on the DM message id.
 2. Runs `store.read` and checks `status` (`applying` / `reverting` → resume that action, §7).
-3. Disables the buttons and acts on the in-memory award.
-4. For approve and undo: `store.write` with `status:'applying'` / `'reverting'` (write-ahead).
+3. Acts on the in-memory award. While it runs, the lock refuses other clicks.
+4. For approve and undo: `store.write` with `status:'applying'` / `'reverting'` (write-ahead), leaving only that action's own
+   button, still enabled so it can resume after a restart.
 5. Applies side effects in the order ledger → payout → posts, each idempotent.
 6. Runs `store.write` with the final state.
-7. On error, restores the original embed, components *and attachment* (still in memory) and runs `report()`.
-   After a write-ahead, the award stays in `applying` / `reverting`, and clicking again resumes it.
+7. On error, runs `report()` and tells the DM privately. Without a write-ahead nothing was saved, so the message is
+   unchanged. After one, the progress so far is saved, the award stays in `applying` / `reverting`, and clicking again
+   resumes it.
 
 **Pending-only edits:** `override`, `edit:<id>`, `raw` and DM `assign` work only while `status:'pending'`. To change
 an approved award, Undo first. The one exception is `assign` of an NPC or Level 20 entry after approval (§8.3): a
@@ -684,7 +686,7 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 ### 14.2 Dependency overview
 
 ```
-0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a → 2b ∥ 2c → 2d
+0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2a-2 after 2a-1; 2d and 3e need it)
                    │
 3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (needs 2a; 3a can start after 1f)
 4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a; 4d needs 2d)
@@ -751,15 +753,19 @@ Was one PR of ~13 new modules; now six. Every stage adds files under `utilities/
 
 ### Phase 2 — Generic approval actions
 
-Was one PR of nine actions; now four.
+Was one PR of nine actions; now five. 2a was split in two under §14.1 (size, and real payments deserve their own review).
 
-- **2a — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.handleComponent`
-  routing with pointers; real `payout.pay/reverse` behind the DEV dry-run switch; the debug backup of the final
-  `award.json` on approve/reject (§16.10); the local-midnight prune job. Old pending messages are cleared by DMs before
+- **2a-1 — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
+  with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`); the debug
+  copy of `award.json` after every action (§16.10). Payouts still use the dry-run payer. A dry run outside DEV gets no
+  buttons. Old pending messages are cleared by DMs before
   each cutover (§16.6), so no legacy code is needed. *Done when:* with `_echo`, approve → undo → approve
-  gives the same ledger totals, payouts and final `award.json` (apart from history); a double click does nothing;
+  gives the same ledger totals, payouts and final `award.json` (apart from history and log post ids); a double click does nothing;
   a restart between clicks still works; an award left in `applying` resumes on the next click without paying
-  twice; edits are refused on a non-pending award; reject → reopen → approve works and leaves no reject post.
+  twice; an action that doesn't fit the status is refused; reject → reopen → approve works and leaves no reject post.
+- **2a-2 — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
+  local-midnight prune job (`handlers/timers/`, also run at start-up). Needed by 2d and 3e. *Done when:* the payer is
+  tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
 - **2b — Annotation actions ∥.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with history diffs
   posted to debug. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
   both show as "Manual override", and both are undone cleanly.
@@ -772,7 +778,7 @@ Was one PR of nine actions; now four.
   player's second choice is refused until staff reset it; a staff assign doesn't use up the
   player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
   works from the RP and ignores it today); undo reverses it all.
-- **2d — Choice deadline + auto RPP.** Needs 2a (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
+- **2d — Choice deadline + auto RPP.** Needs 2a-2 (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
   once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts

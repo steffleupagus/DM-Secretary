@@ -141,6 +141,8 @@ const TEXT = {
 		DECLINED:          'Canceled: a player said something looks wrong.',
 		NO_DM_CHANNEL:     'The DM channel couldn\'t be reached.',
 		DEBUG_STOP:        'Stopped by the debug settings.',
+		WRONG_STATUS:      'This award has changed since, so that can\'t be done now.',
+		BLOCKED:           'Fix the problems marked 🛑 before approving.',
 	},
 	// Wording of the award embeds
 	VIEW: {
@@ -163,6 +165,18 @@ const TEXT = {
 		// XP log footer: the commands players use to record their own rewards, one line each under TITLE.
 		// RPP isn't here because the bot pays it.
 		LOG_FOOTER: { TITLE: 'Record your rewards', XP: 'Exp: !xp <#>', GP: 'Gold: !coins <#>', LP: 'Loot: !loot <#>' },
+	},
+	// The menu a DM gets after clicking Reject (approval.js)
+	REJECT: {
+		PROMPT: 'Reason for rejection',
+		// Title and label of the pop-up for typing a reason
+		TITLE: 'Rejection reason', INPUT: 'Why was this rejected?',
+		OPTIONS: [
+			{ value: 'explain', label: 'Explain', description: 'Write a reason for the players.' },
+			{ value: 'none', label: 'None', description: 'Tell the players it was rejected, without a reason.' },
+			{ value: 'silent', label: 'Silent', description: 'Reject it without posting to the XP log.' },
+			{ value: 'cancel', label: 'Cancel' },
+		],
 	},
 };
 
