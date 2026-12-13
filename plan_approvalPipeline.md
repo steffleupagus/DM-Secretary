@@ -1,6 +1,7 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-12 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.13 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-2 done; 2b written.
+**Updated:** 2026-12-12 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.14 (§16.11 and §16.19 open; both block only 7b); stages 0a–2a-2 done; 2b written.
+**Now working towards:** merge point **D1**, duels in shadow mode (§14.2). Nothing is on `main` yet.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
 
@@ -682,14 +683,17 @@ DEV overrides (for example `RP.MIN.CHARS = 0`) come from config, not from ternar
 
 ## 14. Phases
 
-Each **stage** (`1a`, `1b`, …) is one PR. It ships on its own, gets reviewed on its own, and leaves the bot working.
-A phase is just a group of related stages. The feature flag `config.FEATURES.AWARDS = { DUEL, SCENE, TABLE }`
+Each **stage** (`1a`, `1b`, …) is one PR into `_dev_approvalUtils`, reviewed on its own, and leaves the bot working.
+A phase is just a group of related stages; §14.2 has the order they are built in and when they reach `main`. The feature flag `config.FEATURES.AWARDS = { DUEL, SCENE, TABLE }`
 takes `off | shadow | on` (added in 3c). In **shadow**, the old flow runs and the pipeline builds the same award
 with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 
 - **Shadow compares pre-cap amounts.** In shadow the old flow writes `dailyExp` and `rewardLedger` stays empty, so
   capped amounts can't match. The diff compares `calc` (before caps), and shows the old capped amount next to a
   projection made from `dailyExp` for information only.
+- **Shadow only watches.** It asks nobody anything, posts only to the debug channel and writes nothing to the database. It takes
+  the winner the old flow settled on, and compares what is calculated at closing, before any DM changes. Duel gold and
+  overflow RPP have no old amount to compare with, so they are shown for information.
 - **Cutover seeding.** When a type switches to `on`, the first `ledger.apply` for a character on the current day
   sets that day's `seed[type]` from the character's `dailyExp` record (exp ÷ unit cap), if `dailyExp`'s reset is
   still in the future. A flag can then be switched mid-day without anyone earning twice. Seeding is removed with
@@ -707,20 +711,83 @@ with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 - Each stage lists *Files*, *Depends on* and *Done when*. Stages marked ∥ can be developed in parallel once
   their dependencies have merged.
 
-### 14.2 Dependency overview
+### 14.2 Order and merge points
+
+Duels first, then scenes, then tables (§16.27). Stage numbers are names, not the order: this table is the order.
+
+**Code reaches `main` only when the live bot is about to use it.** Each stage is still one small PR, but it goes into
+`_dev_approvalUtils`. That branch is merged to `main` only at the merge points below. Each one leaves the bot with
+something that works, and work can stop after any of them.
+
+| Merge point | What the live bot gains | Stages, in order | Ready to merge when |
+|---|---|---|---|
+| **D1 — Duels in shadow** | Each duel is also worked out by the pipeline, and differences go to the debug channel. Players and DMs see no change | 2b (tests and DEV run), 2k, 3a, 3b, 3c | In DEV, a real 1v1 runs from `/duel` to approve → undo → approve with the flag `on`, and shadow shows no exp differences |
+| **D2 — Duels live** | 1v1 duels with gold, RPP past the daily cap, notes, overrides, Calcs, Undo and Reopen | 2e, 2h-1, 3d, then 3e (the flag, as its own PR) | A shadow week without unexplained exp differences, and the way back (§14.4) rehearsed in DEV |
+| **D3 — Old duel code gone** | Nothing new; less code | 3f | A week `on` without needing the way back |
+| **D4 — Group duels** | Teams, several winners, partial victory | 8.1, 8.2, 8.3, 8.4 | The 2 v 1 and 1 v 1 v 1 fixtures pass, and a group duel runs in DEV |
+| **D5 — Duel extras** | Auto-close on archive, Skip and Raw, better notes, the cap waiver | 5a (duel), 5d, 2h-2, 2i, 2j-1, 2f | Each stage's own *Done when* |
+| **S1 — Scenes in shadow** | As D1, for scenes | 4a, 4b | In DEV, shadow shows only the intended differences |
+| **S2 — Scenes live** | Scenes on the pipeline, including archive auto-close and NPC / Level 20 choices | 2c, 2d, 2g, 4c, 5a (scene), 5b, 5c, then 4d (the flag) | A shadow week, and the way back rehearsed for scenes |
+| **S3 — Old scene code gone** | Nothing new; less code | 4e | A week `on` |
+| **S4 — Paired channels** | One scene across several channels | 6a, 6b, 6c, 6d | A split scene goes through approve → undo in DEV |
+| **T1 — Tables in shadow** | Table awards posted to the debug channel only | 7a | A closed DEV table posts its award |
+| **T2 — Tables live** | Tables with exp, gold, loot and RPP | 2j-2, 7b (blocked on §16.11), 7c | The fixtures pass, and closing and archiving both work in DEV |
+| **T3 — Old table code gone** | Nothing new; less code | 7d | A week `on` |
+| **Z — Cleanup** | No flags, no old cap store | 9a, 9b, 9c, 9d, 10a | Every type has been `on` for a week |
+
+- **D4 and D5 can wait.** Scenes need only 2h-2 (Skip) from them. If S1 starts before D5, 2h-2 moves to S2.
+- **5c must land before 4d.** The bot already closes scenes when a thread is archived. Switched on without 5c, scenes
+  closed that way would still go through the old flow and the old cap store.
+- **Do only the current merge point's stages.** An idea for a later one is added to its stage here, not built early. For
+  shared code, the only question about scenes and tables is whether a choice would block them.
+
+#### Merging to `main`
+
+1. Merge `main` into `_dev_approvalUtils`, and run the smoke check and all tests.
+2. Branch off it for the merge, and remove what the live bot doesn't use, in one commit:
+   - test tools: `testcmd_StoreSpike.js`, `testcmd_AwardPreview.js` with its test, the `testcmd_Demo.js` changes, and Copy (2k)
+   - before S1: the `roleplayUtils.js` changes from 0a, which only the table Rewards button uses
+3. Run the smoke check and the tests again, then open the PR. Production starts with `node bot.js`, which skips the smoke
+   check, so run it by hand before publishing too.
+4. Review the edits to existing files most closely, because that is where the live bot can break. For D1 those are
+   `funcsDuel.js`, `cmd_EndDuel.js`, `menuConclude.js`, `interactionCreate.js`, both configs, `package.json`, and the new
+   `awardReset.js` timer, which runs in production as soon as it is merged.
+5. Afterwards, merge `main` back and revert the removal commit on `_dev_approvalUtils`, so the tools are there for the next
+   merge point.
+
+**What stays although duels don't use it:** `rules/reassign.js`, `rules/mult.js`, the pending-choice branches in
+`ledger.js` and `render.js`, and the `_echo` type. The shared code and its tests run through them, so removing them
+would mean changing tested code just before a merge and changing it back for scenes. They can't run for a duel.
+
+### 14.3 Dependencies
 
 ```
-0a → 0b → 1a → 1b ─┬→ 1c ∥ 1d ∥ 1e → 1f → 2a-1 → 2b ∥ 2c → 2d    (2h after 2b; 3d and 4c need it. 2i after 2b. 2j after 2b, before 2f. 2a-2 after 2a-1; 2d and 3e need it. 2e after 1f, 2f and 2g after 2b; 3e needs all three)
-                   │
-3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (needs 2a; 3a can start after 1f)
-4a → 4b → 4c → 4d(on) → 4e(delete)                (4a after 1f, can run alongside Phase 2/3; 4b needs 2a; 4d needs 2d)
-5a → 5b → 5c ∥ 5d                                 (5a after 3c + 4b; 5c after 4b; 5d after 3d)
-6a → 6b → 6c → 6d                                 (after 4b)
-7a → 7b → 7c → 7d(delete)                         (7a after 4a + 2a; 7b needs decision §16.11; 7c after 5c + 2d)
+2b → 2k
+3a → 3b → 3c → 3d → 3e(on) → 3f(delete)           (3d needs 2h-1; 3e needs 2a-2 + 2e)
+2b → 2h-1 → 2h-2                                  (2h-1 is the empty Edit menu; 2i after 2b; 2j-1 before 2f)
 8.1 ∥ 8.2 ∥ 8.3, 8.4 after 8.2                    (after 3e)
-9a ∥ 9b ∥ 9c ∥ 9d                                 (after the relevant deletes)
-10a                                               (last: after everything above; planning only)
+4a → 4b → 4c → 4d(on) → 4e(delete)                (4c needs 2h-2; 4d needs 2c, 2d, 2g and 5c)
+2c → 2d                                           (2d also needs 2a-2)
+5a → 5b → 5c ∥ 5d                                 (5a per type: duel after 3c, scene after 4b; 5d needs only 5a (duel) + 3d)
+6a → 6b → 6c → 6d                                 (after 4d)
+7a → 7b → 7c → 7d(delete)                         (7a after 4a; 7b needs decision §16.11; 7c after 5c + 2d)
+9a ∥ 9b ∥ 9c ∥ 9d → 10a                           (after the relevant deletes; 10a is planning only)
 ```
+
+### 14.4 The way back
+
+How to return a type to its old flow after 3e or 4d, for as long as the old code is still there (until D3 or S3).
+
+- **Switch:** set the flag to `off` and restart. New sessions use the old flow from then on.
+- **Awards already posted by the pipeline keep working.** A click is sent by what is on the message, not by the flag: with
+  an `award.json` it goes to the pipeline, without one to the old handler. Both use the same `duel.` and `scene.` prefixes.
+- **Cap usage isn't copied back.** It is seeded from `dailyExp` into the ledger, never the other way. Switch just after the
+  daily reset if it can wait. In an emergency, switch at once: the worst case is that a character can use that type's
+  daily cap a second time that day.
+- **Switching on again:** wait for the next daily reset. A day is seeded only once, so exp earned under the old flow in
+  between wouldn't be counted.
+- **Rehearse it in DEV before 3e and 4d:** switch off with one award pending and one approved, close a new session on the
+  old flow, then approve and undo the two awards.
 
 ### Phase 0 — Baseline
 
@@ -793,7 +860,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
 - **2b — Annotation actions ∥.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
   `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
   both show as "Manual override", and both are undone cleanly.
-- **2c — Assign action ∥.** The generic `assign` action using
+- **2c — Assign action.** *(S2)* The generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
   pointer on another message; every kind recalculated at the target's level), applied immediately after approval
   (charged on the close day), with the one-per-entry player limit and staff `assignReset`. *Done when:* `_echo`
@@ -803,7 +870,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
   works from the RP and ignores it today); `edits.recalculate` (run by override and reopen) keeps an assigned entry's
   amounts at the target's level (today it would put them back to the entry's own); undo reverses it all.
-- **2d — Choice deadline + auto RPP.** Needs 2a-2 (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
+- **2d — Choice deadline + auto RPP.** *(S2)* Needs 2a-2 (reset job) and 2c (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
   once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
@@ -815,7 +882,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
   before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
   re-approve re-applies it, and the XP log post shows the deadline timestamp.
-- **2e — `/expcap` on the ledger ∥.** After 1f; needed by 3e. `/expcap` reads `dailyExp` directly, so once a type is
+- **2e — `/expcap` on the ledger ∥.** *(D2)* After 1f; needed by 3e. `/expcap` reads `dailyExp` directly, so once a type is
   switched on it would no longer see that type's new awards.
   - **Reading.** Per character and type: if today's ledger day has a `seed` for the type (written by the first charge
     of the day, §14), the ledger is complete, so show `usedOn` from it. Otherwise show `dailyExp` as today. No feature
@@ -831,7 +898,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   character with only `dailyExp` records sees the same numbers as today; after a first ledger award the numbers include
   both the seeded exp and the new award; a reset gives back the full cap, and an award approved before it can still be
   undone with its RPP taken back exactly once.
-- **2f — Cap waiver ∥.** After 2b and 2j; before 3e, so that it is there when duels go live. Lets Staff give a player the exp
+- **2f — Cap waiver.** *(D5)* After 2b and 2j-1. Until then, Staff have only the `/expcap` reset, which frees the whole day. Lets Staff give a player the exp
   of one session regardless of the daily cap (§8.2, §16.23).
   - **Maths.** `rules/caps.split` takes the waiver and returns `waivedMult`; `ratio` covers applied + waived, so gold and
     loot follow the exp. An amount larger than the excess waives only the excess.
@@ -851,7 +918,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   and approved; another session on the same day gets the same split with and without the waiver; with no waiver every
   existing result is unchanged; undo takes it all back and approving again gives the same result; a DM without the Staff
   role is refused and nothing changes; gold scales with exp on a duel.
-- **2g — Travel button ∥.** After 2b; before 3e. Scene and duel approval posts get today's scene Travel button (§16.24); tables don't.
+- **2g — Travel button.** *(S2)* After 4b; before 4d, because scenes have it today. Duels get it here too. Scene and duel approval posts get today's scene Travel button (§16.24); tables don't.
   It comes from the travel command's own `attach.dmPing(channel)`, so its look, customId (`travel.dmtoggle:<role>`) and
   clicks stay entirely in `cmd_Travel.js`, which doesn't change.
   - **Built from the RP channel**, which the type's `travelChannel(award)` names: a scene's `sources[0].channel`, a duel's
@@ -860,15 +927,16 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   - **As today:** in the first row; no button when the channel has no location.
   - **Unlike today, always clickable:** it is on the post in every status and is never greyed out, approved and rejected
     awards included.
-  - The hook is tested here on `_echo`; the duel and scene types define theirs in 3b and 4b.
+  - The hook is tested on `_echo`, and the duel and scene types get theirs here.
   - If the button can't be built (channel deleted, lookup failed), the post is saved without it and the error is reported.
     It never blocks an action.
 
   *Files:* `render.js`, `approval.js`, `pipeline.js`, tests. *Done when:* on a DEV scene channel the button does the same as
   the one on an old scene approval post; it is still right after a note, an override, and approve → undo, and still
   works while approved or rejected; a table award has no button.
-- **2h — Who is in the award ∥.** After 2b; needed by 3d and 4c. Adds the **Edit** button: a private menu of the type's own edits
-  plus the two below. Pending awards only.
+- **2h — Who is in the award.** After 2b, in two parts. Pending awards only.
+  - **2h-1 — Edit menu** *(D2)*. Needed by 3d. The **Edit** button, which opens a private menu of the type's own edits. Nothing else.
+  - **2h-2 — Skip and Raw** *(D5)*. Needed by 4c. Adds the two edits below to that menu.
   - **Skip / bring back** (any DM, every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
     `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel left
     without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
@@ -881,7 +949,7 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   *Files:* `record.js`, `edits.js`, `ask.js`, `approval.js`, `render.js`, `ledger.js`, tests. *Done when:* a skipped entry is
   neither charged nor paid and its amounts come back when it is brought back; an added participant is approved and undone like
   the others; changing a level in Raw changes the exp; a non-Builder can't use Raw.
-- **2i — Correct notes and overrides ∥.** After 2b.
+- **2i — Correct notes and overrides ∥.** *(D5)* After 2b.
   - **Notes.** Any DM can change or delete a note, in any settled status. The notes post and XP log posts are edited. The old
     text is kept in `history`, and Inspect shows it (it leaves out `comments` today). The lines that overrides add, and
     rejection reasons, can't be changed.
@@ -890,9 +958,10 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
 
   *Files:* `ask.js`, `edits.js`, `approval.js`, `details.js`, tests. *Done when:* a changed note is right on every post, and
   deleting the only note removes the notes post; Clear all gives exactly the calculated amounts.
-- **2j — Duel and table test awards.** After 2b; before 2f, so the cap waiver can be tried on every type. Duels and tables use
+- **2j — Duel and table test awards.** After 2b, in two parts: **2j-1** duel *(D5)*, before 2f, so the cap waiver can be tried on
+  duels, and **2j-2** table *(T2)*. Duels and tables use
   parts of the approval post that the scene test never reaches (gold, loot, HP, winners, a cap of 1 mult, whole-number exp),
-  and would otherwise first be tried by hand in 3c and 7a. `/awardecho` gets a `type` option: scene (default), duel or table.
+  which are otherwise only tried by hand (3c and 7a; 2k makes that quicker). `/awardecho` gets a `type` option: scene (default), duel or table.
   - **Duel:** a made-up 1v1 with HP, a winner and a loser, using the real exp and gold maths (`rules/exp.js`, `rules/gold.js`).
     A second option makes the loser Level 20, which earns normally in a duel (§16.3).
   - **Table:** the scene cast with the table maths and cap. Gold and loot are placeholder amounts inside the test type only,
@@ -905,6 +974,17 @@ Was one PR of nine actions; now split up. 2a was split in two under §14.1 (size
   type goes through approve → undo → approve, reject → reopen, a note, an override and Calcs in DEV with the right amounts and
   cap; the scene test is unchanged.
 
+- **2k — Copy (DEV only).** After 2b. A button that posts the award again as a new pending one, to test approval repeatedly
+  without processing the duel again. It was in the false starts for the same reason.
+  - The copy is an award of its own: it takes the new message's id, and starts without history, cap results, notes
+    post or log posts. Participants, outcome, overrides and choices are kept.
+  - It has its own third button row, in every settled status. It exists only when `config.DEV` is set, where RPP payments are
+    only logged; the action is refused in production too. It is removed from every merge to `main` (§14.2).
+
+  *Files:* `approval.js`, `record.js`, `render.js`, `constants.js`, tests. *Done when:* an approved award can be copied, and the
+  copy approved and undone, without changing the first one or its ledger entries; outside DEV there is no button, and a
+  made-up click does nothing.
+
 ### Phase 3 — Duel on the pipeline (1v1 parity + gold)
 
 Was one PR that touched the parser, maths, UI, flags and deletions; now six.
@@ -915,19 +995,20 @@ Was one PR that touched the parser, maths, UI, flags and deletions; now six.
   parser tests pass on the fixtures.
 - **3b — Duel type definition.** `types/duel/index.js` + `calc.js`: `resolveSource`, `gather`, `identify`,
   `validate` (DUEL.* issues), `outcome` (HP rule + winner prompt), `calculate` (today's `getDuelExp` +
-  `rules/gold.js`), `closeSource`, `travelChannel` (2g), `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
+  `rules/gold.js`), `closeSource`, `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
   produces the expected award.
 - **3c — Feature flag + shadow mode.** Add `config.FEATURES.AWARDS` to both configs and smoke; add the generic
   shadow runner (old flow runs, pipeline builds the award with `dryRun`, diff posted to `config.debug[type]`);
-  `cmd_EndDuel.js` + `menuConclude.js` call it when `DUEL` is `shadow`/`on`. *Done when:* in DEV, `shadow` posts
-  diffs and `on` posts a DM approval with `award.json`.
-- **3d — Duel outcome edit.** Needs 2h (the Edit menu). `edit:outcome`: pick the winning side (note required) → re-`calculate` xp and gold.
+  `cmd_EndDuel.js` + `menuConclude.js` call it when `DUEL` is `shadow`/`on`. Clicks are sent to the pipeline when the message has an
+  `award.json` and to the old handler otherwise, whatever the flag says (§14.4). *Done when:* in DEV, `shadow` posts
+  diffs, `on` posts a DM approval with `award.json`, and a failure in shadow never disturbs the old flow.
+- **3d — Duel outcome edit.** Needs 2h-1 (the Edit menu). `edit:outcome`: pick the winning side (note required) → re-`calculate` xp and gold.
   Required to clear `DUEL.OUTCOME_UNRESOLVED`. The old preset buttons (👑 winOnly, 💀 lossOnly, ⏸️ draw, 🔀 reverse)
   are **not ported** (§16.16): reverse = pick the other winner; draws and one-sided awards = `override`. The old
   `duel.decline` button maps to `reject`. *Done when:* changing the winner on a fixture duel recalculates xp and gold
   for both sides, and an override can reproduce each old preset's xp.
 - **3e — Turn duel on.** After a week of shadow with no xp differences (except intended overflow RPP), DMs approve or reject every pending old-format duel message (§16.6), then set `DUEL` to `on` in
-  production. Config-only PR. Needs 2a-2 (real payouts), 2e (`/expcap`), 2f (cap waiver) and 2g (Travel).
+  production. Config-only PR. Needs 2a-2 (real payouts), 2e (`/expcap`), 3d, and the way back rehearsed in DEV (§14.4).
 - **3f — Delete old duel approval code.** After a week `on`, remove the
   old approval/encode/undo functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
@@ -943,7 +1024,7 @@ Was one PR that moved shared code and changed the scene flow; now five.
 - **4b — Scene type definition + shadow.** `types/scene.js` (`calculate` = `rules/mult.hybrid` with `MULT.SCENE`, NPC rpp, `travelChannel`; merging at closing fills each entry's `parts`, §5);
   `cmd_EndScene.js` uses the flag. *Done when:* shadow diffs show only the intended
   changes (overflow RPP, RPP paid at approval instead of at render).
-- **4c — Scene edits.** Needs 2h (Edit menu, Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
+- **4c — Scene edits.** Needs 2h-2 (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
   to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (2h).
   **Un-merge:** the edit lists RP names, not entries. Each name keeps its own RP in `parts`, also when the bot merged them at
   closing, so giving one name of a merged entry another character (or NPC) moves it out with its own RP, and both mults are
@@ -954,14 +1035,14 @@ Was one PR that moved shared code and changed the scene flow; now five.
   through undo; "Bob (Dragon form)" and "Bob (Human form)" can be merged into one entry, with the mult worked out from the
   combined RP and one cap charge; merging and then un-merging gives back exactly the first
   amounts, also for a merge made at closing.
-- **4d — Turn scene on.** After a shadow week, DMs clear every pending old-format scene message (§16.6), then the
+- **4d — Turn scene on.** Needs 5c, or scenes closed by archiving would still use the old flow. After a shadow week, DMs clear every pending old-format scene message (§16.6), then the
   flag goes `on`. Config-only PR.
 - **4e — Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
   tinyurl constants. Pure deletion PR, after a week `on`.
 
 ### Phase 5 — Closure attribution + archive auto-close
 
-Was one PR across triggers, three types and the issue catalog; now four.
+Was one PR across triggers, three types and the issue catalog; now four. 5a is done per type: duels in D5, scenes in S2.
 
 - **5a — Closure attribution (manual closes).** Record `closure` in `RESOLVE`; add `CLOSE.UNINVOLVED` and
   `CLOSE.FORCED`. No archive changes. *Done when:* a DEV `/scene` run by a non-participant shows the warning.
@@ -1138,7 +1219,12 @@ only stage 7b).
 26. **Un-merge and the false starts' edits — decided (2026-12-12).** Merged characters can be split again (4c). Ported from the
     false starts: adding and leaving out participants, recalculating after Raw (2h), changing and deleting notes, clearing
     all overrides (2i), the team editor and several winning teams (8.4). Not ported: Draw and the presets (§16.16), the edit
-    menu's daily reset (2e and 2f cover it), the debug change log (Inspect) and Copy (an approved copy would pay twice).
+    menu's daily reset (2e and 2f cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
+27. **Order and merging — decided (2026-12-12).** Duels, then scenes, then tables, each finished and live before the next
+    starts, with merges to `main` only at the points in §14.2, so the live bot doesn't carry unused code. The cap waiver (2f)
+    and Travel button (2g) therefore come after duels go live, instead of before. RPP for exp past the cap **is** on when duels go
+    live (§8.2). The duel exp caps stay as they are, so that shadow mode can match today's results.
+28. **Copy — decided (2026-12-12): DEV only.** It was a testing tool and never meant for the live bot (2k).
 
 ## 17. Risks
 
@@ -1154,6 +1240,8 @@ only stage 7b).
 | Host timezone changes (Replit) | The reset follows the host clock by decision (§16.7); `awardReset.js` logs the resolved zone at startup so a shift is visible |
 | Rate limits from pair fan-out and per-player posts | Post sequentially; one summary per source |
 | Behaviour drift while porting | Shadow mode + amount diff before each flag flip |
+| A type has to be switched back after going live | The way back (§14.4), rehearsed in DEV before each cutover; old code is deleted only after a week `on` |
+| The development branch drifts from `main` | Merge `main` into it regularly, and at each merge point (§14.2) |
 | Scope creep returns | Phase 3 is 1v1 xp parity plus gold and the outcome edit, nothing more (teams wait for Phase 8); every stage is its own PR within the §14.1 size rules; no unrelated file edits in a stage PR |
 
 ## 18. Where each part came from
@@ -1199,6 +1287,9 @@ only stage 7b).
 - **v2.12 (owner, 2026-12-12):** decision 26. New stages 2h (Skip, Raw; Raw moved from 2c), 2i (change notes, clear overrides)
   and 8.4 (team editor, several winners); un-merge added to 4c.
 - **v2.13 (owner, 2026-12-12):** new stage 2j: `/awardecho` can also make up a duel or a table award; built before 2f.
+- **v2.14 (owner, 2026-12-12):** decisions 27 and 28. The stages are reordered into duels, scenes and tables with named merge
+  points (§14.2) and a way back (§14.4); stage numbers are unchanged. 2h and 2j are split in two, 2f and 2g moved after 3e, 5c is
+  required before 4d, shadow mode never prompts, and 2k (Copy, DEV only) is new.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the

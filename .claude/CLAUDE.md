@@ -5,16 +5,19 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.13, 2026-12-12). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.14, 2026-12-12). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
+- **Order (§14.2):** duels, then scenes, then tables, each live before the next starts. Work towards one merge point at a
+  time, and don't build a later one's stages early. Stage numbers are names, not the order.
 - **Status:** stages 0a-2a-2 are done and their tests pass on Replit; 2b (note, override, calcs, inspect) is written,
-  awaiting tests and a DEV run; 2c is next; 2e (`/expcap` on the ledger) and 2f (Staff cap waiver, §16.23) and 2g (Travel button) must land before 3e (§14); 2h (Edit menu: Skip, Raw) before 3d and 4c; 2i (change notes, clear overrides) any time; 2j (`/awardecho` for duels and tables) before 2f. Each stage (`0a`, `1a`, `3c`, …) is one PR.
-  Follow the size rules in §14.1 (one concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own
-  PR) and the dependency order in §14.2. The §16 decisions were settled with the owner on 2026-12-10 (§16.18 revised, §16.20-22 added 2026-12-11, §16.23-26 on 2026-12-12); follow
-  them, don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both
-  block only stage 7b.
+  awaiting tests and a DEV run. Current merge point: **D1, duels in shadow**: finish 2b, then 2k (Copy, DEV only), 3a, 3b, 3c.
+- **Merging:** each stage (`0a`, `1a`, `3c`, …) is one PR into `_dev_approvalUtils`. `main` gets code only at the §14.2 merge
+  points, when the live bot is about to use it, with the test tools removed first. Follow the size rules in §14.1 (one
+  concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own PR) and the dependencies in §14.3.
+- **Decisions:** §16 was settled with the owner on 2026-12-10 to 12 (27 and 28, order and Copy, are the latest); follow them,
+  don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both block only stage 7b.
 - **Embeds only (§16.22):** no components v2 in any stage. The final stage, 10a, only writes and reviews a separate v2
   plan; do not carry it out.
 - **Key decisions:** the daily cap is a per-type **mult** budget that scales exp, gold and loot together, and the
