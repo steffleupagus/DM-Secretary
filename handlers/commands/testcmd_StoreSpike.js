@@ -1,5 +1,5 @@
 ///
-/// Test command: /storespike, DEV only. Kept for the components v2 planning stage (10a in plan_approvalPipeline.md).
+/// Test command: /storespike, DEV only. Kept for the components v2 planning stage (Ze in plan_approvalPipeline.md).
 ///
 /// Checks utilities/awards/store.js against real Discord, with the message drawn either way:
 ///   format:embed   a standard embed; Discord shows the award.json upload by itself

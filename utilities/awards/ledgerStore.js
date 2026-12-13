@@ -63,7 +63,7 @@ function mongoStore()
 		},
 
 		///
-		/// Cutover only (removed in 9b): the exp the old dailyExp system counted for a character in the cap period
+		/// Cutover only (removed in stage Zb): the exp the old dailyExp system counted for a character in the cap period
 		/// that ends at `reset` (ms), or 0. A record with another reset time belongs to a finished day.
 		///
 		async legacyExp(user, char, type, reset)

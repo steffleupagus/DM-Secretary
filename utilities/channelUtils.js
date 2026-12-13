@@ -80,7 +80,7 @@ function isDuelRPChannel(channel) {
 /// RP channels/threads can be paired so one scene spans several of them (plan §12)
 /// @channel: a channel or thread
 /// Returns: Promise<Channel[]> of the paired channels, excluding @channel; [] when unpaired
-/// STUB: always [] until the real implementation lands (stage 6d)
+/// STUB: always [] until the real implementation lands (stage S4d)
 async function getPairedRPChannel(channel) {
 	return [];
 }

@@ -183,7 +183,7 @@ function createLedger({ store = mongoStore(), clock = Date.now } = {})
 		return isExpired(award) ? [{ code: 'LEDGER.WINDOW', data: { dayKey: award.dayKey } }] : [];
 	}
 
-	/// Cutover (removed in 9b): the first charge of a type today starts from what dailyExp already counted, so
+	/// Cutover (removed in stage Zb): the first charge of a type today starts from what dailyExp already counted, so
 	/// switching a type over mid-day doesn't give anyone a second daily cap
 	async function seedDay(day, award, user, place)
 	{

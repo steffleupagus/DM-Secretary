@@ -5,20 +5,21 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.14, 2026-12-12). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.16, 2026-12-12). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
 - **Order (§14.2):** duels, then scenes, then tables, each live before the next starts. Work towards one merge point at a
-  time, and don't build a later one's stages early. Stage numbers are names, not the order.
-- **Status:** stages 0a-2a-2 are done and their tests pass on Replit; 2b (note, override, calcs, inspect) is written,
-  awaiting tests and a DEV run. Current merge point: **D1, duels in shadow**: finish 2b, then 2k (Copy, DEV only), 3a, 3b, 3c.
-- **Merging:** each stage (`0a`, `1a`, `3c`, …) is one PR into `_dev_approvalUtils`. `main` gets code only at the §14.2 merge
+  time, and don't build a later one's stages early. Stages are named after their merge point, in build order (D1a, D1b, …);
+  plan §18 maps the old names (3a, 2h-1, …) found in commits.
+- **Status:** stages 0a-2b are done: tests pass on Replit and the DEV run of 2b passed. Current merge point: **D1, duels in
+  shadow**: D1a, D1b, D1c. Copy (old 2k) is on hold: don't build it until the owner says so.
+- **Merging:** each stage (`1a`, `D1a`, …) is one PR into `_dev_approvalUtils`. `main` gets code only at the §14.2 merge
   points, when the live bot is about to use it, with the test tools removed first. Follow the size rules in §14.1 (one
   concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own PR) and the dependencies in §14.3.
 - **Decisions:** §16 was settled with the owner on 2026-12-10 to 12 (27 and 28, order and Copy, are the latest); follow them,
-  don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both block only stage 7b.
-- **Embeds only (§16.22):** no components v2 in any stage. The final stage, 10a, only writes and reviews a separate v2
+  don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both block only stage T2b.
+- **Embeds only (§16.22):** no components v2 in any stage. The final stage, Ze, only writes and reviews a separate v2
   plan; do not carry it out.
 - **Key decisions:** the daily cap is a per-type **mult** budget that scales exp, gold and loot together, and the
   overflow mult is paid as RPP (1000 × mult). The cap day is the day the session is **closed** (not approved), and

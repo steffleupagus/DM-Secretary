@@ -1,5 +1,5 @@
 /// Golden tests: the CURRENT scene mult assignment (funcsScene.assignExperience).
-/// These pin today's behaviour so the approval pipeline (Phase 4) can prove parity. Don't "fix" values here.
+/// These pin today's behaviour so the approval pipeline (stage S1b) can prove parity. Don't "fix" values here.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

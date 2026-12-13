@@ -1,6 +1,6 @@
 ///
 /// Award pipeline constants, grouped by concern (plan §13).
-/// The cap tables are copies of today's expUtils tables (Phase 1 adds new files only). test/awards/constants.test.js
+/// The cap tables are copies of today's expUtils tables (stages 1a-1f only added new files). test/awards/constants.test.js
 /// checks they still match expUtils until expUtils is switched to read them from here.
 ///
 
@@ -43,7 +43,7 @@ const CAP =
 	{
 		/// Table exp unit by level (getTableExpCap)
 		EXP:	[0,    0,    0,  500,  500, 1000, 1000, 1000, 1000, 1000, 1000, 1500, 1500, 1500, 1500, 1500, 1500, 2000, 2000, 2000, 2000],
-		GP:		null,	// TBD §16.11: per-level values not decided yet (blocks 7b)
+		GP:		null,	// TBD §16.11: per-level values not decided yet (blocks T2b)
 		LP:		null,	// TBD §16.11
 		/// At most 1 mult of table rewards per character per day
 		DAY_MULT: 1,
@@ -62,7 +62,7 @@ const MULT_SETTINGS = () => ({
 /// RP mult settings per type that earns from RP length
 const MULT = { SCENE: MULT_SETTINGS(), TABLE: MULT_SETTINGS() };
 
-/// Duel gold purse shares (Phase 3) and team exp (Phase 8)
+/// Duel gold purse shares (stage D1b) and team exp (stage D4b)
 const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };
 
 /// RPP paid per mult: NPC "Take RPP" and cap overflow (§8.2)
@@ -267,7 +267,7 @@ const ISSUE = {
 	DUEL: {
 		OUTCOME_UNRESOLVED: issue(BLOCK, 'No clear winner', () => 'The outcome couldn\'t be worked out.',
 								  { types: [TYPE.DUEL], help: 'Set the outcome before approving.' }),
-		// Ported from the false start in Phase 3: USER_GROUP, MANUAL_GROUP, INVALID_OUTCOME, NO_PLAYER, …
+		// Ported from the false start in stage D1b: USER_GROUP, MANUAL_GROUP, INVALID_OUTCOME, NO_PLAYER, …
 	},
 	// Channel notes
 	CHAN: {

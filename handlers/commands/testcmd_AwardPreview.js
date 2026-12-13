@@ -81,7 +81,7 @@ const LOSERS = [
 ];
 
 ///
-/// Exp for a sample duel, per character. A 1v1 uses the real rule. Larger duels have no rule here yet (Phase 8.2), so
+/// Exp for a sample duel, per character. A 1v1 uses the real rule. Larger duels have no rule here yet (stage D4b), so
 /// this is the false start's: the losers' caps make up the pool, each side gets a share of it (75%, 25%, or 50% for a
 /// winner who was knocked out), split by level and held to the character's own cap. Its special case for losers who
 /// knock out stronger winners is left out, because no sample here reaches it.
