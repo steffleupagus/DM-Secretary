@@ -1,7 +1,7 @@
 ///
 /// Reads a finished duel out of a mechanics channel: the Avrae initiative post, and what happened in each round.
-/// Moved unchanged from funcsDuel.js (stage D1a), which still uses it for the old approval flow. Values keep the shape that
-/// flow expects: `rounds`, `round` and `hp` are strings, and `characters` is keyed by name.
+/// Moved from funcsDuel.js (stage D1a), which still uses it for the old approval flow; only `hpMax` was added. Values keep
+/// the shape that flow expects: `rounds`, `round`, `hp` and `hpMax` are strings, and `characters` is keyed by name.
 ///
 const { EmbedBuilder } = require('discord.js')
 
@@ -13,8 +13,8 @@ const Embed = require(`../../../EmbedPaginator.js`)
 /// What Avrae's messages look like
 // "Initiative 17 (round 1): Alder (<@id>)", posted when a turn starts: round, character, player
 const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(<@([0-9]+)>\).*/gim;
-// "17: Alder <47/55 HP, 5 temp>", or "- Wolf <11/11 HP>" inside a group: name, current HP
-const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/[0-9]+ HP(?:, [0-9]+ temp)?>.*/gim;
+// "17: Alder <47/55 HP, 5 temp>", or "- Wolf <11/11 HP>" inside a group: name, current HP, max HP
+const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/([0-9]+) HP(?:, [0-9]+ temp)?>.*/gim;
 // The round shown at the top of the initiative post
 const ROUND_MATCH = /.*\(round ([0-9]+)\)/i;
 // Any turn message. These set the round and the player, and are left out of the events
@@ -61,7 +61,7 @@ async function getDuelData(mechChan, message=null)
 }
 
 ///
-/// Start the duel data from the initiative post: rounds, and each combatant's name and remaining HP.
+/// Start the duel data from the initiative post: rounds, and each combatant's name, remaining HP and max HP.
 /// Returns null if the message isn't one, or its combat hasn't ended.
 ///
 function parseInitiative(message)
@@ -86,7 +86,7 @@ function parseInitiative(message)
 	matches.forEach(match=>{
 		var name = match[1].replace(/\"/g,'');
 		var hp   = match[2];
-		duelData.characters[name] = { name: name, hp: hp, user: 0};
+		duelData.characters[name] = { name: name, hp: hp, hpMax: match[3], user: 0};
 	});
 
 	return duelData;

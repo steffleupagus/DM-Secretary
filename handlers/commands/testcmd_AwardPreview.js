@@ -168,6 +168,8 @@ const PROBLEM_DATA = {
 	'AWARD.PLAYER_ASSIGNED': (award, who) => ({ ...who(3), to: 'Cleo' }),
 	'AWARD.NO_REWARD_TABLE': (award, who) => ({ ...who(0), level: award.participants[0].level }),
 	'DUEL.OUTCOME_UNRESOLVED': () => ({}),
+	'DUEL.INVALID_OUTCOME': (award, who) => ({ user: who(0).user }),
+	'DUEL.INVALID_CHARS': () => ({ names: ['Wolf', 'Spiritual Weapon'] }),
 	'CHAN.OWNED': () => ({}),
 	'LEDGER.WINDOW': () => ({ dayKey: '2026-01-01' }),
 };

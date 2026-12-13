@@ -3,54 +3,14 @@
 /// No Discord connection: the messages come from data/tests/duelMessages.json and the channel is a stand-in.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Collection } = require('discord.js');
 
-// The same config parse.js picks, whichever mode the tests run in
-const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const parse = require('../../utilities/awards/types/duel/parse.js');
-const log = require('../../data/tests/duelMessages.json');
+const { log, urlOf, makeMessages, sceneBreak, makeChannel } = require('./helpers/duelHelpers.js');
 
-const ALDER = '100000000000000001', CORIN = '100000000000000002', BOT = '100000000000000009';
+const ALDER = '100000000000000001', CORIN = '100000000000000002';
 
-// ── Stand-ins ───────────────────────────────────────────────────────────
-
-/// The link to a message in the sample channel
-const urlOf = (id) => `https://discord.com/channels/${log.guild}/${log.channel}/${id}`;
-
-/// A sample message with the parts of a discord.js message that the parser reads
-function makeMessage({ id, author, content, embed })
-{
-	return {
-		id, content, url: urlOf(id),
-		author: { id: author === 'avrae' ? config.bots.avrae : author },
-		channel: { id: log.channel, guild: { id: log.guild } },
-		embeds: embed ? [embed] : [],
-	};
-}
-
-/// The whole sample duel, oldest first
-const makeMessages = () => log.messages.map(makeMessage);
-
-/// The line the bot posts after a duel it has processed, which the searches stop at
-const sceneBreak = () => makeMessage({ id: '500000000000000099', author: BOT, content: '``` ```' });
-
-/// A channel whose messages.fetch works like Discord's: newest first, only messages before or after an id if one is given
-function makeChannel(messages)
-{
-	return {
-		id: log.channel, name: 'mechanics',
-		messages: {
-			async fetch({ limit, before, after })
-			{
-				const found = messages
-					.filter(m => (!before || BigInt(m.id) < BigInt(before)) && (!after || BigInt(m.id) > BigInt(after)))
-					.reverse().slice(0, limit);
-				return new Collection(found.map(m => [m.id, m]));
-			},
-		},
-	};
-}
+// ── What to expect ──────────────────────────────────────────────────────
 
 /// Events as [round, event, result], which is easier to compare than the full objects
 const summarize = (events) => events.map(e => [e.round, e.event, e.result]);
@@ -71,9 +31,9 @@ test('parseInitiative: reads rounds, names and HP from an ended initiative', () 
 	assert.deepEqual(parse.parseInitiative(makeMessages()[0]), {
 		guild: log.guild, channel: log.channel, rounds: '2', players: {}, events: [],
 		characters: {
-			'Alder':      { name: 'Alder',      hp: '47', user: 0 },
-			'Corin Vale': { name: 'Corin Vale', hp: '0',  user: 0 },
-			'Wolf':       { name: 'Wolf',       hp: '3',  user: 0 },
+			'Alder':      { name: 'Alder',      hp: '47', hpMax: '55', user: 0 },
+			'Corin Vale': { name: 'Corin Vale', hp: '0',  hpMax: '47', user: 0 },
+			'Wolf':       { name: 'Wolf',       hp: '3',  hpMax: '11', user: 0 },
 		},
 	});
 });

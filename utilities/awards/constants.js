@@ -144,6 +144,14 @@ const TEXT = {
 		WRONG_STATUS:      'This award has changed since, so that can\'t be done now.',
 		BLOCKED:           'Fix the problems marked 🛑 before approving.',
 		BAD_AMOUNT:        'That isn\'t an amount I can read. Use a mult like 1.5, or a whole number for a reward.',
+		// Closing a session. Some types add details below the text.
+		WRONG_CHANNEL:     'This can\'t be used in this channel.',
+		RP_INSUFFICIENT:   'There isn\'t enough roleplay yet. Add more, then run the command again.',
+		DUEL_RP_CHANNEL:   'Please run this in the mechanics channel.',
+		DUEL_ACTIVE:       '**Duel active**\nEnd the duel with `!i end` before running this command.\n*If a message is still pinned after ending, please inform a DM on Duty.*',
+		DUEL_NONE:         '**No duel found**\nThe most recent duel may have already been processed.\n*If this is an error, please inform a DM on Duty.*',
+		DUEL_NO_RP:        '**No roleplay found**\nThere is no RP for this duel.\n*If you need help, please ask a DM on Duty.*',
+		DUEL_PARTICIPANTS: 'Only duels between exactly 2 characters, with a player each, are supported.\n*If this is an error, please contact a DM on Duty.*',
 	},
 	// Wording of the award embeds
 	VIEW: {
@@ -159,6 +167,9 @@ const TEXT = {
 		// Under the summary while players confirm it
 		CONFIRM: '👍 if this looks correct, 👎 to cancel.\n__If your level looks wrong__, press 👎.',
 		CONFIRM_FOOTER: '👍 confirm (all players) / 👎 cancel (any player).\nWill auto-confirm after 30 seconds.',
+		// When the HP doesn't show who won a duel (prompts.js)
+		WINNER: 'The remaining HP doesn\'t show who won. Who won this duel?',
+		WINNER_PICK: 'Select the winner',
 		// After a 👎. xpLog is the id of the channel where !xp refreshes a character's level.
 		REFRESH: (xpLog) => `Canceled. If a level was wrong:\n• Go to <#${xpLog}> and run \`!xp\`\n• Come back and run the command again.`,
 		// The command's reply once everything is posted
@@ -267,7 +278,11 @@ const ISSUE = {
 	DUEL: {
 		OUTCOME_UNRESOLVED: issue(BLOCK, 'No clear winner', () => 'The outcome couldn\'t be worked out.',
 								  { types: [TYPE.DUEL], help: 'Set the outcome before approving.' }),
-		// Ported from the false start in stage D1b: USER_GROUP, MANUAL_GROUP, INVALID_OUTCOME, NO_PLAYER, …
+		INVALID_OUTCOME: issue(WARN, 'Winner picked by hand', ({ user }) => `The remaining HP didn't show who won, so <@${user}> chose.`,
+							   { types: [TYPE.DUEL] }),
+		INVALID_CHARS: issue(INFO, 'Left out', ({ names }) => `${names.join(', ')}: no level on record.`,
+							 { types: [TYPE.DUEL], help: 'Normal for companions, summons and monsters.' }),
+		// The false start's USER_GROUP and MANUAL_GROUP come with teams (D4)
 	},
 	// Channel notes
 	CHAN: {

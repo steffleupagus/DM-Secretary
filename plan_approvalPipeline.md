@@ -128,7 +128,7 @@ utilities/awards/
   payout.js         RPP via unb-api: pay / reverse, idempotent; only production pays, DEV logs
   resetJob.js       daily ledger clean-up at local midnight and at start-up (handlers/timers/awardReset.js)
   confirm.js        player confirmation stage (skipped when auto or no interaction)
-  prompts.js        the only player prompts: unknown user, character pick, (duel) winner
+  prompts.js        the only player prompts: (duel) winner; unknown user and character pick from S1a
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
   layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
@@ -633,7 +633,7 @@ participants, or is the table DM for tables.
 | AWARD.AUTO_RPP | scene/table | info | No choice was made by the deadline; the NPC / Level 20 entry was converted to RPP and is locked |
 | AWARD.PLAYER_ASSIGNED | scene/table | info | A player reassigned an entry after approval (applied; staff can reset to allow another try) |
 | AWARD.NO_REWARD_TABLE | duel/table | warn | No gold/loot value defined for a character's level |
-| DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `NO_PLAYER`, `NO_VALID_USER`, `NO_HITPOINTS`, `NO_VALID_CHAR`, `USER_PARTICIPANTS`, `CHAR_PARTICIPANTS`, `INVALID_CHARS` |
+| DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `INVALID_CHARS` (the rest weren't needed, see D1b) |
 | DUEL.OUTCOME_UNRESOLVED | duel | block | No winner could be determined; the DM must set the outcome |
 | CHAN.OWNED | scene | info | Personal channel (auto-close skipped; manual close allowed) |
 | LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid/reversed |
@@ -873,11 +873,23 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   `validate` (DUEL.* issues), `outcome` (HP rule + winner prompt), `calculate` (today's `getDuelExp` +
   `rules/gold.js`), `closeSource`, `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
   produces the expected award.
+  - The winner question is the first one in `awards/prompts.js`; S1a adds the scene ones there.
+    It is a select box, so D4 can list every character or team and allow more than one winner.
+  - Problems players can fix (active initiative, no or too little RP) stop a normal close and become warnings on a forced or automatic
+    one. Anything but two characters with a player each is always refused until D4.
+  - Issues added: `DUEL.INVALID_OUTCOME` (a player picked the winner) and `DUEL.INVALID_CHARS` (combatants left out). Of the false
+    start's other codes, `USER_GROUP` and `MANUAL_GROUP` come with D4; the rest are covered by these, by the refusals or by `DUEL.OUTCOME_UNRESOLVED`.
 - **D1c — Feature flag + shadow mode.** Add `config.FEATURES.AWARDS` to both configs and smoke; add the generic
   shadow runner (old flow runs, pipeline builds the award with `dryRun`, diff posted to `config.debug[type]`);
   `cmd_EndDuel.js` + `menuConclude.js` call it when `DUEL` is `shadow`/`on`. Clicks are sent to the pipeline when the message has an
   `award.json` and to the old handler otherwise, whatever the flag says (§14.4). *Done when:* in DEV, `shadow` posts
   diffs, `on` posts a DM approval with `award.json`, and a failure in shadow never disturbs the old flow.
+  Found in D1b:
+  - Register the duel in `types/index.js`, and pass a message picked from the menu as `args.message` (with `force`).
+  - The old flow has no RP minimum in DEV. Add the DEV minimums to the configs (§13), or short test duels are refused with the flag `on`.
+  - `cmd_EndDuel.button` treats every id it doesn't know as an old approval click. The pipeline's own questions (confirm, winner) are
+    replies to `/duel`, so their clicks can reach it: it must ignore ids that don't start with `duel.`. The same goes for
+    `select`, which answers every select box (the winner question is one).
 - **On hold: Copy (DEV only).** Not to be built until the owner asks for it; nothing depends on it. A button that posts the award again as a new pending one, to test approval repeatedly
   without processing the duel again. It was in the false starts for the same reason.
   - The copy is an award of its own: it takes the new message's id, and starts without history, cap results, notes
