@@ -21,8 +21,10 @@ const CLOSED = { id: START, link: 'https://example.com/old',
 ///
 /// Set the flag and replace both flows. `calls` lists what ran, in order.
 ///   refused  the old flow's answer when it turns the duel down; otherwise the duel goes through
+///   fails    stands in for an old flow that throws: called instead of closing the duel
+/// Don't mock processDuel again in a test: Node undoes mocks oldest first, which would leave this one in place for later tests.
 ///
-function setup(t, flag, { refused = null } = {})
+function setup(t, flag, { refused = null, fails = null } = {})
 {
 	// Restored afterwards, because the config is shared by every test in this file
 	const before = config.FEATURES.AWARDS.DUEL;
@@ -33,6 +35,8 @@ function setup(t, flag, { refused = null } = {})
 	t.mock.method(DuelUtils, 'processDuel', async (channel, user, message, onClosed) =>
 	{
 		calls.push('old');
+		if (fails)
+			return fails();
 		if (refused)
 			return refused;
 		onClosed?.(CLOSED);
@@ -89,27 +93,25 @@ test('a misspelled flag counts as off', (t) => {
 // ── Errors in the old flow ──────────────────────────────────────────────
 
 test('a refusal reaches the user as it is', async (t) => {
-	const s = setup(t, 'off');
 	// Refusals are thrown by unlock, as processDuel does
-	t.mock.method(DuelUtils, 'processDuel', async () => Mutex.unlock('1', 'No duel found'));
+	const s = setup(t, 'off', { fails: () => Mutex.unlock('1', 'No duel found') });
 	await assert.rejects(command.execute(s.interaction), (err) => err === 'No duel found');
 });
 
 test('a fault says which duel it was and what failed inside the error', async (t) => {
-	const s = setup(t, 'shadow');
 	// The log is not under test: keep it out of the output
 	t.mock.method(console, 'error', () => {});
 	// Shaped like a builder's validation error: a vague message around the real one
 	const vague = Object.assign(new Error('Received one or more errors'), { errors: [['value', new Error('Invalid string length')]] });
-	t.mock.method(DuelUtils, 'processDuel', async () => { throw vague; });
+	const s = setup(t, 'shadow', { fails: () => { throw vague; } });
 	await assert.rejects(command.execute(s.interaction, { id: START, url: 'https://example.com/duel' }), (err) =>
 	{
 		assert.match(err, /https:\/\/example\.com\/duel/);
 		assert.match(err, /value: Invalid string length/);
 		return true;
 	});
-	// Nothing was closed, so there is nothing to compare
-	assert.deepEqual(s.calls, []);
+	// Nothing was closed, so there is no reply and nothing to compare
+	assert.deepEqual(s.calls, ['old']);
 });
 
 test('a crash releases the lock, but a second run does not release the first one\'s', async (t) => {
