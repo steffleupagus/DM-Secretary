@@ -18,7 +18,7 @@ async function execute(interaction, message=null) {
 	const ephemeral	= (message || config.DEV) ? {flags:MessageFlags.Ephemeral} : {}
 	const channel	= interaction.channel;
 	const user		= interaction.user;
-	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
+	const reply		= await interaction.deferReply({withResponse:true, ...ephemeral})
 
 	const feature = Awards.featureOf('duel');
 	if (feature === 'on') {
