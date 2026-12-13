@@ -163,13 +163,26 @@ test('duel headings show who won', () => {
 
 test('mults are shown with at most 3 decimals, but stay exact in the award', () => {
 	const mult = 0.8366666666666667;
-	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, mult }]);
+	const award = makeAward('scene', 'a1', NOW, [{ ...ARIA, mult }]);
 	const [p] = award.participants;
 	assert.ok(render.participantField(award, p, { dm: true }).value.includes('`0.837x` cap'));
 	// The same goes for both numbers of a manual override
 	p.multOverride = 2 / 3;
 	assert.ok(render.participantField(award, p, { dm: true }).value.includes('`0.667x` (was `0.837x`)'));
 	assert.equal(p.mult, mult);
+});
+
+test('the share of the reward pool is for DMs, and only with a reward', () => {
+	const award = makeAward('duel', 'a1', NOW, [ARIA, { ...ARIA, char: 'Bram', mult: 0 }]);
+	const [aria, bram] = award.participants;
+	const hooks = { poolShare: () => 0.75 };
+	assert.ok(render.participantField(award, aria, { dm: true, hooks }).value.includes(' xp (75%)'));
+	// Players don't see it, and 75% of nothing says nothing
+	assert.ok(!render.participantField(award, aria, { hooks }).value.includes('%'));
+	assert.ok(!render.participantField(award, bram, { dm: true, hooks }).value.includes('%'));
+	// Not known yet, or a type without a pool
+	assert.ok(!render.participantField(award, aria, { dm: true, hooks: { poolShare: () => null } }).value.includes('%'));
+	assert.ok(!render.participantField(award, aria, { dm: true }).value.includes('%'));
 });
 
 /// Duel entry: Aria's numbers with her name, team, result and HP replaced
@@ -193,9 +206,9 @@ test('a group duel lists teams and who was knocked out', () => {
 		// Bram fought alone, so he has no team line. He knocked out Cleo, but not Aria.
 		'<@u1> · HP: <`0`/`40`>\n-# *Defeated:* `Cleo`',
 	]);
-	// DMs see the same lines, with the mult after the HP
+	// DMs see the same lines. The mult is left out: in a duel the result decides the reward.
 	assert.ok(render.participantField(award, award.participants[0], { dm: true }).value
-		.startsWith('<@u1> · HP: <`12`/`40`> · `1x` cap\n-# *Team:*'));
+		.startsWith('<@u1> · HP: <`12`/`40`>\n-# *Team:*'));
 });
 
 test('a group duel without an outcome credits nobody, and unreadable HP is not a knockout', () => {

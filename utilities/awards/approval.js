@@ -30,8 +30,8 @@ const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
 const { createPayout, payerFor } = require('./payout.js');
 const { calcPages, inspectPages } = require('./details.js');
-const { override, recalculate } = require('./edits.js');
-const { report, traceText } = require('./report.js');
+const { override, recalculate, explain } = require('./edits.js');
+const { report } = require('./report.js');
 const { soft, postLog, deleteLog, updateLog, updateNotes, updatePosts } = require('./notes.js');
 const ask = require('./ask.js');
 const issues = require('./issues.js');
@@ -159,13 +159,13 @@ async function change(ctx)
 /// Show the clicker how the amounts were worked out
 async function calcs(ctx)
 {
-	await showPrivately(ctx, calcPages(await projected(ctx), render.headingOf));
+	await showPrivately(ctx, calcPages(await projected(ctx), render.headingOf, await explain(ctx.def, ctx.award)));
 }
 
 /// Show the clicker what happened to the award
 async function inspect(ctx)
 {
-	await showPrivately(ctx, inspectPages(ctx.award, traceText(ctx.award.trace)));
+	await showPrivately(ctx, inspectPages(ctx.award));
 }
 
 /// The statuses in which nothing is half done

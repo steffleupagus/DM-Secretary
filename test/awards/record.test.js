@@ -151,8 +151,8 @@ test('clone is a deep copy', () => {
 	assert.deepEqual(record.clone(award), award);
 });
 
-test('diff lists changed, added and removed paths, skipping history and trace', () => {
-	// Make one change of each kind: changed value, nested change, removed item, added key, plus history/trace growth
+test('diff lists changed, added and removed paths, skipping history', () => {
+	// Make one change of each kind: changed value, nested change, removed item, added key, plus history growth
 	const before = sampleAward();
 	const after = record.clone(before);
 	after.status = 'approved';
@@ -160,9 +160,8 @@ test('diff lists changed, added and removed paths, skipping history and trace', 
 	after.participants.pop();
 	after.meta.note = 'hi';
 	after.history.push({ action: 'approve' });
-	after.trace.push({ stage: 'X' });
 
-	// Exactly those changes, in key order, and nothing from history or trace
+	// Exactly those changes, in key order, and nothing from history
 	assert.deepEqual(record.diff(before, after), [
 		{ path: 'status', from: 'pending', to: 'approved' },
 		{ path: 'meta.note', from: undefined, to: 'hi' },

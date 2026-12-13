@@ -2,6 +2,8 @@
 /// The details DMs can ask for: how an entry's amounts were worked out (Calcs), and what happened to an award
 /// (Inspect). Both are shown only to the DM who clicked. Pure text and embeds, like render.js.
 ///
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
 const { KIND, REWARD_KINDS, STATUS, TEXT } = require('./constants.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 const { placeFor, earnedMult } = require('./ledger.js');
@@ -20,16 +22,18 @@ function multText(mult)
 }
 
 ///
-/// How an entry's amounts were worked out, one line per step: the type's own steps (p.calc, a list of { label: value }),
-/// the exp from the mult, the DMs' changes, and the daily cap.
+/// How an entry's amounts were worked out, one line per step: the type's own steps, the exp from the mult, the DMs'
+/// changes, and the daily cap.
+///   steps    { label: value } from the type;  changed: true = they come from newer rules than the amounts. Both are from
+///            edits.explain, because the award doesn't hold them
 ///
-function calcLines(award, p)
+function calcLines(award, p, { steps = {}, changed = false } = {})
 {
-	const lines = [];
+	const lines = changed ? [`${config.emoji.warn} ${TEXT.CALCS.CHANGED}`] : [];
 	const { kind, level } = placeFor(award, p);
 	const earned = earnedMult(p);
 	// Text only for real values, so a step a type leaves out doesn't show as "undefined"
-	for (const [label, value] of Object.entries(p.calc ?? {}))
+	for (const [label, value] of Object.entries(steps))
 		if (['string', 'number'].includes(typeof value))
 			lines.push(`${label}: ${value}`);
 
@@ -63,17 +67,18 @@ function calcLines(award, p)
 
 ///
 /// The Calcs view: a field per character with the steps above. Pass the award with projected caps while it is pending.
+///   explained  edits.explain's result, in the order of the participants
 ///   headingOf  (award, p) → a character's heading (render.js, which needs this file, so it is passed in)
 /// → [embed, …], one message each
 ///
-function calcPages(award, headingOf)
+function calcPages(award, headingOf, explained = [])
 {
 	const projected = award.status === STATUS.PENDING;
 	return paginate({ title: TEXT.CALCS.TITLE, ...(projected && { footer: { text: TEXT.CALCS.PROJECTED } }) },
-					award.participants.map(p => ({
+					award.participants.map((p, i) => ({
 						name: headingOf(award, p),
 						// Someone who earned nothing may have no steps at all, and Discord refuses an empty field
-						value: clip(calcLines(award, p).join('\n') || 'Nothing earned', 1024),
+						value: clip(calcLines(award, p, explained[i]).join('\n') || 'Nothing earned', 1024),
 					})));
 }
 
@@ -97,11 +102,10 @@ function historyLine(award, { at, user, action, diff = [] })
 }
 
 ///
-/// The Inspect view: how the session was closed, the latest actions with what they changed, and how the closing went.
-///   traceText  the stages as text (report.js), passed in because report.js needs render.js, which needs this file
+/// The Inspect view: how the session was closed, and the latest actions with what they changed.
 /// → [embed, …], one message each
 ///
-function inspectPages(award, traceText)
+function inspectPages(award)
 {
 	const { closure, history } = award;
 	const closed = `<t:${Math.floor(award.loggedAt / 1000)}:f>${closure ? ` · \`${closure.mode}\`${closure.by ? ` by <@${closure.by}>` : ''}` : ''}`;
@@ -114,8 +118,6 @@ function inspectPages(award, traceText)
 		...fieldsFrom('History', history.length
 			? [...history.slice(-HISTORY_MAX).reverse().map(h => historyLine(award, h)), ...(skipped > 0 ? [`…and ${skipped} earlier`] : [])]
 			: ['None yet']),
-		// The code block's own characters count towards the field's 1024
-		{ name: 'Closing stages', value: traceText ? `\`\`\`\n${clip(traceText, 1000)}\n\`\`\`` : 'None' },
 	]);
 }
 

@@ -34,7 +34,6 @@ function createAward({ type, loggedAt = Date.now(), closure = null, sources = []
 		comments: [],							// [{ user, text, at }] notes. reject: a rejection's reason; dm: only DMs see it
 		messages: { dm: null, pages: [], notes: [], log: [], player: [] },	// Ids of every message that shows this award
 		history: [],							// Every DM action, with a diff
-		trace: [],								// Timing of each closing stage, for debugging
 	};
 }
 
@@ -64,7 +63,6 @@ function createParticipant(type, { user, char = null, aliases = [], level = null
 		reassign: null,							// NPC / Level 20 reassignment, if any (§8.3)
 		cap: null,								// Daily-cap result, written by the ledger on approval
 		reward,
-		calc: {},								// The type's own steps for the Calcs view: { label: value }
 	};
 }
 
@@ -100,9 +98,9 @@ function clone(award)
 
 ///
 /// Structured diff for history: [{ path, from, to }]. `undefined` marks a missing key.
-/// Arrays are compared by index. history and trace are skipped by default (they only ever grow).
+/// Arrays are compared by index. history is skipped by default (it only ever grows).
 ///
-function diff(before, after, { skip = ['history', 'trace'] } = {}, path = '')
+function diff(before, after, { skip = ['history'] } = {}, path = '')
 {
 	// Leaves (numbers, strings, null…) or mismatched shapes: report one change if they differ
 	const isObj = (v) => v !== null && typeof v === 'object';
@@ -189,7 +187,7 @@ function check(award)
 		err('closure.mode', `unknown mode ${award.closure?.mode}`);
 
 	// List fields must be arrays (the checks below skip any that aren't, so one bad field doesn't crash check)
-	for (const field of ['sources', 'participants', 'issues', 'comments', 'history', 'trace'])
+	for (const field of ['sources', 'participants', 'issues', 'comments', 'history'])
 		if (!Array.isArray(award[field]))
 			err(field, 'expected an array');
 

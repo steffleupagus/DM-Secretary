@@ -13,7 +13,7 @@ const record = require('../../utilities/awards/record.js');
 const { compare, shadow } = require('../../utilities/awards/shadow.js');
 const types = require('../../utilities/awards/types/index.js');
 const duel = require('../../utilities/awards/types/duel/index.js');
-const { calculate } = require('../../utilities/awards/types/duel/calc.js');
+const { calculate, steps } = require('../../utilities/awards/types/duel/calc.js');
 const ChanUtils = require('../../utilities/channelUtils.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
@@ -56,21 +56,24 @@ test('calculate gives today\'s exp for every pair of levels', () => {
 		}
 });
 
-test('calculate adds gold, and the steps for the Calcs view', () => {
+test('calculate adds gold, and the steps explain the amounts without being saved', () => {
 	// Level 5 beats 6: the purse is 24, so 18 for the winner, who can't get more than 16
 	const award = makeDuel(5, 6);
 	calculate(award);
 	const [winner, loser] = award.participants;
 	assert.deepEqual([winner.reward.gp.calc, loser.reward.gp.calc], [16, 6]);
-	assert.deepEqual(winner.calc, { 'Duel exp': '450 for beating level 6', 'Gold': 'purse 24 × 75% = 18, held to 16' });
-	assert.deepEqual(loser.calc, { 'Duel exp': '150 for losing at level 6', 'Gold': 'purse 24 × 25% = 6' });
+	const before = record.clone(award);
+	const [won, lost] = steps(award);
+	assert.deepEqual(won, { 'Duel exp': '450 for beating level 6', 'Gold': 'purse 24 × 75% = 18, held to 16' });
+	assert.deepEqual(lost, { 'Duel exp': '150 for losing at level 6', 'Gold': 'purse 24 × 25% = 6' });
+	// Asking for the steps leaves the award as it was
+	assert.deepEqual(award, before);
 	// The view continues with the exp from the mult
-	assert.equal(calcLines(award, winner).at(-1), 'Exp: 500 at level 5 × 0.9x = 450');
+	assert.equal(calcLines(award, winner, { steps: won }).at(-1), 'Exp: 500 at level 5 × 0.9x = 450');
 
 	// A winner held to their own exp cap: the step says so
 	const capped = makeDuel(5, 8);
-	calculate(capped);
-	assert.equal(capped.participants[0].calc['Duel exp'], '675 for beating level 8, held to 500');
+	assert.equal(steps(capped)[0]['Duel exp'], '675 for beating level 8, held to 500');
 });
 
 test('calculate starts over each time, and gives nothing without a winner', () => {
@@ -85,7 +88,8 @@ test('calculate starts over each time, and gives nothing without a winner', () =
 	[first.win, second.win] = [null, null];
 	calculate(award);
 	for (const p of award.participants)
-		assert.deepEqual([p.mult, p.reward.xp.calc, p.reward.gp.calc, p.calc], [0, 0, 0, {}]);
+		assert.deepEqual([p.mult, p.reward.xp.calc, p.reward.gp.calc], [0, 0, 0]);
+	assert.deepEqual(steps(award), [{}, {}]);
 });
 
 test('calculate refuses anything but a 1v1 until teams exist', () => {
@@ -194,6 +198,9 @@ test('the sample duel becomes the expected award', async (t) => {
 	const [embed] = post.payload.embeds;
 	assert.ok(embed.title.includes('(1 v 1)'));
 	assert.deepEqual(embed.fields.filter(f => /Win|Loss/.test(f.name)).map(f => f.name), ['👑 Win: Alder (5)', '💀 Loss: Corin Vale (6)']);
+	// Each side's part of the reward pool follows the projected amounts
+	assert.match(fieldOf(embed, '👑 Win: Alder (5)'), /^Projected: .*`450`.*`16` gold \(75%\)$/m);
+	assert.match(fieldOf(embed, '💀 Loss: Corin Vale (6)'), /^Projected: .*`150`.*`6` gold \(25%\)$/m);
 });
 
 test('after posting, both channels get the summary and a scene break', async (t) => {

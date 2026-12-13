@@ -23,7 +23,7 @@ const { askWinner } = require('../../prompts.js');
 const issues = require('../../issues.js');
 const render = require('../../render.js');
 const parse = require('./parse.js');
-const { calculate } = require('./calc.js');
+const { calculate, steps, poolShare } = require('./calc.js');
 const ChanUtils = require('../../../channelUtils.js');
 const LevelUtils = require('../../../levelUtils.js');
 const MsgUtils = require('../../../messageUtils.js');
@@ -240,10 +240,10 @@ const definition = {
 	command: 'duel',
 	// Paired channels (§12) are for scenes and tables. A duel's RP channel comes from its own pair instead.
 	sources: () => [],
-	resolveSource, gather, identify, validate, outcome, calculate, closeSource,
+	resolveSource, gather, identify, validate, outcome, calculate, steps, closeSource,
 	// A Level 20 duelist just earns; nothing can be moved to another character (§16.3)
 	reassignable: () => false,
-	render: { sourceFields },
+	render: { sourceFields, poolShare },
 };
 
 module.exports = definition;

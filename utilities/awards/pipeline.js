@@ -296,12 +296,11 @@ async function runStage(ctx, { key, run, soft = false })
 	}
 }
 
-/// Save the message ids and trace collected since the DM message was posted, and tell the user it worked
+/// Save the message ids collected since the DM message was posted, and tell the user it worked
 async function finish(ctx)
 {
-	ctx.award.trace = ctx.trace;
 	try { await store.write(ctx.message, ctx.award, ctx.view); }
-	// The first save still holds a complete award; only the ids of the players' summaries and the trace are missing
+	// The first save still holds a complete award; only the ids of the players' summaries are missing
 	catch (err) { await report(ctx, err, { quiet: true }); }
 
 	const done = ctx.dryRun

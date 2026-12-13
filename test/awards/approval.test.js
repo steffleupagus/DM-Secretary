@@ -634,6 +634,8 @@ test('Calcs explains the amounts privately and changes nothing', async (t) => {
 	const text = JSON.stringify(s.shown);
 	for (const part of ['Echo Hero (10)', 'Echo Innkeeper (NPC)', 'at level 10 × ', 'Past the cap: ', 'Projected'])
 		assert.ok(text.includes(part), part);
+	// Worked out again just now, with the same result as when it was saved
+	assert.ok(!text.includes(TEXT.CALCS.CHANGED));
 	// The DM message and the award are as they were
 	assert.equal(textOf(s.message), shownToAll);
 	assert.deepEqual(s.saved(), before);
@@ -655,6 +657,6 @@ test('Inspect shows the history privately and changes nothing', async (t) => {
 	const text = JSON.stringify(s.shown);
 	// Who did what, with the character's name instead of a number
 	assert.ok(text.includes('**override**') && text.includes('Echo Hero.multOverride'));
-	assert.ok(text.includes('GATHER'), 'the closing stages');
+	assert.ok(text.includes('`command`'), 'how it was closed');
 	assert.deepEqual(s.saved(), before);
 });

@@ -202,7 +202,8 @@ const TEXT = {
 		HELP: { mult: 'Works out every reward again.', kind: 'Changes only this reward, before the daily cap.',
 				rpp: 'On top of the RPP for going past the daily cap.' },
 	},
-	CALCS: { TITLE: 'How the rewards were worked out', PROJECTED: 'Projected: the daily cap can still change before approval.' },
+	CALCS: { TITLE: 'How the rewards were worked out', PROJECTED: 'Projected: the daily cap can still change before approval.',
+			 CHANGED: 'The rules have changed since this was worked out. The award keeps its saved amounts, so the steps may not match them.' },
 	INSPECT: { TITLE: 'Award details', FOOTER: 'The full data is in award.json on the approval message.' },
 };
 

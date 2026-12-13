@@ -86,10 +86,10 @@ test('a dry run goes through every stage and shows a readable trace', async () =
 	assert.deepEqual(record.check(savedAward(post.payload)), []);
 	// Test awards only have working buttons in DEV, where nothing they do is real
 	assert.equal(post.payload.components.length > 0, config.DEV);
-	// The final save has the message's own id and the trace
+	// The final save has the message's own id. The trace is for the reply and error reports only.
 	const final = savedAward(post.edits[0]);
 	assert.deepEqual([final.id, final.messages.dm.id, final.status], [post.id, post.id, 'pending']);
-	assert.deepEqual(final.trace.map(t => t.stage), STAGES);
+	assert.equal(final.trace, undefined);
 	// The session's channel is untouched, and the reply lists every stage
 	assert.equal(s.scene.messages.length, 0);
 	for (const key of STAGES)

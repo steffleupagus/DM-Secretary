@@ -6,9 +6,8 @@ const assert = require('node:assert/strict');
 const { TEXT } = require('../../utilities/awards/constants.js');
 const ask = require('../../utilities/awards/ask.js');
 const details = require('../../utilities/awards/details.js');
-const { fieldsFor, parseAmount, recalculate } = require('../../utilities/awards/edits.js');
+const { fieldsFor, parseAmount, recalculate, explain, override } = require('../../utilities/awards/edits.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
-const { expFromMult } = require('../../utilities/awards/rules/exp.js');
 const { memoryStore, makeAward, assign } = require('./helpers/ledgerHelpers.js');
 
 const NOW = Date.parse('2026-12-11T18:00:00Z');
@@ -32,22 +31,21 @@ test('typed amounts: what is accepted, and what is refused rather than guessed',
 		assert.throws(() => parseAmount(field, text), { code: 'BAD_AMOUNT' }, `${field} "${text}"`);
 });
 
-test('a duel\'s mult override scales the gold by the same proportion', async () => {
-	const award = makeAward('duel', 'a1', NOW, [ARIA, { ...ARIA, char: 'Bram', mult: 0 }]);
-	// What a type's calculate does: the same amounts every time, whatever was there before
-	const def = { calculate: (a) => { for (const p of a.participants) p.reward.gp.calc = 40; } };
-	for (const p of award.participants)
-		p.multOverride = 1.5;
-	// Twice, because it must not scale an amount that is already scaled
+test('a duel refuses a mult override and keeps amount overrides when worked out again', async () => {
+	// No message id: the changed award is checked, and only a real one would pass
+	const award = makeAward('duel', null, NOW, [ARIA]);
+	const [aria] = award.participants;
+	// What a type's calculate does: the same amounts every time
+	const def = { calculate: (a) => { a.participants[0].reward.xp.calc = 900; } };
+	const interaction = { user: { id: 'dm1' } };
+	// A menu from before the award changed could still send one
+	await assert.rejects(override({ award, def, interaction, answer: { pid: 'u1:Aria', field: 'mult', value: 2, reason: 'x' } }),
+						 { code: 'WRONG_STATUS' });
+	assert.equal(aria.multOverride, null);
+	// A single amount can be changed, and stays changed
+	await override({ award, def, interaction, answer: { pid: 'u1:Aria', field: 'xp', value: 500, reason: 'x' } });
 	await recalculate(def, award);
-	await recalculate(def, award);
-	const [aria, bram] = award.participants;
-	assert.equal(aria.reward.gp.calc, 80);
-	assert.equal(aria.reward.xp.calc, expFromMult('duel', 10, 1.5));
-	// From a mult of 0 there is no proportion: the gold stays
-	assert.equal(bram.reward.gp.calc, 40);
-	// The mult itself is untouched
-	assert.equal(aria.mult, 0.75);
+	assert.deepEqual([aria.reward.xp.calc, aria.reward.xp.override], [900, 500]);
 });
 
 test('which amounts can be changed depends on what the entry can earn', () => {
@@ -61,9 +59,9 @@ test('which amounts can be changed depends on what the entry can earn', () => {
 	// An override that is already there can always be removed, even if the entry can't earn it any more
 	npc.reward.xp.override = 100;
 	assert.deepEqual(fieldsFor(award, npc), ['mult', 'xp', 'rpp']);
-	// Duels have gold
+	// Duels have gold, but no mult: who won decides the amounts
 	const duel = makeAward('duel', 'a2', NOW, [ARIA]);
-	assert.ok(fieldsFor(duel, duel.participants[0]).includes('gp'));
+	assert.deepEqual(fieldsFor(duel, duel.participants[0]), ['xp', 'gp', 'rpp']);
 });
 
 // ── Questions ───────────────────────────────────────────────────────────
@@ -150,8 +148,8 @@ test('Calcs explains exp, the cap and the overflow', async () => {
 	const { award } = await ledger.preview(makeAward('scene', 'a1', NOW, [{ ...ARIA, mult: 1 }, NPC]));
 	const [aria, npc] = award.participants;
 	// A step from the type itself comes first; one with no text is left out
-	aria.calc = { Length: 5000, merge: { before: 1 } };
-	assert.deepEqual(details.calcLines(award, aria), [
+	const steps = { Length: 5000, merge: { before: 1 } };
+	assert.deepEqual(details.calcLines(award, aria, { steps }), [
 		'Length: 5000',
 		'Exp: 1200 at level 10 × 1x = 1200',
 		'Cap: 2.5x used before + 0.5x now, of 3x a day',
@@ -177,13 +175,34 @@ test('Calcs names what a DM changed, and has text for everyone', () => {
 	assert.deepEqual(page.fields[1], { name: 'Innkeeper', value: 'Nothing earned' });
 });
 
+test('explain works the steps out again, and says when the rules have changed', async () => {
+	const award = makeAward('duel', null, NOW, [ARIA, { ...ARIA, char: 'Bram' }]);
+	const [aria, bram] = award.participants;
+	[aria.reward.xp.calc, bram.reward.xp.calc] = [900, 900];
+	// A type whose exp for Bram is different now; Aria's is the same as when it was saved
+	const def = { calculate: (a) => { a.participants[1].reward.xp.calc = 300; }, steps: () => [{ Duel: 'won' }, { Duel: 'lost' }] };
+	const before = structuredClone(award);
+	const explained = await explain(def, award);
+	assert.deepEqual(explained, [{ steps: { Duel: 'won' }, changed: false }, { steps: { Duel: 'lost' }, changed: true }]);
+	// Only looked at: the saved amounts are what was approved
+	assert.deepEqual(award, before);
+	// Each character gets their own steps, and only Bram the warning
+	const [page] = details.calcPages(award, (_, p) => p.char, explained);
+	const [first, second] = page.fields.map(f => f.value);
+	assert.ok(first.startsWith('Duel: won') && !first.includes(TEXT.CALCS.CHANGED));
+	assert.ok(second.includes(TEXT.CALCS.CHANGED) && second.includes('Duel: lost'));
+	// A type without steps of its own still works, and a reassigned entry isn't compared
+	bram.reassign = { to: 'Cleo', toLevel: 8, mult: 1 };
+	assert.deepEqual((await explain({ calculate: def.calculate }, award))[1], { steps: {}, changed: false });
+});
+
 test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {
 	const award = makeAward('scene', 'a1', NOW, [ARIA]);
 	award.closure = { mode: 'archive', by: null };
 	// 40 actions that each change a lot
-	const diff = Array.from({ length: 30 }, (_, i) => ({ path: `participants[0].calc.step${i}`, from: 'a'.repeat(99), to: i }));
+	const diff = Array.from({ length: 30 }, (_, i) => ({ path: `participants[0].reward.step${i}`, from: 'a'.repeat(99), to: i }));
 	award.history = Array.from({ length: 40 }, (_, i) => ({ at: NOW, user: 'dm1', action: `action${i}`, diff: [{ path: 'status', from: 'a', to: 'b' }, ...diff] }));
-	const pages = details.inspectPages(award, 'GATHER · 5 ms\n'.repeat(500));
+	const pages = details.inspectPages(award);
 	const text = JSON.stringify(pages);
 	// Newest first, with a count of what isn't shown
 	assert.ok(text.indexOf('**action39**') < text.indexOf('**action38**'));
@@ -194,6 +213,6 @@ test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {
 		for (const field of page.fields)
 			assert.ok(field.value.length > 0 && field.value.length <= 1024, field.name);
 	// An award with nothing in it yet still has text in every field, which Discord requires
-	for (const { value } of details.inspectPages(makeAward('scene', 'a2', NOW, []), '')[0].fields)
+	for (const { value } of details.inspectPages(makeAward('scene', 'a2', NOW, []))[0].fields)
 		assert.ok(value);
 });

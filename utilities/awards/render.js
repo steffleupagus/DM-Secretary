@@ -9,6 +9,7 @@
 /// A type can add its own content through `hooks` (from its definition in types/*):
 ///   participantExtras(p, award) → [line]    extra lines at the end of a participant
 ///   sourceFields(award) → [field]           extra fields next to the channel, e.g. the table's name
+///   poolShare(p, award) → number or null    the part of a shared reward pool the entry gets (0.75 = 75%), for DMs
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
@@ -97,8 +98,9 @@ function amountText(kind, amount)
 ///   "600 xp · 500 RPP"                  amounts after the cap if that has been worked out, otherwise before it. RPP
 ///                                       includes whatever went past the cap.
 ///   "Daily cap: 3600 / 3600"            only once the cap has been worked out
+/// pool: the entry's part of a shared reward pool, shown as "(75%)" after the amounts; null = leave it out
 ///
-function rewardLines(award, p)
+function rewardLines(award, p, pool = null)
 {
 	const parts = [];
 	for (const kind of REWARD_KINDS[award.type])
@@ -110,7 +112,8 @@ function rewardLines(award, p)
 	}
 	// With a cap result but no approval, the numbers come from ledger.preview
 	const projected = award.status === STATUS.PENDING && p.cap;
-	const lines = [`${projected ? 'Projected: ' : ''}${parts.join(' · ') || '*No reward*'}`];
+	const share = pool !== null && parts.length ? ` (${Math.round(pool * 100)}%)` : '';
+	const lines = [`${projected ? 'Projected: ' : ''}${parts.join(' · ') || '*No reward*'}${share}`];
 	if (p.cap)
 	{
 		// Shown in exp, as players are used to. The cap is the charged character's, not the original entry's.
@@ -151,7 +154,8 @@ function choiceLine(award, p)
 ///
 /// The field for one participant, in this order: player, problems, amount of RP, rewards and daily cap, manual
 /// overrides, NPC / Level 20 choice. Duels also show the HP left, and the teams when there are more than two characters.
-///   dm     adds what only DMs need: mult, amount of RP, manual overrides, and all of this character's issues
+///   dm     adds what only DMs need: mult and amount of RP (not for duels, where the result decides the reward), manual
+///          overrides, the share of the reward pool, and all of this character's issues
 ///   rewards  false = leave out the amounts, the daily cap and the choice (the players' summary: it is posted before
 ///            approval and never edited, so a choice shown there would go out of date)
 ///   hooks  see the top of the file
@@ -164,16 +168,17 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 	if (aliases.length)
 		lines.push(clip(`*RP as ${nameList(aliases, ', ')}*`, 200));
 
-	const hp = award.type === TYPE.DUEL && p.hp ? ` · HP: <\`${p.hp.cur}\`/\`${p.hp.max}\`>` : '';
-	lines.push(`<@${p.user}>${hp}${dm ? ` · \`${multText(earnedMult(p))}\` cap` : ''}`);
+	const isDuel = award.type === TYPE.DUEL;
+	const hp = isDuel && p.hp ? ` · HP: <\`${p.hp.cur}\`/\`${p.hp.max}\`>` : '';
+	lines.push(`<@${p.user}>${hp}${dm && !isDuel ? ` · \`${multText(earnedMult(p))}\` cap` : ''}`);
 	lines.push(...teamLines(award, p));
 	// Problems with this character go near the top, so they are never what gets cut from a long field
 	lines.push(...issues.linesFor(award, p, dm ? 'dm' : 'all'));
-	if (dm && award.type !== TYPE.DUEL)
+	if (dm && !isDuel)
 		lines.push(`**Days:** \`${p.rp.days}\` | **Posts:** \`${p.rp.posts}\` | **Length:** \`${p.rp.length}\``);
 	// An undecided entry has no reward yet; showing one would look like a promise
 	if (rewards && placeFor(award, p).kind !== 'pending')
-		lines.push(...rewardLines(award, p));
+		lines.push(...rewardLines(award, p, dm ? hooks.poolShare?.(p, award) : null));
 	if (dm)
 		lines.push(...overrideLines(award, p));
 	const choice = rewards && choiceLine(award, p);
