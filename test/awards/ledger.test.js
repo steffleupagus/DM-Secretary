@@ -35,7 +35,7 @@ test('apply charges the cap and splits what goes past it into RPP', async () => 
 	const second = makeAward('scene', 'a2', NOW, [{ ...ARIA, mult: 1 }]);
 	const { issues } = await ledger.apply(second);
 	const [p] = second.participants;
-	assert.deepEqual(p.cap, { dayBefore: 2.5, dayCap: 3, appliedMult: 0.5, overflowMult: 0.5, ratio: 0.5 });
+	assert.deepEqual(p.cap, { prevMult: 2.5, dayCap: 3, appliedMult: 0.5, overflowMult: 0.5, ratio: 0.5 });
 	assert.equal(p.reward.xp.applied, 600, 'half of 1200');
 	assert.equal(p.reward.rpp.overflow, 500);
 	// The day is now full, and nothing needs flagging
@@ -112,7 +112,7 @@ test('preview shows the split without saving or changing the award', async () =>
 	const before = structuredClone(award);
 	const { award: shown } = await ledger.preview(award);
 	// The second entry sees the first one's charge
-	assert.equal(shown.participants[1].cap.dayBefore, 2.5);
+	assert.equal(shown.participants[1].cap.prevMult, 2.5);
 	assert.equal(shown.participants[1].cap.appliedMult, 0.5);
 	// Nothing was written anywhere
 	assert.deepEqual(award, before);
@@ -141,7 +141,7 @@ test('pending NPC and Level 20 entries are recorded but never counted', async ()
 	const kept = makeAward('scene', 'a2', NOW, [{ ...VEX, mult: 3 }]);
 	assign('scene', kept.participants[0], 'keep');
 	await ledger.apply(kept);
-	assert.equal(kept.participants[0].cap.dayBefore, 0);
+	assert.equal(kept.participants[0].cap.prevMult, 0);
 	assert.equal(store.used('u1', 'Vex', TODAY, 'scene'), 3);
 	// Undo removes pending contributions too
 	await ledger.revert(award);

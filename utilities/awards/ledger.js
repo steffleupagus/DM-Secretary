@@ -106,12 +106,12 @@ function earnedMult(p)
 function writeResult(award, p, place, contribution)
 {
 	const charged = place.kind === 'charge';
-	const { appliedMult, dayBefore } = contribution;
+	const { appliedMult, prevMult } = contribution;
 	const earned = earnedMult(p);
 	const overflowMult = charged ? tidy(earned - appliedMult) : 0;
 	const ratio = earned > 0 ? appliedMult / earned : 1;
 
-	p.cap = charged ? { dayBefore, dayCap: caps.dayMultCap(award.type), appliedMult, overflowMult, ratio } : null;
+	p.cap = charged ? { prevMult, dayCap: caps.dayMultCap(award.type), appliedMult, overflowMult, ratio } : null;
 	for (const kind of REWARD_KINDS[award.type])
 	{
 		if (kind === KIND.RPP)
@@ -207,13 +207,13 @@ function createLedger({ store = mongoStore(), clock = Date.now } = {})
 			pruneRecord(rec, clock(), award.dayKey);
 			const day = rec.days[award.dayKey] ??= { awards: [] };
 
-			let dayBefore = 0, appliedMult = place.kind === 'pending' ? LEDGER.PENDING : 0;
+			let prevMult = 0, appliedMult = place.kind === 'pending' ? LEDGER.PENDING : 0;
 			if (place.kind === 'charge')
 			{
-				dayBefore = usedOn(day, award.type);
-				({ appliedMult } = caps.split(earnedMult(p), dayBefore, caps.dayMultCap(award.type)));
+				prevMult = usedOn(day, award.type);
+				({ appliedMult } = caps.split(earnedMult(p), prevMult, caps.dayMultCap(award.type)));
 			}
-			const contribution = { awardId: award.id, pid, ledger: award.type, appliedMult, dayBefore,
+			const contribution = { awardId: award.id, pid, ledger: award.type, appliedMult, prevMult,
 								   rppPaid: null, at: clock() };
 			day.awards.push(contribution);
 			return { rec, result: contribution };

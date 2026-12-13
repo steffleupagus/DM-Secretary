@@ -189,7 +189,7 @@ test('the share of the reward pool is for DMs, and only with a reward', () => {
 	const hooks = { poolShare: () => 0.75 };
 	assert.ok(render.participantField(award, aria, { dm: true, hooks }).value.includes('\nReward (75%): '));
 	// Before approval, with the projected cap
-	aria.cap = { dayBefore: 0, dayCap: 1, appliedMult: 1, overflowMult: 0, ratio: 1 };
+	aria.cap = { prevMult: 0, dayCap: 1, appliedMult: 1, overflowMult: 0, ratio: 1 };
 	assert.ok(render.participantField(award, aria, { dm: true, hooks }).value.includes('\nProjected (75%): '));
 	// Players don't see it, and 75% of nothing says nothing
 	assert.ok(!render.participantField(award, aria, { hooks }).value.includes('%'));

@@ -71,7 +71,7 @@ test('calculate adds gold, and the steps explain the amounts without being saved
 	// The pools those are shares of, from the loser's level
 	assert.equal(calcSummary(award), 'Exp pool: `600` · Gold pool: `24`\n-# From the losing side: Char 2 (6)');
 	// The view adds no mult to them, only how full the day is, in exp: 0.4 used before and 0.6 now
-	winner.cap = { dayBefore: 0.4, dayCap: 1, appliedMult: 0.6, overflowMult: 0.3, ratio: 2 / 3 };
+	winner.cap = { prevMult: 0.4, dayCap: 1, appliedMult: 0.6, overflowMult: 0.3, ratio: 2 / 3 };
 	winner.reward.rpp.overflow = 300;
 	assert.deepEqual(calcLines(award, winner, { steps: won }), [
 		'Exp: 600 × 75% = 450', 'Gold: 24 × 75% = 18, held to 16',

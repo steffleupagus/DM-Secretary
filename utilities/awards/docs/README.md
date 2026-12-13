@@ -84,7 +84,7 @@ charges caps nor pays RPP.
 | `rp` | `{ posts, length, days }` |
 | `mult`, `multOverride` | Earned mult, and a DM's replacement for it |
 | `reassign` | Who an NPC or Level 20 entry was given to |
-| `cap` | `{ dayBefore, dayCap, appliedMult, overflowMult, ratio }`, filled in by the ledger |
+| `cap` | `{ prevMult, dayCap, appliedMult, overflowMult, ratio }`, filled in by the ledger. `prevMult` is the mult the character had already used that day, before this award |
 | `reward.xp` / `.gp` / `.lp` | `{ calc, override, applied }`: worked out, changed by a DM, and what is left after the cap |
 | `reward.rpp` | `{ calc, override, overflow, paid }` |
 

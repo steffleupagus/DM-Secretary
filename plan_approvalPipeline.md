@@ -255,7 +255,7 @@ type files.**
     reassign: { to /* char|'rpp'|'keep' */, toLevel, mult /* mult that moved (§8.3) */, at, by, playerUsed /* one player choice per entry */,
                 auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
     capWaiver: null,        // Staff let this entry past the daily cap: null | 'all' | extra mult (§8.2, D5f)
-    cap: { dayBefore, dayCap, appliedMult, waivedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
+    cap: { prevMult, dayCap, appliedMult, waivedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
     reward: {
       xp:  { calc, override, applied },
       rpp: { calc /* NPC/L20-as-RPP */, overflow /* §8.2 */, override, paid },
@@ -329,7 +329,7 @@ full, permanent record of what was earned and paid.
 // database/rewardLedgerSchema.js  (collection rewardLedger / rewardLedger_dev)
 { user, char, rev,                                       // rev goes up on every write (stale writes are refused)
   days: {                                                // keyed by close dayKey, at most TIME.LEDGER_DAYS entries
-    '2026-12-10': { awards: [{ awardId, pid, ledger, appliedMult, waivedMult, dayBefore, rppPaid, at }] },
+    '2026-12-10': { awards: [{ awardId, pid, ledger, appliedMult, waivedMult, prevMult, rppPaid, at }] },
   } }                                                    // pid = source participant key (user:char) in that award
 // unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
 // appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never counted as usage

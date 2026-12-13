@@ -29,7 +29,7 @@ function capUsage(award, p)
 {
 	const { level } = placeFor(award, p);
 	const toExp = (mult) => expFromMult(award.type, level, mult);
-	return { used: toExp(tidy(p.cap.dayBefore + p.cap.appliedMult)), total: toExp(p.cap.dayCap) };
+	return { used: toExp(tidy(p.cap.prevMult + p.cap.appliedMult)), total: toExp(p.cap.dayCap) };
 }
 
 ///

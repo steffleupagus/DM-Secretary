@@ -16,7 +16,7 @@ const contribution = new mongoose.Schema({
 	pid: reqString,										// The entry in that award it came from ('user:char')
 	ledger: reqString,									// Award type whose cap it counts against: duel, scene or table
 	appliedMult: { type: Number, required: true, min: LEDGER.PENDING },	// LEDGER.PENDING = waiting for a choice
-	dayBefore: { type: Number, default: 0 },			// Mult already used when it was applied (shown to DMs)
+	prevMult: { type: Number, default: 0 },			// Mult already used when it was applied (shown to DMs)
 	rppPaid: { type: Number, default: null },			// RPP paid for this entry; stops a retry paying twice
 	at: { type: Number, required: true },				// When it was applied (ms)
 }, { _id: false });
