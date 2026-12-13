@@ -15,9 +15,9 @@ const LOGGED = Date.parse('2026-12-11T05:30:00Z');	// 23:30 CST on the 10th
 /// A valid award of the given type with two participants (a level 10 and a level 20)
 function sampleAward(type = 'table')
 {
-	// Closed by command by u1, from one channel
+	// Closed by command by u1, from one channel. The source has every field, as it does after a read: parse puts missing ones back as null
 	const award = record.createAward({ type, loggedAt: LOGGED, closure: { mode: 'command', by: 'u1', at: LOGGED, involved: true },
-									   sources: [{ channel: CHANNEL }] });
+									   sources: [{ channel: CHANNEL, start: null, end: null, roleplay: null, transcript: null }] });
 	award.participants.push(record.createParticipant(type, { user: 'u1', char: 'Aria', level: 10, mult: 1.5 }));
 	award.participants.push(record.createParticipant(type, { user: 'u2', char: 'Bram', level: 20, mult: 0.8 }));
 	return award;
