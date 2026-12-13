@@ -4,7 +4,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const DuelUtils = require('../../utilities/funcsDuel.js');
 const parse = require('../../utilities/awards/types/duel/parse.js');
 const { log, urlOf, makeMessages, sceneBreak, makeChannel } = require('./helpers/duelHelpers.js');
 
@@ -126,9 +125,4 @@ test('generateTranscript: the transcript of a duel, or an error embed when there
 	// Nothing left to process, so no duel is found
 	const [missing] = await parse.generateTranscript(makeChannel(messages));
 	assert.equal(missing.toJSON().title, 'Error: No Duel Data Found');
-});
-
-test('funcsDuel uses the moved parser', () => {
-	// The old flow still offers the transcript under its old name until it is deleted (stage D3a)
-	assert.equal(DuelUtils.generateTranscript, parse.generateTranscript);
 });

@@ -9,6 +9,7 @@ const Awards = require('../../utilities/awards/index.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const ChanUtils = require('../../utilities/channelUtils.js');
+const Prompt = require('../../utilities/promptUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 
 const USER = '100000000000000001', OTHER = '100000000000000002', START = '500000000000000001';
@@ -149,6 +150,23 @@ test('a duel without two known characters names the ones with no level', () => {
 	assert.match(DuelUtils.describeMissingPCs({ characters: {} }), /No combatants found/);
 	// Two known characters are enough, whatever else was in the fight
 	assert.equal(DuelUtils.describeMissingPCs({ characters: { alder, corin: { ...corin, level: 6, pc: true }, wolf } }), null);
+});
+
+// ── The old flow's winner prompt ────────────────────────────────────────
+
+test('winner prompt: a number picks a duelist, and every word it accepts cancels', async (t) => {
+	let answer;
+	t.mock.method(Prompt, 'promptUserInputOption', async () => answer);
+	const channel = { send: async () => ({ delete: async () => {} }) };
+	const ask = (text) => { answer = text; return DuelUtils.promptWinnerInput(channel, '', { setFooter: () => {} }, [USER]); };
+
+	// Shown from 1, returned from 0
+	assert.deepEqual([await ask('1'), await ask('2')], [0, 1]);
+	// 's' and 'skip' used to be read as numbers, which crashed the command
+	for (const word of ['c', 'cancel', 's', 'skip', 'Skip'])
+		assert.equal(await ask(word), 'Command canceled.', word);
+	// No answer in time
+	assert.equal(await ask(null), 'Input Timeout. Command canceled.');
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

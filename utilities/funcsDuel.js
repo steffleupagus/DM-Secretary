@@ -11,14 +11,12 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 // The parser lives with the pipeline now; this file uses it until the old flow is deleted (stage D3a)
-const { getDuelData, generateTranscript, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`)
+const { getDuelData, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`)
 
 const DEBUG = config.DEV;
-const DELETE_ON_UNDO = true
 const PING_PREFIX = DEBUG ? "-" : "@";
 const MIN_CHARS = DEBUG ? 0 : 750;
 const MIN_POSTS = DEBUG ? 0 : 3;
-const PROMPT_REACTS = false;
 const DUELTITLE = `${config.emoji.xp} Duel Complete`;
 const DUELXPTITLE = `${config.emoji.xp} Duel`
 const JSONURL = "http://tinyurl.com/tjson?input=";
@@ -37,10 +35,9 @@ const ERROR_SETUP = "\n*If your level is wrong, you may need to run `!setup`.*"
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n• Come back and do the \`duel\` command again.`
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
-/// 
+///
 
-const Debug = config.DEV;
-const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
+const dmPingChannel = DEBUG ? config.debug.dmPing : config.chan.dmPing;
 
 ///
 /// Process the most recent duel in the specified channel
@@ -52,13 +49,13 @@ const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 async function processDuel(channel, user, message, onClosed=null)
 {
 	//Resolve the RP/Mech pair into actual channels
-	var channelPair = ChanUtils.getDuelChannelPair(channel)	
+	var channelPair = ChanUtils.getDuelChannelPair(channel)
 	if (!channelPair) return Mutex.unlock(channel, ERROR_WRONG_CHANNEL)
-	
+
 	const guild = channel.guild
 	const rpChan = guild.channels.resolve(channelPair.RP);
 	const mechChan = guild.channels.resolve(channelPair.MECHANICS);
-	
+
 	if (!mechChan) return Mutex.unlock(rpChan, ERROR_NO_MECH);
 	if (channelPair.RP == channel.id) return Mutex.unlock(mechChan, ERROR_RP_CHANNEL);
 
@@ -86,27 +83,27 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 {
 	const guild = channel.guild
 	//Get the raw duel & RP data and throw an error if we don't have any
-	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
+	const rpData = await MsgUtils.getRoleplayData(rpChan, message);
 	let duelData = await getDuelData(mechChan, message);
 	if (!duelData) return Mutex.unlock(mechChan, ERROR_NO_DUEL);
-	if (!rpData) return Mutex.unlock(mechChan, ERROR_NO_RP); 
-	
+	if (!rpData) return Mutex.unlock(mechChan, ERROR_NO_RP);
+
 /*/ ^^^ Gathering all necessary data                    \*\
 |*| <<< TODO: Branch off here for informational output  |*|
 \*\ vvv Proccessing data for approval                   /*/
 
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
-	
+
 	//Verify that there were exactly two participants
-	const participants = await verifyParticipants(duelData);	
-	if (null == message && participants !== true) 
+	const participants = await verifyParticipants(duelData);
+	if (null == message && participants !== true)
 		return Mutex.unlock(mechChan, participants);
 	//Even a mod can't force a duel without a winner and a loser to award
 	const missing = describeMissingPCs(duelData);
 	if (missing)
 		return Mutex.unlock(mechChan, missing);
-	
+
 	//Verify that both participants put in sufficient effort in their roleplay
 	//Override / ignore this if the duel is being force-validated by a mod.
 	const rpValid = await verifyRoleplay(duelData);
@@ -120,7 +117,7 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 	duelData.outcome = outcome
 	duelData = calculateExp(duelData);
 
-/*/                                                    \*\ 
+/*/                                                    \*\
 |*| ^^^ Processed all necessary data                   |*|
 |*| <<< TODO: Branch off here for informational output |*|
 \*\                                                    /*/
@@ -139,7 +136,7 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 
 	const transcript = generateTranscriptFromData(duelData)
 	if (transcript)
-	{		
+	{
 		const transcriptLink = await mechChan.send({embeds:[transcript[0]]})
 		cleanedData.transcript = transcriptLink.url
 
@@ -147,7 +144,7 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 			await mechChan.send({embeds:[transcript[i]]})
 	}
 	mechChan.send("``` ```");
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild);	
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild);
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
@@ -156,7 +153,7 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 	if (mechChan.isThread)
 		await rpChan.send({embeds:[playerEmbed]})
 	await resetDuelButton(rpChan)
-	
+
 	onClosed?.(cleanedData);
 	return {embeds:[playerEmbed]}
 }
@@ -166,14 +163,6 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 ///
 async function resetDuelButton(rpChan)
 {
-	// //Resolve the RP/Mech pair into actual channels
-	// var channelPair = ChanUtils.getDuelChannelPair(channel)	
-	// if (!channelPair) return Mutex.unlock(channel, ERROR_WRONG_CHANNEL)
-	
-	// const guild = channel.guild
-	// const rpChan = guild.channels.resolve(channelPair.RP);
-	// const mechChan = guild.channels.resolve(channelPair.MECHANICS);
-	
 	let button = []
 		button = Prompt.createButtonRow([
 			{style:ButtonStyle.Secondary, emoji:"⚔️", label:"Start New Duel",
@@ -189,11 +178,11 @@ async function resetDuelButton(rpChan)
 ///
 async function consolidateData(duelData, rpData)
 {
-	duelData.players = duelData.players || {};	
+	duelData.players = duelData.players || {};
 	var chars = duelData.characters;
 	var charNames = Object.keys(chars)
 	await Utils.asyncArrayForEach(charNames, async (name)=>
-	{			
+	{
 		//Identify the levels of the characters
 		const char = chars[name];
 		const query = {name:char.name, user:char.user};
@@ -202,7 +191,7 @@ async function consolidateData(duelData, rpData)
 		//If the database doesn't have any level, bail
 		if (!charData||!charData.user||!charData.level)
 			return null;
-		
+
 		duelData.characters[name].user = charData.user;
 		duelData.characters[name].level = charData.level;
 		var user = charData.user;
@@ -213,9 +202,9 @@ async function consolidateData(duelData, rpData)
 		duelData.characters[name].pc = true;
 	});
 
-	//Bring in the RP data	
+	//Bring in the RP data
 	var players = Object.keys(duelData.players);
-	players.forEach( user => 
+	players.forEach( user =>
 	{
 		const record = rpData?.[user] || {posts:0, length:0};
 		duelData.players[user].rp = {posts:record.posts, length:record.length};
@@ -236,7 +225,7 @@ function verifyParticipants(duelData)
 
 	if ((playerCount != 2)||(pcCount != 2))
 	{	//Too many: Alert them and don't send the second ping.
-		//Too few: either never got a turn and/or char never got registered 
+		//Too few: either never got a turn and/or char never got registered
 		//TODO: Match player to character
 		//get a player ping for any character missing their player
 		var error = ERROR_PARTICIPANTS;
@@ -244,7 +233,7 @@ function verifyParticipants(duelData)
 		error+= "**PCs**: " + pcs.join(" / ") + "\n";
 		characters.forEach( (name, idx)=> {
 			characters[idx] += ` (Level ${duelData.characters[name].level})`;
-		});	
+		});
 		error+="**In Init**: " + characters.join(" / ") + "\n";
 		error+= ERROR_SETUP;
 		return error;
@@ -291,9 +280,9 @@ function verifyRoleplay(duelData)
 {
 	//Check for RP from all participants
 	const players = Object.keys(duelData.players);
-	let pings = [];	
+	let pings = [];
 	let errors = [];
-	players.forEach( uid => 
+	players.forEach( uid =>
 	{
 		var rpData = duelData.players[uid].rp;
 		if ((rpData.length < MIN_CHARS)||(rpData.posts < MIN_POSTS))
@@ -318,8 +307,8 @@ async function determineWinner(duelData, channel, sender)
 {
 	let outcome = {winner:0,loser:0};
 	const chars = Object.keys(duelData.characters)
-						.filter(c=>duelData.characters[c].pc)	
-	chars.forEach( char => 
+						.filter(c=>duelData.characters[c].pc)
+	chars.forEach( char =>
 	{
 		const charData = duelData.characters[char];
 		//Figure out the winner / loser based on HP remaining
@@ -347,20 +336,13 @@ async function determineWinner(duelData, channel, sender)
 async function promptWinner(duelData, channel, sender)
 {
 	const players = Object.keys(duelData.players);
-	const options = ["1️⃣","2️⃣","❌"];	
 	let prompt = "";
-	// players.forEach( (uid, idx)=>
-	// {
-	// 	const char = duelData.players[uid].char;
 	const chars = Object.keys(duelData.characters)
 						.filter(c=>duelData.characters[c].pc)
-	chars.forEach( (char, idx) => 
+	chars.forEach( (char, idx) =>
 	{
 		const level = duelData.characters[char].level;
-		if (PROMPT_REACTS)
-			prompt += `${options[idx]} - \`${char}\` (Level ${level})\n`
-		else
-			prompt += `\`${idx+1}\` - \`${char}\` (Level ${level})\n`		
+		prompt += `\`${idx+1}\` - \`${char}\` (Level ${level})\n`
 	});
 
 	const users = players;
@@ -371,12 +353,7 @@ async function promptWinner(duelData, channel, sender)
 		embed.setTitle("Select the Winner...");
 		embed.setDescription(prompt);
 
-	let response = null;
-	if (PROMPT_REACTS)
-		response = await promptWinnerReact(channel, pings, embed, users, options)
-	else
-		response = await promptWinnerInput(channel, pings, embed, users)
-
+	const response = await promptWinnerInput(channel, pings, embed, users)
 	if (typeof response !== 'number')
 		return response;
 	if ((response < 0)||(response >= chars.length ))
@@ -403,7 +380,8 @@ async function promptWinnerInput(channel, pings, embed, users)
 	embed.delete();
 	if (null === response)
 		return "Input Timeout. Command canceled.";
-	if (["c","cancel"].includes((''+response).toLowerCase()))
+	//The prompt accepts these words as well as numbers. There is no winner to skip, so skipping cancels too
+	if (["c","cancel","s","skip"].includes((''+response).toLowerCase()))
 		return "Command canceled.";
 	if (typeof response !== 'number')
 		response = parseInt((''+response).replace(/\D/g,''));
@@ -412,34 +390,15 @@ async function promptWinnerInput(channel, pings, embed, users)
 }
 
 ///
-/// Prompt user to react with their response
-///
-async function promptWinnerReact(channel, pings, embed, users, options)
-{
-	embed.setFooter({text:"Select the winner's reaction, or ❌ to cancel."});
-	embed = await channel.send({content:pings,embeds:[embed]});	
-	let response = await Prompt.promptUserReaction(channel, embed, users, 
-										 options,"❌",options,true);
-	embed.delete();	
-	if (null === response)
-		return "Input Timeout. Command canceled.";
-	if (response.react == "❌")
-		return "Command cancelled."
-	return response.idx;	
-}
-
-///
 /// Calculate the exp split between the two players based on the loser's level
 ///
 function calculateExp(duelData)
 {
-	const winuid  = duelData.outcome.winner.uid;
-	const winName = duelData.outcome.winner.char;	//players[winuid].char;
+	const winName = duelData.outcome.winner.char;
 	const winner  = duelData.characters[winName];
 	const winCap  = ExpUtils.getDuelExpCap(winner.level);
 
-	const losuid  = duelData.outcome.loser.uid;
-	const lossName= duelData.outcome.loser.char;	//players[losuid].char;
+	const lossName= duelData.outcome.loser.char;
 	const loser   = duelData.characters[lossName];
 	const lossCap = ExpUtils.getDuelExpCap(loser.level);
 
@@ -502,9 +461,9 @@ function cleanData(duelData)
 /// Pause and wait for confirmation from the player(s) before continuing
 ///
 async function awaitConfirmation(channel, duelData)
-{	
+{
 	const winner = duelData.winner
-	const loser = duelData.loser	
+	const loser = duelData.loser
 	const players = [winner.uid,loser.uid];
 	const pings = `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
 	const inst = REFRESH_INSTRUCTIONS;
@@ -518,27 +477,18 @@ async function awaitConfirmation(channel, duelData)
 	  	embed.setTitle(title);
 	  	embed.setDescription(desc);
 		embed.addFields([
-				{name:`👑 Win: ${win}`, value:`<@${winner.uid}>`},		
+				{name:`👑 Win: ${win}`, value:`<@${winner.uid}>`},
 				{name:`💀 Loss: ${loss}`, value:`<@${loser.uid}>`}
 			]);
 		embed.setFooter({text:footer});
 		embed = await channel.send({content:pings,embeds:[embed]});
 
-	let react;
-	if (PROMPT_REACTS)
-	{
-		const reacts = ["👍","👎"];
-		react = await Prompt.promptUserReaction(channel, embed, players, reacts, "👍","👎");
-	}
-	else
-	{
-		const reacts = [
-			{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
-			{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}		
-		]
-		react = await Prompt.promptUserButton(channel, embed, players, reacts, "👍", "👎");
-	}
-	
+	const reacts = [
+		{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
+		{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}
+	]
+	const react = await Prompt.promptUserButton(channel, embed, players, reacts, "👍", "👎");
+
 	embed.delete();
 	if (react.react == "👎")
 	{
@@ -554,7 +504,7 @@ async function awaitConfirmation(channel, duelData)
 async function sendApprovalMessage(duelData, guild)
 {
 	const date     = new Date(duelData.logDate)
-	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
+	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
 	const win 	   = getExpField(duelData.winner, true, true)
@@ -563,13 +513,13 @@ async function sendApprovalMessage(duelData, guild)
 	const duelLink = duelData.links.duel
 	let transcript = duelData.transcript
 	transcript = transcript ? `[Transcript](${transcript})` : "None"
-	
+
 	delete duelData.links
 	delete duelData.winner.rp
 	delete duelData.loser.rp
 	delete duelData.transcript
 	const encoded = encodeURIComponent(JSON.stringify(duelData));
-	var dmEmbed = new EmbedBuilder() 
+	var dmEmbed = new EmbedBuilder()
 		.setTitle(DUELTITLE)
 		.setThumbnail("https://i.imgur.com/2U90DwW.png")
 		.addFields([
@@ -602,7 +552,7 @@ async function closeScene(duelData)
 		.addFields([
 			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, value:win},
 			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`, value:loss},
-			{name:`Awards`, value:`Awards will be posted in <#${config.chan.xpLog}> once the duel has been reviewed by the DM staff.`}			
+			{name:`Awards`, value:`Awards will be posted in <#${config.chan.xpLog}> once the duel has been reviewed by the DM staff.`}
 		]);
 	playerEmbed.setFooter({text:"Logged at (Server Time): " + fullDate});
 
@@ -626,18 +576,14 @@ function getExpField(record, includeXP = true, includeRP = false)
 		else
 			ret += `[of \`${xp.cap}\` cap]`
 	}
-	else
-	{
-		//ret += "`Pending DM approval`"
-	}
 
 	if (includeRP && record.rp)
-		ret += `\nRP: \`${record.rp.posts}\` Posts, \`${record.rp.length}\` Chars`;	
+		ret += `\nRP: \`${record.rp.posts}\` Posts, \`${record.rp.length}\` Chars`;
 	return ret;
 }
 
 ///
-/// Attach the buttons to the DM 
+/// Attach the buttons to the DM
 ///
 async function attachButtons(embed)
 {
@@ -649,28 +595,26 @@ function getApprovalButtons()
 {
 	const row = Prompt.createButtonRow([
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
-		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},	
-//		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
+		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"}
 	])
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
-		{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},		
+		{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},
 		{style:ButtonStyle.Secondary, emoji:"💀", custom_id:"duel.lossOnly"},
 		{style:ButtonStyle.Primary, emoji:"🔀", custom_id:"duel.reverse"}
-	])	
+	])
 	return [row,row2]
 }
 
 ///
-///  
+///
 ///
 function retrieveDuelData(duelLogMessage)
 {
 	const fields = duelLogMessage?.embeds?.[0]?.fields
 	const dataField = fields?.find(field => field.name == "Data");
-	
+
 	let data = dataField.value;
-	//let data = fields?.[fields.length-1]?.value
 	if (data)
 	{
 		data = data.replace("[Data]("+JSONURL,"");	//Strip the URL leaving just data
@@ -691,7 +635,7 @@ function getWinLossRatio(subCommand)
 	switch(subCommand)
 	{
 		case "duel.approve":  winRatio = 1.0, lossRatio = 1.0; break;
-		case "duel.reverse":  winRatio = 1.0, lossRatio = 1.0; break;			
+		case "duel.reverse":  winRatio = 1.0, lossRatio = 1.0; break;
 		case "duel.winOnly":  winRatio = 1.0, lossRatio = 0.0; break;
 		case "duel.lossOnly": winRatio = 0.0, lossRatio = 1.0; break;
 		case "duel.draw":     winRatio = 0.5, lossRatio = 0.5; break;
@@ -706,11 +650,11 @@ function getWinLossRatio(subCommand)
 async function approveDuel(duelLogMessage, user, subCommand)
 {
 	const channel = duelLogMessage.channel;
-	const duelData = retrieveDuelData(duelLogMessage);	
+	const duelData = retrieveDuelData(duelLogMessage);
 	const date = duelData.logDate;
 	const cmd = duelData.command;
 	const [winRatio, lossRatio] = getWinLossRatio(subCommand)
-	
+
 	//Update the exp being awarded by the ratio
 	if ((winRatio == 0.5)||(lossRatio == 0.5))
 	{
@@ -726,26 +670,24 @@ async function approveDuel(duelLogMessage, user, subCommand)
 		[duelData.loser.xp.xp, duelData.winner.xp.xp] = [duelData.winner.xp.xp, duelData.loser.xp.xp];
 		[duelData.winner,duelData.loser]=[duelData.loser,duelData.winner]
 	}
-	
+
 	//Update the daily total in the DB
 	const winner = await ExpUtils.updateDailyExp(duelData.winner, cmd, date);
-	const loser  = await ExpUtils.updateDailyExp(duelData.loser, cmd, date);	
-	if (winner == null || loser == null)
-		return "Something went wrong";
+	const loser  = await ExpUtils.updateDailyExp(duelData.loser, cmd, date);
 	duelData.winner = winner;
 	duelData.loser  = loser;
 	duelData.subCommand = subCommand;
 	duelData.winner.ratio = winRatio;
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
-	
+
 	if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
 	{
 		const prompt = await channel.send("Please provide a reason for the decision:")
 		duelData.comment = await Prompt.promptUserInput(channel, prompt, [user.id])
 		await prompt.delete();
 	}
-	
+
 	await postApprovedExp(duelLogMessage, duelData, user);
 }
 
@@ -753,14 +695,14 @@ async function approveDuel(duelLogMessage, user, subCommand)
 async function postApprovedExp(message, duelData, user)
 {
 	const guild 	= message.guild;
-	const channel	= await guild?.channels.resolve(duelData.channel);	
+	const channel	= await guild?.channels.resolve(duelData.channel);
 	const date      = new Date(duelData.logDate);
 	const veriDate  = Utils.formatDate(Utils.getDate(), "DD MMMM YYYY [ hh:mmpm ]")
 	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
 	const fullDate  = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
 	const winRatio  = duelData.winner.ratio;
 	const lossRatio = duelData.loser.ratio;
-	
+
 	const win       = getExpField(duelData.winner)
 	const winNote   = (winRatio==1)?"":`\n*Exp reduced to ${winRatio * 100}% pre-cap*`
 	const loss      = getExpField(duelData.loser)
@@ -768,32 +710,25 @@ async function postApprovedExp(message, duelData, user)
 
 	let emoji,reply;
 	switch(duelData.subCommand)
-	{			
+	{
 		case "duel.approve": emoji = "✅"; reply = "Duel Approved"; break;
 		case "duel.winOnly": emoji = "👑"; reply = "Duel Semi-Approved"; break;
 		case "duel.lossOnly": emoji = "💀"; reply = "Duel Semi-Approved"; break;
-		case "duel.reverse": emoji = "🔀"; reply = "Duel Reversed"; break;				
-		case "duel.draw": emoji = "⚖️"; reply = "Draw Declared"; break;    
+		case "duel.reverse": emoji = "🔀"; reply = "Duel Reversed"; break;
+		case "duel.draw": emoji = "⚖️"; reply = "Draw Declared"; break;
 		case "duel.decline": emoji = "❌"; reply = "Duel Rejected"; break
 	}
 
-	// /////
-	// const unbClient = new unbapi.Client(process.env.UBTOKEN);
-	// const bonus = channel?.isThread ? 500 : 250;
-	// await unbClient.editUserBalance(guild.id, duelData.winner.uid, { cash: bonus })
-	// await unbClient.editUserBalance(guild.id, duelData.loser.uid, { cash: bonus })
-	// /////
-	
 	let logEmbed = new EmbedBuilder().setTitle(`${DUELXPTITLE} - ${shortDate}`)
 		.setDescription(`${emoji} ${reply}`)
 		.addFields([
-			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, 
+			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`,
 			 value: win + winNote},
-			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`, 
+			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`,
 			 value: loss + lossNote},
 			{name:"DM Comment",value:duelData.comment ? duelData.comment : "[None]"}
 		]);
-	
+
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)
 		pingChan = message.channel;
@@ -803,14 +738,10 @@ async function postApprovedExp(message, duelData, user)
 	{
 		let embed = EmbedBuilder.from(message.embeds[0].toJSON());
 		let link = `<@${user.id}> [Link](${msg.url})`
-		
+
 		embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
 		embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
-		const row = Prompt.createButtonRow([
-//			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
-			{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
-		])
-		await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+		await message.edit({embeds:[embed], components:[]})
 
 		//Add a react to the original initiative post when approved by a DM
 		const initMsg = await channel?.messages.fetch(duelData.id);
@@ -818,47 +749,11 @@ async function postApprovedExp(message, duelData, user)
 	});
 }
 
-async function undoApproval(logMessage, client)
-{
-	let embed = logMessage.embeds[0];
-	let removed = embed.fields.pop();
-		removed = removed.value.split("/");
-	let message = removed.pop().replace(")","");
-	let channel = removed.pop();
-		channel = await logMessage.guild.channels.resolve(channel);
-	if (channel)
-	{
-		try {
-			message = await channel.messages.fetch(message);
-		} catch (error) {
-			message = null;
-		}
-		if (DELETE_ON_UNDO && message && message.author.id == client.user.id)
-			message.delete();
-	}
-	const rows = getApprovalButtons()
-	logMessage.edit({embeds:[embed], components:rows});
-}
-
-///
-/// Using the parsed event data, generate a transcript
-///
-async function generateTranscriptFromLog(duelLogMessage)
-{
-	const data = retrieveDuelData(duelLogMessage);
-	const guild = duelLogMessage.guild;
-	const mechChan = guild?.channels?.resolve(data.channel);
-	const message = await mechChan?.messages?.fetch(data.id);
-	return await generateTranscript(mechChan, message)
-}	
-
 module.exports = {
 	processDuel,
 	describeMissingPCs,		// Exported for test/awards
-	approveDuel,	
-	undoApproval,
+	promptWinnerInput,		// Exported for test/awards
+	approveDuel,
 	resetDuelButton,
-	generateTranscript,
-	generateTranscriptFromLog,
 	calculateExp			// Exported for test/golden
 }

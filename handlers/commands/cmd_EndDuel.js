@@ -98,18 +98,6 @@ async function button(interaction) {
 		await Awards.handleComponent('duel', interaction);
 		return;
 	}
-	else if ("duel.transcript" == subCommand) {
-		await interaction.deferReply({ephemeral:true});
-		const transcript = await DuelUtils.generateTranscriptFromLog(interaction.message);
-		await interaction.editReply({embeds:[...transcript]});
-		return;
-	}
-	else if ("duel.undo" == subCommand) {
-		await interaction.deferReply();
-		await DuelUtils.undoApproval(interaction.message, interaction.client)
-		await interaction.deleteReply();
-		return;
-	}
 
 	await interaction.deferReply();
 	const confirmResult = await DuelUtils.approveDuel(interaction.message,

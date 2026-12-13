@@ -150,13 +150,13 @@ The public surface. Commands require this file instead of the ones behind it, so
 | `execute(interaction, message)` | Defers the reply, reads the flag, then runs the pipeline (`on`), or the old flow and perhaps the comparison | `interactionCreate` for `/duel`; `menuConclude` with the picked `message` | The one place where the flag decides. A picked message means a moderator is forcing it, so the minimums are skipped |
 | ↳ `feature` | The flag's value for this run | `execute` | |
 | ↳ `closed` | The old flow's finished duel, or `null` if it never reached the DMs | `execute` | Without one there is nothing to compare |
-| `explainError(error, message)` | What the user is told when the old flow throws | `execute`, `run` | Refusals are shown as they are. Faults also say which duel it was and what failed, and the log gets everything |
+| `explainError(error, message)` | What the user is told when the old flow throws | `execute` | Refusals are shown as they are. Faults also say which duel it was and what failed, and the log gets everything |
 | `compareDuel(interaction, message, closed)` | Translates the old flow's result and calls `Awards.shadow` | `execute` in `shadow` | The duel is already closed by then, so it passes the duel's start message and the winner that was chosen |
-| `button(interaction)` | Sends a click to the right place: start a new duel, the pipeline, or the old flow | `interactionCreate` | It looks at the message, not the flag, so awards posted before a flag change keep working |
-| `run(client, message, command, args)` | The old text-command version | Nothing: `messageCreate` answers text commands with "use the slash command" | It was already there. Only its error text changed |
+| `button(interaction)` | Sends a click to the right place: start a new duel, the pipeline, or the old flow | `interactionCreate` | It looks at the message, not the flag, so awards posted before a flag change keep working. |
 | `data`, `requiredRoles` | The slash command, and who may use it in DEV | Discord, `interactionCreate` | Unchanged |
 
-`select()` was removed. Every select box on a duel belongs to a question that waits for its own answer.
+`select()` was removed: every select box on a duel belongs to a question that waits for its own answer. `run()`, the old
+text-command version, was removed too: `messageCreate` answers text commands with "use the slash command".
 
 ### `handlers/commands/testcmd_AwardEcho.js` (DEV only)
 
@@ -291,7 +291,7 @@ Moved out of `funcsDuel.js` unchanged, except that it also reads max HP. The old
 | `getDuelData(mechChan, message)` | Finds a duel and reads it, or `null` | The duel type's `gather`, `funcsDuel`, `generateTranscript` | With a message it finds that duel, otherwise the latest |
 | `parseInitiative(message)` | Rounds and combatants from the initiative post | `getDuelData`, `parseDuel` | |
 | `parseDuel(messages)` | Adds who played whom, and what happened each round | `getDuelData` | |
-| `generateTranscript(channel, message)` | Finds a duel and makes its transcript | `funcsDuel` (the old Transcript button) | |
+| `generateTranscript(channel, message)` | Finds a duel and makes its transcript | Only tests | The old Transcript button used it |
 | `generateTranscriptFromData(duelData)` | Makes the transcript embeds | The duel type's `closeSource`, `funcsDuel` | |
 
 ### `utilities/awards/types/_echo.js` (DEV only)
@@ -726,6 +726,9 @@ Only what changed is listed.
 |---|---|---|
 | `utilities/funcsDuel.js` | The parser moved to `types/duel/parse.js`: `getDuelData`, `parseInitiative`, `parseDuel`, `generateTranscript`, `generateTranscriptFromData` and their patterns | Both flows read duels with the same code |
 | ↳ `processDuel(…, onClosed)` | Calls `onClosed` with the finished duel, and always unlocks the channel | Shadow mode needs the result. Before, a crash kept the channel locked until a restart |
+| ↳ `undoApproval`, `generateTranscriptFromLog` | Removed, with `DELETE_ON_UNDO` | Their buttons haven't been shown since 2022 |
+| ↳ `PROMPT_REACTS`, `promptWinnerReact`, commented-out code | Removed, with `promptUserReaction` in `promptUtils.js` | Reactions were switched off, so none of it ran |
+| ↳ `promptWinnerInput(…)` | `s` and `skip` cancel, and it is exported for a test | The prompt accepted them but read them as numbers, which crashed `/duel` |
 | ↳ `processLockedDuel(…)` | The rest of the old `processDuel` | So the unlock can wrap all of it |
 | ↳ `describeMissingPCs(duelData)` | Explains which combatants have no level, or returns `null` | Two known characters are needed even in a forced close, which could crash without them |
 | ↳ `calculateExp` exported | | `test/golden` pins today's exp |

@@ -860,7 +860,7 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   transcript generation unchanged into `types/duel/parse.js`; `funcsDuel.js` re-exports them so the old flow
   still works. *Files:* `types/duel/parse.js`, `funcsDuel.js`. *Done when:* the old `/duel` works unchanged and
   parser tests pass on a made-up message log (`data/tests/duelMessages.json`; the older fixtures hold only finished results).
-  `generateTranscriptFromLog` stays in `funcsDuel.js`: it reads the old approval message, so D3a deletes it.
+  `generateTranscriptFromLog` and `undoApproval` were removed before D1 was merged: nothing showed their buttons.
 - **D1b — Duel type definition.** `types/duel/index.js` + `calc.js`: `resolveSource`, `gather`, `identify`,
   `validate` (DUEL.* issues), `outcome` (HP rule + winner prompt), `calculate` (today's `getDuelExp` +
   `rules/gold.js`), `closeSource`, `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
@@ -930,7 +930,7 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
 ### D3 — Old duel code gone
 
 - **D3a — Delete old duel approval code.** After a week `on`, remove the
-  old approval/encode/undo functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
+  old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
 
 ### D4 — Group duels
