@@ -100,9 +100,8 @@ async function gather(ctx)
 	const note = await ctx.def.gather(ctx);
 	ctx.award.sources = ctx.sources.map(({ channel, start = null, end = null, roleplay = null, transcript = null, truncated = false }) =>
 		({ channel: channel.id, start, end, roleplay, transcript, truncated }));
-	// Paired channels: one award, but one log post per player (§12)
-	ctx.award.split = ctx.sources.length > 1;
-	if (ctx.award.split && ctx.type !== TYPE.DUEL)
+	// Paired channels: still one award, but tell the DMs the log gets one post per player (§12)
+	if (ctx.sources.length > 1 && ctx.type !== TYPE.DUEL)
 		issues.add(ctx.award, 'SOURCE.SPLIT', { count: ctx.sources.length });
 	return note;
 }

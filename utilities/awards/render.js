@@ -348,15 +348,15 @@ function playerPages(award, hooks = {})
 }
 
 ///
-/// The XP log post(s) after approval or rejection. Paired sessions (award.split) get one per player, so each player
-/// sees only their own characters (§12); otherwise there is one for everyone.
+/// The XP log post(s) after approval or rejection. Paired sessions (more than one source) get one per player,
+/// so each player sees only their own characters (§12); otherwise there is one for everyone.
 /// → [{ user, embeds }]: user is null for a shared post; each embed is its own message
 ///
 function logPosts(award, hooks = {})
 {
 	const rejected = award.status === STATUS.REJECTED;
 	const label = TEXT.VIEW.LABEL[award.type];
-	const users = award.split ? [...new Set(award.participants.map(p => p.user))] : [null];
+	const users = award.sources.length > 1 ? [...new Set(award.participants.map(p => p.user))] : [null];
 
 	return users.map((user) =>
 	{

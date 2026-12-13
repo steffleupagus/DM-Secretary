@@ -367,13 +367,14 @@ test('DMs see an assigned entry in the same order, with the choice last', () => 
 
 test('log post: paired sessions get one post per player', () => {
 	const award = scene(ARIA, { ...NPC, user: 'u1' }, { ...ARIA, user: 'u2', char: 'Bram' });
-	award.split = true;
+	// Two source channels make it a paired session
+	award.sources = [{ channel: '111' }, { channel: '222' }];
 	award.status = 'approved';
 	const posts = render.logPosts(award);
 	// u1 gets both of their own entries, u2 only Bram
 	assert.deepEqual(posts.map(post => [post.user, post.embeds[0].fields.map(f => f.name)]), [
-		['u1', ['Aria (10)', 'Innkeeper (NPC)', 'Channel']],
-		['u2', ['Bram (10)', 'Channel']],
+		['u1', ['Aria (10)', 'Innkeeper (NPC)', 'Channels']],
+		['u2', ['Bram (10)', 'Channels']],
 	]);
 });
 

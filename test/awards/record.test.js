@@ -32,8 +32,6 @@ test('createAward builds a valid pending award with the close day key', () => {
 	assert.equal(award.status, 'pending');
 	// The cap day is the local (CST) day of the close time, not the UTC day
 	assert.equal(award.dayKey, '2026-12-10', 'host-local day of loggedAt');
-	// One source channel → not a split (paired) session
-	assert.equal(award.split, false);
 	// Written with the current schema version
 	assert.equal(award.schemaVersion, record.SCHEMA_VERSION);
 });

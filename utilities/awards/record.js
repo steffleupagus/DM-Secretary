@@ -26,8 +26,7 @@ function createAward({ type, loggedAt = Date.now(), closure = null, sources = []
 		loggedAt,								// When the session was closed (ms)
 		dayKey: time.dayKey(loggedAt),			// The cap day: the host-local day of loggedAt (§16.8)
 		closure,								// Who closed it and how (§11.1)
-		sources,								// The channel(s) the RP came from; more than one = paired channels
-		split: sources.length > 1,				// Paired sessions get one XP log post per player (§12)
+		sources,								// The channel(s) the RP came from. Several = paired: one log post per player (§12)
 		meta,									// Type-specific extras (duel outcome, table id, …)
 		participants: [],
 		issues: [],								// [{ code, data }] warnings and notes for the DMs

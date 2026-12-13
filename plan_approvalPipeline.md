@@ -242,8 +242,7 @@ type files.**
   loggedAt /* ms */, dayKey /* host-local day of loggedAt (session close) = the cap day */,
   closure: { mode: 'command'|'context'|'archive'|'tableClose', by /* uid|null */, at, involved /* bool */ },
   sources: [ { channel, start /* msg id */, end /* msg id */,
-               roleplay /* duel: RP channel id */, transcript /* msg id, if posted */, truncated } ],  // >1 = split
-  split: false,             // sources.length > 1 → per-player log posts (§12)
+               roleplay /* duel: RP channel id */, transcript /* msg id, if posted */, truncated } ],  // >1 = paired (§12)
   meta: { /* rounds, tableId, outcome… */ },      // a duel's matchup ("2 v 1") is worked out from the teams
   participants: [{
     user, char, aliases: [/* "RP as" names */], level,
@@ -557,7 +556,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 
 | Action | Effect |
 |---|---|
-| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player when `split`; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
 | `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one or an existing one to change or delete (D5d) |
@@ -1108,8 +1107,8 @@ One PR each, ported from the false starts. They can run in parallel after D2d, e
   merges one character's RP from two sources into one participant.
 - **S4b — Per-source summary and close.** `POST_PLAYER` and `CLOSE` per source; an archive of one channel closes
   its partners (§16.5). *Done when:* both DEV channels get a summary and a scene break.
-- **S4c — Split log posts.** `split` → one xpLog post per player; `messages.log` holds every id; undo deletes them
-  all; `SOURCE.SPLIT`. *Done when:* approve → undo on a split award leaves no log posts behind.
+- **S4c — Split log posts.** More than one source → one xpLog post per player; `messages.log` holds every id;
+  undo deletes them all; `SOURCE.SPLIT`. *Done when:* approve → undo on a split award leaves no log posts behind.
 - **S4d — Real `getPairedRPChannel`.** Swap the stub for the real implementation (owner-supplied). *Files:*
   `channelUtils.js` only.
 

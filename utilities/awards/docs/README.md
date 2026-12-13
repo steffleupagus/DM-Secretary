@@ -70,7 +70,7 @@ charges caps nor pays RPP.
 |---|---|
 | `schemaVersion`, `id`, `type`, `status` | File format version, DM message id, `duel`/`scene`/`table`, and where it is in its life (`pending`, `approved`, …) |
 | `loggedAt`, `dayKey`, `closure` | When it was closed (ms), its cap day, and who closed it and how |
-| `sources`, `split`, `meta` | Channels the RP came from, whether there is more than one, and type-specific extras (duels: `rounds`, `rpStart`) |
+| `sources`, `meta` | Channels the RP came from (more than one = paired channels, which get one XP log post per player), and type-specific extras (duels: `rounds`, `rpStart`) |
 | `participants` | The entries (below) |
 | `issues`, `comments`, `history` | Warnings and notes as `{ code, data }`, DMs' notes, and every DM action with what it changed |
 | `messages` | Ids of every message that shows this award: `dm`, `pages`, `notes`, `log`, `player` |

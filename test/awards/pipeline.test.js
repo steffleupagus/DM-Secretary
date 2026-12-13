@@ -166,7 +166,6 @@ test('paired channels become one award; an unusable pair is noted', async () => 
 	const { ok, award } = await close('picky', { interaction: s.interaction }, s.deps);
 	assert.equal(ok, true);
 	assert.deepEqual(award.sources.map(x => x.channel), [SCENE, pair.id]);
-	assert.equal(award.split, true);
 	assert.deepEqual(award.issues.filter(i => i.code.startsWith('SOURCE.')),
 					 [{ code: 'SOURCE.PAIR_MISSING', data: { channel: bad.id } }, { code: 'SOURCE.SPLIT', data: { count: 2 } }]);
 	// Both channels get the summary
