@@ -103,7 +103,7 @@ test('cap and pending issues aren\'t repeated, because the character\'s field al
 
 test('every catalog entry has wording that uses the data it is given', () => {
 	// Every field any issue reads. A misspelled one would show up as "undefined" in the text.
-	const data = { user: 'u1', char: 'Aria', name: 'Ari', chars: ['Aria', 'Bram'], channel: '1', count: 2, days: 20, posts: 1,
+	const data = { user: 'u1', char: 'Aria', name: 'Ari', chars: ['Aria', 'Bram'], names: ['Wolf'], channel: '1', count: 2, days: 20, posts: 1,
 				   length: 100, rpp: 500, to: 'Bram', level: 12, dayKey: '2026-12-11' };
 	for (const [group, entries] of Object.entries(ISSUE))
 		for (const [name, def] of Object.entries(entries))
