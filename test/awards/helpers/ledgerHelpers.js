@@ -7,9 +7,8 @@ const { expFromMult } = require('../../../utilities/awards/rules/exp.js');
 ///
 /// Same functions as ledgerStore.mongoStore, backed by a Map. Records are copied in and out, so (as with Mongo)
 /// editing one has no effect until it is put, and a put from an old revision is refused.
-///   legacy  { exp: { 'user:char:type': exp }, reset }: what the old dailyExp collection holds
 ///
-function memoryStore({ legacy = { exp: {}, reset: 0 } } = {})
+function memoryStore()
 {
 	const records = new Map();
 	const keyOf = (rec) => JSON.stringify([rec.user, rec.char]);
@@ -26,8 +25,6 @@ function memoryStore({ legacy = { exp: {}, reset: 0 } } = {})
 			return true;
 		},
 		remove: async (rec) => records.get(keyOf(rec))?.rev === rec.rev && records.delete(keyOf(rec)),
-		legacyExp: async (user, char, type, reset) =>
-			(reset === legacy.reset && legacy.exp[`${user}:${char}:${type}`]) || 0,
 		/// Test-only: a character's stored day, or undefined
 		day: (user, char, key) => records.get(JSON.stringify([user, char]))?.days[key],
 		/// Test-only: mult a character has used on a day

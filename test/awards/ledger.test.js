@@ -1,4 +1,4 @@
-/// ledger.js tests (stage 1d): charging, undoing, pending entries, reassignment, pruning and cutover seeding.
+/// ledger.js tests (stage 1d): charging, undoing, pending entries, reassignment and pruning.
 // Pin the time zone before anything uses Date, so close days are the same on every machine
 process.env.TZ = 'America/Chicago';
 
@@ -7,7 +7,6 @@ const assert = require('node:assert/strict');
 
 const { LEDGER } = require('../../utilities/awards/constants.js');
 const { createLedger, isPending, usedOn } = require('../../utilities/awards/ledger.js');
-const time = require('../../utilities/awards/time.js');
 const { memoryStore, makeAward, assign } = require('./helpers/ledgerHelpers.js');
 
 // "Now" is noon on 11 December; the other times are noon on earlier days
@@ -16,9 +15,9 @@ const TODAY = '2026-12-11', YESTERDAY = '2026-12-10';
 const daysAgo = (n) => NOW - n * 86_400_000;
 
 /// A ledger on a fresh in-memory store, with a clock the test can move
-function setup(options)
+function setup()
 {
-	const store = memoryStore(options);
+	const store = memoryStore();
 	const clock = { now: NOW };
 	return { store, clock, ledger: createLedger({ store, clock: () => clock.now }) };
 }
@@ -159,12 +158,12 @@ test('NPC and Level 20 entries that earned nothing don\'t wait for a choice', as
 });
 
 test('usedOn skips pending contributions and other types', () => {
-	// One day with a seed, two scene charges, a pending scene entry and a duel
-	const day = { seed: { scene: 0.5 }, awards: [
+	// One day with two scene charges, a pending scene entry and a duel
+	const day = { awards: [
 		{ ledger: 'scene', appliedMult: 0.1 }, { ledger: 'scene', appliedMult: 0.2 },
 		{ ledger: 'scene', appliedMult: LEDGER.PENDING }, { ledger: 'duel', appliedMult: 1 },
 	] };
-	assert.equal(usedOn(day, 'scene'), 0.8);
+	assert.equal(usedOn(day, 'scene'), 0.3);
 	// A day that doesn't exist is unused
 	assert.equal(usedOn(undefined, 'scene'), 0);
 });
@@ -271,30 +270,6 @@ test('approving or undoing an award older than the window raises LEDGER.WINDOW',
 	await ledger.prune();
 	assert.deepEqual(await ledger.revert(award), expected);
 	assert.equal(award.participants[0].cap, null);
-});
-
-// ── Cutover seeding ─────────────────────────────────────────────────────
-
-test('the first charge today starts from what dailyExp already counted', async () => {
-	// Aria (level 10, 1200 exp per mult) earned 3000 scene exp today under the old system: 2.5 mult
-	const { store, ledger } = setup({ legacy: { exp: { 'u1:Aria:scene': 3000 }, reset: time.nextReset(NOW) } });
-	const award = makeAward('scene', 'a1', NOW, [{ ...ARIA, mult: 1 }]);
-	await ledger.apply(award);
-	assert.equal(award.participants[0].cap.dayBefore, 2.5);
-	assert.equal(award.participants[0].cap.appliedMult, 0.5);
-	// Undo removes this award only; the old system's usage stays counted, and isn't added a second time
-	await ledger.revert(award);
-	assert.equal(store.used('u1', 'Aria', TODAY, 'scene'), 2.5);
-	await ledger.apply(award);
-	assert.equal(store.used('u1', 'Aria', TODAY, 'scene'), 3);
-});
-
-test('seeding ignores other days', async () => {
-	// The old record is for today, so an award closed yesterday must not pick it up
-	const { ledger } = setup({ legacy: { exp: { 'u1:Aria:scene': 3000 }, reset: time.nextReset(NOW) } });
-	const award = makeAward('scene', 'a1', daysAgo(1), [{ ...ARIA, mult: 1 }]);
-	await ledger.apply(award);
-	assert.equal(award.participants[0].cap.dayBefore, 0);
 });
 
 // ── Mongo schema (no database needed) ───────────────────────────────────

@@ -1,6 +1,6 @@
 ///
 /// Mongo storage for the ledger (plan §7). Only loads and saves records; ledger.js holds the rules.
-/// Kept apart so the tests can swap in an in-memory store with the same five functions.
+/// Kept apart so the tests can swap in an in-memory store with the same four functions.
 ///
 /// A record is { user, char, rev, days }. `rev` is the revision it was read at, or null for a new record. put and
 /// remove succeed only if the record still has that revision: two awards for one character can be approved at the
@@ -60,18 +60,6 @@ function mongoStore()
 		async remove({ user, char, rev })
 		{
 			return (await model().deleteOne({ user, char, rev })).deletedCount === 1;
-		},
-
-		///
-		/// Cutover only (removed in stage Zb): the exp the old dailyExp system counted for a character in the cap period
-		/// that ends at `reset` (ms), or 0. A record with another reset time belongs to a finished day.
-		///
-		async legacyExp(user, char, type, reset)
-		{
-			const dailyExp = require('../../database/dailyExpSchema.js');
-			// The old code stores the command name as the type, which is 'scenedev' etc. in DEV
-			const record = await dailyExp.findOne({ user, name: char, type: { $in: [type, `${type}dev`] }, reset }).lean();
-			return Math.max(0, record?.exp ?? 0);
 		},
 	};
 }

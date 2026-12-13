@@ -175,7 +175,7 @@ sequenceDiagram
         C->>S: start message, winner, old exp, link
         S->>L: same duel, until PREVIEW, with its own locks
         Note over L: Asks nobody, posts nothing,<br/>saves nothing
-        L-->>S: award, and a copy with today's caps
+        L-->>S: award
         S->>S: compare exp and level per character
         S->>D: "no differences", or "different" with award.json
     end

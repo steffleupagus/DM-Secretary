@@ -23,8 +23,6 @@ const contribution = new mongoose.Schema({
 
 /// One close day
 const day = new mongoose.Schema({
-	// Mult already earned under the old dailyExp system on the switch-on day, per type (removed in stage Zb)
-	seed: { duel: Number, scene: Number, table: Number },
 	awards: [contribution],
 }, { _id: false });
 

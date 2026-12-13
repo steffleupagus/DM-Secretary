@@ -382,8 +382,8 @@ test('shadow: the same result is reported as no differences, and nothing else ha
 	const { embeds: [embed], files } = s.debug.sent[0].payload;
 	assert.ok(embed.title.includes('no differences'));
 	assert.deepEqual(files, []);
-	// Gold and the result after the daily cap are there to read
-	assert.ok(embed.fields[0].value.includes('Gold: `16`') && embed.fields[0].value.includes('`450` xp · `0` RPP'));
+	// Gold is there to read
+	assert.ok(embed.fields[0].value.includes('Gold: `16`'));
 	// No DM post, nothing in the duel's channels, no questions, and nothing in the ledger
 	assert.deepEqual([s.dm, s.mech, s.rpChan, s.questions].map(c => c.sent.length), [0, 0, 0, 0]);
 	assert.deepEqual(await s.store.all(), []);

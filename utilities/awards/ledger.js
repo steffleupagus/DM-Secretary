@@ -30,11 +30,9 @@ function isPending(contribution)
 /// Mult used on a day for one award type. The ONLY place usage is added up; pending contributions don't count.
 function usedOn(day, type)
 {
-	// Start from what the old dailyExp system counted on the switch-on day, if anything
-	const seed = day?.seed?.[type] ?? 0;
 	return tidy((day?.awards ?? [])
 		.filter(c => c.ledger === type && !isPending(c))
-		.reduce((sum, c) => sum + c.appliedMult, seed));
+		.reduce((sum, c) => sum + c.appliedMult, 0));
 }
 
 /// Find an entry's contribution among a player's records: { rec, day, contribution }, or null.
@@ -183,26 +181,12 @@ function createLedger({ store = mongoStore(), clock = Date.now } = {})
 		return isExpired(award) ? [{ code: 'LEDGER.WINDOW', data: { dayKey: award.dayKey } }] : [];
 	}
 
-	/// Cutover (removed in stage Zb): the first charge of a type today starts from what dailyExp already counted, so
-	/// switching a type over mid-day doesn't give anyone a second daily cap
-	async function seedDay(day, award, user, place)
-	{
-		const now = clock();
-		// Already seeded, or not today: dailyExp only ever knows about the current day
-		if (day.seed[award.type] !== undefined || award.dayKey !== time.dayKey(now))
-			return;
-		const unit = caps.unitCap(award.type, place.level);
-		const exp = unit > 0 ? await store.legacyExp(user, place.char, award.type, time.nextReset(now)) : 0;
-		// Stored even when 0, so it is only looked up once
-		day.seed[award.type] = unit > 0 ? tidy(exp / unit) : 0;
-	}
-
 	/// Apply one entry; returns its contribution (the existing one if it was already applied)
 	function applyOne(award, p)
 	{
 		const pid = record.pid(p);
 		const place = placeFor(award, p);
-		return update(p.user, async (records) =>
+		return update(p.user, (records) =>
 		{
 			const found = locate(records, award, pid);
 			if (found)
@@ -222,12 +206,10 @@ function createLedger({ store = mongoStore(), clock = Date.now } = {})
 			// Tidy up old days on the way, but keep the one being written even if it is old
 			pruneRecord(rec, clock(), award.dayKey);
 			const day = rec.days[award.dayKey] ??= { awards: [] };
-			day.seed ??= {};
 
 			let dayBefore = 0, appliedMult = place.kind === 'pending' ? LEDGER.PENDING : 0;
 			if (place.kind === 'charge')
 			{
-				await seedDay(day, award, p.user, place);
 				dayBefore = usedOn(day, award.type);
 				({ appliedMult } = caps.split(earnedMult(p), dayBefore, caps.dayMultCap(award.type)));
 			}

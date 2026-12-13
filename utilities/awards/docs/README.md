@@ -1,7 +1,7 @@
 # Award pipeline: file and method reference
 
 What each file changed for merge point **D1 (duels in shadow)** does, and what every function and variable in it is for.
-It compares `_dev_approvalUtils` with `main` as of 2026-12-12 (plan v2.17).
+It compares `_dev_approvalUtils` with `main` as of 2026-12-13 (plan v2.18).
 
 - **Diagrams:** [flowcharts.md](flowcharts.md)
 - **Why it works this way:** [plan_approvalPipeline.md](../../../plan_approvalPipeline.md). References like §8.2 are sections of it.
@@ -219,7 +219,7 @@ Removed when the flags are (stage Za).
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
-| `compare(old, award)` | Compares exp and level per character. → `{ same, fields }` | `shadow`, tests | Exp is compared *before* the daily cap, because the old flow applies its cap only on approval. Gold and RPP have no old amount, so they are only shown |
+| `compare(old, award)` | Compares exp and level per character. → `{ same, fields }` | `shadow`, tests | Exp is compared *before* the daily cap, because the old flow applies its cap only on approval. Gold has no old amount, so it is only shown |
 | `shadow(name, options, deps)` | Runs the pipeline up to `PREVIEW`, then posts the comparison in the debug channel. → `true`, `false`, or `null` if it failed | `index.js` | Proves the new maths on real duels. It never throws and uses locks of its own, so it can't disturb the old flow |
 
 ---
@@ -446,7 +446,6 @@ How much of each daily cap a character has used. Charging or undoing the same en
 | ↳ `pick(award, pids)` | All entries, or some of them | `apply`, `revert` | |
 | ↳ `isExpired(award)` | Whether its day is too old to check | `issuesFor`, `payout.reverse` | |
 | ↳ `issuesFor(award)` | The warning for that | `apply`, `revert` | |
-| ↳ `seedDay(…)` | Starts today from what the old `dailyExp` counted | `applyOne` | Switching the flag mid-day gives nobody a second cap. Removed in Zb |
 | ↳ `applyOne(award, p)` | Charges one entry | `apply` | |
 | ↳ `apply(award, pids)` | Charges the award and writes the results into it | `approve`, `preview` | |
 | ↳ `revert(award, pids)` | Takes it back | `undo` | Refuses while RPP is still marked as paid |
@@ -465,7 +464,6 @@ How much of each daily cap a character has used. Charging or undoing the same en
 | ↳ `model`, `toRecord` | Load the collection on first use; make a plain record | The functions below | The file can be loaded without a database |
 | ↳ `forUser(user)`, `all()` | A player's records, or everyone's | The ledger | |
 | ↳ `put(rec)`, `remove(rec)` | Save or delete, only if nobody changed it since | The ledger | |
-| ↳ `legacyExp(user, char, type, reset)` | Exp the old system counted today | `seedDay` | Removed in Zb |
 
 ### `utilities/awards/payout.js`
 
@@ -491,7 +489,7 @@ The bot pays only RPP. Players record exp and gold themselves.
 | `schemaName` | `rewardLedger`, or `rewardLedger_dev` | The model | DEV has its own data |
 | `reqString` | A required text field | The schemas | |
 | `contribution` | One entry's share of a day | `day` | |
-| `day` | A day's contributions, plus the old system's starting point | `schema` | |
+| `day` | A day's contributions | `schema` | |
 | `schema` | One record per character, with a revision number | The model | A unique index stops two first writes from making two records |
 
 ---

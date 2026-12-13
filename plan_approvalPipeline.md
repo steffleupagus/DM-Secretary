@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-12 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.17 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
+**Updated:** 2026-12-13 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.18 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
 **Now working towards:** merge point **D1**, duels in shadow mode (§14.2). Nothing is on `main` yet.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
@@ -329,8 +329,7 @@ full, permanent record of what was earned and paid.
 // database/rewardLedgerSchema.js  (collection rewardLedger / rewardLedger_dev)
 { user, char, rev,                                       // rev goes up on every write (stale writes are refused)
   days: {                                                // keyed by close dayKey, at most TIME.LEDGER_DAYS entries
-    '2026-12-10': { seed:   { duel, scene, table },      // from dailyExp on the switch-on day only (§14)
-                    awards: [{ awardId, pid, ledger, appliedMult, waivedMult, dayBefore, rppPaid, at }] },
+    '2026-12-10': { awards: [{ awardId, pid, ledger, appliedMult, waivedMult, dayBefore, rppPaid, at }] },
   } }                                                    // pid = source participant key (user:char) in that award
 // unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
 // appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never counted as usage
@@ -343,7 +342,7 @@ full, permanent record of what was earned and paid.
   that day's usage and push the contribution. `pids` limits the call to some participants (used by a
   post-approval assign, §8.3). If the contribution exists but doesn't match the entry's current choice, it
   refuses (`LEDGER_MISMATCH`): the caller forgot to revert first.
-- **Usage is never stored.** `usedOn(day, type)` adds it up (seed + contributions), so there is no running total to
+- **Usage is never stored.** `usedOn(day, type)` adds up the contributions, so there is no running total to
   drift or to repair.
 - **Simultaneous approvals.** Each award has its own lock, so two awards can write one character's record at once.
   A write succeeds only if `rev` is unchanged since the read; otherwise it re-reads and tries again
@@ -392,9 +391,8 @@ full, permanent record of what was earned and paid.
 - **Gold and loot** (`gp`, `lp`) are *logged* kinds: the bot does not pay them. Players record them with
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
-- Cutover can happen at any time: on the switch-on day, usage is seeded from `dailyExp` (§14). Old `dailyExp`
-  records stop mattering after one reset. `dailyExpSchema` stays read-only until Zb. The reset stays at the host's
-  local midnight, as today.
+- Cutover can happen at any time. The ledger starts empty, so on the switch-on day a character can use that type's cap a
+  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at the host's local midnight, as today.
 
 ## 8. Reward rules (pure, unit tested)
 
@@ -692,15 +690,11 @@ The feature flag `config.FEATURES.AWARDS = { DUEL, SCENE, TABLE }` takes `off | 
 with `dryRun`, then posts a diff of amounts to `config.debug[type]`.
 
 - **Shadow compares pre-cap amounts.** In shadow the old flow writes `dailyExp` and `rewardLedger` stays empty, so
-  capped amounts can't match. The diff compares `calc` (before caps), and shows the old capped amount next to a
-  projection made from `dailyExp` for information only.
+  capped amounts can't match. The diff compares `calc` (before caps) and leaves out amounts after the cap.
 - **Shadow only watches.** It asks nobody anything, posts only to the debug channel and writes nothing to the database. It takes
-  the winner the old flow settled on, and compares what is calculated at closing, before any DM changes. Duel gold and
-  overflow RPP have no old amount to compare with, so they are shown for information.
-- **Cutover seeding.** When a type switches to `on`, the first `ledger.apply` for a character on the current day
-  sets that day's `seed[type]` from the character's `dailyExp` record (exp ÷ unit cap), if `dailyExp`'s reset is
-  still in the future. A flag can then be switched mid-day without anyone earning twice. Seeding is removed with
-  `dailyExpSchema` in Zb.
+  the winner the old flow settled on, and compares what is calculated at closing, before any DM changes. Duel gold has no
+  old amount to compare with, so it is shown for information.
+- **No cap usage is carried over.** When a type switches to `on`, what `dailyExp` counted that day is ignored (§16.31).
 
 ### 14.1 PR size rules
 
@@ -793,11 +787,8 @@ How to return a type to its old flow after D2d or S2h, for as long as the old co
 - **Switch:** set the flag to `off` and restart. New sessions use the old flow from then on.
 - **Awards already posted by the pipeline keep working.** A click is sent by what is on the message, not by the flag: with
   an `award.json` it goes to the pipeline, without one to the old handler. Both use the same `duel.` and `scene.` prefixes.
-- **Cap usage isn't copied back.** It is seeded from `dailyExp` into the ledger, never the other way. Switch just after the
-  daily reset if it can wait. In an emergency, switch at once: the worst case is that a character can use that type's
-  daily cap a second time that day.
-- **Switching on again:** wait for the next daily reset. A day is seeded only once, so exp earned under the old flow in
-  between wouldn't be counted.
+- **Cap usage isn't copied, in either direction** (§16.31). On a day the flag is switched, the worst case is that a character can
+  use that type's daily cap a second time. Switching just after the daily reset avoids it.
 - **Rehearse it in DEV before D2d and S2h:** switch off with one award pending and one approved, close a new session on the
   old flow, then approve and undo the two awards.
 
@@ -839,7 +830,7 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   each (NPC on the player's `char: null` record) and **every** scenario's usage totals are unchanged by them,
   prune-on-read keeps a day that still holds a pending contribution, `pendingOn(dayKey)` finds them, a Level 20 Keep is charged to itself and moves to
   the target on a later reassign (and moves again on a re-pick), a Level 20 target can be charged, a merge-assign into a character already in the award is applied
-  (per-participant key), cutover seeding from `dailyExp` works, and RPP is never paid twice, including on a retry
+  (per-participant key), and RPP is never paid twice, including on a retry
   after a simulated crash between payout and write.
 - **1e — Issues + render ∥.** `issues.js` (full catalog text from §11.2), `render.js` (participant field, issue
   fields, DM embed, player summary, log post; pagination), `layout.js`. *Done when:* snapshot tests render the fixtures,
@@ -907,19 +898,17 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
 
 - **D2a — `/expcap` on the ledger ∥.** After 1f; needed by D2d. `/expcap` reads `dailyExp` directly, so once a type is
   switched on it would no longer see that type's new awards.
-  - **Reading.** Per character and type: if today's ledger day has a `seed` for the type (written by the first charge
-    of the day, §14), the ledger is complete, so show `usedOn` from it. Otherwise show `dailyExp` as today. No feature
-    flag is needed, so this can ship before any cutover. A contribution still counts on its close day, so yesterday's
-    award approved today doesn't show up under today.
+  - **Reading.** Per type: if its feature flag is `on`, show `usedOn` from today's ledger day, otherwise show `dailyExp` as
+    today. This can ship before any cutover. A contribution still counts on its close day, so yesterday's award approved
+    today doesn't show up under today.
   - **Display.** Still exp, as players know it: `used × unitCap(type, level)` out of `DAY_MULT × unitCap(type, level)`,
     with the reset from `time.nextReset()`. Tables get a row too. NPC entries (`char: null`) aren't shown.
   - **Staff "Reset Daily Exp" button.** It must not delete contributions: undo needs them, and they hold the `rppPaid`
     marker that stops a double payment. A new `ledger.forgive(user, char)` marks today's as `forgiven: true`, `usedOn`
-    skips those, and today's seeds become 0. The old `dailyExp` records are still deleted too.
+    skips those. The old `dailyExp` records are still deleted too.
 
   *Files:* `cmd_ExpCap.js`, `ledger.js`, `ledgerStore.js` (if needed), `rewardLedgerSchema.js`, tests. *Done when:* a
-  character with only `dailyExp` records sees the same numbers as today; after a first ledger award the numbers include
-  both the seeded exp and the new award; a reset gives back the full cap, and an award approved before it can still be
+  type that is `off` or `shadow` shows the same numbers as today; one that is `on` shows the ledger's; a reset gives back the full cap, and an award approved before it can still be
   undone with its RPP taken back exactly once.
 - **D2b — Edit menu.** After 2b; needed by D2c. Pending awards only. The **Edit** button, which opens a private menu of the
   type's own edits. Nothing else; D5c adds the first shared edits to it.
@@ -1143,8 +1132,8 @@ Mostly deletions; split so each is easy to verify. Ze is planning only: it start
 ends with a reviewed plan, not code.
 
 - **Za ∥ Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers.
-- **Zb ∥ Retire `dailyExpSchema`.** After at least one daily reset with everything on `rewardLedger`. Includes the fallback in
-  `/expcap` (D2a), which then treats a day without ledger records as unused, and the clean-up in `levelUtils.PurgeUser`.
+- **Zb ∥ Retire `dailyExpSchema`.** After at least one daily reset with everything on `rewardLedger`. Includes the `dailyExp`
+  half of `/expcap` (D2a) and the clean-up in `levelUtils.PurgeUser`.
 - **Zc ∥ `ledger verify [user]`.** Admin command that rebuilds or checks the last `TIME.LEDGER_DAYS` days of
   `rewardLedger` records from the approved `award.json` files in that window (found by `awardId` in the DM approval channel).
 - **Zd ∥ `utilities/awards/README.md`.** How to add a type, the stage contract, how to debug an award.
@@ -1262,6 +1251,8 @@ only stage T2b).
 30. **Trace and Calcs steps — decided (2026-12-12): not in `award.json`.** The trace only showed how long closing took, and error
     reports have their own. The steps can be worked out again when a DM clicks Calcs. The amounts stay saved, because they are what was
     approved; if the rules give other amounts by then, Calcs says so.
+31. **Old cap usage — decided (2026-12-13): not carried over.** When a type is switched on, the ledger starts empty instead of
+    from `dailyExp`. A character can use that type's cap twice on that one day, which is fine. It replaces the seeding planned before.
 
 ## 17. Risks
 
@@ -1352,6 +1343,8 @@ Everything below up to v2.15, and every commit before the rename, uses the old s
   Copy is on hold. Scope and order are unchanged.
 - **v2.17 (owner, 2026-12-12):** decisions 29 and 30. Duels no longer show a mult or let a DM override it, and
   `award.json` no longer holds the trace or the Calcs steps.
+- **v2.18 (owner, 2026-12-13):** decision 31. Cap usage isn't seeded from `dailyExp`, `/expcap` (D2a) goes by the feature flag
+  instead, and `award.json` no longer holds `split`.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the

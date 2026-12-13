@@ -3,8 +3,8 @@
 /// how the two compare in config.debug[type]. Removed with the feature flags (stage Za).
 ///
 /// It only watches: it asks nobody, posts nowhere else and writes nothing to the database. Exp is compared before the
-/// daily cap, because the old flow works its cap out only when a DM approves. Gold and the capped amounts have nothing to be
-/// compared with, so they are shown for information.
+/// daily cap, because the old flow works its cap out only when a DM approves. Gold has nothing to be compared with, so it is
+/// shown for information. Amounts after the cap are left out: the ledger is empty in shadow mode, so they would be wrong.
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
@@ -18,7 +18,7 @@ const Mutex = require('../mutexUtils.js');
 ///
 /// Compare the old flow's result with the pipeline's award, character by character.
 ///   old    [{ user, char, level, xp }]: xp before the daily cap
-///   award  the pipeline's award with projected caps (ledger.preview)
+///   award  the pipeline's award
 /// → { same, fields }: same is false if anything differs; fields has an embed field per character
 ///
 function compare(old, award)
@@ -36,14 +36,12 @@ function compare(old, award)
 		const p = award.participants.find(c => same(o, c));
 		if (!p)
 			return field(false, o, [`Exp: \`${o.xp}\` in the old flow, but not in the new one at all`]);
-		const { xp, gp, rpp } = p.reward;
+		const { xp, gp } = p.reward;
 		const lines = [`Exp: \`${o.xp}\` old · \`${xp.calc}\` new`];
 		if (p.level !== o.level)
 			lines.push(`Level: \`${o.level}\` old · \`${p.level}\` new`);
 		if (gp)
 			lines.push(`Gold: \`${gp.calc}\``);
-		// What today's dailyExp records would leave of it
-		lines.push(`After today's cap: \`${xp.applied ?? xp.calc}\` xp · \`${rpp.overflow}\` RPP`);
 		return field(o.xp === xp.calc && o.level === p.level, o, lines);
 	});
 	// Anyone only the pipeline found
@@ -64,7 +62,7 @@ async function shadow(name, { old, link, ...options }, deps = {})
 	try
 	{
 		const { type } = types.get(name);
-		const { award, preview, error } = await close(name,
+		const { award, error } = await close(name,
 			// `auto` makes sure that nobody is asked anything, and stopping after PREVIEW that nothing is posted
 			{ ...options, auto: true, dryRun: true, until: 'PREVIEW' },
 			// Locks of its own: with the shared ones, a player starting the next session now would be refused
@@ -76,7 +74,7 @@ async function shadow(name, { old, link, ...options }, deps = {})
 		// A refusal is a difference too: the old flow accepted this session
 		const { same, fields } = error
 			? { same: false, fields: [{ name: `${config.emoji.warn} Refused: ${error.code}`, value: error.userMessage }] }
-			: compare(old, preview);
+			: compare(old, award);
 		const pages = paginate({
 			title: `${TEXT.VIEW.LABEL[type]} shadow: ${same ? 'no differences' : 'different'}`,
 			description: `<#${options.channel.id}>${link ? ` · [Approval post](${link})` : ''}`,

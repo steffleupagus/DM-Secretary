@@ -11,6 +11,7 @@ const { expFromMult, multFromExp, duelParity } = require('../../utilities/awards
 const { duelGold } = require('../../utilities/awards/rules/gold.js');
 const issues = require('../../utilities/awards/issues.js');
 const record = require('../../utilities/awards/record.js');
+const time = require('../../utilities/awards/time.js');
 const render = require('../../utilities/awards/render.js');
 
 const mod = process.env.mod || "";
@@ -20,14 +21,15 @@ const ephemeral = { flags: MessageFlags.Ephemeral };
 /// Exp Aria (level 10) has already earned today in each sample, so that her award goes past the daily cap
 const ARIA_USED = { scene: 3000, duel: 600, table: 500 };
 
-/// A ledger that remembers nothing, so samples never reach Mongo. Aria's earlier exp comes in the way the old
-/// dailyExp records do.
-function sampleLedger()
+/// A ledger that remembers nothing, so samples never reach Mongo. It only knows about an award Aria got earlier on the
+/// day the sample was closed (`now`).
+function sampleLedger(type, now)
 {
+	const earlier = { awardId: 'earlier', pid: 'Aria', ledger: type, appliedMult: multFromExp(type, 10, ARIA_USED[type]) };
 	return createLedger({ store: {
-		forUser: async () => [],
+		// A new copy each time, because the ledger edits the records it is given
+		forUser: async (user) => [{ user, char: 'Aria', rev: 1, days: { [time.dayKey(now)]: { awards: [{ ...earlier }] } } }],
 		put: async () => true,
-		legacyExp: async (user, char, type) => char === 'Aria' ? ARIA_USED[type] : 0,
 	} });
 }
 
@@ -221,7 +223,7 @@ async function buildViews(type, user, channelId, { startId = null, matchup, prob
 	award.comments.push({ user, text: 'Example DM note', at: now });
 
 	// Waiting for approval: caps are projected, as in the real pipeline
-	const ledger = sampleLedger();
+	const ledger = sampleLedger(type, now);
 	const { award: pending } = await ledger.preview(award);
 	issues.refresh(pending);
 	const dmView = { label: 'DM approval message', embeds: render.dmPages(pending) };

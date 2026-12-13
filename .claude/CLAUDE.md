@@ -5,7 +5,7 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.17, 2026-12-12). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.18, 2026-12-13). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.
@@ -17,7 +17,7 @@ into exp/RPP awards that DMs approve.
 - **Merging:** each stage (`1a`, `D1a`, …) is one PR into `_dev_approvalUtils`. `main` gets code only at the §14.2 merge
   points, when the live bot is about to use it, with the test tools removed first. Follow the size rules in §14.1 (one
   concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own PR) and the dependencies in §14.3.
-- **Decisions:** §16 was settled with the owner on 2026-12-10 to 12 (29 and 30, no duel mult override, no trace or Calcs steps in the JSON, are the latest); follow them,
+- **Decisions:** §16 was settled with the owner on 2026-12-10 to 13 (31, old `dailyExp` usage isn't carried into the ledger, is the latest); follow them,
   don't reopen them. Still open: §16.11 (table gold/loot values) and §16.19 (loot rounding); both block only stage T2b.
 - **Embeds only (§16.22):** no components v2 in any stage. The final stage, Ze, only writes and reviews a separate v2
   plan; do not carry it out.
