@@ -10,7 +10,8 @@ const LevelUtils = require(`./levelUtils.js`);
 const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
-const Embed = require(`./EmbedPaginator.js`)
+// The parser lives with the pipeline now; this file uses it until the old flow is deleted (stage D3a)
+const { getDuelData, generateTranscript, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`)
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -37,15 +38,6 @@ const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your 
 const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n• Come back and do the \`duel\` command again.`
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
 /// 
-
-/// REGEX
-const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(<@([0-9]+)>\).*/gim;
-//const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/[0-9]+ HP>.*/gim;
-const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/[0-9]+ HP(?:, [0-9]+ temp)?>.*/gim;
-const ROUND_MATCH = /.*\(round ([0-9]+)\)/i;
-const INIT_REGEX = /Initiative [0-9]+ \(round [0-9]+\)/i;
-const INIT_MATCH = /\-*COMBAT ENDED\-*/i;
-const GROUP_REGEX = /.* (?:was )?added to (?:combat with initiative [0-9]+ as part of )?group .*\./gim;
 
 const Debug = config.DEV;
 const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
@@ -169,136 +161,6 @@ async function resetDuelButton(rpChan)
 	await rpChan.send({content:"``` ```",components:button});
 }
 
-
-///
-/// Get the duel data
-///
-async function getDuelData(mechChan, message=null)
-{
-	let duel = null;
-	if (message)
-	{
-		if (parseInitiative(message))
-			duel = await MsgUtils.findNextBreak(mechChan, message)
-		else
-			duel = await MsgUtils.findFenceposts(mechChan, message, 5000)
-	}
-	else
-	{
-		duel = await MsgUtils.findLastBreak(mechChan, 1000);
-	}
-	if (!duel) return null;
-
-	var duelData = parseDuel(duel.messages);
-	if (duelData)
-	{
-		const start = duel.messages[0];
-		duelData.startId = start.id;
-		duelData.start = start.url;
-	}
-	return duelData;
-}
-
-//
-// Parse the initiative message to create duel data from it
-//
-function parseInitiative(message)
-{
-	var duelData = {	
-						guild:message.channel.guild.id,
-						channel:message.channel.id,
-						rounds:0,
-						characters:{},
-						players:{},
-						events:[]
-				   };
-
-	if (!INIT_MATCH.test(message.content)) return null;
-
-	//Get the duration (in rounds)
-	if (!ROUND_MATCH.test(message.content)) return null;
-	duelData.rounds = message.content.match(ROUND_MATCH)[1];
-
-	//Parse for character names & generate the char data for the duel
-	var matches = [...message.content.matchAll(CHAR_MATCH)];
-	matches.forEach(match=>{
-		var name = match[1].replace(/\"/g,'');
-		var hp   = match[2];
-		duelData.characters[name] = { name: name, hp: hp, user: 0};
-	});
-
-	return duelData;
-}
-
-//
-// Parse all provided messages for duel events
-//
-function parseDuel(messages)
-{
-	//Start with the Initiative
-	var duelData = parseInitiative(messages[0]);
-	if (!duelData) return null;
-
-	let round = '0';
-	duelData.events = [];	
-	//Parse each message for relevant data
-	for (let message of messages)
-	{
-		//We only care about Avrae messages, skip everything else
-		if (message.author.id != config.bots.avrae) continue;
-
-		let event = {round:round, msg:message.url};
-
-		//If it's an embed, it's an Avrae response to an action. Save it.
-		if ((message.embeds.length > 0)&&(message.embeds[0].title))
-		{	
-			var embed = message.embeds[0];
-			event.event = embed?.title;
-			event.result = embed?.footer?.text.replaceAll('\n',' | ');
-		}
-		//If it's not an embed, try to see if it's a Next Turn message
-		else if (message.content)
-		{				
-			//Use it to track the round, and map the UID to the character
-			var match = [...message.content.matchAll(PLAYER_MATCH)];
-			if (match.length > 0)
-			{	
- 					 round = match[0][1];
-				const name = match[0][2];
-				const id   = match[0][3];
-				if (duelData.characters.hasOwnProperty(name))
-					duelData.characters[name].user = id;
-			}
-			//Save everything else as an event (no result)
-			event.event = message.content;
-		}
-		else
-		{
-			event.event = "*Unknown event*";
-			continue
-		}
-		
-		//Skip known irrelevant messages & massage the data a little
-		if ((INIT_REGEX.test(event.event))||
-			(GROUP_REGEX.test(event.event))||
-			(event.event.includes("removed from all groups"))||						
-			(event.event.includes("Everyone roll for initiative"))||
-			(event.event.includes("Current initiative"))||
-			(event.event.includes("takes a Long Rest!"))||
-			(event.event.includes("Cannot cast spell!"))||
-			(event.event.includes("Level Summary for"))||
-			(event.event.includes("needs help with"))||
-			(event.event.includes("Selection timed out or was cancelled.")))
-			continue;
-
-		const AddInitRegex = /with initiative 1d20 .*/i;
-		event.event = event.event.replace(AddInitRegex, "...");
-
-		duelData.events.push(event);
-		if (event.event == "Combat ended.") break;
-	};
-	return duelData;
-}
 
 ///
 /// Consolidate the RP, duel, and level data into the duel data
@@ -946,46 +808,6 @@ async function generateTranscriptFromLog(duelLogMessage)
 	const message = await mechChan?.messages?.fetch(data.id);
 	return await generateTranscript(mechChan, message)
 }	
-
-async function generateTranscript(channel, message)
-{	
-	//Get the raw duel data and throw an error if we don't have any
-	const duelData = await getDuelData(channel, message);
-	if (!duelData || !duelData.events)
-	{
-		const embed = new EmbedBuilder().setTitle("Error: No Duel Data Found")
-					.setDescription("Must be done in a mechanics channel")
-		return [embed]	
-	}
-	return generateTranscriptFromData(duelData)
-}
-
-function generateTranscriptFromData(duelData)
-{
-	if (!duelData.events) return null;
-	
-	let embed = new Embed()
-		embed.setTitle("Duel Transcript")
-//	embed.setDescription("")
-	for (let round=0; round <= duelData.rounds; ++round)
-	{
-		let events = duelData.events.filter(event => (event.round == round));
-		if (events.length > 0)
-		{
-			embed.addField(`Round ${round}`, "")
-			events.forEach(event => 
-			{
-				let field = `[[jump](${event.msg})] \`${event.event}\``
-				if (event.result)
-					field += `\n • *${event.result}*`
-				embed.extendField(field, `Round ${round} cont.`)
-			})
-			embed.closeField();
-		}
-	}
-
-	return embed.embeds();
-}
 
 module.exports = {
 	processDuel,

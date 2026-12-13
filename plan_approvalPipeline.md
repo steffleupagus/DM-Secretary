@@ -867,7 +867,8 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
 - **D1a — Move the parser (no behaviour change).** Move `getDuelData` / `parseInitiative` / `parseDuel` /
   transcript generation unchanged into `types/duel/parse.js`; `funcsDuel.js` re-exports them so the old flow
   still works. *Files:* `types/duel/parse.js`, `funcsDuel.js`. *Done when:* the old `/duel` works unchanged and
-  parser tests pass on the fixtures.
+  parser tests pass on a made-up message log (`data/tests/duelMessages.json`; the older fixtures hold only finished results).
+  `generateTranscriptFromLog` stays in `funcsDuel.js`: it reads the old approval message, so D3a deletes it.
 - **D1b — Duel type definition.** `types/duel/index.js` + `calc.js`: `resolveSource`, `gather`, `identify`,
   `validate` (DUEL.* issues), `outcome` (HP rule + winner prompt), `calculate` (today's `getDuelExp` +
   `rules/gold.js`), `closeSource`, `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
@@ -930,7 +931,8 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
 
 One PR each, ported from the false starts. They can run in parallel after D2d, except D4d, which needs D4b.
 
-- **D4a** The improved `INIT_REGEX`/`EVENT_REGEX` parser, checked against fixtures.
+- **D4a** The improved `INIT_REGEX`/`EVENT_REGEX` parser, checked against fixtures. Also fixes `GROUP_REGEX`, whose `g` flag can let
+  the second of two "added to group" lines in a row into the transcript (found in D1a, which kept it).
 - **D4b** Teams/multi-party with `SHARE` pool maths and partial victory behind a constant (gold already uses the
   pool split from D1b).
 - **D4c** The Calcs breakdown for team maths.

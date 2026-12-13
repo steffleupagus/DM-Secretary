@@ -13,7 +13,7 @@ into exp/RPP awards that DMs approve.
   time, and don't build a later one's stages early. Stages are named after their merge point, in build order (D1a, D1b, …);
   plan §18 maps the old names (3a, 2h-1, …) found in commits.
 - **Status:** stages 0a-2b are done: tests pass on Replit and the DEV run of 2b passed. Current merge point: **D1, duels in
-  shadow**: D1a, D1b, D1c. Copy (old 2k) is on hold: don't build it until the owner says so.
+  shadow**: D1a is written (tests not run yet), then D1b, D1c. Copy (old 2k) is on hold: don't build it until the owner says so.
 - **Merging:** each stage (`1a`, `D1a`, …) is one PR into `_dev_approvalUtils`. `main` gets code only at the §14.2 merge
   points, when the live bot is about to use it, with the test tools removed first. Follow the size rules in §14.1 (one
   concern, ≤ ~400 changed lines, ≤ ~6 non-test files, deletions in their own PR) and the dependencies in §14.3.
