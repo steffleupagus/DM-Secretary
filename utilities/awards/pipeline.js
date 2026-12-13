@@ -157,9 +157,11 @@ async function postDM(ctx)
 	// A dry run outside DEV is only for comparing amounts, so it gets no buttons: they would charge and pay for real
 	const buttons = ctx.dryRun && !config.DEV ? [] : render.dmComponents(award, ctx.def.command);
 	ctx.view = { embeds: [pages.pop()], components: [...buttons, ...(await ctx.def.render?.extraComponents?.(ctx) ?? [])] };
-	// One ping, on the first message. Types can add roles of their own.
-	const roles = [config.role.Helper, ...(ctx.def.pingRoles ?? [])];
-	const ping = ctx.dryRun || config.DEV ? {} : { content: roles.map(r => `<@&${r}>`).join(' ') };
+	// One ping, on the first message. Types can add roles of their own. DEV and dry runs share the real server, so there a ~
+	// instead of the @ shows the same text without pinging anyone.
+	const roles = [config.role.Helper, config.role.Staff, ...(ctx.def.pingRoles ?? [])];
+	const mark = ctx.dryRun || config.DEV ? '~' : '@';
+	const ping = { content: roles.map(r => `<${mark}&${r}>`).join(' ') };
 
 	const early = [];
 	try

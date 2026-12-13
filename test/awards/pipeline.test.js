@@ -80,9 +80,9 @@ test('a dry run goes through every stage and shows a readable trace', async () =
 	const result = await close('test', { interaction: s.interaction, dryRun: true }, s.deps);
 	assert.equal(result.ok, true);
 	assert.deepEqual(result.trace.map(t => t.stage), STAGES);
-	// The DM post went to the debug channel with its data, and nobody was pinged
+	// The DM post went to the debug channel with its data, and the ~ keeps it from pinging anyone
 	const [post] = s.debug.messages;
-	assert.equal(post.payload.content, undefined);
+	assert.equal(post.payload.content, `<~&${config.role.Helper}> <~&${config.role.Staff}>`);
 	assert.deepEqual(record.check(savedAward(post.payload)), []);
 	// Test awards only have working buttons in DEV, where nothing they do is real
 	assert.equal(post.payload.components.length > 0, config.DEV);
@@ -104,8 +104,9 @@ test('a real run posts to the DMs and the players, then closes the channel', asy
 	types.register('closing', { ...echo, closeSource: (ctx, source) => closed.push(source.channel.id) });
 	const { award } = await close('closing', { interaction: s.interaction }, s.deps);
 	const [post] = s.dm.messages;
-	// DMs are pinged, except in DEV
-	assert.equal(post.payload.content, config.DEV ? undefined : `<@&${config.role.Helper}>`);
+	// Helpers and Staff are pinged. In DEV the text is the same, but with a ~ so that nobody is.
+	const mark = config.DEV ? '~' : '@';
+	assert.equal(post.payload.content, `<${mark}&${config.role.Helper}> <${mark}&${config.role.Staff}>`);
 	// The summary is in the session's channel, and its id is saved with the award
 	assert.equal(s.scene.messages.length, 1);
 	assert.deepEqual(savedAward(post.edits[0]).messages.player, [{ channel: SCENE, id: s.scene.messages[0].id }]);

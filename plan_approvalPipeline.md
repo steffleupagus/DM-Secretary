@@ -216,7 +216,7 @@ the maths can be unit tested from fixtures.
 | `CALCULATE` | type | pure |
 | `PREVIEW` | pipeline | `ledger.preview` → projected cap/overflow, shown to DMs as "projected" |
 | `CONFIRM` | pipeline | `confirm.js`; skipped when `ctx.auto` or no interaction |
-| `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons, including Travel for scenes and duels (S2c) **with `award.json` in the same send**. The DM message id becomes the award id. `ctx.dryRun` → ephemeral or debug channel |
+| `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons, including Travel for scenes and duels (S2c) **with `award.json` in the same send**. The DM message id becomes the award id. Its text pings Helper and Staff (`<~&id>` instead of `<@&id>` in DEV and dry runs, so nobody is pinged). `ctx.dryRun` → ephemeral or debug channel |
 | `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel (who took part; no amounts, caps or pending choices) |
 | `CLOSE` | type (opt) | per source; after an archive trigger, re-archive (and re-lock tables) |
 
@@ -750,15 +750,16 @@ something that works, and work can stop after any of them.
 
 1. Merge `main` into `_dev_approvalUtils`, and run the smoke check and all tests.
 2. Branch off it for the merge, and remove what the live bot doesn't use, in one commit:
-   - test tools: `testcmd_StoreSpike.js`, `testcmd_AwardPreview.js` with its test, the `testcmd_Demo.js` changes, and Copy if it was built
+   - test tools: `testcmd_StoreSpike.js`, `testcmd_AwardPreview.js` with its test, the `testcmd_Demo.js` changes with
+     `data/duelData.json` and `data/sceneData.json` (only the demo uses them), and Copy if it was built
    - before S1: the `roleplayUtils.js` changes from 0a, which only the table Rewards button uses
 3. Run the smoke check and the tests again, then open the PR. Production starts with `node bot.js`, which skips the smoke
    check, so run it by hand before publishing too.
 4. Review the edits to existing files most closely, because that is where the live bot can break. For D1 those are
-   `funcsDuel.js`, `cmd_EndDuel.js`, `menuConclude.js`, `interactionCreate.js`, both configs, `package.json`, and the new
+   `funcsDuel.js`, `cmd_EndDuel.js`, `interactionCreate.js`, both configs, `package.json`, and the new
    `awardReset.js` timer, which runs in production as soon as it is merged.
-5. Afterwards, merge `main` back and revert the removal commit on `_dev_approvalUtils`, so the tools are there for the next
-   merge point.
+5. Squash the PR into `main`, then merge `main` back into `_dev_approvalUtils` straight away. Squashed, the removals don't come
+   along, so the tools are still there for the next merge point. After a normal merge commit, revert the removal commit instead.
 
 **What stays although duels don't use it:** `rules/reassign.js`, `rules/mult.js`, the pending-choice branches in
 `ledger.js` and `render.js`, and the `_echo` type. The shared code and its tests run through them, so removing them
