@@ -7,6 +7,9 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const Awards = require('../../utilities/awards/index.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
+const Mutex = require('../../utilities/mutexUtils.js');
+const ChanUtils = require('../../utilities/channelUtils.js');
+const MsgUtils = require('../../utilities/messageUtils.js');
 
 const USER = '100000000000000001', OTHER = '100000000000000002', START = '500000000000000001';
 
@@ -81,6 +84,52 @@ test('on: only the pipeline runs; a message from the menu forces it', async (t) 
 test('a misspelled flag counts as off', (t) => {
 	setup(t, 'On');
 	assert.equal(Awards.featureOf('duel'), 'off');
+});
+
+// ── Errors in the old flow ──────────────────────────────────────────────
+
+test('a refusal reaches the user as it is', async (t) => {
+	const s = setup(t, 'off');
+	// Refusals are thrown by unlock, as processDuel does
+	t.mock.method(DuelUtils, 'processDuel', async () => Mutex.unlock('1', 'No duel found'));
+	await assert.rejects(command.execute(s.interaction), (err) => err === 'No duel found');
+});
+
+test('a fault says which duel it was and what failed inside the error', async (t) => {
+	const s = setup(t, 'shadow');
+	// The log is not under test: keep it out of the output
+	t.mock.method(console, 'error', () => {});
+	// Shaped like a builder's validation error: a vague message around the real one
+	const vague = Object.assign(new Error('Received one or more errors'), { errors: [['value', new Error('Invalid string length')]] });
+	t.mock.method(DuelUtils, 'processDuel', async () => { throw vague; });
+	await assert.rejects(command.execute(s.interaction, { id: START, url: 'https://example.com/duel' }), (err) =>
+	{
+		assert.match(err, /https:\/\/example\.com\/duel/);
+		assert.match(err, /value: Invalid string length/);
+		return true;
+	});
+	// Nothing was closed, so there is nothing to compare
+	assert.deepEqual(s.calls, []);
+});
+
+test('a crash releases the lock, but a second run does not release the first one\'s', async (t) => {
+	// A mechanics channel (2) paired with an RP channel (1), with no initiative pinned
+	const mech = { id: '2', messages: { fetchPinned: async () => new Map() } };
+	const channels = { 1: { id: '1' }, 2: mech };
+	mech.guild = { channels: { resolve: id => channels[id] } };
+	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP: '1', MECHANICS: '2' }));
+	// The first step after locking crashes
+	const read = t.mock.method(MsgUtils, 'getRoleplayData', async () => { throw new Error('Broken'); });
+	t.after(() => Mutex.unlock(mech));
+
+	await assert.rejects(DuelUtils.processDuel(mech, { id: USER }, null), /Broken/);
+	assert.equal(Mutex.test(mech), false);
+
+	// Somebody else is processing this duel: refused before any work, and their lock stays
+	Mutex.lock(mech);
+	await assert.rejects(DuelUtils.processDuel(mech, { id: USER }, null), err => err instanceof Mutex.MutexException);
+	assert.equal(Mutex.test(mech), true);
+	assert.equal(read.mock.callCount(), 1);
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

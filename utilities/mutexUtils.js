@@ -78,3 +78,5 @@ class MutexManager
 }
 
 module.exports = new MutexManager
+/// So that callers can tell a refusal (thrown by lock/unlock) from a fault
+module.exports.MutexException = MutexException

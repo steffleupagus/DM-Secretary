@@ -2,6 +2,8 @@ const { EmbedBuilder, MessageFlags, SlashCommandBuilder } = require('discord.js'
 const DuelUtils	= require(`../../utilities/funcsDuel.js`)
 const Awards	= require(`../../utilities/awards/index.js`)
 const Utils		= require(`../../utilities/utilFuncs.js`)
+const Mutex		= require(`../../utilities/mutexUtils.js`)
+const { describeError } = require(`../../utilities/errorUtils.js`)
 //const Log		= require(`../../utilities/loggerUtils.js`)
 const mod		= process.env.mod || "";
 const config	= require(`../../config/${mod}_config.json`);
@@ -36,11 +38,28 @@ async function execute(interaction, message=null) {
 		else
 			await interaction.deleteReply();
 	} catch (error) {
-		throw error.message
+		throw explainError(error, message)
 	}
 
 	if (feature === 'shadow' && closed)
 		await compareDuel(interaction, message, closed);
+}
+
+///
+/// What to tell the user when the old flow throws.
+/// A refusal ("No duel found") is passed on as it is. Anything else is a fault: the log gets all of it, and the user gets
+/// what failed and where, because the message alone can be as vague as "Received one or more errors".
+/// @message: the message picked from the menu, if there was one, to show which duel it was
+///
+function explainError(error, message=null)
+{
+	if (error instanceof Mutex.MutexException)
+		return error.message;
+
+	const picked = message?.url ? `Duel: ${message.url}\n` : "";
+	// The depth reaches the nested errors, which the default cuts off
+	console.error(`Duel failed\n${picked}`, util.inspect(error, { depth: 8 }));
+	return `${picked}\`\`\`\n${describeError(error)}\n\`\`\``;
 }
 
 /// Shadow mode: work the same duel out with the pipeline, and post any differences to the debug channel. Never throws.
@@ -69,8 +88,7 @@ async function run(client, message, command, args) {
 		else
 			await reply.edit(response);
 	} catch (error) {
-		console.error(error);
-		await reply.edit(`There was an error executing this command:\n${error.message}`);
+		await reply.edit(`There was an error executing this command:\n${explainError(error)}`);
 	}
 
 	message.delete()

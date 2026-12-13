@@ -68,6 +68,23 @@ async function processDuel(channel, user, message, onClosed=null)
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
+	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
+	try {
+		return await processLockedDuel({channel, rpChan, mechChan, user, message, onClosed});
+	} finally {
+		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
+		Mutex.unlock(mechChan);
+	}
+}
+
+///
+/// The rest of processDuel, once the mechanics channel is locked. The caller releases the lock.
+/// @channel, @user, @message, @onClosed: as for processDuel
+/// @rpChan, @mechChan: The duel's two channels
+///
+async function processLockedDuel({channel, rpChan, mechChan, user, message, onClosed})
+{
+	const guild = channel.guild
 	//Get the raw duel & RP data and throw an error if we don't have any
 	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
@@ -136,7 +153,6 @@ async function processDuel(channel, user, message, onClosed=null)
 		await rpChan.send({embeds:[playerEmbed]})
 	await resetDuelButton(rpChan)
 	
-	Mutex.unlock(mechChan);
 	onClosed?.(cleanedData);
 	return {embeds:[playerEmbed]}
 }
