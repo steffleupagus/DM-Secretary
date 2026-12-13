@@ -102,6 +102,10 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 	const participants = await verifyParticipants(duelData);	
 	if (null == message && participants !== true) 
 		return Mutex.unlock(mechChan, participants);
+	//Even a mod can't force a duel without a winner and a loser to award
+	const missing = describeMissingPCs(duelData);
+	if (missing)
+		return Mutex.unlock(mechChan, missing);
 	
 	//Verify that both participants put in sufficient effort in their roleplay
 	//Override / ignore this if the duel is being force-validated by a mod.
@@ -257,6 +261,27 @@ function verifyParticipants(duelData)
 	});
 
 	return true;
+}
+
+///
+/// Explain why there aren't two player characters to award, or return null if there are.
+/// A combatant only counts as one if consolidateData found its level, so the usual reason is a name that isn't in the
+/// level database. Companions and monsters are listed too, because nothing tells them apart from an unknown character.
+///
+function describeMissingPCs(duelData)
+{
+	const chars = Object.values(duelData.characters);
+	const pcCount = chars.filter(char => char.pc).length;
+	if (pcCount >= 2) return null;
+	if (chars.length == 0)
+		return "**No combatants found**\nNo names could be read from the initiative post.";
+
+	//The player is only known if the character had a turn
+	const unknown = chars.filter(char => !char.pc)
+						 .map(char => `- \`${char.name}\` (${char.user ? `<@${char.user}>` : "player unknown: never had a turn"})`);
+	//DEV has a level database of its own, so characters from the live server are often missing from it
+	return `**Player characters not recognized**\nA duel needs 2 characters with a known level, but this one has ${pcCount}.\n`
+		 + `No level found in the ${DEBUG ? "DEV " : ""}database for:\n${unknown.join("\n")}${ERROR_SETUP}`;
 }
 
 ///
@@ -829,6 +854,7 @@ async function generateTranscriptFromLog(duelLogMessage)
 
 module.exports = {
 	processDuel,
+	describeMissingPCs,		// Exported for test/awards
 	approveDuel,	
 	undoApproval,
 	resetDuelButton,

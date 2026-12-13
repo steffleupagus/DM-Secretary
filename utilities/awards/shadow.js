@@ -11,7 +11,6 @@ const config = require(`../../config/${mod}_config.json`);
 const { KIND, EMBED, TEXT } = require('./constants.js');
 const { close } = require('./pipeline.js');
 const { paginate } = require('./layout.js');
-const render = require('./render.js');
 const store = require('./store.js');
 const types = require('./types/index.js');
 const Mutex = require('../mutexUtils.js');

@@ -134,6 +134,23 @@ test('a crash releases the lock, but a second run does not release the first one
 	assert.equal(read.mock.callCount(), 1);
 });
 
+test('a duel without two known characters names the ones with no level', () => {
+	const alder = { name: 'Alder', user: USER, level: 5, pc: true };
+	const corin = { name: 'Corin Vale', user: OTHER };
+	const wolf = { name: 'Wolf', user: 0 };
+
+	// One known character: the other two are listed, with the player if there was a turn to learn it from
+	const text = DuelUtils.describeMissingPCs({ characters: { alder, corin, wolf } });
+	assert.match(text, new RegExp(`Corin Vale.*<@${OTHER}>`));
+	assert.match(text, /Wolf.*player unknown/);
+	assert.ok(!text.includes('Alder'));
+
+	// Nothing read from the initiative post is a different problem
+	assert.match(DuelUtils.describeMissingPCs({ characters: {} }), /No combatants found/);
+	// Two known characters are enough, whatever else was in the fight
+	assert.equal(DuelUtils.describeMissingPCs({ characters: { alder, corin: { ...corin, level: 6, pc: true }, wolf } }), null);
+});
+
 // ── Clicks ──────────────────────────────────────────────────────────────
 
 /// A click on a message, with or without award.json
