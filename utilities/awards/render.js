@@ -8,7 +8,7 @@
 ///
 /// A type can add its own content through `hooks` (from its definition in types/*):
 ///   participantExtras(p, award) → [line]    extra lines at the end of a participant
-///   sourceFields(award) → [field]           extra fields next to the channel, e.g. the table's name
+///   sourceLines(award) → [line]             extra lines in the channel field, e.g. a duel's RP channel
 ///   poolShare(p, award) → number or null    the part of a shared reward pool the entry gets (0.75 = 75%), for DMs
 ///
 const mod = process.env.mod || "";
@@ -17,11 +17,9 @@ const { ButtonStyle, ComponentType } = require('discord.js');
 const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, ASSIGN, SEVERITY, TEXT, EMBED } = require('./constants.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
-const { expFromMult } = require('./rules/exp.js');
-const { tidy } = require('./rules/round.js');
 const { placeFor, earnedMult } = require('./ledger.js');
 const { owed } = require('./payout.js');
-const { multText } = require('./details.js');
+const { multText, capUsage } = require('./details.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -98,7 +96,8 @@ function amountText(kind, amount)
 ///   "600 xp · 500 RPP"                  amounts after the cap if that has been worked out, otherwise before it. RPP
 ///                                       includes whatever went past the cap.
 ///   "Daily cap: 3600 / 3600"            only once the cap has been worked out
-/// pool: the entry's part of a shared reward pool, shown as "(75%)" after the amounts; null = leave it out
+/// pool: the entry's part of a shared reward pool, shown in front of the amounts as "Projected (75%): ", or "Reward (75%): "
+/// once approved; null = leave it out
 ///
 function rewardLines(award, p, pool = null)
 {
@@ -113,14 +112,13 @@ function rewardLines(award, p, pool = null)
 	// With a cap result but no approval, the numbers come from ledger.preview
 	const projected = award.status === STATUS.PENDING && p.cap;
 	const share = pool !== null && parts.length ? ` (${Math.round(pool * 100)}%)` : '';
-	const lines = [`${projected ? 'Projected: ' : ''}${parts.join(' · ') || '*No reward*'}${share}`];
+	// A final amount needs no label, unless there is a share to explain
+	const label = projected ? `Projected${share}: ` : share && `Reward${share}: `;
+	const lines = [`${label}${parts.join(' · ') || '*No reward*'}`];
 	if (p.cap)
 	{
-		// Shown in exp, as players are used to. The cap is the charged character's, not the original entry's.
-		const { level } = placeFor(award, p);
-		const toExp = (mult) => expFromMult(award.type, level, mult);
-		const used = tidy(p.cap.dayBefore + p.cap.appliedMult);
-		lines.push(`Daily cap: ||\`${toExp(used)}\` / \`${toExp(p.cap.dayCap)}\`||`);
+		const { used, total } = capUsage(award, p);
+		lines.push(`Daily cap: ||\`${used}\` / \`${total}\`||`);
 	}
 	return lines;
 }
@@ -189,11 +187,14 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 	return { name: headingOf(award, p), value: clip(lines.join('\n'), 1024) };
 }
 
-/// Fields for the channel(s) the RP came from, plus the type's own
+/// The field with the channel(s) the award came from: one line each, with links to the start and transcript if there are
+/// any, then the type's own lines
 function sourceFields(award, hooks)
 {
-	const lines = award.sources.map(s => `<#${s.channel}>${s.start ? ` · [Start](${link(s.channel, s.start)})` : ''}`);
-	return [...fieldsFrom(award.sources.length > 1 ? 'Channels' : 'Channel', lines), ...(hooks.sourceFields?.(award) ?? [])];
+	const lines = award.sources.map(({ channel, start, transcript }) => [`<#${channel}>`,
+		start && `[Start](${link(channel, start)})`, transcript && `[Transcript](${link(channel, transcript)})`].filter(Boolean).join(' · '));
+	lines.push(...(hooks.sourceLines?.(award) ?? []));
+	return fieldsFrom(lines.length > 1 ? 'Channels' : 'Channel', lines);
 }
 
 /// One note as text: "@DM: Nice scene"

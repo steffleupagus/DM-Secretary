@@ -4,10 +4,12 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { KIND, REWARD_KINDS, STATUS, TEXT } = require('./constants.js');
+const { TYPE, KIND, REWARD_KINDS, STATUS, TEXT } = require('./constants.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 const { placeFor, earnedMult } = require('./ledger.js');
 const { unitCap, rppFromMult } = require('./rules/caps.js');
+const { expFromMult } = require('./rules/exp.js');
+const { tidy } = require('./rules/round.js');
 
 /// History entries and changes per entry in Inspect. award.json has all of them.
 const HISTORY_MAX = 15, CHANGES_MAX = 6;
@@ -21,9 +23,18 @@ function multText(mult)
 	return `${Math.round(mult * 1000) / 1000}x`;
 }
 
+/// How full a charged entry's daily cap is, this award included: { used, total }, in exp, as players are used to. The cap is
+/// the charged character's, not the original entry's.
+function capUsage(award, p)
+{
+	const { level } = placeFor(award, p);
+	const toExp = (mult) => expFromMult(award.type, level, mult);
+	return { used: toExp(tidy(p.cap.dayBefore + p.cap.appliedMult)), total: toExp(p.cap.dayCap) };
+}
+
 ///
-/// How an entry's amounts were worked out, one line per step: the type's own steps, the exp from the mult, the DMs'
-/// changes, and the daily cap.
+/// How an entry's amounts were worked out, one line per step: the type's own steps, the exp from the mult (not for duels,
+/// whose steps already have it), the DMs' changes, and the daily cap.
 ///   steps    { label: value } from the type;  changed: true = they come from newer rules than the amounts. Both are from
 ///            edits.explain, because the award doesn't hold them
 ///
@@ -39,11 +50,11 @@ function calcLines(award, p, { steps = {}, changed = false } = {})
 
 	if (p.multOverride !== null)
 		lines.push(`Mult: ${multText(p.mult)}, changed by a DM to ${multText(p.multOverride)}`);
-	if (kind === 'charge')
+	if (kind === 'charge' && award.type !== TYPE.DUEL)
 		lines.push(`Exp: ${unitCap(award.type, level)} at level ${level} × ${multText(earned)} = ${p.reward.xp.calc}`);
-	else if (kind === 'pending')
+	if (kind === 'pending')
 		lines.push(`If taken as RPP: 1000 × ${multText(earned)} = ${rppFromMult(earned)}`);
-	else if (p.reward.rpp.calc > 0)
+	else if (kind === 'free' && p.reward.rpp.calc > 0)
 		lines.push(`RPP: 1000 × ${multText(earned)} = ${p.reward.rpp.calc}`);
 
 	for (const reward of REWARD_KINDS[award.type])
@@ -52,11 +63,12 @@ function calcLines(award, p, { steps = {}, changed = false } = {})
 
 	if (p.cap)
 	{
-		const { dayBefore, dayCap, appliedMult, overflowMult, ratio } = p.cap;
-		lines.push(`Cap: ${multText(dayBefore)} used before + ${multText(appliedMult)} now, of ${multText(dayCap)} a day`);
+		const { overflowMult, ratio } = p.cap;
+		const { used, total } = capUsage(award, p);
+		lines.push(`Daily cap: ${used} / ${total}`);
 		if (overflowMult > 0)
 		{
-			lines.push(`Past the cap: ${multText(overflowMult)} × 1000 = ${p.reward.rpp.overflow} RPP`);
+			lines.push(`Past the cap: ${p.reward.rpp.overflow} RPP`);
 			// Gold and loot shrink with the exp, which isn't obvious from the amounts
 			if (REWARD_KINDS[award.type].some(k => ![KIND.XP, KIND.RPP].includes(k)))
 				lines.push(`Every other reward × ${Math.round(ratio * 100)}%`);
@@ -67,18 +79,18 @@ function calcLines(award, p, { steps = {}, changed = false } = {})
 
 ///
 /// The Calcs view: a field per character with the steps above. Pass the award with projected caps while it is pending.
-///   explained  edits.explain's result, in the order of the participants
+///   explained  edits.explain's result: the summary goes above the characters, the entries are in their order
 ///   headingOf  (award, p) → a character's heading (render.js, which needs this file, so it is passed in)
 /// → [embed, …], one message each
 ///
-function calcPages(award, headingOf, explained = [])
+function calcPages(award, headingOf, { summary = null, entries = [] } = {})
 {
 	const projected = award.status === STATUS.PENDING;
-	return paginate({ title: TEXT.CALCS.TITLE, ...(projected && { footer: { text: TEXT.CALCS.PROJECTED } }) },
+	return paginate({ title: TEXT.CALCS.TITLE, description: summary, ...(projected && { footer: { text: TEXT.CALCS.PROJECTED } }) },
 					award.participants.map((p, i) => ({
 						name: headingOf(award, p),
 						// Someone who earned nothing may have no steps at all, and Discord refuses an empty field
-						value: clip(calcLines(award, p, explained[i]).join('\n') || 'Nothing earned', 1024),
+						value: clip(calcLines(award, p, entries[i]).join('\n') || 'Nothing earned', 1024),
 					})));
 }
 
@@ -121,4 +133,4 @@ function inspectPages(award)
 	]);
 }
 
-module.exports = { multText, calcLines, calcPages, inspectPages };
+module.exports = { multText, capUsage, calcLines, calcPages, inspectPages };

@@ -23,7 +23,7 @@ const { askWinner } = require('../../prompts.js');
 const issues = require('../../issues.js');
 const render = require('../../render.js');
 const parse = require('./parse.js');
-const { calculate, steps, poolShare } = require('./calc.js');
+const { calculate, steps, calcSummary, poolShare } = require('./calc.js');
 const ChanUtils = require('../../../channelUtils.js');
 const LevelUtils = require('../../../levelUtils.js');
 const MsgUtils = require('../../../messageUtils.js');
@@ -87,7 +87,7 @@ async function gather(ctx)
 	Object.assign(ctx.raw, { duel, rp });
 	Object.assign(source, { start: duel.startId, roleplay: rpChannel.id });
 	ctx.award.meta.rounds = Number(duel.rounds);
-	// Where the RP starts, for the link in sourceFields
+	// Where the RP starts, for the link in sourceLines
 	if (rp?.startId)
 		ctx.award.meta.rpStart = rp.startId;
 	return `${Object.keys(duel.characters).length} combatant(s), ${duel.rounds} round(s)`;
@@ -219,19 +219,11 @@ async function closeSource(ctx, source)
 
 // ── Views ───────────────────────────────────────────────────────────────
 
-/// Links to the RP channel and the transcript. The view itself already lists the mechanics channel.
-function sourceFields(award)
+/// The RP channel, with a link to where the RP starts. The view itself lists the mechanics channel and the transcript.
+function sourceLines(award)
 {
-	const [source] = award.sources;
-	const fields = [];
-	if (source?.roleplay)
-	{
-		const start = award.meta.rpStart;
-		fields.push({ name: 'Roleplay', value: `<#${source.roleplay}>${start ? ` · [Start](${render.link(source.roleplay, start)})` : ''}` });
-	}
-	if (source?.transcript)
-		fields.push({ name: 'Transcript', value: `[Link](${render.link(source.channel, source.transcript)})` });
-	return fields;
+	const roleplay = award.sources[0]?.roleplay, start = award.meta.rpStart;
+	return roleplay ? [`<#${roleplay}>${start ? ` · [Start](${render.link(roleplay, start)})` : ''}`] : [];
 }
 
 /// The definition. Named, because closeSource needs its own render hooks.
@@ -240,10 +232,10 @@ const definition = {
 	command: 'duel',
 	// Paired channels (§12) are for scenes and tables. A duel's RP channel comes from its own pair instead.
 	sources: () => [],
-	resolveSource, gather, identify, validate, outcome, calculate, steps, closeSource,
+	resolveSource, gather, identify, validate, outcome, calculate, steps, calcSummary, closeSource,
 	// A Level 20 duelist just earns; nothing can be moved to another character (§16.3)
 	reassignable: () => false,
-	render: { sourceFields, poolShare },
+	render: { sourceLines, poolShare },
 };
 
 module.exports = definition;

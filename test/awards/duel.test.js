@@ -13,7 +13,7 @@ const record = require('../../utilities/awards/record.js');
 const { compare, shadow } = require('../../utilities/awards/shadow.js');
 const types = require('../../utilities/awards/types/index.js');
 const duel = require('../../utilities/awards/types/duel/index.js');
-const { calculate, steps } = require('../../utilities/awards/types/duel/calc.js');
+const { calculate, steps, calcSummary } = require('../../utilities/awards/types/duel/calc.js');
 const ChanUtils = require('../../utilities/channelUtils.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
@@ -64,16 +64,25 @@ test('calculate adds gold, and the steps explain the amounts without being saved
 	assert.deepEqual([winner.reward.gp.calc, loser.reward.gp.calc], [16, 6]);
 	const before = record.clone(award);
 	const [won, lost] = steps(award);
-	assert.deepEqual(won, { 'Duel exp': '450 for beating level 6', 'Gold': 'purse 24 × 75% = 18, held to 16' });
-	assert.deepEqual(lost, { 'Duel exp': '150 for losing at level 6', 'Gold': 'purse 24 × 25% = 6' });
+	assert.deepEqual(won, { 'Exp': '600 × 75% = 450', 'Gold': '24 × 75% = 18, held to 16' });
+	assert.deepEqual(lost, { 'Exp': '600 × 25% = 150', 'Gold': '24 × 25% = 6' });
 	// Asking for the steps leaves the award as it was
 	assert.deepEqual(award, before);
-	// The view continues with the exp from the mult
-	assert.equal(calcLines(award, winner, { steps: won }).at(-1), 'Exp: 500 at level 5 × 0.9x = 450');
+	// The pools those are shares of, from the loser's level
+	assert.equal(calcSummary(award), 'Exp pool: `600` · Gold pool: `24`\n-# From the losing side: Char 2 (6)');
+	// The view adds no mult to them, only how full the day is, in exp: 0.4 used before and 0.6 now
+	winner.cap = { dayBefore: 0.4, dayCap: 1, appliedMult: 0.6, overflowMult: 0.3, ratio: 2 / 3 };
+	winner.reward.rpp.overflow = 300;
+	assert.deepEqual(calcLines(award, winner, { steps: won }), [
+		'Exp: 600 × 75% = 450', 'Gold: 24 × 75% = 18, held to 16',
+		'Daily cap: 500 / 500', 'Past the cap: 300 RPP', 'Every other reward × 67%',
+	]);
 
 	// A winner held to their own exp cap: the step says so
 	const capped = makeDuel(5, 8);
-	assert.equal(steps(capped)[0]['Duel exp'], '675 for beating level 8, held to 500');
+	assert.equal(steps(capped)[0].Exp, '900 × 75% = 675, held to 500');
+	// The one amount in today's table that isn't the share: shown as it is, not as a sum that is wrong
+	assert.equal(steps(makeDuel(19, 19))[1].Exp, '4900 × 25% = 1225, but 1125 in the exp table');
 });
 
 test('calculate starts over each time, and gives nothing without a winner', () => {
@@ -90,6 +99,7 @@ test('calculate starts over each time, and gives nothing without a winner', () =
 	for (const p of award.participants)
 		assert.deepEqual([p.mult, p.reward.xp.calc, p.reward.gp.calc], [0, 0, 0]);
 	assert.deepEqual(steps(award), [{}, {}]);
+	assert.equal(calcSummary(award), null);
 });
 
 test('calculate refuses anything but a 1v1 until teams exist', () => {
@@ -199,8 +209,8 @@ test('the sample duel becomes the expected award', async (t) => {
 	assert.ok(embed.title.includes('(1 v 1)'));
 	assert.deepEqual(embed.fields.filter(f => /Win|Loss/.test(f.name)).map(f => f.name), ['👑 Win: Alder (5)', '💀 Loss: Corin Vale (6)']);
 	// Each side's part of the reward pool follows the projected amounts
-	assert.match(fieldOf(embed, '👑 Win: Alder (5)'), /^Projected: .*`450`.*`16` gold \(75%\)$/m);
-	assert.match(fieldOf(embed, '💀 Loss: Corin Vale (6)'), /^Projected: .*`150`.*`6` gold \(25%\)$/m);
+	assert.match(fieldOf(embed, '👑 Win: Alder (5)'), /^Projected \(75%\): .*`450`.*`16` gold$/m);
+	assert.match(fieldOf(embed, '💀 Loss: Corin Vale (6)'), /^Projected \(25%\): .*`150`.*`6` gold$/m);
 });
 
 test('after posting, both channels get the summary and a scene break', async (t) => {
@@ -223,8 +233,11 @@ test('after posting, both channels get the summary and a scene break', async (t)
 	assert.deepEqual(saved.messages.player, [{ channel: s.mech.id, id: summary.id }, { channel: RP_CHANNEL, id: rpSummary.id }]);
 	assert.deepEqual(saved.sources, [{ channel: log.channel, start: '500000000000000001', end: null, roleplay: RP_CHANNEL,
 									   transcript: transcript.id, truncated: false }]);
-	assert.ok(fieldOf(edit.embeds[0], 'Transcript').includes(transcript.id));
-	assert.ok(fieldOf(edit.embeds[0], 'Roleplay').includes(`${RP_CHANNEL}/${RP_START}`));
+	// One field has every link: the mechanics channel with the transcript, then the RP channel
+	const [mechLine, rpLine, ...rest] = fieldOf(edit.embeds[0], 'Channels').split('\n');
+	assert.ok(mechLine.includes(s.mech.id) && mechLine.includes(transcript.id));
+	assert.ok(rpLine.includes(`${RP_CHANNEL}/${RP_START}`));
+	assert.deepEqual(rest, []);
 });
 
 test('if the transcript fails, the scene break is still posted', async (t) => {

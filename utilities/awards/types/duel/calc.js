@@ -2,19 +2,25 @@
 /// Duel maths (plan §8.1, §8.4). Pure: it reads only the award, so the same award always gives the same amounts.
 /// 1v1 only: exp is today's split by the loser's level, and gold is a share of the loser's gold cap. Teams come in D4b.
 ///
-const { CAP, SHARE } = require('../../constants.js');
+const { CAP, SHARE, TYPE } = require('../../constants.js');
 const { duelParity } = require('../../rules/exp.js');
-const { duelGold } = require('../../rules/gold.js');
+const { duelGold, duelGoldCap } = require('../../rules/gold.js');
+const { unitCap } = require('../../rules/caps.js');
 
-/// The steps behind one character's amounts, as { label: text }. The Calcs view adds the exp itself, from the mult.
+/// The steps behind one character's amounts, as { label: text }: the pool × their share of it = the amount
 function describe(p, loserLevel, xp, gold)
 {
 	const raw = CAP.DUEL.PARITY[loserLevel]?.[p.win ? 0 : 1] ?? 0;
+	const pool = unitCap(TYPE.DUEL, loserLevel), share = poolShare(p);
+	// The exp comes from a table, not from this sum. They agree apart from rounding, except for the loser at level 19:
+	// show both there, rather than a sum that doesn't add up.
+	const exact = pool * share;
+	const sum = Math.abs(exact - raw) < 1 ? raw : `${exact}, but ${raw} in the exp table`;
 	// Only say "held to" when the character's own cap made a difference
 	const held = (before, after) => before > after ? `, held to ${after}` : '';
 	return {
-		'Duel exp': `${raw} for ${p.win ? 'beating' : 'losing at'} level ${loserLevel}${held(raw, xp)}`,
-		'Gold': `purse ${gold.purse} × ${gold.share * 100}% = ${gold.uncapped}${held(gold.uncapped, gold.gp)}`,
+		'Exp': `${pool} × ${share * 100}% = ${sum}${held(raw, xp)}`,
+		'Gold': `${gold.purse} × ${gold.share * 100}% = ${gold.uncapped}${held(gold.uncapped, gold.gp)}`,
 	};
 }
 
@@ -61,6 +67,17 @@ function steps(award)
 	return work(award).map(result => result.steps);
 }
 
+/// The pools everyone's amounts are a share of, for the top of the Calcs view. They come from the losing character's level,
+/// so there are none until the winner is known (null).
+function calcSummary(award)
+{
+	const loser = award.participants.find(p => p.win === false);
+	if (!loser)
+		return null;
+	return `Exp pool: \`${unitCap(TYPE.DUEL, loser.level)}\` · Gold pool: \`${duelGoldCap(loser.level)}\`\n`
+		 + `-# From the losing side: ${loser.char} (${loser.level})`;
+}
+
 ///
 /// The part of the duel's reward pool that a character's result is worth: 0.75 for the winner, 0.25 for the loser. Null until
 /// the winner is known. It is the share before anyone is held to their own cap. 1v1 only: in a team it is split further (D4b).
@@ -72,4 +89,4 @@ function poolShare(p)
 	return p.win ? SHARE.VICTOR : SHARE.DEFEAT;
 }
 
-module.exports = { calculate, steps, poolShare };
+module.exports = { calculate, steps, calcSummary, poolShare };

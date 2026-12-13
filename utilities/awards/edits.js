@@ -62,7 +62,9 @@ async function recalculate(def, award)
 
 ///
 /// What the Calcs view needs but award.json leaves out, worked out again from the award. Changes nothing.
-/// → per participant: { steps, changed }
+/// → { summary, entries }
+///   summary  the type's text about the award as a whole, or null (def.calcSummary)
+///   entries  per participant: { steps, changed }
 ///     steps    the type's own steps, { label: value }, if it has any (def.steps)
 ///     changed  true = the rules now give other amounts than the saved ones, so the steps may not match them. The saved
 ///              amounts stay as they are: they are what was approved.
@@ -75,7 +77,10 @@ async function explain(def, award)
 	// Not for RPP, which isn't worked out here, or a reassigned entry, whose amounts are for the other character's level
 	const differs = (p, again) => !p.reassign
 		&& Object.keys(p.reward).some(kind => kind !== KIND.RPP && p.reward[kind].calc !== again.reward[kind].calc);
-	return award.participants.map((p, i) => ({ steps: steps[i] ?? {}, changed: differs(p, fresh.participants[i]) }));
+	return {
+		summary: def.calcSummary?.(award) ?? null,
+		entries: award.participants.map((p, i) => ({ steps: steps[i] ?? {}, changed: differs(p, fresh.participants[i]) })),
+	};
 }
 
 /// Set or remove one override. ctx.answer comes from askOverride: { pid, field, value, reason }.

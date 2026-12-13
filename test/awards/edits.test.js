@@ -152,8 +152,8 @@ test('Calcs explains exp, the cap and the overflow', async () => {
 	assert.deepEqual(details.calcLines(award, aria, { steps }), [
 		'Length: 5000',
 		'Exp: 1200 at level 10 × 1x = 1200',
-		'Cap: 2.5x used before + 0.5x now, of 3x a day',
-		'Past the cap: 0.5x × 1000 = 500 RPP',
+		'Daily cap: 3600 / 3600',
+		'Past the cap: 500 RPP',
 	]);
 	// Nothing is worked out for an undecided NPC, except what it would be worth as RPP
 	assert.deepEqual(details.calcLines(award, npc), ['If taken as RPP: 1000 × 0.8x = 800']);
@@ -180,20 +180,24 @@ test('explain works the steps out again, and says when the rules have changed', 
 	const [aria, bram] = award.participants;
 	[aria.reward.xp.calc, bram.reward.xp.calc] = [900, 900];
 	// A type whose exp for Bram is different now; Aria's is the same as when it was saved
-	const def = { calculate: (a) => { a.participants[1].reward.xp.calc = 300; }, steps: () => [{ Duel: 'won' }, { Duel: 'lost' }] };
+	const def = { calculate: (a) => { a.participants[1].reward.xp.calc = 300; }, steps: () => [{ Duel: 'won' }, { Duel: 'lost' }],
+				  calcSummary: () => 'The pools' };
 	const before = structuredClone(award);
 	const explained = await explain(def, award);
-	assert.deepEqual(explained, [{ steps: { Duel: 'won' }, changed: false }, { steps: { Duel: 'lost' }, changed: true }]);
+	assert.deepEqual(explained, { summary: 'The pools',
+								  entries: [{ steps: { Duel: 'won' }, changed: false }, { steps: { Duel: 'lost' }, changed: true }] });
 	// Only looked at: the saved amounts are what was approved
 	assert.deepEqual(award, before);
 	// Each character gets their own steps, and only Bram the warning
 	const [page] = details.calcPages(award, (_, p) => p.char, explained);
+	assert.equal(page.description, 'The pools');
 	const [first, second] = page.fields.map(f => f.value);
 	assert.ok(first.startsWith('Duel: won') && !first.includes(TEXT.CALCS.CHANGED));
 	assert.ok(second.includes(TEXT.CALCS.CHANGED) && second.includes('Duel: lost'));
 	// A type without steps of its own still works, and a reassigned entry isn't compared
 	bram.reassign = { to: 'Cleo', toLevel: 8, mult: 1 };
-	assert.deepEqual((await explain({ calculate: def.calculate }, award))[1], { steps: {}, changed: false });
+	const { summary, entries } = await explain({ calculate: def.calculate }, award);
+	assert.deepEqual([summary, entries[1]], [null, { steps: {}, changed: false }]);
 });
 
 test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {

@@ -185,6 +185,7 @@ module.exports = {
   outcome?(ctx),          // duel: winners/teams; auto → detect or leave unresolved
   calculate(award),       // PURE: participant.mult + reward.<kind>.calc
   steps?(award),          // PURE: [{ label: value }] per participant, for the Calcs view; not saved (§16.30)
+  calcSummary?(award),    // PURE: text above the Calcs steps (duel: the exp and gold pools)
   unitCap(level),         // per-level exp unit used for mult ↔ exp (§8)
   dayMultCap,             // daily cap in mult units: CAP.<TYPE>.DAY_MULT (§8.1)
   closeSource?(ctx),      // scene break / reset duel button / mark table awarded (per source)
@@ -194,7 +195,7 @@ module.exports = {
   reassignable?: (p) => boolean,          // scene/table: p.npc || p.level >= LEVEL.MAX; duel: () => false (§8.3)
   onApproved?(ctx), onReverted?(ctx),     // reactions etc. (RPP is handled by payout.js, not here)
   travelChannel?(award),                  // scene, duel: id of the channel the Travel button leads to (S2c)
-  render?: { participantExtras(p, award), sourceFields(award), poolShare(p, award), extraComponents(ctx) },
+  render?: { participantExtras(p, award), sourceLines(award), poolShare(p, award), extraComponents(ctx) },
 };
 ```
 
@@ -565,7 +566,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (D4), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; D5c) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
 | `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
 | `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
-| `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult, DM changes, cap use and overflow (projected while pending); takes no lock |
+| `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
 | `inspect` | Ephemeral summary of history and closure; takes no lock. The full data is the `award.json` attachment |
 | `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), or add a new one; then re-`calculate` and `record.validate` (D5c) |
@@ -1254,7 +1255,8 @@ only stage T2b).
     live (§8.2). The duel exp caps stay as they are, so that shadow mode can match today's results.
 28. **Copy — decided (2026-12-12): DEV only.** It was a testing tool and never meant for the live bot. On hold since 2026-12-12 (§14, after D1).
 29. **Mult in duels — decided (2026-12-12): not shown or changed by hand.** The DM post leaves out the "`0.75x` cap" of each duelist
-    and shows their share of the reward pool after the amounts instead ("(75%)" for the winner, "(25%)" for the loser, before caps),
+    and shows their share of the reward pool instead ("Projected (75%): …" for the winner, 25% for the loser, before caps). Calcs shows
+    the exp and gold pools, then pool × share = amount, and the daily cap in exp for every type, not as a mult;
     and Override has no Mult for duels, only the single amounts. The mult is still worked out, because the daily cap needs it.
     A better way to adjust a whole duel award can be added later.
 30. **Trace and Calcs steps — decided (2026-12-12): not in `award.json`.** The trace only showed how long closing took, and error
