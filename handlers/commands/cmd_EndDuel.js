@@ -27,7 +27,7 @@ async function execute(interaction, message=null) {
 		return;
 	}
 
-	// What the old flow decided, if it got as far as the DMs
+	// Old pipeline, preserved for shadow mode and back-switching
 	let closed = null;
 	try {
 		const response = await DuelUtils.processDuel(channel, user, message, data => { closed = data; });
@@ -41,15 +41,17 @@ async function execute(interaction, message=null) {
 		throw explainError(error, message)
 	}
 
+	// Shadow mode: compare new pipeline results with existing flow for parity verification
 	if (feature === 'shadow' && closed)
 		await compareDuel(interaction, message, closed);
 }
 
 ///
 /// What to tell the user when the old flow throws.
-/// A refusal ("No duel found") is passed on as it is. Anything else is a fault: the log gets all of it, and the user gets
-/// what failed and where, because the message alone can be as vague as "Received one or more errors".
-/// @message: the message picked from the menu, if there was one, to show which duel it was
+/// A refusal ("No duel found") is passed on as it is.
+/// Anything else is a fault: the log gets all of it, and the user gets what failed and where,
+/// because the message alone can be vague ("Received one or more errors").
+/// @message: Context message, if any, to show which duel it was
 ///
 function explainError(error, message=null)
 {
@@ -74,24 +76,6 @@ async function compareDuel(interaction, message, closed)
 		old: [winner, loser].map(({ uid, char, level, xp }) => ({ user: uid, char, level, xp: xp.xp })),
 		link: closed.link,
 	});
-}
-
-async function run(client, message, command, args) {
-	const channel = message.channel;
-	const user = message.author;
-
-	const reply = await channel.send(`●●● ${client.user.username} is thinking...`)
-	try {
-		const response = await DuelUtils.processDuel(channel, user, null);
-		if (response === true)
-			reply.delete();
-		else
-			await reply.edit(response);
-	} catch (error) {
-		await reply.edit(`There was an error executing this command:\n${explainError(error)}`);
-	}
-
-	message.delete()
 }
 
 ///
@@ -141,9 +125,7 @@ const data = new SlashCommandBuilder()
 module.exports = {
 	data: data,
 	execute: execute,
-	message: run,
 	button: button,
-	// No select(): every select box on a duel is one of the pipeline's questions, which wait for the answer themselves
 
 	build:config.PRODUCTION || config.DEV
 };
