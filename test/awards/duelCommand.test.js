@@ -1,0 +1,116 @@
+/// /duel tests (stage D1c): which flow the feature flag picks, and who handles a click. Both flows are stand-ins here.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config the command picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const command = require('../../handlers/commands/cmd_EndDuel.js');
+const Awards = require('../../utilities/awards/index.js');
+const DuelUtils = require('../../utilities/funcsDuel.js');
+
+const USER = '100000000000000001', OTHER = '100000000000000002', START = '500000000000000001';
+
+/// What the old flow passes on once a duel is with the DMs
+const CLOSED = { id: START, link: 'https://example.com/old',
+				 winner: { uid: USER, char: 'Alder', level: 5, xp: { xp: 450, cap: 500 } },
+				 loser: { uid: OTHER, char: 'Corin Vale', level: 6, xp: { xp: 150, cap: 600 } } };
+
+///
+/// Set the flag and replace both flows. `calls` lists what ran, in order.
+///   refused  the old flow's answer when it turns the duel down; otherwise the duel goes through
+///
+function setup(t, flag, { refused = null } = {})
+{
+	// Restored afterwards, because the config is shared by every test in this file
+	const before = config.FEATURES.AWARDS.DUEL;
+	config.FEATURES.AWARDS.DUEL = flag;
+	t.after(() => { config.FEATURES.AWARDS.DUEL = before; });
+
+	const calls = [];
+	t.mock.method(DuelUtils, 'processDuel', async (channel, user, message, onClosed) =>
+	{
+		calls.push('old');
+		if (refused)
+			return refused;
+		onClosed?.(CLOSED);
+		return { embeds: [] };
+	});
+	const close = t.mock.method(Awards, 'close', async () => { calls.push('new'); });
+	const shadow = t.mock.method(Awards, 'shadow', async () => { calls.push('shadow'); });
+	const interaction = { user: { id: USER }, channel: { id: '1' }, client: {}, deferReply: async () => {},
+						  editReply: async () => { calls.push('reply'); } };
+	return { calls, close, shadow, interaction };
+}
+
+// ── The flag ────────────────────────────────────────────────────────────
+
+test('off: only the old flow runs', async (t) => {
+	const s = setup(t, 'off');
+	await command.execute(s.interaction);
+	assert.deepEqual(s.calls, ['old', 'reply']);
+});
+
+test('shadow: the old flow runs and answers first, then the comparison', async (t) => {
+	const s = setup(t, 'shadow');
+	await command.execute(s.interaction);
+	assert.deepEqual(s.calls, ['old', 'reply', 'shadow']);
+	const [type, options] = s.shadow.mock.calls[0].arguments;
+	assert.equal(type, 'duel');
+	assert.deepEqual(options.args, { startId: START, winner: { user: USER, char: 'Alder' } });
+	assert.deepEqual(options.old, [{ user: USER, char: 'Alder', level: 5, xp: 450 }, { user: OTHER, char: 'Corin Vale', level: 6, xp: 150 }]);
+	assert.deepEqual([options.mode, options.force], ['command', false]);
+});
+
+test('shadow: nothing to compare when the old flow turns the duel down', async (t) => {
+	const s = setup(t, 'shadow', { refused: 'No duel found' });
+	await command.execute(s.interaction);
+	assert.deepEqual(s.calls, ['old', 'reply']);
+});
+
+test('on: only the pipeline runs; a message from the menu forces it', async (t) => {
+	const s = setup(t, 'on');
+	const message = { id: START };
+	await command.execute(s.interaction);
+	await command.execute(s.interaction, message);
+	assert.deepEqual(s.calls, ['new', 'new']);
+	const [slash, menu] = s.close.mock.calls.map(c => c.arguments[1]);
+	assert.deepEqual([slash.force, slash.args.message], [false, null]);
+	assert.deepEqual([menu.force, menu.args.message], [true, message]);
+});
+
+test('a misspelled flag counts as off', (t) => {
+	setup(t, 'On');
+	assert.equal(Awards.featureOf('duel'), 'off');
+});
+
+// ── Clicks ──────────────────────────────────────────────────────────────
+
+/// A click on a message, with or without award.json
+function makeClick(customId, hasAward)
+{
+	return { customId, user: { id: USER }, client: {}, message: { attachments: hasAward ? [{ name: 'award.json' }] : [] },
+			 deferReply: async () => {}, deleteReply: async () => {} };
+}
+
+test('the message decides who handles a click, whatever the flag says', async (t) => {
+	for (const flag of ['off', 'on'])
+	{
+		setup(t, flag);
+		const old = t.mock.method(DuelUtils, 'approveDuel', async () => {});
+		const pipeline = t.mock.method(Awards, 'handleComponent', async () => {});
+		await command.button(makeClick('duel.approve', true));
+		assert.deepEqual([old.mock.callCount(), pipeline.mock.callCount()], [0, 1], flag);
+		await command.button(makeClick('duel.approve', false));
+		assert.deepEqual([old.mock.callCount(), pipeline.mock.callCount()], [1, 1], flag);
+	}
+});
+
+test('clicks on the pipeline\'s own questions are left alone', async (t) => {
+	setup(t, 'on');
+	const old = t.mock.method(DuelUtils, 'approveDuel', async () => {});
+	// The confirmation's 👍: the old code took any unknown id for an approval
+	await command.button(makeClick('👍', false));
+	assert.equal(old.mock.callCount(), 0);
+	// Select boxes have no handler at all, so the winner question is only answered once
+	assert.equal(command.select, undefined);
+});

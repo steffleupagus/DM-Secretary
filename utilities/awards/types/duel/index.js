@@ -6,11 +6,11 @@
 ///
 /// Options in ctx.args:
 ///   message   a message in the duel to close, when it was picked from the message menu. Without it: the latest duel
+///   startId   the id of the duel's initiative post, for a duel that was already closed (shadow mode)
+///   winner    { user, char } of the winner, if that is already settled (shadow mode: the old flow's winner)
 /// Kept in ctx.raw:
 ///   rpChannel, activeInit   from resolveSource
 ///   duel, rp, leftOut       what Avrae logged, the RP per player, and the combatants that aren't characters
-///
-/// Not in the registry (types/index.js) yet: D1c adds it together with the feature flag.
 ///
 const { ButtonStyle } = require('discord.js');
 const mod = process.env.mod || "";
@@ -74,7 +74,8 @@ async function gather(ctx)
 {
 	const [source] = ctx.sources;
 	const { rpChannel } = ctx.raw;
-	const message = ctx.args.message ?? null;
+	const { startId } = ctx.args;
+	const message = ctx.args.message ?? (startId ? await source.channel.messages.fetch(startId) : null);
 
 	const duel = await parse.getDuelData(source.channel, message);
 	if (!duel)
@@ -137,19 +138,24 @@ function validate(ctx)
 		if (!duelGoldCap(level))
 			issues.add(award, 'AWARD.NO_REWARD_TABLE', { user, char, level });
 
-	const short = award.participants.filter(p => p.rp.length < RP.MIN.CHARS || p.rp.posts < RP.MIN.POSTS);
+	// DEV has no minimums, so that a test duel needs no real RP
+	const short = !config.FEATURES.RP_MINIMUM ? []
+		: award.participants.filter(p => p.rp.length < RP.MIN.CHARS || p.rp.posts < RP.MIN.POSTS);
 	if (short.length && !lenient(ctx))
 		throw refusal('RP_INSUFFICIENT', short.map(p => `<@${p.user}>: ||*${p.rp.length} characters, ${p.rp.posts} post(s)*||`));
 	for (const { user, char, rp } of short)
 		issues.add(award, 'RP.INSUFFICIENT', { user, char, posts: rp.posts, length: rp.length });
 }
 
-/// The winner is whoever is still standing. If that is both or neither, ask; with nobody to ask, a DM has to decide.
+/// The winner is whoever is still standing, unless it was settled before (args.winner). If both or neither are standing,
+/// ask; with nobody to ask, a DM has to decide.
 async function outcome(ctx)
 {
 	const { award } = ctx;
 	const standing = award.participants.filter(p => p.hp.cur > 0);
-	let winner = standing.length === 1 ? standing[0] : null;
+	const known = ctx.args.winner;
+	let winner = known ? award.participants.find(p => p.user === known.user && p.char === known.char)
+		: standing.length === 1 ? standing[0] : null;
 	if (!winner && (ctx.auto || !ctx.interaction))
 	{
 		issues.add(award, 'DUEL.OUTCOME_UNRESOLVED');

@@ -1,4 +1,4 @@
-/// Duel type tests (stage D1b): the maths against today's, and whole pipeline runs on the sample duel.
+/// Duel type tests (stages D1b, D1c): the maths against today's, whole pipeline runs on the sample duel, and shadow mode.
 /// No Discord or database: the channels are stand-ins, and the RP and levels are made up below.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +10,7 @@ const { createLedger } = require('../../utilities/awards/ledger.js');
 const { calcLines } = require('../../utilities/awards/details.js');
 const { close } = require('../../utilities/awards/pipeline.js');
 const record = require('../../utilities/awards/record.js');
+const { compare, shadow } = require('../../utilities/awards/shadow.js');
 const types = require('../../utilities/awards/types/index.js');
 const duel = require('../../utilities/awards/types/duel/index.js');
 const { calculate } = require('../../utilities/awards/types/duel/calc.js');
@@ -19,14 +20,16 @@ const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const { calculateExp } = require('../../utilities/funcsDuel.js');
 const { memoryStore } = require('./helpers/ledgerHelpers.js');
-const { log, makeMessages, makeChannel } = require('./helpers/duelHelpers.js');
+const { log, makeMessages, sceneBreak, makeChannel } = require('./helpers/duelHelpers.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', OUTSIDER = '100000000000000003';
 const RP_CHANNEL = '200000000000000001', RP_START = '500000000000000050';
 const DM = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
-// Registered under its own test name, so it doesn't matter whether the real registry has the duel yet
+// Registered under its own test name, to show that nothing depends on the name
 types.register('duelTest', duel);
+// The minimums are off in DEV, but these tests check them in either mode
+config.FEATURES.RP_MINIMUM = true;
 
 // ── The maths ───────────────────────────────────────────────────────────
 
@@ -118,12 +121,13 @@ function recording(channel)
 ///   pinned   how many messages are pinned in the mechanics channel
 ///   levels   level on record by character; everyone else has none
 ///   rp       what getRoleplayData returns
+///   closed   true = the old flow has already ended the duel with a scene break
 ///   choices  who selects what when asked for the winner: [[user, value], …]
 ///
-function setup(t, { hp = 0, pinned = 0, levels = { 'Alder': 5, 'Corin Vale': 6 }, choices = [],
+function setup(t, { hp = 0, pinned = 0, levels = { 'Alder': 5, 'Corin Vale': 6 }, choices = [], closed = false,
 					rp = { startId: RP_START, [ALDER]: { posts: 4, length: 2000 }, [CORIN]: { posts: 3, length: 900 } } } = {})
 {
-	const messages = makeMessages();
+	const messages = [...makeMessages(), ...(closed ? [sceneBreak()] : [])];
 	messages[0].content = messages[0].content.replace('<0/47 HP>', `<${hp}/47 HP>`);
 	const mech = recording(makeChannel(messages)), rpChan = recording({ id: RP_CHANNEL });
 	mech.messages.fetchPinned = async () => ({ size: pinned });
@@ -151,8 +155,9 @@ function setup(t, { hp = 0, pinned = 0, levels = { 'Alder': 5, 'Corin Vale': 6 }
 	};
 	const interaction = { user: { id: ALDER }, channel: mech, client, editReply: async (p) => { replies.push(p); },
 						  followUp: async (p) => Object.assign(await questions.send(p), { awaitMessageComponent }) };
-	const deps = { ledger: createLedger({ store: memoryStore() }), mutex: new Mutex.constructor(), ask: async () => true };
-	return { mech, rpChan, interaction, client, replies, questions, deps, dm: others.get(DM), debug: others.get(config.debug.duel) };
+	const store = memoryStore();
+	const deps = { ledger: createLedger({ store }), mutex: new Mutex.constructor(), ask: async () => true };
+	return { mech, rpChan, store, interaction, client, replies, questions, deps, dm: others.get(DM), debug: others.get(config.debug.duel) };
 }
 
 /// The award.json in a sent or edited payload
@@ -330,4 +335,87 @@ test('an automatic close leaves the winner to the DMs and can\'t be approved yet
 
 test('nothing in a duel can be moved to another character', () => {
 	assert.equal(duel.reassignable({ level: 20 }), false);
+});
+
+// ── Shadow mode ─────────────────────────────────────────────────────────
+
+/// What the old flow would have got for the sample duel
+const OLD = [{ user: ALDER, char: 'Alder', level: 5, xp: 450 }, { user: CORIN, char: 'Corin Vale', level: 6, xp: 150 }];
+
+/// Run shadow mode as /duel does once the old flow is done, with Alder as the winner unless told otherwise
+function runShadow(s, { old = OLD, winner = { user: ALDER, char: 'Alder' } } = {})
+{
+	return shadow('duelTest', { channel: s.mech, client: s.client, by: ALDER, mode: 'command', old,
+								args: { startId: log.messages[0].id, winner }, link: 'https://example.com/old' }, { ledger: s.deps.ledger });
+}
+
+test('shadow: the same result is reported as no differences, and nothing else happens', async (t) => {
+	const s = setup(t, { closed: true });
+	// Someone already started closing the next duel: shadow mode must neither be stopped by that lock nor release it
+	Mutex.lock(s.mech.id);
+	assert.equal(await runShadow(s), true);
+	assert.equal(Mutex.test(s.mech.id), true);
+	Mutex.unlock(s.mech.id);
+
+	// One post in the debug channel, without data because there is nothing to look into
+	assert.equal(s.debug.sent.length, 1);
+	const { embeds: [embed], files } = s.debug.sent[0].payload;
+	assert.ok(embed.title.includes('no differences'));
+	assert.deepEqual(files, []);
+	// Gold and the result after the daily cap are there to read
+	assert.ok(embed.fields[0].value.includes('Gold: `16`') && embed.fields[0].value.includes('`450` xp · `0` RPP'));
+	// No DM post, nothing in the duel's channels, no questions, and nothing in the ledger
+	assert.deepEqual([s.dm, s.mech, s.rpChan, s.questions].map(c => c.sent.length), [0, 0, 0, 0]);
+	assert.deepEqual(await s.store.all(), []);
+});
+
+test('shadow: a different amount is marked, with the data attached', async (t) => {
+	const s = setup(t, { closed: true });
+	assert.equal(await runShadow(s, { old: [{ ...OLD[0], xp: 500 }, OLD[1]] }), false);
+	const { payload } = s.debug.sent[0];
+	const [alder, corin] = payload.embeds[0].fields;
+	assert.ok(alder.name.startsWith(config.emoji.warn) && alder.value.includes('`500` old · `450` new'));
+	assert.ok(corin.name.startsWith(config.emoji.yes));
+	assert.equal(savedAward(payload).participants.length, 2);
+});
+
+test('shadow: uses the winner the old flow settled on, without asking', async (t) => {
+	// Both are standing, and the players picked Corin
+	const s = setup(t, { closed: true, hp: 12 });
+	const old = [{ ...OLD[1], xp: 375 }, { ...OLD[0], xp: 125 }];
+	assert.equal(await runShadow(s, { old, winner: { user: CORIN, char: 'Corin Vale' } }), true);
+	assert.equal(s.questions.sent.length, 0);
+});
+
+test('shadow: a duel the pipeline would refuse is a difference', async (t) => {
+	const s = setup(t, { closed: true, levels: { 'Alder': 5, 'Corin Vale': 6, 'Wolf': 3 } });
+	assert.equal(await runShadow(s), false);
+	assert.ok(s.debug.sent[0].payload.embeds[0].fields[0].name.includes('DUEL_PARTICIPANTS'));
+});
+
+test('shadow: a fault never reaches the old flow', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	// Reading the duel fails: reported once, as an error
+	const s = setup(t, { closed: true });
+	s.mech.messages.fetch = async () => { throw new Error('Missing Access'); };
+	assert.equal(await runShadow(s), null);
+	assert.equal(s.debug.sent.length, 1);
+	assert.ok(s.debug.sent[0].payload.embeds[0].description.includes('Missing Access'));
+	// Even the debug channel is gone
+	const gone = setup(t, { closed: true });
+	gone.client.channels.fetch = async () => { throw new Error('Unknown Channel'); };
+	assert.equal(await runShadow(gone), null);
+});
+
+test('compare: levels, and characters only one side has, count as differences', () => {
+	const award = makeDuel(5, 6);
+	calculate(award);
+	const old = award.participants.map(p => ({ user: p.user, char: p.char, level: p.level, xp: p.reward.xp.calc }));
+	assert.equal(compare(old, award).same, true);
+	// Another level, even with the same exp
+	assert.equal(compare([{ ...old[0], level: 4 }, old[1]], award).same, false);
+	// The old flow had someone else instead of the second character: each is listed once
+	const { same, fields } = compare([old[0], { ...old[1], char: 'Someone' }], award);
+	assert.equal(same, false);
+	assert.deepEqual(fields.map(f => f.name.slice(config.emoji.warn.length).trim()).slice(1), ['Someone (6)', 'Char 2 (6)']);
 });

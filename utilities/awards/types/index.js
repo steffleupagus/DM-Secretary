@@ -29,6 +29,8 @@ function get(name)
 	return def;
 }
 
+register('duel', require('./duel/index.js'));
+
 // The dummy type for testing the pipeline exists only in DEV
 if (config.DEV)
 	register('_echo', require('./_echo.js'));

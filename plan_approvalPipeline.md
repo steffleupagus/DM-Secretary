@@ -130,6 +130,7 @@ utilities/awards/
   confirm.js        player confirmation stage (skipped when auto or no interaction)
   prompts.js        the only player prompts: (duel) winner; unknown user and character pick from S1a
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
+  shadow.js         compares the old flow's result with the pipeline's while a type is in shadow (removed in Za)
   layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
   notes.js          the notes post, and the award's other messages: earlier pages, XP log posts (post, update, delete)
@@ -884,12 +885,13 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   `cmd_EndDuel.js` + `menuConclude.js` call it when `DUEL` is `shadow`/`on`. Clicks are sent to the pipeline when the message has an
   `award.json` and to the old handler otherwise, whatever the flag says (§14.4). *Done when:* in DEV, `shadow` posts
   diffs, `on` posts a DM approval with `award.json`, and a failure in shadow never disturbs the old flow.
-  Found in D1b:
-  - Register the duel in `types/index.js`, and pass a message picked from the menu as `args.message` (with `force`).
-  - The old flow has no RP minimum in DEV. Add the DEV minimums to the configs (§13), or short test duels are refused with the flag `on`.
-  - `cmd_EndDuel.button` treats every id it doesn't know as an old approval click. The pipeline's own questions (confirm, winner) are
-    replies to `/duel`, so their clicks can reach it: it must ignore ids that don't start with `duel.`. The same goes for
-    `select`, which answers every select box (the winner question is one).
+  - **Flag:** `FEATURES.AWARDS.DUEL` is `shadow` in both configs, so duels start in shadow when D1 reaches `main`. Set it to `on` in
+    `dev_config.json` for the DEV run. `FEATURES.RP_MINIMUM` is false in DEV (as in the old flow), so test duels need no real RP.
+  - **Shadow:** `shadow.js` runs after the old flow has answered, with the old winner and the duel's initiative post. It stops after
+    `PREVIEW` (`close`'s `until`) and has its own locks, so it can't hold up the next `/duel`. A refusal counts as a difference. The old
+    capped amount isn't shown: the old flow only works it out on approval.
+  - **Clicks:** `cmd_EndDuel` ignores clicks on the pipeline's own questions, and its `select` is gone. `menuConclude.js` needed no
+    change, because it goes through `/duel`.
 - **On hold: Copy (DEV only).** Not to be built until the owner asks for it; nothing depends on it. A button that posts the award again as a new pending one, to test approval repeatedly
   without processing the duel again. It was in the false starts for the same reason.
   - The copy is an award of its own: it takes the new message's id, and starts without history, cap results, notes

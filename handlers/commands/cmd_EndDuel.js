@@ -1,19 +1,34 @@
 const { EmbedBuilder, MessageFlags, SlashCommandBuilder } = require('discord.js');
 const DuelUtils	= require(`../../utilities/funcsDuel.js`)
+const Awards	= require(`../../utilities/awards/index.js`)
 const Utils		= require(`../../utilities/utilFuncs.js`)
 //const Log		= require(`../../utilities/loggerUtils.js`)
 const mod		= process.env.mod || "";
 const config	= require(`../../config/${mod}_config.json`);
 const util		= require('util')
 
+///
+/// Close the duel in this channel. The feature flag (plan §14) decides how: 'on' uses the award pipeline; 'off' and 'shadow'
+/// use the old flow, and 'shadow' then compares the two.
+/// @message: the message picked from the menu (menuConclude), if it was closed that way. Only moderators can.
+///
 async function execute(interaction, message=null) {
 	const ephemeral	= (message || config.DEV) ? {flags:MessageFlags.Ephemeral} : {}
 	const channel	= interaction.channel;
 	const user		= interaction.user;
 	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
 
+	const feature = Awards.featureOf('duel');
+	if (feature === 'on') {
+		// Reports its own errors and answers the interaction itself
+		await Awards.close('duel', { interaction, force: !!message, args: { message } });
+		return;
+	}
+
+	// What the old flow decided, if it got as far as the DMs
+	let closed = null;
 	try {
-		const response = await DuelUtils.processDuel(channel, user, message);
+		const response = await DuelUtils.processDuel(channel, user, message, data => { closed = data; });
 		if (response !== true)
 			await interaction.editReply(response);
 		else if (interaction.ephemeral)
@@ -23,6 +38,23 @@ async function execute(interaction, message=null) {
 	} catch (error) {
 		throw error.message
 	}
+
+	if (feature === 'shadow' && closed)
+		await compareDuel(interaction, message, closed);
+}
+
+/// Shadow mode: work the same duel out with the pipeline, and post any differences to the debug channel. Never throws.
+async function compareDuel(interaction, message, closed)
+{
+	const { winner, loser } = closed;
+	await Awards.shadow('duel', {
+		channel: interaction.channel, client: interaction.client, by: interaction.user.id,
+		mode: message ? 'context' : 'command', force: !!message,
+		// The duel is over, so "the latest one" would find nothing. The winner may have been picked by hand.
+		args: { startId: closed.id, winner: { user: winner.uid, char: winner.char } },
+		old: [winner, loser].map(({ uid, char, level, xp }) => ({ user: uid, char, level, xp: xp.xp })),
+		link: closed.link,
+	});
 }
 
 async function run(client, message, command, args) {
@@ -44,12 +76,24 @@ async function run(client, message, command, args) {
 	message.delete()
 }
 
+///
+/// Clicks on duel messages. What is on the message decides who handles it, not the feature flag: awards posted by the
+/// pipeline and by the old flow both keep working after the flag changes (plan §14.4).
+///
 async function button(interaction) {
 	const subCommand = interaction.customId;
+
+	// The pipeline's own questions are replies to /duel, so their clicks arrive here too. They are already being waited for.
+	if (!subCommand.startsWith("duel."))
+		return;
 
 	if ("duel.startDuel" == subCommand) {
 		const client = interaction.client;
 		client.commands.get('startduel').execute(interaction)
+		return;
+	}
+	else if (Awards.hasAward(interaction.message)) {
+		await Awards.handleComponent('duel', interaction);
 		return;
 	}
 	else if ("duel.transcript" == subCommand) {
@@ -72,11 +116,6 @@ async function button(interaction) {
 	await interaction.deleteReply();
 }
 
-async function select(interaction) {
-	console.log(interaction)
-	interaction.reply({content:`Handling ${interaction.customId}: ${interaction.values.join(", ")}`, ephemeral: true})
-}
-
 const data = new SlashCommandBuilder()
 	.setName(`duel${config.DEV ? "dev" : ""}`)
 	.setDescription('Conclude a duel')
@@ -86,7 +125,7 @@ module.exports = {
 	execute: execute,
 	message: run,
 	button: button,
-	select: select,
+	// No select(): every select box on a duel is one of the pipeline's questions, which wait for the answer themselves
 
 	build:config.PRODUCTION || config.DEV
 };

@@ -312,10 +312,11 @@ async function finish(ctx)
 
 ///
 /// Close a session of the given type and post it for approval.
-///   options  { interaction | channel + client, mode, by, auto, force, dryRun, args, debug }: see ctx at the top.
+///   options  { interaction | channel + client, mode, by, auto, force, dryRun, args, debug, until }: see ctx at the top.
 ///            `mode` is how it was closed (CLOSURE) and `by` the user id, both taken from the interaction if missing.
+///            `until` is the last stage to run (STAGES); shadow mode stops before anything is posted.
 ///   deps     replacements for tests: { ledger, mutex, getPairs, ask }
-/// → { ok, award, message, trace, error }. Errors have already been reported.
+/// → { ok, award, preview, message, trace, error }. Errors have already been reported.
 ///
 async function close(name, options = {}, deps = {})
 {
@@ -344,8 +345,14 @@ async function close(name, options = {}, deps = {})
 	try
 	{
 		for (const stage of STAGES)
+		{
 			await runStage(ctx, stage);
-		await finish(ctx);
+			if (stage.key === options.until)
+				break;
+		}
+		// Without a DM message there is nothing to save and nobody to tell
+		if (ctx.message)
+			await finish(ctx);
 	}
 	catch (err)
 	{
@@ -356,7 +363,7 @@ async function close(name, options = {}, deps = {})
 		for (const key of ctx.locks)
 			ctx.deps.mutex.unlock(key);
 	}
-	return { ok: !error, award: ctx.award, message: ctx.message, trace: ctx.trace, error };
+	return { ok: !error, award: ctx.award, preview: ctx.preview, message: ctx.message, trace: ctx.trace, error };
 }
 
 module.exports = { close, STAGES: STAGES.map(s => s.key) };

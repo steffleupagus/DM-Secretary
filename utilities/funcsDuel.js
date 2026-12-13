@@ -47,8 +47,9 @@ const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 /// @channel: The channel in which the command was executed
 /// @user: The user who executed the command
 /// @message: Optionally, the message on which the menu command was run
+/// @onClosed: Optionally, called with the finished duel data once it has been sent to the DMs (shadow mode)
 ///
-async function processDuel(channel, user, message)
+async function processDuel(channel, user, message, onClosed=null)
 {
 	//Resolve the RP/Mech pair into actual channels
 	var channelPair = ChanUtils.getDuelChannelPair(channel)	
@@ -136,6 +137,7 @@ async function processDuel(channel, user, message)
 	await resetDuelButton(rpChan)
 	
 	Mutex.unlock(mechChan);
+	onClosed?.(cleanedData);
 	return {embeds:[playerEmbed]}
 }
 
