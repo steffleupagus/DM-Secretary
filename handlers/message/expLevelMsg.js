@@ -33,5 +33,5 @@ module.exports = {
 	shouldHandle: shouldHandle,
 	handleCreate: handleCreate,
 
-	build: config.PRODUCTION //|| config.DEV
+	build: config.PRODUCTION || config.DEV
 };
