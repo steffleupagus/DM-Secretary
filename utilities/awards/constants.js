@@ -233,7 +233,7 @@ const ISSUE = {
 	CLOSE: {
 		AUTO:       issue(WARN, 'Auto-closed', () => 'The thread was archived. Players did not confirm this.'),
 		UNINVOLVED: issue(WARN, 'Closed by an outsider', ({ user }) => `Closed by <@${user}>, who did not take part.`),
-		FORCED:     issue(INFO, 'Closed from a message', () => 'Closed from the message menu, so the RP minimums were not enforced.'),
+		FORCED:     issue(INFO, 'Force close', () => 'Closed from the message menu, so the RP minimums were not enforced.'),
 	},
 	// The channels the RP was read from
 	SOURCE: {
@@ -281,7 +281,7 @@ const ISSUE = {
 								  { types: [TYPE.DUEL], help: 'Set the outcome before approving.' }),
 		INVALID_OUTCOME: issue(WARN, 'Winner picked by hand', ({ user }) => `The remaining HP didn't show who won, so <@${user}> chose.`,
 							   { types: [TYPE.DUEL] }),
-		INVALID_CHARS: issue(INFO, 'Left out', ({ names }) => `${names.join(', ')}: no level on record.`,
+		INVALID_CHARS: issue(INFO, 'Omitted', ({ names }) => `${names.join(', ')}: no level on record.`,
 							 { types: [TYPE.DUEL], help: 'Normal for companions, summons and monsters.' }),
 		// The false start's USER_GROUP and MANUAL_GROUP come with teams (D4)
 	},

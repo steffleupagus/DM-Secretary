@@ -154,6 +154,17 @@ test('a character\'s own problems are shown in their field, and still turn the e
 	assert.equal(page.fields[0].value.split('\n')[1], '⚠️ **Not enough RP**: 1 posts, 112 characters.');
 });
 
+test('errors and warnings go above the characters, info notes below them', () => {
+	const award = makeAward('duel', 'a1', NOW, [ARIA]);
+	// Added in the opposite order
+	issues.add(award, 'DUEL.INVALID_CHARS', { names: ['Wolf'] });
+	issues.add(award, 'CLOSE.FORCED');
+	issues.add(award, 'CLOSE.AUTO');
+	issues.add(award, 'DUEL.OUTCOME_UNRESOLVED');
+	assert.deepEqual(render.dmPages(award)[0].fields.map(f => f.name),
+					 ['🛑 No clear winner', '⚠️ Auto-closed', 'Aria (10)', 'ℹ️ Force close', 'ℹ️ Omitted', 'Approval']);
+});
+
 test('duel headings show who won', () => {
 	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, win: true }, { ...ARIA, char: 'Bram', win: false }, { ...ARIA, char: 'Cleo' }]);
 	// Cleo's result isn't decided yet, so there is no icon

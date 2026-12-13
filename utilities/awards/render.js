@@ -263,8 +263,8 @@ function baseEmbed(award, footer)
 // ── Views ───────────────────────────────────────────────────────────────
 
 ///
-/// The DM approval message: general issues first, then participants (each with their own issues), a link to the
-/// notes, channel and approval state.
+/// The DM approval message: general errors and warnings first, then participants (each with their own issues), general
+/// info notes, a link to the DMs' notes, channel and approval state.
 /// → [embed, …], one message each. Buttons and award.json go on the last, which always has the approval state.
 ///
 function dmPages(award, hooks = {})
@@ -274,8 +274,9 @@ function dmPages(award, hooks = {})
 	if (issues.has(award, SEVERITY.WARN))
 		base.color = EMBED.COLOR.WARN;
 	return paginate(base, [
-		...issues.fields(award, 'dm'),
+		...issues.fields(award, 'dm', [SEVERITY.BLOCK, SEVERITY.WARN]),
 		...award.participants.map(p => participantField(award, p, { dm: true, hooks })),
+		...issues.fields(award, 'dm', [SEVERITY.INFO]),
 		...noteFields(award),
 	], [...sourceFields(award, hooks), ...approvalFields(award)]);
 }

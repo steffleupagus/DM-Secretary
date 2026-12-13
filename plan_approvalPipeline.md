@@ -600,7 +600,7 @@ and the award as it was at that moment (§16.10).
 ## 11. Issues (R5)
 
 Issues are `{code, data}` on the award. `constants.ISSUE.<GROUP>.<NAME>` = `{ name, severity: 'info'|'warn'|'block',
-audience: 'dm'|'all', render(data), help, perChar }`. General issues are grouped by code into `⚠️` fields at the top.
+audience: 'dm'|'all', render(data), help, perChar }`. General issues are grouped by code into fields: errors and warnings above the participants, info notes below them.
 Issues about one character (`perChar`, data has `{user, char}`) are shown inside that character's field instead. The
 embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
 

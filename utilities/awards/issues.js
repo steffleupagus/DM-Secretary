@@ -89,13 +89,13 @@ function linesFor(award, p, audience = 'dm')
 }
 
 /// Embed fields for the issues that aren't shown with a participant, one group per code: "⚠️ Unknown player", a line
-/// each, then the help text
-function fields(award, audience = 'dm')
+/// each, then the help text. `severities` limits it to those, so that notes can go somewhere else than problems.
+function fields(award, audience = 'dm', severities = ORDER)
 {
 	// Group by code; a Map keeps the display order
 	const groups = new Map();
 	for (const i of sorted(award))
-		if (!ownerOf(award, i) && visible(i.code, audience))
+		if (!ownerOf(award, i) && visible(i.code, audience) && severities.includes(issueDef(i.code).severity))
 			groups.set(i.code, [...(groups.get(i.code) ?? []), i.data ?? {}]);
 
 	return [...groups].flatMap(([code, list]) =>
