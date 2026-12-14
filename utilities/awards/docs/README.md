@@ -51,6 +51,7 @@ In `shadow`, players and DMs see only the old flow. The pipeline asks nothing, p
 charges caps nor pays RPP.
 
 ## 2. Words and shared objects
+<details>
 
 | Word | Meaning |
 |---|---|
@@ -96,7 +97,11 @@ theirs at the top of the file.
 **Two variables appear in most files** and aren't repeated below: `mod` (the `mod` environment variable, `""` or `"dev"`)
 and `config` (the matching `config/<mod>_config.json`). Names that only hold a `require()` aren't listed either.
 
+</details>
+
 ## 3. Files at a glance
+
+<details>
 
 ### New
 
@@ -129,16 +134,20 @@ and `config` (the matching `config/<mod>_config.json`). Names that only hold a `
 `cmd_DuelStart.js`, `interactionCreate.js`, `expLevelMsg.js`, `mutexUtils.js`, `channelUtils.js`, `expUtils.js`,
 `funcsScene.js`, `utilFuncs.js`, `package.json`, `package-lock.json` and `.replit`.
 
+</details>
+
 ---
 
 ## 4. Entry points
+
+<details>
 
 ### `utilities/awards/index.js`
 
 The public surface. Commands require this file instead of the ones behind it, so those can change freely.
 
 <details>
-<summary><b>Functions and values</b></summary>
+<summary>Functions and values</summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -188,10 +197,13 @@ text-command version, was removed too: `messageCreate` answers text commands wit
 | `button(interaction)` | Runs the clicks on the test award | `interactionCreate` | The buttons work there too, with DEV caps and logged payments |
 
 </details>
+</details>
 
 ---
 
 ## 5. Closing a session
+
+<details>
 
 ### `utilities/awards/pipeline.js`
 
@@ -262,9 +274,13 @@ Removed when the flags are (stage Za).
 
 </details>
 
+</details>
+
 ---
 
 ## 6. The duel type
+
+<details>
 
 ### `utilities/awards/types/index.js`
 
@@ -371,9 +387,13 @@ Moved out of `funcsDuel.js` unchanged, except that it also reads max HP. The old
 
 </details>
 
+</details>
+
 ---
 
 ## 7. The DMs' buttons
+
+<details>
 
 ### `utilities/awards/approval.js`
 
@@ -482,9 +502,13 @@ The award's messages other than the DM post itself.
 
 </details>
 
+</details>
+
 ---
 
 ## 8. Saving and paying
+
+<details>
 
 ### `utilities/awards/record.js`
 
@@ -639,11 +663,15 @@ The bot pays only RPP. Players record exp and gold themselves.
 
 </details>
 
+</details>
+
 ---
 
 ## 9. Reward maths
 
 Only numbers: no Discord, database or config.
+
+<details>
 
 ### `rules/round.js`
 
@@ -721,9 +749,13 @@ For scenes and tables. They are merged because the shared code and its tests use
 
 </details>
 
+</details>
+
 ---
 
 ## 10. What people see
+
+<details>
 
 ### `utilities/awards/render.js`
 
@@ -828,9 +860,13 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 
 </details>
 
+</details>
+
 ---
 
 ## 11. Shared basics
+
+<details>
 
 ### `utilities/awards/constants.js`
 
@@ -933,9 +969,13 @@ The only place that works out days. All times are in ms.
 
 </details>
 
+</details>
+
 ---
 
 ## 12. The midnight clean-up
+
+<details>
 
 ### `utilities/awards/resetJob.js`
 
@@ -972,11 +1012,15 @@ so it finds nothing to delete.
 
 </details>
 
+</details>
+
 ---
 
 ## 13. Changes to existing files
 
 Only what changed is listed.
+
+<details>
 
 <details>
 <summary><b>Changed files</b></summary>
@@ -1008,7 +1052,11 @@ Only what changed is listed.
 
 `menuConclude.js` has **no** changes. It already passed the picked message to `/duel`.
 
+</details>
+
 ## 14. Checks and tests
+
+<details>
 
 ### `scripts/smoke.js` (`npm run smoke`)
 
@@ -1055,6 +1103,8 @@ Helpers inside a test file aren't listed.
 | `test/awards/helpers/duelHelpers.js` | The sample duel as messages: `BOT`, `log`, `urlOf`, `makeMessage`, `makeMessages`, `sceneBreak`, `makeChannel` |
 | `test/awards/helpers/ledgerHelpers.js` | `memoryStore` (a ledger in memory), `makeAward`, `assign` |
 | `data/tests/*.json` | Sample duels and scenes with made-up names |
+
+</details>
 
 </details>
 
