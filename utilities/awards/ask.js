@@ -6,10 +6,9 @@ const { MessageFlags, ModalBuilder, TextInputStyle } = require('discord.js');
 const { TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
 const { clip } = require('./layout.js');
-const { multText } = require('./details.js');
+const { nameOf, headingOf, multText } = require('./format.js');
 const { fieldsFor, parseAmount } = require('./edits.js');
 const record = require('./record.js');
-const render = require('./render.js');
 const Prompt = require('../promptUtils.js');
 
 /// How long a DM has for each step (ms). No action has more than three, and together they must stay under the 15 minutes
@@ -108,7 +107,7 @@ async function askOverride({ award, interaction })
 {
 	const { WHO, WHAT, VALUE, REASON, FIELDS, HELP } = TEXT.OVERRIDE;
 	// A menu holds 25 characters, so a large award gets several
-	const people = award.participants.map((p, i) => ({ label: clip(render.headingOf(award, p), 100), value: String(i) }));
+	const people = award.participants.map((p, i) => ({ label: clip(headingOf(award, p), 100), value: String(i) }));
 	const who = [];
 	for (let i = 0; i < people.length && who.length < ROWS_MAX; i += OPTIONS_MAX)
 		who.push(Prompt.createSelectRow(`overrideWho-${i}`, people.slice(i, i + OPTIONS_MAX), 1, 1, WHO));
@@ -131,7 +130,7 @@ async function askOverride({ award, interaction })
 		const isMult = field === 'mult';
 		const calculated = isMult ? multText(p.mult) : String(p.reward[field].calc ?? 0);
 		const current = isMult ? p.multOverride : p.reward[field].override;
-		const answer = await popUp(choice, `${FIELDS[field]}: ${p.char ?? 'Unnamed'}`, [
+		const answer = await popUp(choice, `${FIELDS[field]}: ${nameOf(p)}`, [
 			// Starts with the override that is there now, if any
 			Prompt.createTextInput({ customId: 'value', label: clip(VALUE(calculated), LABEL_MAX), max: 12,
 									 value: current === null ? null : String(current) }),

@@ -30,6 +30,7 @@ const { AwardError } = require('./errors.js');
 const { createLedger } = require('./ledger.js');
 const { createPayout, payerFor } = require('./payout.js');
 const { calcPages, inspectPages } = require('./details.js');
+const { dmComponents, dmMessage } = require('./dmMessage.js');
 const { override, recalculate, explain } = require('./edits.js');
 const { report } = require('./report.js');
 const { soft, postLog, deleteLog, updateLog, updateNotes, updatePosts } = require('./notes.js');
@@ -40,7 +41,6 @@ const render = require('./render.js');
 const store = require('./store.js');
 const types = require('./types/index.js');
 const Mutex = require('../mutexUtils.js');
-
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -159,7 +159,7 @@ async function change(ctx)
 /// Show the clicker how the amounts were worked out
 async function calcs(ctx)
 {
-	await showPrivately(ctx, calcPages(await projected(ctx), render.headingOf, await explain(ctx.def, ctx.award)));
+	await showPrivately(ctx, calcPages(await projected(ctx), await explain(ctx.def, ctx.award)));
 }
 
 /// Show the clicker what happened to the award
@@ -195,12 +195,10 @@ const ACTIONS = {
 /// Save the award and redraw the DM message from it
 async function save(ctx)
 {
-	const { award, def, message } = ctx;
-	const pages = render.dmPages(await projected(ctx), def.render);
-	const last = pages.pop();
-	await updatePosts(ctx, award.messages.pages, pages.map(embed => ({ embed })), message.channel);
-	const components = [...render.dmComponents(award, def.command), ...(await def.render?.extraComponents?.(ctx) ?? [])];
-	await store.write(message, award, { embeds: [last], components });
+	const { award, message } = ctx;
+	const { earlier, view } = await dmMessage(ctx, await projected(ctx));
+	await updatePosts(ctx, award.messages.pages, earlier.map(embed => ({ embed })), message.channel);
+	await store.write(message, award, view);
 }
 
 // ── Running an action ───────────────────────────────────────────────────
@@ -273,7 +271,7 @@ async function runLocked(ctx, action)
 		// Write-ahead. The embed is left alone, because its text for this status says the action was interrupted.
 		// The button stays enabled: after a restart it is the only way to continue.
 		award.status = action.marker;
-		await store.write(ctx.message, award, { components: render.dmComponents(award, ctx.def.command) });
+		await store.write(ctx.message, award, { components: dmComponents(award, ctx.def.command) });
 		ctx.started = true;
 	}
 	await action.run(ctx);

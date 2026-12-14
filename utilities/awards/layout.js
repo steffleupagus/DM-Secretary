@@ -7,8 +7,8 @@
 ///
 const { LIMIT } = require('./constants.js');
 
-/// Discord's other embed limits: field name and title length, and fields per embed
-const NAME_MAX = 256, FIELDS_MAX = 25;
+/// Discord's limit on fields per embed
+const FIELDS_MAX = 25;
 
 /// Cut text to `max` characters, ending in … if anything was removed
 function clip(text, max)
@@ -34,7 +34,7 @@ function fieldsFrom(name, lines)
 		else
 			values.push(line);
 	}
-	return values.map((value, i) => ({ name: i ? `${clip(name, NAME_MAX - 8)} (cont.)` : clip(name, NAME_MAX), value }));
+	return values.map((value, i) => ({ name: i ? `${clip(name, LIMIT.NAME - 8)} (cont.)` : clip(name, LIMIT.NAME), value }));
 }
 
 ///

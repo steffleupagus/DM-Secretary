@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 
 // The same config render.js picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const { link } = require('../../utilities/awards/format.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const issues = require('../../utilities/awards/issues.js');
 const record = require('../../utilities/awards/record.js');
@@ -84,7 +85,7 @@ test('notes: the DM message stays the same size however many there are', () => {
 	const pages = render.dmPages(award);
 	assert.equal(pages.length, 1);
 	// A count, and a link to the newest page
-	assert.deepEqual(pages[0].fields.find(f => f.name === 'Notes and changes').value, `\`50\` - [Link](${render.link('333', '555')})`);
+	assert.deepEqual(pages[0].fields.find(f => f.name === 'Notes and changes').value, `\`50\` - [Link](${link('333', '555')})`);
 
 	// The notes post has all of them in full, spread over pages that fit Discord's limits and all link back
 	const notes = render.notePages(award, 'https://approval');
@@ -119,16 +120,16 @@ test('the approval line links to the XP log post', () => {
 	const approval = () => render.dmPages(award)[0].fields.at(-1);
 	// One shared post: on the same line
 	award.messages.log = [{ channel: '333', id: '444', user: null }];
-	assert.deepEqual(approval(), { name: 'Approval', value: `✅ Approved by <@dm1> - [Link](${render.link('333', '444')})` });
+	assert.deepEqual(approval(), { name: 'Approval', value: `✅ Approved by <@dm1> - [Link](${link('333', '444')})` });
 	// Paired sessions: one line per player
 	award.messages.log = [{ channel: '333', id: '444', user: 'u1' }, { channel: '333', id: '555', user: 'u2' }];
-	assert.equal(approval().value, ['✅ Approved by <@dm1>', `<@u1> - [Link](${render.link('333', '444')})`,
-									`<@u2> - [Link](${render.link('333', '555')})`].join('\n'));
+	assert.equal(approval().value, ['✅ Approved by <@dm1>', `<@u1> - [Link](${link('333', '444')})`,
+									`<@u2> - [Link](${link('333', '555')})`].join('\n'));
 	// A rejection links to its post the same way
 	award.status = 'rejected';
 	award.history.push({ action: 'reject', user: 'dm2' });
 	award.messages.log = [{ channel: '333', id: '444', user: null }];
-	assert.equal(approval().value, `❌ Rejected by <@dm2> - [Link](${render.link('333', '444')})`);
+	assert.equal(approval().value, `❌ Rejected by <@dm2> - [Link](${link('333', '444')})`);
 });
 
 test('manual overrides are shown to DMs with the original value', () => {

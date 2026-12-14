@@ -171,8 +171,8 @@ test('Calcs names what a DM changed, and has text for everyone', () => {
 		'Exp: 2400, changed by a DM to 900',
 	]);
 	// The NPC earned nothing, so it has no steps; Discord refuses an empty field
-	const [page] = details.calcPages(award, (_, p) => p.char);
-	assert.deepEqual(page.fields[1], { name: 'Innkeeper', value: 'Nothing earned' });
+	const [page] = details.calcPages(award);
+	assert.deepEqual(page.fields[1], { name: 'Innkeeper (NPC)', value: 'Nothing earned' });
 });
 
 test('explain works the steps out again, and says when the rules have changed', async () => {
@@ -189,7 +189,7 @@ test('explain works the steps out again, and says when the rules have changed', 
 	// Only looked at: the saved amounts are what was approved
 	assert.deepEqual(award, before);
 	// Each character gets their own steps, and only Bram the warning
-	const [page] = details.calcPages(award, (_, p) => p.char, explained);
+	const [page] = details.calcPages(award, explained);
 	assert.equal(page.description, 'The pools');
 	const [first, second] = page.fields.map(f => f.value);
 	assert.ok(first.startsWith('Duel: won') && !first.includes(TEXT.CALCS.CHANGED));

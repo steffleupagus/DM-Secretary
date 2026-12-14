@@ -4,10 +4,10 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { TEXT, EMBED } = require('./constants.js');
+const { TEXT, EMBED, LIMIT } = require('./constants.js');
 const { wrap, describe } = require('./errors.js');
 const { clip } = require('./layout.js');
-const render = require('./render.js');
+const { link } = require('./format.js');
 const store = require('./store.js');
 
 /// The stages that ran, one per line: "GATHER · 120 ms · 2 characters"
@@ -50,8 +50,8 @@ async function report(ctx, err, { quiet = false } = {})
 					{ name: 'Stage', value: ctx.stage ?? 'None', inline: true },
 					{ name: 'Channel', value: ctx.channel ? `<#${ctx.channel.id}>` : 'None', inline: true },
 					{ name: 'By', value: by ? `<@${by}>` : 'Automatic', inline: true },
-					{ name: 'Award', value: ctx.message ? render.link(ctx.message.channelId, ctx.message.id) : 'Not posted' },
-					{ name: 'Trace', value: clip(traceText(ctx.trace ?? []) || 'None', 1024) },
+					{ name: 'Award', value: ctx.message ? link(ctx.message.channelId, ctx.message.id) : 'Not posted' },
+					{ name: 'Trace', value: clip(traceText(ctx.trace ?? []) || 'None', LIMIT.FIELD) },
 				],
 			}],
 			// The award as it was when it failed, which may differ from what the DM message has saved

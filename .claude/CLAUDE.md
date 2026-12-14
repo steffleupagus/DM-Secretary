@@ -5,7 +5,7 @@ into exp/RPP awards that DMs approve.
 
 ## Current effort: shared approval & reward pipeline
 
-- **Plan:** `plan_approvalPipeline.md` (merged v2.18, 2026-12-13). It is the authoritative plan. The other
+- **Plan:** `plan_approvalPipeline.md` (merged v2.19, 2026-12-13). It is the authoritative plan. The other
   `plan_*.md` files cover unrelated work.
 - **Branch:** `_dev_approvalUtils`. The reverted commits `8bf032e`, `d8c63ba`, `80ba3b2` / `29217b5` were an
   earlier attempt at `utilities/awards/`. Read them for ideas (`git show <sha>`), but don't revive them wholesale.

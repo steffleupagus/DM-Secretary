@@ -4,7 +4,8 @@
 ///
 const { ISSUE, SEVERITY, EMBED, KIND, issueDef } = require('./constants.js');
 const { fieldsFrom } = require('./layout.js');
-const { placeFor } = require('./ledger.js');
+const { placeFor } = require('./entry.js');
+const { nameOf } = require('./format.js');
 
 /// Display order: what stops approval first, then warnings, then notes
 const ORDER = [SEVERITY.BLOCK, SEVERITY.WARN, SEVERITY.INFO];
@@ -103,7 +104,7 @@ function fields(award, audience = 'dm', severities = ORDER)
 		const def = issueDef(code);
 		// Outside the character's own field, a character-specific issue has to say who it is about
 		const lines = list.map(data => def.perChar
-			? `**${data.char ?? 'Unnamed'}** (<@${data.user}>) ${def.render(data)}`.trim()
+			? `**${nameOf(data)}** (<@${data.user}>) ${def.render(data)}`.trim()
 			: def.render(data));
 		if (def.help)
 			lines.push(`*${def.help}*`);

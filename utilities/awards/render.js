@@ -1,9 +1,9 @@
 ///
-/// Views of an award: the DM approval embed and its buttons, the notes post, the players' summary and the XP
-/// log post (plan §5, §9, §12).
+/// Views of an award: the DM approval embeds (dmMessage.js adds the buttons), the notes post, the players' summary and the
+/// XP log post (plan §5, §9, §12).
 ///
-/// Everything here only READS the award and returns plain embed and button objects. Nothing is applied, paid or saved
-/// while rendering (the old scene code paid RPP while building its embed).
+/// Everything here only READS the award and returns plain embed objects. Nothing is applied, paid or saved while
+/// rendering (the old scene code paid RPP while building its embed).
 /// To show projected caps before approval, pass the award returned by ledger.preview.
 ///
 /// A type can add its own content through `hooks` (from its definition in types/*):
@@ -13,13 +13,12 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { ButtonStyle, ComponentType } = require('discord.js');
-const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, ASSIGN, SEVERITY, TEXT, EMBED } = require('./constants.js');
+const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, ASSIGN, SEVERITY, TEXT, EMBED, LIMIT } = require('./constants.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
-const { placeFor, earnedMult } = require('./ledger.js');
-const { owed } = require('./payout.js');
-const { multText, capUsage } = require('./details.js');
+const { placeFor, earnedMult, owed } = require('./entry.js');
+const { capUsage } = require('./details.js');
+const { link, timeText, codeText, nameOf, headingOf, multText } = require('./format.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
 
 /// How each reward kind is written: icon and unit
@@ -32,25 +31,10 @@ const UNIT = {
 
 // ── Small pieces ────────────────────────────────────────────────────────
 
-/// Link to a channel or message. Built when needed, never stored: the award keeps only ids (§5).
-function link(channelId, messageId = null)
-{
-	return `https://discord.com/channels/${config.GUILDID}/${channelId}${messageId ? `/${messageId}` : ''}`;
-}
-
-/// Heading for a participant: "Aria (10)", "Innkeeper (NPC)" or "Bram (no level)".
-/// Duels put the result first, "👑 Win: Aria (10)" / "💀 Loss: Bram (6)", unless it isn't decided yet (win is null).
-function headingOf(award, p)
-{
-	const result = award.type !== TYPE.DUEL || p.win === null ? ''
-		: p.win ? `${config.emoji.crown} Win: ` : `${config.emoji.skull} Loss: `;
-	return clip(`${result}${p.char ?? 'Unnamed'} (${p.npc ? 'NPC' : p.level || 'no level'})`, 256);
-}
-
-/// Character names as "`Aria`<separator>`Bram`". A ` inside a name would end the code formatting early.
+/// Character names as "`Aria`<separator>`Bram`".
 function nameList(names, separator)
 {
-	return names.map(name => `\`${name.replaceAll('`', '\'')}\``).join(separator);
+	return names.map(codeText).join(separator);
 }
 
 /// Team sizes of a duel, for the title: "2 v 1". Null for other types, or while the teams aren't known.
@@ -76,12 +60,12 @@ function teamLines(award, p)
 	const lines = [];
 	const team = p.team === null ? [] : all.filter(c => c.team === p.team);
 	if (team.length > 1)
-		lines.push(clip(`-# *Team:* ${nameList(team.map(c => c.char ?? 'Unnamed'), ' | ')}`, 300));
+		lines.push(clip(`-# *Team:* ${nameList(team.map(nameOf), ' | ')}`, 300));
 	// Nobody is credited until the outcome is set. A max of 0 means the HP couldn't be read, not a knockout.
 	const defeated = p.win === null ? []
 		: all.filter(c => c.win !== null && c.win !== p.win && c.hp?.max > 0 && c.hp.cur <= 0);
 	if (defeated.length)
-		lines.push(clip(`-# *Defeated:* ${nameList(defeated.map(c => c.char ?? 'Unnamed'), ' | ')}`, 300));
+		lines.push(clip(`-# *Defeated:* ${nameList(defeated.map(nameOf), ' | ')}`, 300));
 	return lines;
 }
 
@@ -184,7 +168,7 @@ function participantField(award, p, { dm = false, rewards = true, hooks = {} } =
 		lines.push(choice);
 	lines.push(...(hooks.participantExtras?.(p, award) ?? []));
 	// One participant is one field: anything past the limit is cut rather than spilling into a second
-	return { name: headingOf(award, p), value: clip(lines.join('\n'), 1024) };
+	return { name: headingOf(award, p), value: clip(lines.join('\n'), LIMIT.FIELD) };
 }
 
 /// The field with the channel(s) the award came from: one line each, with links to the start and transcript if there are
@@ -288,48 +272,11 @@ function dmPages(award, hooks = {})
 ///
 function notePages(award, approvalUrl)
 {
-	const lines = notesOf(award).map(c => `<t:${Math.floor(c.at / 1000)}:f> ${noteText(c)}`);
+	const lines = notesOf(award).map(c => `${timeText(c.at)} ${noteText(c)}`);
 	if (!lines.length)
 		return [];
 	return paginate({ title: `${config.emoji.edit} ${TEXT.VIEW.LABEL[award.type]} notes and changes`, url: approvalUrl,
 					  description: `For this [approval post](${approvalUrl})` }, fieldsFrom('Notes', lines));
-}
-
-///
-/// The buttons that fit each status, in rows: the action (see ACTIONS in approval.js), label, icon and style. While an
-/// approval or undo is unfinished, its own button is the only one, because it has to be completed first. Void has none.
-///
-const BUTTONS = (() =>
-{
-	const approve = { action: 'approve', label: 'Approve', emoji: config.emoji.yes, style: ButtonStyle.Success };
-	const reject = { action: 'reject', label: 'Reject', emoji: config.emoji.no, style: ButtonStyle.Danger };
-	const undo = { action: 'undo', label: 'Undo', emoji: config.emoji.undo, style: ButtonStyle.Primary };
-	const reopen = { action: 'reopen', label: 'Reopen', emoji: config.emoji.redo, style: ButtonStyle.Primary };
-	// The ones that don't decide anything are grey and have no icon
-	const [note, override, calcs, inspect] = ['Note', 'Override', 'Calcs', 'Inspect']
-		.map(label => ({ action: label.toLowerCase(), label, style: ButtonStyle.Secondary }));
-	return {
-		[STATUS.PENDING]: [[approve, reject], [note, override, calcs, inspect]], [STATUS.APPLYING]: [[approve]],
-		[STATUS.APPROVED]: [[undo, note, calcs, inspect]], [STATUS.REVERTING]: [[undo]],
-		[STATUS.REJECTED]: [[reopen, note, calcs, inspect]],
-	};
-})();
-
-///
-/// The buttons under the DM approval message. `command` is the command that receives the clicks: interactionCreate
-/// reads it from the customId, "<command>.<action>".
-/// → [row, …], or [] if nothing can be done
-///
-function dmComponents(award, command)
-{
-	return (BUTTONS[award.status] ?? []).map(row => ({
-		type: ComponentType.ActionRow,
-		components: row.map(({ action, label, emoji, style }) => ({
-			type: ComponentType.Button, style, label, ...(emoji && { emoji: { name: emoji } }), custom_id: `${command}.${action}`,
-			// A serious problem has to be fixed first. An approval that already started must still be finished.
-			disabled: action === 'approve' && award.status === STATUS.PENDING && issues.has(award, SEVERITY.BLOCK),
-		})),
-	}));
 }
 
 /// The "pending review" summary posted in the players' channel, also shown when they confirm. Shows who took part and
@@ -379,4 +326,4 @@ function logPosts(award, hooks = {})
 	});
 }
 
-module.exports = { link, headingOf, participantField, notesOf, dmPages, notePages, dmComponents, playerPages, logPosts };
+module.exports = { participantField, notesOf, dmPages, notePages, playerPages, logPosts };

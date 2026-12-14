@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-13 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.18 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
+**Updated:** 2026-12-13 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.19 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
 **Now working towards:** merge point **D1**, duels in shadow mode (§14.2). Nothing is on `main` yet.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
@@ -114,6 +114,7 @@ utilities/awards/
   errors.js         AwardError(code, {cause, cancel, userMessage}), wrap, describe
   report.js         report(ctx, err): one line to the user, full details + award.json to config.debug[type]
   record.js         Award/Participant factories, validate, clone, diff, effective(), migrate(schemaVersion)
+  entry.js          reading one entry: placeFor (charged, pending or free), earnedMult, owed (pure; views, ledger and payouts use it)
   store.js          award.json attachment CRUD + pointer helpers
   issues.js         add/group/render issue codes (catalog in constants ISSUE)
   time.js           dayKey(ts) / nextReset(ts) at the host's local midnight (all timestamps ms)
@@ -129,7 +130,10 @@ utilities/awards/
   resetJob.js       daily ledger clean-up at local midnight and at start-up (handlers/timers/awardReset.js)
   confirm.js        player confirmation stage (skipped when auto or no interaction)
   prompts.js        the only player prompts: (duel) winner; unknown user and character pick from S1a
+  delivery.js       which channels messages go to and who they may ping: the live bot, DEV and dry runs
   render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
+  dmMessage.js      the DM approval message as a whole: render's pages plus the buttons; closing and every action build it here
+  format.js         how single things are written: links, times, names, headings, mults
   shadow.js         compares the old flow's result with the pipeline's while a type is in shadow (removed in Za)
   layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
   approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
@@ -161,7 +165,8 @@ change.
   "DM message id in the footer" trick.
 
 Dependency direction (no cycles): `types/* → awards/{record,rules,render,constants,participants}` ·
-`triggers → pipeline → errors, store, confirm, ledger (preview)` · `approval → store, ledger, payout, render, types registry`.
+`triggers → pipeline → errors, store, confirm, ledger (preview)` · `approval → store, ledger, payout, dmMessage, types registry` ·
+`pipeline, approval → dmMessage → render → entry, format`. Views never require `ledger.js` or `payout.js`.
 Nothing in `awards/` requires a `funcs*.js` file. `loggerUtils` must not require `constants` or `promptUtils`.
 
 ### 4.1 Type definition interface
@@ -278,7 +283,7 @@ Rules
   `record.parse` puts it back on read, from one list (`NULLABLE`), so in memory every field exists and code can test
   `=== null`. A new field that starts as null must be added to the list. 0, false and empty lists are kept.
 - **All timestamps are ms.** Day boundaries come only from `time.js`.
-- **No URLs are stored**, only channel and message ids. `render.link(channelId, messageId?)` builds
+- **No URLs are stored**, only channel and message ids. `format.link(channelId, messageId?)` builds
   `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from
   `config.GUILDID`). This keeps `award.json` small and means links never go stale in the data.
 - **No guild id is stored** (here or in `rewardLedger`): the bot runs in one server. Code that needs the guild
@@ -296,10 +301,10 @@ async function read(message) {               // READ
   if (!res.ok) throw new AwardError('STORE_READ', { cause: { status: res.status, url: message.url } })
   return record.parse(await res.json())      // migrate → put back the nulls → validate
 }
-async function write(message, award, extra = {}) {   // UPDATE (CREATE is the same files[] on channel.send)
+async function write(message, award, view = {}) {   // UPDATE (CREATE is the same files[] on channel.send)
   award.id = message.id
   const file = new AttachmentBuilder(Buffer.from(JSON.stringify(record.sparse(award), null, 2)), { name: FILE })
-  return message.edit({ embeds: render.dmEmbed(award), components: extra.components ?? render.dmComponents(award),
+  return message.edit({ ...view,   // from dmMessage.js
                         attachments: [], files: [file] })           // drop old file, attach new, one call
 }
 async function remove(message) { return message.edit({ attachments: [] }) }   // DELETE (void/test cleanup)
@@ -724,7 +729,7 @@ something that works, and work can stop after any of them.
 | **D3 — Old duel code gone** | Nothing new; less code | D3a | A week `on` without needing the way back |
 | **D4 — Group duels** | Teams, several winners, partial victory | D4a, D4b, D4c, D4d | The 2 v 1 and 1 v 1 v 1 fixtures pass, and a group duel runs in DEV |
 | **D5 — Duel extras** | Auto-close on archive, Skip and Raw, better notes, the cap waiver | D5a, D5b, D5c, D5d, D5e, D5f | Each stage's own *Done when* |
-| **S1 — Scenes in shadow** | As D1, for scenes | S1a, S1b | In DEV, shadow shows only the intended differences |
+| **S1 — Scenes in shadow** | As D1, for scenes | S0a, S0b, S1a, S1b | In DEV, shadow shows only the intended differences |
 | **S2 — Scenes live** | Scenes on the pipeline, including archive auto-close and NPC / Level 20 choices | S2a, S2b, S2c, S2d, S2e, S2f, S2g, then S2h (the flag) | A shadow week, and the way back rehearsed for scenes |
 | **S3 — Old scene code gone** | Nothing new; less code | S3a | A week `on` |
 | **S4 — Paired channels** | One scene across several channels | S4a, S4b, S4c, S4d | A split scene goes through approve → undo in DEV |
@@ -768,7 +773,7 @@ D5a → D5b                                (D5a after D1c; D5b also needs D2c)
 D5c                                      (after D2b)
 D5d                                      (any time after 2b)
 D5e → D5f                                (D5e after 2b)
-S1a → S1b                                (after the duel stages that S1 waits for, §14.2)
+S0a → S1a → S1b                          (after the duel stages that S1 waits for, §14.2; S1b also needs S0b)
 S2a → S2b                                (S2b also needs 2a-2)
 S2c                                      (after S1b)
 S2d                                      (after S1b; needs S2a + D5c)
@@ -890,9 +895,15 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   - It has its own third button row, in every settled status. It exists only when `config.DEV` is set, where RPP payments are
     only logged; the action is refused in production too. It is removed from every merge to `main` (§14.2).
 
-  *Files:* `approval.js`, `record.js`, `render.js`, `constants.js`, tests. *Done when:* an approved award can be copied, and the
+  *Files:* `approval.js`, `record.js`, `dmMessage.js`, `constants.js`, tests. *Done when:* an approved award can be copied, and the
   copy approved and undone, without changing the first one or its ledger entries; outside DEV there is no button, and a
   made-up click does nothing.
+
+- **D1 clean-up (2026-12-13, not run in DEV yet).** Structure only, no change in behaviour, done before the approve → undo → approve run so
+  that run covers it. Meant as three PRs, in this order:
+  1. `entry.js` and `format.js`: the helpers every view shares, so views no longer require the ledger or payouts.
+  2. `delivery.js`: the DEV and dry-run rules for channels and pings, which were written out in five places.
+  3. `dmMessage.js`: one place that builds the DM message and its buttons, used by `pipeline.js` and `approval.js`.
 
 ### D2 — Duels live
 
@@ -915,7 +926,7 @@ Built, merged into `_dev_approvalUtils`, and tested. Kept for reference.
   - **Buttons.** Discord allows five per row: Approve, Reject, Edit, Assign, Travel, then Note, Override, Cap, Calcs, Inspect.
     Once all of those exist both rows are full, so later edits go in the Edit menu.
 
-  *Files:* `ask.js`, `approval.js`, `render.js`, tests.
+  *Files:* `ask.js`, `approval.js`, `dmMessage.js` (the buttons), tests.
 - **D2c — Duel outcome edit.** Needs D2b (the Edit menu). `edit:outcome`: pick the winning side (note required) → re-`calculate` xp and gold.
   Required to clear `DUEL.OUTCOME_UNRESOLVED`. The old preset buttons (👑 winOnly, 💀 lossOnly, ⏸️ draw, 🔀 reverse)
   are **not ported** (§16.16): reverse = pick the other winner; draws and one-sided awards = `override`. The old
@@ -1011,6 +1022,13 @@ One PR each, ported from the false starts. They can run in parallel after D2d, e
 
 ### S1 — Scenes in shadow
 
+- **S0a — Split `constants.js` (refactor only).** Before S1a, because scenes add a lot of text and issues and the file is near the
+  400-line limit. Move `TEXT` to `text.js` and the issue catalog (`SEVERITY`, `ISSUE`, `issueDef`) to `issueCatalog.js`; numbers and enums stay.
+  Both stay frozen. *Files:* those three and the `require` lines of every file that uses them, so it is over the six-file limit
+  on purpose: nothing else may change in it. *Done when:* smoke and all tests pass with no test changed except its `require` lines.
+- **S0b — One fake Discord for the tests.** Before S1b, which would otherwise add a fourth. `approval.test.js`, `pipeline.test.js`
+  and `duel.test.js` each have their own stand-ins for channels and messages; move them to `test/awards/helpers/discordHelpers.js`.
+  Tests only. *Done when:* the same tests pass, and those three files build no channels or messages of their own.
 - **S1a — Extract shared identify (refactor only).** Move `processData` / `processCharData` / `consolidateData` /
   `assignExperience` and the character prompts into `awards/participants/roleplay.js` (+ `prompts.js`).
   `funcsScene.js` calls the moved code; `roleplayUtils.js` becomes a re-export. *Done when:* golden tests and a
@@ -1056,7 +1074,7 @@ One PR each, ported from the false starts. They can run in parallel after D2d, e
   - If the button can't be built (channel deleted, lookup failed), the post is saved without it and the error is reported.
     It never blocks an action.
 
-  *Files:* `render.js`, `approval.js`, `pipeline.js`, tests. *Done when:* on a DEV scene channel the button does the same as
+  *Files:* `dmMessage.js` (closing and every action build the post there), the types, tests. *Done when:* on a DEV scene channel the button does the same as
   the one on an old scene approval post; it is still right after a note, an override, and approve → undo, and still
   works while approved or rejected; a table award has no button.
 - **S2d — Scene edits.** Needs D5c (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
@@ -1155,6 +1173,26 @@ ends with a reviewed plan, not code.
 
   *Files:* `plan_componentsV2.md` only. *Depends on:* all earlier stages. *Done when:* the owner has reviewed the plan
   and their decisions are recorded in it, with nothing implemented.
+
+### Small tidy-ups, with the stage that takes each
+
+Found in the review before D1 (2026-12-13). None is urgent or changes behaviour. Each goes into a stage that edits the same code
+anyway, as its own commit; strike it out here when it lands.
+
+| Tidy-up | With |
+|---|---|
+| `pipeline.preview` and `approval.updateIssues` both add the ledger's issues and then refresh: let `issues.refresh(award, found)` do both | D2b |
+| `cancel: true` is repeated at every throw of the same codes (`CANCELED`, `LOCKED`, `WRONG_STATUS`, …): set it once per code in `errors.js` | D2b |
+| Discord's select-menu, row and label limits (100, 25, 5 and 45) are written in `ask.js` and `prompts.js`: move them to `LIMIT` | D2b |
+| `pick(award, pids)` is in both `ledger.js` and `payout.js`: move it to `entry.js` | D2a |
+| The message id pattern is in both `store.js` and `record.js`: keep one | D5c |
+| `ledger.writeResult` repeats the overflow and ratio maths of `caps.split`: share it, still working from the stored contribution | D5f |
+| `details.calcLines` writes `1000 ×` instead of using `RPP.PER_MULT` | D5f |
+| `types/duel/parse.js` keeps the old code style while the old flow uses it: restyle it | D4a (after D3a) |
+
+**Looked at and left alone:** subfolders for `utilities/awards/` (much churn, little gain); speeding up the ledger's one-at-a-time
+writes (two entries can charge the same character, so the order matters); and a shared way for types to report a transcript
+(only duels have one; scenes and tables are roleplay without mechanics, so the duel type keeps its own code for it).
 
 ## 15. Debuggability and testing
 
@@ -1345,6 +1383,9 @@ Everything below up to v2.15, and every commit before the rename, uses the old s
   `award.json` no longer holds the trace or the Calcs steps.
 - **v2.18 (owner, 2026-12-13):** decision 31. Cap usage isn't seeded from `dailyExp`, `/expcap` (D2a) goes by the feature flag
   instead, and `award.json` no longer holds `split`.
+- **v2.19 (owner, 2026-12-13):** the structure review before D1. `entry.js`, `format.js`, `delivery.js` and `dmMessage.js` split off without
+  changing behaviour; new stages S0a (split `constants.js`) and S0b (shared test stand-ins); the small tidy-ups are listed at the end
+  of §14 with the stage that takes each.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the

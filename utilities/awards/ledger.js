@@ -11,8 +11,9 @@
 /// Order the actions must use (payout.js):  approve: apply → pay.   undo: reverse → revert.
 /// Callers hold the award's lock and save award.json afterwards. All times are ms.
 ///
-const { TYPE, KIND, REWARD_KINDS, ASSIGN, LEVEL, LEDGER, TIME } = require('./constants.js');
+const { KIND, REWARD_KINDS, LEDGER, TIME } = require('./constants.js');
 const { AwardError } = require('./errors.js');
+const { placeFor, earnedMult } = require('./entry.js');
 const record = require('./record.js');
 const time = require('./time.js');
 const caps = require('./rules/caps.js');
@@ -65,41 +66,7 @@ function pruneRecord(rec, now, keep = null)
 	return changed;
 }
 
-// ── Reading an award ────────────────────────────────────────────────────
-
-///
-/// Where an entry counts and how: { kind, char, level }.
-///   'charge'   earns exp: uses up the daily cap of `char` at `level`
-///   'pending'  an NPC or Level 20 entry with no choice yet: recorded, but not charged or paid
-///   'free'     uses no cap (Take RPP, or no level to earn at); recorded so payout has somewhere to mark RPP paid
-/// char is null for entries with no character of their own to charge (an NPC).
-///
-function placeFor(award, p)
-{
-	// An NPC's name isn't one of the player's characters, so it goes on their char: null record
-	const own = p.npc ? null : p.char;
-	const choice = p.reassign?.to ?? null;
-	// Only scenes and tables can be reassigned; a Level 20 duelist just earns (§16.3).
-	// An entry that earned no mult has nothing to assign, so nobody is asked about it.
-	if (award.type !== TYPE.DUEL && (p.npc || p.level >= LEVEL.MAX) && record.effectiveMult(p) > 0)
-	{
-		if (choice === null)
-			return { kind: 'pending', char: own, level: p.level };
-		if (choice === ASSIGN.RPP)
-			return { kind: 'free', char: own, level: p.level };
-		if (choice !== ASSIGN.KEEP)
-			return { kind: 'charge', char: choice, level: p.reassign.toLevel };
-		// Keep: falls through and is charged like any other character
-	}
-	return { kind: own !== null && p.level ? 'charge' : 'free', char: own, level: p.level };
-}
-
-/// Mult an entry earns: what was moved if it was reassigned to a character, else its own (DM override included).
-/// The two differ when the target was already in the award, because then only the difference moves (§8.3).
-function earnedMult(p)
-{
-	return p.reassign?.mult ?? record.effectiveMult(p);
-}
+// ── Cap results ─────────────────────────────────────────────────────────
 
 /// Write an entry's cap result into the award: p.cap, each kind's `applied` amount, and the overflow RPP.
 /// Works from the stored contribution, so a resumed approval gets the same numbers as the first attempt.
@@ -346,4 +313,4 @@ function createLedger({ store = mongoStore(), clock = Date.now } = {})
 	return { apply, revert, preview, find, markPaid, isExpired, pendingOn, prune };
 }
 
-module.exports = { createLedger, isPending, usedOn, placeFor, earnedMult };
+module.exports = { createLedger, isPending, usedOn };

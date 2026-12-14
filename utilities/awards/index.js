@@ -1,5 +1,6 @@
 ///
-/// Public surface of the award pipeline (plan §4). Commands and events use only this file.
+/// Public surface of the award pipeline (plan §4). Commands and events go through this file. The
+/// exceptions are the DEV test commands and the awardReset timer, which start parts of the pipeline directly.
 ///   close(type, options)               close a session and post it for approval (pipeline.js)
 ///   handleComponent(type, interaction) a click on one of an award's buttons (approval.js)
 ///   shadow(type, options)              compare the old flow's result with the pipeline's (shadow.js)

@@ -5,8 +5,9 @@
 /// - Always read from a freshly fetched message. Attachment URLs are signed and expire: never save or cache one.
 /// - No legacy reader (§16.6): a message without `award.json` is an error.
 ///
-/// Callers pass the rendered view (`{embeds, components}`, from render.js) and `parse` (`record.parse`, which puts
-/// back the nulls `record.sparse` leaves out of the file), so this file knows nothing about what an award contains.
+/// Callers pass the rendered view (`{embeds, components}`, from dmMessage.js) and `parse` (`record.parse`, which puts
+/// back the nulls `record.sparse` leaves out of the file). This file only leaves out those nulls and sets the award's id;
+/// it knows nothing else about what an award contains.
 ///
 const { AttachmentBuilder } = require('discord.js');
 const { AwardError } = require('./errors.js');
@@ -67,7 +68,7 @@ async function download(att)
 /// READ: the award on a (freshly fetched) message.
 /// If the download fails with an expired-URL status, the message is refetched once and the download retried.
 /// `award.id` is always set to the real message id (the stored id is never trusted over it).
-/// opts.parse(json) → award: validation/migration hook (record.js from 1b)
+/// opts.parse(json) → award: validation and migration hook (record.parse)
 ///
 async function read(message, { parse = (json) => json } = {})
 {

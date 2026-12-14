@@ -12,6 +12,7 @@
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { AwardError } = require('./errors.js');
+const { owed } = require('./entry.js');
 const record = require('./record.js');
 const { isPending } = require('./ledger.js');
 
@@ -52,12 +53,6 @@ function unbPayer(connect = connectUnb)
 function payerFor({ DEV, PRODUCTION } = config, connect = connectUnb)
 {
 	return PRODUCTION === true && DEV === false ? unbPayer(connect) : dryRunPayer();
-}
-
-/// RPP an entry is owed: its own RPP (Take RPP, or a DM's override) plus the overflow past the daily cap
-function owed(p)
-{
-	return record.effective(p, 'rpp') + (p.reward.rpp.overflow ?? 0);
 }
 
 /// Build the payout functions for a ledger (see createLedger) and a payer. Without a payer it only logs, so paying for
@@ -130,4 +125,4 @@ function createPayout({ ledger, payer = dryRunPayer() })
 	return { pay, reverse };
 }
 
-module.exports = { createPayout, dryRunPayer, payerFor, owed };
+module.exports = { createPayout, dryRunPayer, payerFor };

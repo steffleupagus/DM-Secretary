@@ -13,7 +13,8 @@ const { createPayout } = require('../../utilities/awards/payout.js');
 const issues = require('../../utilities/awards/issues.js');
 const record = require('../../utilities/awards/record.js');
 const { expFromMult } = require('../../utilities/awards/rules/exp.js');
-const render = require('../../utilities/awards/render.js');
+const { dmComponents } = require('../../utilities/awards/dmMessage.js');
+const { link } = require('../../utilities/awards/format.js');
 const store = require('../../utilities/awards/store.js');
 const echo = require('../../utilities/awards/types/_echo.js');
 const Mutex = require('../../utilities/mutexUtils.js');
@@ -184,7 +185,7 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.equal(s.log.all.size, 1);
 	assert.ok(s.start.reactions.has(config.emoji.yes));
 	// The DM message links to that post
-	assert.ok(textOf(s.message).includes(render.link(LOG, award.messages.log[0].id)));
+	assert.ok(textOf(s.message).includes(link(LOG, award.messages.log[0].id)));
 	// The DM message says who approved it
 	assert.ok(textOf(s.message).includes(`Approved by <@${STAFF}>`));
 	assert.deepEqual(s.buttons(), APPROVED);
@@ -260,7 +261,7 @@ test('a serious problem disables Approve and refuses the click', async (t) => {
 	// Only duels have one so far: nobody could tell who won
 	const award = makeAward('duel', null, Date.now(), [{ user: USER, char: 'Aria', level: 10, mult: 0.75 }]);
 	issues.add(award, 'DUEL.OUTCOME_UNRESOLVED');
-	const [approve, reject] = render.dmComponents(award, 'duel')[0].components;
+	const [approve, reject] = dmComponents(award, 'duel')[0].components;
 	assert.deepEqual([approve.disabled, reject.disabled], [true, false]);
 	// A click from an out-of-date message changes nothing
 	const s = await setup(t, { award });
@@ -574,8 +575,8 @@ test('notes go to one post of their own, and to log posts that are already there
 	assert.equal((await add('Lovely RP')).ok, true);
 	// The two posts link to each other, and the DM message doesn't have the note itself
 	const [ref] = s.saved().messages.notes;
-	assert.ok(notesOf(s).includes('Lovely RP') && notesOf(s).includes(render.link(s.message.channelId, s.message.id)));
-	assert.ok(textOf(s.message).includes(render.link(ref.channel, ref.id)) && !textOf(s.message).includes('Lovely RP'));
+	assert.ok(notesOf(s).includes('Lovely RP') && notesOf(s).includes(link(s.message.channelId, s.message.id)));
+	assert.ok(textOf(s.message).includes(link(ref.channel, ref.id)) && !textOf(s.message).includes('Lovely RP'));
 	assert.equal(s.log.all.size, 0);
 	await s.click('approve');
 	const [post] = s.log.all.values();

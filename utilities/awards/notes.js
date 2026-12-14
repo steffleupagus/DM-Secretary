@@ -3,16 +3,14 @@
 /// Their ids are kept in award.messages, so they can be edited or deleted later. `ctx` is approval.js's state of a click.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
-const mod = process.env.mod || "";
-const config = require(`../../config/${mod}_config.json`);
+const { LOG_CHANNEL } = require('./delivery.js');
+const { link } = require('./format.js');
 const { report } = require('./report.js');
 const render = require('./render.js');
 const store = require('./store.js');
 
 /// Discord's errors for something that is already deleted
 const GONE = [RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel];
-/// Where the players' reward posts go. DEV has its own channel.
-const LOG_CHANNEL = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 /// Do something that isn't worth failing the action for. A problem only goes to the debug channel.
 async function soft(ctx, run)
@@ -108,7 +106,7 @@ async function updateNotes(ctx, source = ctx.award)
 	const { award, message } = ctx;
 	// Awards posted before this existed have no list yet
 	const refs = award.messages.notes ??= [];
-	const pages = render.notePages(source, render.link(message.channelId, message.id));
+	const pages = render.notePages(source, link(message.channelId, message.id));
 	await updatePosts(ctx, refs, pages.map(embed => ({ embed })), message.channel);
 }
 

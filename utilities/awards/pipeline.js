@@ -27,6 +27,9 @@ const config = require(`../../config/${mod}_config.json`);
 const { STAGE, TYPE, CLOSURE, TEXT } = require('./constants.js');
 const { AwardError, wrap } = require('./errors.js');
 const { confirm } = require('./confirm.js');
+const { dmChannelId, rolePing, hasButtons } = require('./delivery.js');
+const { dmMessage } = require('./dmMessage.js');
+const { link } = require('./format.js');
 const { createLedger } = require('./ledger.js');
 const { report, traceText } = require('./report.js');
 const issues = require('./issues.js');
@@ -145,41 +148,36 @@ async function preview(ctx)
 /// Post the award for approval. The last page holds award.json, and its message id becomes the award's id.
 async function postDM(ctx)
 {
-	// DEV has its own approval channel, and a dry run goes to the type's debug channel
-	const channelId = ctx.dryRun ? config.debug[ctx.type] : config.DEV ? config.debug.dmPing : config.chan.dmPing;
+	const channelId = dmChannelId(ctx);
 	const channel = await ctx.client.channels.fetch(channelId).catch(() => null);
 	if (!channel)
 		throw new AwardError('NO_DM_CHANNEL', { cause: { channelId } });
 
 	const { award } = ctx;
-	const pages = render.dmPages(ctx.preview, ctx.def.render);
-	// A dry run outside DEV is only for comparing amounts, so it gets no buttons: they would charge and pay for real
-	const buttons = ctx.dryRun && !config.DEV ? [] : render.dmComponents(award, ctx.def.command);
-	ctx.view = { embeds: [pages.pop()], components: [...buttons, ...(await ctx.def.render?.extraComponents?.(ctx) ?? [])] };
-	// One ping, on the first message. Types can add roles of their own. DEV and dry runs share the real server, so there a ~
-	// instead of the @ shows the same text without pinging anyone.
+	const { earlier, view } = await dmMessage(ctx, ctx.preview, { buttons: hasButtons(ctx) });
+	ctx.view = view;
+	// One ping, on the first message. Types can add roles of their own.
 	const roles = [config.role.Helper, config.role.Staff, ...(ctx.def.pingRoles ?? [])];
-	const mark = ctx.dryRun || config.DEV ? '~' : '@';
-	const ping = { content: roles.map(r => `<${mark}&${r}>`).join(' ') };
+	const ping = { content: rolePing(ctx, roles) };
 
-	const early = [];
+	const sent = [];
 	try
 	{
-		for (const page of pages)
-			early.push(await channel.send({ ...(early.length ? {} : ping), embeds: [page] }));
-		award.messages.pages = early.map(m => ({ channel: channelId, id: m.id }));
-		ctx.message = await store.create(channel, award, { ...(early.length ? {} : ping), ...ctx.view });
+		for (const page of earlier)
+			sent.push(await channel.send({ ...(sent.length ? {} : ping), embeds: [page] }));
+		award.messages.pages = sent.map(m => ({ channel: channelId, id: m.id }));
+		ctx.message = await store.create(channel, award, { ...(sent.length ? {} : ping), ...view });
 	}
 	catch (err)
 	{
 		// Pages without the one that has the buttons are useless, and the command will be run again
-		await Promise.all(early.map(m => m.delete().catch(console.error)));
+		await Promise.all(sent.map(m => m.delete().catch(console.error)));
 		throw err;
 	}
 	// The DM buttons lock this id too, so a quick click is refused until the final save in finish() is done
 	holdLock(ctx, ctx.message.id);
 	award.messages.dm = { channel: channelId, id: ctx.message.id };
-	return render.link(channelId, ctx.message.id);
+	return link(channelId, ctx.message.id);
 }
 
 /// Post the "pending review" summary in every source channel (a dry run shows it only to the person testing)
@@ -305,7 +303,7 @@ async function finish(ctx)
 	catch (err) { await report(ctx, err, { quiet: true }); }
 
 	const done = ctx.dryRun
-		? `**Dry run finished**: ${render.link(ctx.message.channelId, ctx.message.id)}\n\`\`\`\n${traceText(ctx.trace)}\n\`\`\``
+		? `**Dry run finished**: ${link(ctx.message.channelId, ctx.message.id)}\n\`\`\`\n${traceText(ctx.trace)}\n\`\`\``
 		: TEXT.INSTRUCT.SENT;
 	await ctx.interaction?.editReply({ content: done, embeds: [], components: [] }).catch(console.error);
 }

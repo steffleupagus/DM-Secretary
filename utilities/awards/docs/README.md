@@ -1,7 +1,7 @@
 # Award pipeline: file and method reference
 
 What each file changed for merge point **D1 (duels in shadow)** does, and what every function and variable in it is for.
-It compares `_dev_approvalUtils` with `main` as of 2026-12-13 (plan v2.18).
+It compares `_dev_approvalUtils` with `main` as of 2026-12-13 (plan v2.19).
 
 - **Diagrams:** [flowcharts.md](flowcharts.md)
 - **Why it works this way:** [plan_approvalPipeline.md](../../../plan_approvalPipeline.md). References like §8.2 are sections of it.
@@ -15,11 +15,11 @@ It compares `_dev_approvalUtils` with `main` as of 2026-12-13 (plan v2.18).
 4. [Entry points](#4-entry-points): `index.js`, `cmd_EndDuel.js`, `testcmd_AwardEcho.js`
 5. [Closing a session](#5-closing-a-session): `pipeline.js`, `confirm.js`, `prompts.js`, `shadow.js`
 6. [The duel type](#6-the-duel-type): `types/`
-7. [The DMs' buttons](#7-the-dms-buttons): `approval.js`, `ask.js`, `edits.js`, `notes.js`
-8. [Saving and paying](#8-saving-and-paying): `record.js`, `store.js`, `ledger.js`, `ledgerStore.js`, `payout.js`, the schema
+7. [The DMs' buttons](#7-the-dms-buttons): `approval.js`, `dmMessage.js`, `ask.js`, `edits.js`, `notes.js`
+8. [Saving and paying](#8-saving-and-paying): `record.js`, `entry.js`, `store.js`, `ledger.js`, `ledgerStore.js`, `payout.js`, the schema
 9. [Reward maths](#9-reward-maths): `rules/`
-10. [What people see](#10-what-people-see): `render.js`, `details.js`, `issues.js`, `layout.js`
-11. [Shared basics](#11-shared-basics): `constants.js`, `errors.js`, `report.js`, `time.js`
+10. [What people see](#10-what-people-see): `render.js`, `format.js`, `details.js`, `issues.js`, `layout.js`
+11. [Shared basics](#11-shared-basics): `constants.js`, `delivery.js`, `errors.js`, `report.js`, `time.js`
 12. [The midnight clean-up](#12-the-midnight-clean-up): `resetJob.js`, `awardReset.js`
 13. [Changes to existing files](#13-changes-to-existing-files)
 14. [Checks and tests](#14-checks-and-tests)
@@ -105,11 +105,14 @@ and `config` (the matching `config/<mod>_config.json`). Names that only hold a `
 | `utilities/awards/confirm.js`, `prompts.js` | What players are asked while closing |
 | `utilities/awards/shadow.js` | Compares the pipeline with the old flow |
 | `utilities/awards/approval.js` | Runs the DMs' buttons |
+| `utilities/awards/dmMessage.js` | Builds the DM approval message: pages and buttons |
 | `utilities/awards/ask.js`, `edits.js`, `notes.js` | What DMs are asked, changing amounts, and the award's other messages |
 | `utilities/awards/record.js`, `store.js` | The award object, and saving it on the DM message |
+| `utilities/awards/entry.js` | Reading one entry: where it counts, what it earns, the RPP it is owed |
 | `utilities/awards/ledger.js`, `ledgerStore.js`, `payout.js` | Daily caps, their database storage, and paying RPP |
-| `utilities/awards/render.js`, `details.js`, `issues.js`, `layout.js` | Embeds, buttons, the Calcs and Inspect views, warnings, and fitting text in Discord's limits |
+| `utilities/awards/render.js`, `format.js`, `details.js`, `issues.js`, `layout.js` | Embeds, how names and links are written, the Calcs and Inspect views, warnings, and fitting text in Discord's limits |
 | `utilities/awards/constants.js`, `errors.js`, `report.js`, `time.js` | Numbers and texts, the error type, error reports, and day boundaries |
+| `utilities/awards/delivery.js` | Which channels messages go to, and who they may ping |
 | `utilities/awards/resetJob.js`, `handlers/timers/awardReset.js` | The midnight clean-up of the ledger |
 | `utilities/awards/rules/*.js` | Reward maths |
 | `utilities/awards/types/*` | The type registry, the duel type, and a dummy type for DEV |
@@ -332,6 +335,16 @@ do the work, save. That is what makes a double click harmless.
 | `runLocked(ctx, action)` | Lock, read, mark, do, save | `handle` | Approve and undo first save `applying` or `reverting`, so a crash halfway can be resumed |
 | `handle(name, interaction, deps)` | Runs a click from start to finish, errors included | `index.js` | The way in |
 
+### `utilities/awards/dmMessage.js`
+
+The DM approval message as a whole. Closing and every action build it here.
+
+| Name | What it does | Used by | Why it's needed |
+|---|---|---|---|
+| `BUTTONS` | Which buttons each status has | `dmComponents` | |
+| `dmComponents(award, command)` | The buttons, with Approve disabled if something blocks it | `dmMessage`, `approval.runLocked` | |
+| `dmMessage(ctx, shown, { buttons })` | The earlier pages, and the last one with the buttons. → `{ earlier, view }` | `pipeline.postDM`, `approval.save` | A new button only has to be added once |
+
 ### `utilities/awards/ask.js`
 
 What a button asks before it does anything. Nothing is locked while a DM is typing.
@@ -368,7 +381,6 @@ The award's messages other than the DM post itself.
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `GONE` | Discord's "already deleted" errors | `deleteMessage` | Deleting something twice isn't a problem |
-| `LOG_CHANNEL` | The XP log, or its DEV version | `postLog`, `updateLog` | |
 | `soft(ctx, run)` | Runs something and only reports a failure | This file, `approval.js` | A missing message shouldn't block an approval |
 | `deleteMessage(client, ref)` | Deletes one of our messages | `deleteLog`, `updatePosts` | |
 | `logEntries(ctx)` | The XP log posts as they should look now | `postLog`, `updateLog` | |
@@ -407,6 +419,16 @@ The shape of an award. No Discord or database.
 | `migrate(award)` | Upgrades an older award | `parse` | Refuses one from a newer bot |
 | `parse(json)` | Upgrade, put back the nulls, check | `approval.load`, through `store.read` | |
 
+### `utilities/awards/entry.js`
+
+Reading one entry. Apart from the ledger and payouts, so that the views don't depend on them.
+
+| Name | What it does | Used by | Why it's needed |
+|---|---|---|---|
+| `placeFor(award, p)` | Whether an entry is charged, pending or free, and to whom | `ledger`, `issues`, `render`, `details`, `edits` | The one place that decides it |
+| `earnedMult(p)` | The mult an entry earns, reassigned or not | `ledger`, `render`, `details` | |
+| `owed(p)` | The entry's own RPP plus overflow | `payout.pay`, `render.rewardLines` | |
+
 ### `utilities/awards/store.js`
 
 `award.json` on the DM message is the only copy of an award.
@@ -438,8 +460,6 @@ How much of each daily cap a character has used. Charging or undoing the same en
 | `usedOn(day, type)` | Mult used on a day | `applyOne` | Always added up from the contributions, so there is no total that can drift |
 | `locate(records, award, pid)` | Finds an entry's contribution | `applyOne`, `revert`, `find`, `markPaid` | |
 | `pruneRecord(rec, now, keep)` | Drops days older than 7 days | `applyOne`, `prune` | Days with a pending entry stay |
-| `placeFor(award, p)` | Whether an entry is charged, pending or free, and to whom | This file, `issues`, `render`, `details`, `edits` | The one place that decides it |
-| `earnedMult(p)` | The mult an entry earns, reassigned or not | This file, `render`, `details` | |
 | `writeResult(…)`, `clearResult(…)` | Write the cap result into an entry, or remove it | `apply`, `revert` | |
 | `createLedger({ store, clock })` | Builds the functions below | `pipeline`, `approval`, `awardReset`, tests | Tests use a store in memory and a fixed clock |
 | ↳ `update(user, change)` | Read, change, save; starts over if someone else saved first | The functions below | Two awards for one character can be approved at the same moment |
@@ -475,7 +495,6 @@ The bot pays only RPP. Players record exp and gold themselves.
 | `connectUnb()` | The UnbelievaBoat client | `unbPayer` | Made on the first payment, because it needs a token |
 | `unbPayer(connect)` | Pays real RPP | `payerFor` | |
 | `payerFor(config)` | The real one only if `PRODUCTION` is true and `DEV` is false | `approval.handle` | Any other config only logs |
-| `owed(p)` | The entry's own RPP plus overflow | `pay`, `render.rewardLines` | |
 | `createPayout({ ledger, payer })` | Builds `pay` and `reverse` | `approval.handle` | |
 | ↳ `pick(award, pids)` | All entries, or some | `pay`, `reverse` | |
 | ↳ `send(award, p, amount)` | One payment, with a clear error if it fails | `pay`, `reverse` | |
@@ -555,13 +574,11 @@ For scenes and tables. They are merged because the shared code and its tests use
 
 ### `utilities/awards/render.js`
 
-Only reads the award and returns embeds and buttons. Nothing is paid or saved while drawing.
+Only reads the award and returns embeds. Nothing is paid or saved while drawing.
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `UNIT` | Icon and name per reward kind | `amountText` | |
-| `link(channelId, messageId)` | A Discord link | This file, `pipeline`, `notes`, `report`, the duel type | Links are built when needed; the award keeps only ids |
-| `headingOf(award, p)` | `👑 Win: Aria (10)` | This file, `ask`, `prompts`, `details` | |
 | `nameList(names, separator)` | Names in code formatting | `teamLines`, `participantField` | |
 | `matchupOf(award)` | `2 v 1` for the title | `baseEmbed` | |
 | `teamLines(award, p)` | Team and Defeated lines | `participantField` | Only for more than two characters (D4) |
@@ -575,12 +592,23 @@ Only reads the award and returns embeds and buttons. Nothing is paid or saved wh
 | `noteFields(award)` | The number of notes with a link, and the rejection reason | `dmPages` | |
 | `approvalFields(award)` | Status, who decided, and the XP log link | `dmPages` | |
 | `baseEmbed(award, footer)` | Title, picture, footer and time | The views | |
-| `dmPages(award, hooks)` | The DM approval post | `pipeline`, `approval.save`, the duel type | Problems come first, "Omitted" and similar notes after the characters |
+| `dmPages(award, hooks)` | The DM approval post | `dmMessage`, the duel type | Problems come first, "Omitted" and similar notes after the characters |
 | `notePages(award, approvalUrl)` | The notes post | `notes.updateNotes` | |
-| `BUTTONS` | Which buttons each status has | `dmComponents` | |
-| `dmComponents(award, command)` | The buttons, with Approve disabled if something blocks it | `pipeline`, `approval` | |
 | `playerPages(award, hooks)` | The "pending review" summary, without amounts | `confirm`, `pipeline`, the duel type | Amounts can still change before approval |
 | `logPosts(award, hooks)` | The XP log posts | `notes.logEntries` | One per player if the session had several channels |
+
+### `utilities/awards/format.js`
+
+How single things are written.
+
+| Name | What it does | Used by | Why it's needed |
+|---|---|---|---|
+| `link(channelId, messageId)` | A Discord link | `render`, `pipeline`, `notes`, `report`, the duel type | Links are built when needed; the award keeps only ids |
+| `timeText(ms)` | A time in each reader's own time zone | `render`, `details` | |
+| `codeText(text)` | Text in code formatting | `render`, `details` | A backtick inside would end it early |
+| `nameOf(p)` | The character's name, or `Unnamed` | This file, `render`, `issues`, `ask`, `edits` | An NPC may have no name |
+| `headingOf(award, p)` | `👑 Win: Aria (10)` | `render`, `ask`, `prompts`, `details` | |
+| `multText(mult)` | `0.837x` | `render`, `details`, `ask`, `edits` | |
 
 ### `utilities/awards/details.js`
 
@@ -588,10 +616,9 @@ Only reads the award and returns embeds and buttons. Nothing is paid or saved wh
 |---|---|---|---|
 | `HISTORY_MAX`, `CHANGES_MAX` | 15 actions, 6 changes each | `inspectPages`, `historyLine` | `award.json` has them all |
 | `SKIP` | Parts of the award Inspect leaves out | `historyLine` | Bookkeeping that would only be noise |
-| `multText(mult)` | `0.837x` | This file, `render`, `ask`, `edits` | |
 | `capUsage(award, p)` | Daily cap used and total, in exp | `calcLines`, `render.rewardLines` | Players think in exp, not mult |
 | `calcLines(award, p, explained)` | One character's steps | `calcPages` | |
-| `calcPages(award, headingOf, explained)` | The Calcs view | `approval.calcs` | |
+| `calcPages(award, explained)` | The Calcs view | `approval.calcs` | |
 | `valueText(value)`, `historyLine(award, entry)` | A changed value, and one action, as text | `inspectPages` | |
 | `inspectPages(award)` | The Inspect view | `approval.inspect` | |
 
@@ -605,7 +632,7 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 | `DERIVED` | Issues that follow from the award's current state | `refresh`, `linesFor` | Rebuilt instead of added, so they can't go stale |
 | `add(award, code, data)` | Adds an issue once | `pipeline`, `approval`, the types | An unknown code throws |
 | `clear(award, ...codes)` | Removes issues | `refresh` | |
-| `has(award, severity)` | Whether there is one at least that serious | `render`, `approval.checkAllowed` | Orange embed; disabled Approve |
+| `has(award, severity)` | Whether there is one at least that serious | `render`, `dmMessage`, `approval.checkAllowed` | Orange embed; disabled Approve |
 | `refresh(award)` | Rebuilds the derived ones | `pipeline.preview`, `approval`, `edits` | |
 | `ownerOf(award, issue)` | The character it is about | `linesFor`, `fields` | |
 | `visible(code, audience)` | Whether players may see it | `linesFor`, `fields` | |
@@ -617,7 +644,7 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
-| `NAME_MAX`, `FIELDS_MAX` | Discord's limits: 256 characters, 25 fields | This file | |
+| `FIELDS_MAX` | Discord's limit: 25 fields per embed | This file | |
 | `clip(text, max)` | Shortens text, ending in … | Most views, `ask`, `prompts`, `report` | |
 | `fieldsFrom(name, lines)` | Lines → as many fields as needed | `issues`, `render`, `details` | |
 | `paginate(base, fields, tail)` | Fields → as many embeds as needed | `render`, `details`, `shadow` | Keeps the channel and approval state on the last page, where the buttons are |
@@ -633,7 +660,7 @@ All frozen, so nothing can change a cap by accident.
 | Name | Holds | Used by |
 |---|---|---|
 | `TYPE` | `duel`, `scene`, `table` | Everywhere |
-| `STATUS` | An award's life: `pending`, `applying`, `approved`, `reverting`, `rejected`, `void` (not used yet) | `record`, `approval`, `render`, `details` |
+| `STATUS` | An award's life: `pending`, `applying`, `approved`, `reverting`, `rejected`, `void` (not used yet) | `record`, `approval`, `render`, `dmMessage`, `details` |
 | `KIND` | `xp`, `rpp`, `gp`, `lp` | `record`, `ledger`, `render`, `edits`, … |
 | `CLOSURE` | How it was closed: `command`, `context`, `archive`, `tableClose` (tables, later) | `pipeline`, `record`, `render`, `/awardecho` |
 | `CAP` | Per type and level: `EXP`, `GP`, `PARITY` (duel exp for winner and loser) and `DAY_MULT` (daily cap). Table `GP` and `LP` are `null` until decided | `rules/*`, the duel type's `calc` |
@@ -641,21 +668,34 @@ All frozen, so nothing can change a cap by accident.
 | `SHARE` | Duel shares: winner 75%, partial 50%, loser 25% | `gold`, the duel type's `calc` |
 | `RPP` | RPP per mult: 1000 | `caps.rppFromMult` |
 | `ROUND` | What each kind is rounded to. Duel exp has its own | `caps`, `gold` |
-| `LEVEL` | Level 20, which levels can be given an award, and markers for NPC and skipped users | `ledger`, `record`, `reassign` |
-| `ASSIGN` | The choices `keep` and `rpp` | `ledger`, `render` |
+| `LEVEL` | Level 20, which levels can be given an award, and markers for NPC and skipped users | `entry`, `record`, `reassign` |
+| `ASSIGN` | The choices `keep` and `rpp` | `entry`, `render` |
 | `RP` | The RP minimum: 750 characters, 3 posts | The duel type's `validate` |
-| `LIMIT` | Discord's text limits. `CUSTOM_ID`, `MODAL`, `MATCH` and `SPAN_DAYS` are for later stages | `layout` |
+| `LIMIT` | Discord's text limits. `CUSTOM_ID`, `MODAL`, `MATCH` and `SPAN_DAYS` are for later stages | `layout`, `format`, `render`, `details`, `report` |
 | `TIME` | 7 days in the ledger, and 30 seconds for a player prompt. `ZONE` only documents that days are local | `ledger`, `prompts` |
 | `LEDGER` | The pending marker (-1), and 5 tries to save | `ledger`, the schema |
 | `STAGE` | Status text per stage | `pipeline.showStatus` |
 | `TEXT` | Every text people see: errors, views, instructions, menus | Most files |
-| `SEVERITY` | `info`, `warn`, `block` | `issues`, `render`, `approval` |
+| `SEVERITY` | `info`, `warn`, `block` | `issues`, `render`, `dmMessage`, `approval` |
 | `ALL`, `RP_TYPES`, `issue()`, `INFO`/`WARN`/`BLOCK` | Shorthands for writing the catalog | `ISSUE` |
 | `ISSUE` | Every warning and note: severity, who sees it, name, text, what to do | `issues`, `issueDef` |
 | `EMBED` | Colours, severity icons and pictures | `render`, `issues`, `report`, `shadow` |
 | `issueDef(code)` | `'GROUP.NAME'` → its catalog entry | `issues`, `record.check` |
 | `REWARD_KINDS` | Which kinds each type gives. Duels: exp, gold, RPP | Most files |
 | `deepFreeze(obj)` | Freezes everything inside an object | The export |
+
+### `utilities/awards/delivery.js`
+
+Where messages go and who they may ping. DEV shares the real server, so these rules are in one place.
+
+| Name | What it does | Used by | Why it's needed |
+|---|---|---|---|
+| `LOG_CHANNEL` | The XP log, or its DEV version | `notes` | |
+| `dmChannelId(ctx)` | The approval channel: the real one, DEV's, or the debug channel for a dry run | `pipeline.postDM` | |
+| `isQuiet(ctx)` | True in DEV and dry runs | `allowedMentions`, `rolePing` | Nobody may be pinged then |
+| `allowedMentions(ctx, users)` | Which users a message may ping | `confirm`, `prompts` | The names still show |
+| `rolePing(ctx, roles)` | Text that pings roles, with `~` instead of `@` in a quiet run | `pipeline.postDM` | |
+| `hasButtons(ctx)` | False for a dry run outside DEV | `pipeline.postDM` | Its buttons would charge and pay for real |
 
 ### `utilities/awards/errors.js`
 
@@ -773,6 +813,7 @@ Helpers inside a test file aren't listed.
 | `test/awards/approval.test.js` | Every DM button, double clicks, and crashes halfway |
 | `test/awards/duel.test.js` | Duel maths against the old flow, whole duels, and shadow mode |
 | `test/awards/duelCommand.test.js` | Which flow the flag picks, and who handles a click |
+| `test/awards/delivery.test.js` | Channels and pings of the live bot, dry runs and DEV |
 | `test/awards/duelParse.test.js` | Reading Avrae's messages, and the transcript |
 | `test/awards/edits.test.js` | Overrides, typed amounts, Calcs and Inspect |
 | `test/awards/record.test.js`, `store.test.js` | The award's shape, and saving it |

@@ -9,8 +9,8 @@
 ///
 const { TYPE, KIND, REWARD_KINDS, TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
-const { placeFor } = require('./ledger.js');
-const { multText } = require('./details.js');
+const { placeFor } = require('./entry.js');
+const { nameOf, multText } = require('./format.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
 const { rewardsAt } = require('./rules/reassign.js');
@@ -103,7 +103,7 @@ async function override({ award, def, interaction, answer })
 	// The change and its reason become a note that only DMs see
 	const shown = value === null ? 'as calculated' : field === 'mult' ? multText(value) : value;
 	award.comments.push({ user: interaction.user.id, at: Date.now(), dm: true,
-						  text: `**${p.char ?? 'Unnamed'}**, ${TEXT.OVERRIDE.FIELDS[field]} → ${shown}: ${reason}` });
+						  text: `**${nameOf(p)}**, ${TEXT.OVERRIDE.FIELDS[field]} → ${shown}: ${reason}` });
 	// A mult of 0 leaves an NPC nothing to choose, and the other way round
 	issues.refresh(award);
 	record.validate(award);

@@ -6,8 +6,9 @@ const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { TEXT, TIME } = require('./constants.js');
 const { AwardError } = require('./errors.js');
+const { allowedMentions } = require('./delivery.js');
 const { clip } = require('./layout.js');
-const render = require('./render.js');
+const { headingOf } = require('./format.js');
 const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
@@ -25,7 +26,7 @@ async function askWinner(ctx)
 	const players = [...new Set(participants.map(p => p.user))];
 	const allowed = [...players, ctx.closure.by];
 	// Each option's value is the character's position in the award. The HP left is what made this unclear, so show it.
-	const options = participants.map((p, i) => ({ label: clip(render.headingOf(ctx.award, p), 100),
+	const options = participants.map((p, i) => ({ label: clip(headingOf(ctx.award, p), 100),
 												  description: `${p.hp.cur} / ${p.hp.max} HP left`, value: String(i) }));
 	options.push({ label: 'Cancel', value: 'cancel', emoji: config.emoji.no });
 	const message = await ctx.interaction.followUp({
@@ -33,8 +34,7 @@ async function askWinner(ctx)
 		embeds: [{ description: TEXT.INSTRUCT.WINNER }],
 		// No dot in the id: interactionCreate would take the part before it for a command name
 		components: [Prompt.createSelectRow('winner', options, 1, 1, TEXT.INSTRUCT.WINNER_PICK)],
-		// In DEV and dry runs the names are shown, but nobody is pinged
-		allowedMentions: { users: ctx.dryRun || config.DEV ? [] : players },
+		allowedMentions: allowedMentions(ctx, players),
 	});
 
 	try

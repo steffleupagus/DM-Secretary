@@ -4,9 +4,10 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { TYPE, KIND, REWARD_KINDS, STATUS, TEXT } = require('./constants.js');
+const { TYPE, KIND, REWARD_KINDS, STATUS, TEXT, LIMIT } = require('./constants.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
-const { placeFor, earnedMult } = require('./ledger.js');
+const { placeFor, earnedMult } = require('./entry.js');
+const { timeText, codeText, headingOf, multText } = require('./format.js');
 const { unitCap, rppFromMult } = require('./rules/caps.js');
 const { expFromMult } = require('./rules/exp.js');
 const { tidy } = require('./rules/round.js');
@@ -15,13 +16,6 @@ const { tidy } = require('./rules/round.js');
 const HISTORY_MAX = 15, CHANGES_MAX = 6;
 /// Parts of the award left out of Inspect's changes: bookkeeping, or already clear from the action itself
 const SKIP = /^(status|messages|issues|comments)\b/;
-
-/// A mult as text: "0.837x". At most 3 decimals, for reading only: the award keeps the exact mult, because duel exp is
-/// worked out from it and a rounded one would change the amount.
-function multText(mult)
-{
-	return `${Math.round(mult * 1000) / 1000}x`;
-}
 
 /// How full a charged entry's daily cap is, this award included: { used, total }, in exp, as players are used to. The cap is
 /// the charged character's, not the original entry's.
@@ -80,17 +74,16 @@ function calcLines(award, p, { steps = {}, changed = false } = {})
 ///
 /// The Calcs view: a field per character with the steps above. Pass the award with projected caps while it is pending.
 ///   explained  edits.explain's result: the summary goes above the characters, the entries are in their order
-///   headingOf  (award, p) → a character's heading (render.js, which needs this file, so it is passed in)
 /// → [embed, …], one message each
 ///
-function calcPages(award, headingOf, { summary = null, entries = [] } = {})
+function calcPages(award, { summary = null, entries = [] } = {})
 {
 	const projected = award.status === STATUS.PENDING;
 	return paginate({ title: TEXT.CALCS.TITLE, description: summary, ...(projected && { footer: { text: TEXT.CALCS.PROJECTED } }) },
 					award.participants.map((p, i) => ({
 						name: headingOf(award, p),
 						// Someone who earned nothing may have no steps at all, and Discord refuses an empty field
-						value: clip(calcLines(award, p, entries[i]).join('\n') || 'Nothing earned', 1024),
+						value: clip(calcLines(award, p, entries[i]).join('\n') || 'Nothing earned', LIMIT.FIELD),
 					})));
 }
 
@@ -107,10 +100,10 @@ function historyLine(award, { at, user, action, diff = [] })
 	{
 		// "participants[0].multOverride" → "Aria.multOverride"
 		const name = path.replace(/^participants\[(\d+)\]/, (all, i) => award.participants[i]?.char ?? all);
-		return `\`${name.replaceAll('`', '\'')}\`: ${valueText(from)} → ${valueText(to)}`;
+		return `${codeText(name)}: ${valueText(from)} → ${valueText(to)}`;
 	});
 	const more = changes.length > CHANGES_MAX ? [`…and ${changes.length - CHANGES_MAX} more`] : [];
-	return clip([`<t:${Math.floor(at / 1000)}:f> <@${user}> **${action}**`, ...changes.slice(0, CHANGES_MAX), ...more].join('\n'), 600);
+	return clip([`${timeText(at)} <@${user}> **${action}**`, ...changes.slice(0, CHANGES_MAX), ...more].join('\n'), 600);
 }
 
 ///
@@ -120,7 +113,7 @@ function historyLine(award, { at, user, action, diff = [] })
 function inspectPages(award)
 {
 	const { closure, history } = award;
-	const closed = `<t:${Math.floor(award.loggedAt / 1000)}:f>${closure ? ` · \`${closure.mode}\`${closure.by ? ` by <@${closure.by}>` : ''}` : ''}`;
+	const closed = `${timeText(award.loggedAt)}${closure ? ` · \`${closure.mode}\`${closure.by ? ` by <@${closure.by}>` : ''}` : ''}`;
 	const skipped = history.length - HISTORY_MAX;
 	return paginate({ title: TEXT.INSPECT.TITLE, footer: { text: TEXT.INSPECT.FOOTER } }, [
 		{ name: 'Status', value: TEXT.VIEW.STATUS[award.status], inline: true },
@@ -133,4 +126,4 @@ function inspectPages(award)
 	]);
 }
 
-module.exports = { multText, capUsage, calcLines, calcPages, inspectPages };
+module.exports = { capUsage, calcLines, calcPages, inspectPages };

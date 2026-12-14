@@ -21,6 +21,7 @@ const { createParticipant } = require('../../record.js');
 const { duelGoldCap } = require('../../rules/gold.js');
 const { askWinner } = require('../../prompts.js');
 const issues = require('../../issues.js');
+const { link } = require('../../format.js');
 const render = require('../../render.js');
 const parse = require('./parse.js');
 const { calculate, steps, calcSummary, poolShare } = require('./calc.js');
@@ -223,7 +224,7 @@ async function closeSource(ctx, source)
 function sourceLines(award)
 {
 	const roleplay = award.sources[0]?.roleplay, start = award.meta.rpStart;
-	return roleplay ? [`<#${roleplay}>${start ? ` · [Start](${render.link(roleplay, start)})` : ''}`] : [];
+	return roleplay ? [`<#${roleplay}>${start ? ` · [Start](${link(roleplay, start)})` : ''}`] : [];
 }
 
 /// The definition. Named, because closeSource needs its own render hooks.

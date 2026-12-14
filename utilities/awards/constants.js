@@ -1,6 +1,6 @@
 ///
 /// Award pipeline constants, grouped by concern (plan §13).
-/// The cap tables are copies of today's expUtils tables (stages 1a-1f only added new files). test/awards/constants.test.js
+/// The cap tables are copies of the expUtils tables, which the old flows still use. test/awards/constants.test.js
 /// checks they still match expUtils until expUtils is switched to read them from here.
 ///
 
@@ -87,8 +87,8 @@ const RP = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 
 /// Discord and matching limits
 const LIMIT = {
-	// Discord: characters per embed field, characters per message's embeds, customId length, modal text length
-	FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MODAL: 4000,
+	// Discord: characters per embed field, per field name or title, and per message's embeds; then customId and modal text length
+	FIELD: 1024, NAME: 256, EMBED: 6000, CUSTOM_ID: 100, MODAL: 4000,
 	// Character-name matching: ≥ OK is accepted without asking; below MIN is never auto-picked
 	MATCH: { OK: 0.9, MIN: 0.15 },
 	// A session spanning more days than this gets the SOURCE.LONG_SPAN note

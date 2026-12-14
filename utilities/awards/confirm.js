@@ -6,6 +6,7 @@ const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { TEXT } = require('./constants.js');
 const { AwardError } = require('./errors.js');
+const { allowedMentions } = require('./delivery.js');
 const render = require('./render.js');
 const Prompt = require('../promptUtils.js');
 
@@ -22,8 +23,6 @@ async function confirm(ctx, ask = Prompt.confirmDialog)
 
 	// Everyone with a real Discord id (an unknown player has none)
 	const users = [...new Set(ctx.award.participants.map(p => p.user))].filter(u => /^\d+$/.test(u));
-	// In DEV and dry runs the names are shown, but nobody is pinged
-	const allowedMentions = { users: ctx.dryRun || config.DEV ? [] : users };
 
 	// The summary, then the question with the buttons. These can't be ephemeral: every player must see them.
 	const sent = [];
@@ -34,7 +33,7 @@ async function confirm(ctx, ask = Prompt.confirmDialog)
 		const question = await ctx.interaction.followUp({
 			content: users.map(u => `<@${u}>`).join(' ') || undefined,
 			embeds: [{ description: TEXT.INSTRUCT.CONFIRM, footer: { text: TEXT.INSTRUCT.CONFIRM_FOOTER } }],
-			allowedMentions,
+			allowedMentions: allowedMentions(ctx, users),
 		});
 		sent.push(question);
 		// A copy, because the dialog sorts the list it is given
