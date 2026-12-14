@@ -55,8 +55,9 @@ const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 /// @channel: The channel in which the command was executed
 /// @user: The user who executed the command
 /// @message: Optionally, the message on which the menu command was run
+/// @onClosed: Optionally, called with the finished duel data once it has been sent to the DMs (shadow mode)
 ///
-async function processDuel(channel, user, message)
+async function processDuel(channel, user, message, onClosed=null)
 {
 	//Resolve the RP/Mech pair into actual channels
 	var channelPair = ChanUtils.getDuelChannelPair(channel)	
@@ -77,7 +78,7 @@ async function processDuel(channel, user, message)
 
 	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
 	try {
-		return await processLockedDuel({channel, rpChan, mechChan, user, message});
+		return await processLockedDuel({channel, rpChan, mechChan, user, message, onClosed});
 	} finally {
 		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
 		Mutex.unlock(mechChan);
@@ -86,10 +87,10 @@ async function processDuel(channel, user, message)
 
 ///
 /// The rest of processDuel, once the mechanics channel is locked. The caller releases the lock.
-/// @channel, @user, @message: as for processDuel
+/// @channel, @user, @message, @onClosed: as for processDuel
 /// @rpChan, @mechChan: The duel's two channels
 ///
-async function processLockedDuel({channel, rpChan, mechChan, user, message})
+async function processLockedDuel({channel, rpChan, mechChan, user, message, onClosed})
 {
 	const guild = channel.guild
 
@@ -164,7 +165,8 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message})
 	if (mechChan.isThread)
 		await rpChan.send({embeds:[playerEmbed]})
 	await resetDuelButton(rpChan)
-	
+
+	onClosed?.(cleanedData);
 	return {embeds:[playerEmbed]}
 }
 
@@ -1031,6 +1033,7 @@ function generateTranscriptFromData(duelData)
 
 module.exports = {
 	processDuel,
+	getDuelData,			// For awards/types/duel/read.js
 	approveDuel,	
 	undoApproval,
 	resetDuelButton,

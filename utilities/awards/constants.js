@@ -1,0 +1,38 @@
+///
+/// Numbers the duel reward maths is based on.
+/// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
+/// test/awards/duelMaths.test.js fails if the two ever differ.
+///
+
+/// Most a character can earn from one duel, by level (0-20). Levels 0-2 earn nothing.
+const CAP =
+{
+	DUEL:
+	{
+		/// Exp limit (expUtils.getDuelExpCap)
+		//		 0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20
+		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
+		/// Gold limit. The live bot awards no gold yet, so there is nothing to keep this in step with.
+		GP:		[0,    0,    0,    4,    8,   16,   24,   32,   40,   48,   56,   72,   88,  104,  120,  136,  152,  184,  216,  248,  280],
+	},
+};
+
+/// Exp for each side of a duel, by the LOSER's level: [winner, loser] (expUtils.getDuelExp)
+const PARITY =
+{
+	DUEL:
+	[
+		[0, 0],			[0, 0],			[0, 0],			//  0,  1,  2
+		[113, 37],		[188, 62],		[375, 125],		//  3,  4,  5
+		[450, 150],		[563, 187],		[675, 225],		//  6,  7,  8
+		[825, 275],		[900, 300],		[1200, 400],	//  9, 10, 11
+		[1500, 500],	[1650, 550],	[1875, 625],	// 12, 13, 14
+		[2100, 700],	[2400, 800],	[2925, 975],	// 15, 16, 17
+		[3150, 1050],	[3675, 1125],	[4275, 1425],	// 18, 19, 20
+	],
+};
+
+/// Each side's part of the duel's gold
+const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
+
+module.exports = { CAP, PARITY, SHARE };

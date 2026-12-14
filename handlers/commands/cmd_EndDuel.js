@@ -12,8 +12,10 @@ async function execute(interaction, message=null) {
 	const user		= interaction.user;
 	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
 
+	// Filled in only if the duel went through to the DMs
+	let closed = null;
 	try {
-		const response = await DuelUtils.processDuel(channel, user, message);
+		const response = await DuelUtils.processDuel(channel, user, message, data => { closed = data; });
 		if (response !== true)
 			await interaction.editReply(response);
 		else if (interaction.ephemeral)
@@ -22,6 +24,26 @@ async function execute(interaction, message=null) {
 			await interaction.deleteReply();
 	} catch (error) {
 		throw error.message
+	}
+
+	// The duel is closed and answered by now, so this can't hold it up
+	if (closed)
+		await runShadow(interaction.client, closed);
+}
+
+///
+/// Shadow mode: compare this duel with what the new award code makes of it (utilities/awards/shadow.js).
+/// To turn it off, set config.FEATURES.AWARDS.DUEL to "off" and restart.
+///
+async function runShadow(client, closed) {
+	try {
+		if (config.FEATURES.AWARDS.DUEL !== "shadow")
+			return;
+		// Loaded here rather than at the top of the file, so that a problem in the new code can't stop /duel from loading
+		const { shadowDuel } = require(`../../utilities/awards/shadow.js`);
+		await shadowDuel(client, closed);
+	} catch (error) {
+		console.error("Shadow mode failed:", error);
 	}
 }
 

@@ -124,6 +124,11 @@
 		"rpp":"<:d20:704040692946698361>"
 	},
 
+	"FEATURES":
+	{
+		"AWARDS":{ "DUEL":"shadow" }
+	},
+
 	"DEV":true,
 	"PRODUCTION":false
 }

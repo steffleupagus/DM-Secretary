@@ -1,0 +1,63 @@
+///
+/// Posts to the debug channel when something breaks, with what is needed to find out why.
+/// Only for faults. A refusal is not one: shadow.js posts those itself (see errors.js).
+///
+const util = require('util');
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
+
+/// Most of an error to show. Discord allows 4096 characters in an embed's description.
+/// The rest is left spare for the code block around it, and the log is not cut to this length.
+const MAX_LENGTH = 3500;
+
+///
+/// Report a fault. Never throws, because a failed report must not cause more trouble.
+/// Works in two steps: write the error to the log, then post it to the debug channel.
+/// @error: What was thrown
+/// @client: The Discord client
+/// @type: The kind of session ('duel'), which picks the channel from config.debug
+/// @channel: The id of the channel the session was in
+/// @step: What was being done at the time, like 'read' or 'post'
+/// @award: Optionally, the award as far as it got. It is attached to the post
+///
+async function reportFault(error, { client, type, channel, step, award = null })
+{
+	// inspect also shows what is nested inside the error: discord.js often puts the real reason there
+	const details = util.inspect(error, { depth: 5 });
+	// Log it first, in case Discord is what is broken
+	console.error(`Award fault (${type}, ${step}):`, details);
+	try
+	{
+		// Each kind of session has its own debug channel
+		const debugChannel = await client.channels.fetch(config.debug[type]);
+		await debugChannel.send({
+			embeds: [{
+				title: `${config.emoji.no} Award error: ${type}`,
+				// ``` inside the details would end the code block early
+				description: `\`\`\`\n${details.replaceAll('```', "'''").slice(0, MAX_LENGTH)}\n\`\`\``,
+				// Where it happened, and how far it got
+				fields: [
+					{ name: 'Channel', value: `<#${channel}>`, inline: true },
+					{ name: 'Step', value: step, inline: true },
+				],
+			}],
+			// If it broke before there was an award, nothing is attached
+			files: award ? [toFile(award)] : [],
+			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
+		});
+	}
+	catch (failure)
+	{
+		// The post didn't go through, so the log is all there is. Add this second error to it
+		console.error('Could not post the award fault:', failure);
+	}
+}
+
+/// An award as a file to attach to a message. It is made in memory, so nothing is written to disk.
+/// Laid out over several lines, so that it can be read as it is.
+function toFile(award)
+{
+	return { name: 'award.json', attachment: Buffer.from(JSON.stringify(award, null, 2)) };
+}
+
+module.exports = { reportFault, toFile };
