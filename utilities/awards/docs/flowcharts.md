@@ -83,7 +83,7 @@ flowchart TD
     which -->|"id doesn't start with duel."| ignore["Nothing: the question<br/>that asked is waiting for it"]
     which -->|"duel.startDuel"| start["/startduel"]:::old
     which -->|"the message has award.json"| handle["Awards.handleComponent"]:::new
-    which -->|"anything else"| oldbtn["Old approve, undo<br/>or transcript"]:::old
+    which -->|"anything else"| oldbtn["Old approve, reject<br/>and preset buttons"]:::old
 
     ec -->|"command, always a dry run"| close
     ec -->|"button"| handle
