@@ -37,17 +37,19 @@ async function execute(interaction)
 
 	let thread = null;
 	let threads = await channel.threads.fetchActive()
+	let threadCount = threads?.threads?.size ?? 0
 
 	thread = threads?.threads?.first()
 	if (!thread)
 	{
 		threads = await channel.threads.fetchArchived();
 		thread = threads?.threads?.first()
+		threadCount += threads?.threads?.size ?? 0
 	}
 
 	if (!thread || config.DEV)
 	{
-		const suffix = `-` + Utils.toRomanNumeral(threadcount+1).toLowerCase()
+		const suffix = `-` + Utils.toRomanNumeral(threadCount+1).toLowerCase()
 		const name = channel.name.replace("🗣","⚙").replace("_rp","_mechanics") + (config.DEV ? suffix : '')
 		thread = await channel.threads?.create({name:name});
 

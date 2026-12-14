@@ -75,6 +75,24 @@ async function processDuel(channel, user, message)
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
+	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
+	try {
+		return await processLockedDuel({channel, rpChan, mechChan, user, message});
+	} finally {
+		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
+		Mutex.unlock(mechChan);
+	}
+}
+
+///
+/// The rest of processDuel, once the mechanics channel is locked. The caller releases the lock.
+/// @channel, @user, @message: as for processDuel
+/// @rpChan, @mechChan: The duel's two channels
+///
+async function processLockedDuel({channel, rpChan, mechChan, user, message})
+{
+	const guild = channel.guild
+
 	//Get the raw duel & RP data and throw an error if we don't have any
 	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
@@ -92,6 +110,10 @@ async function processDuel(channel, user, message)
 	const participants = await verifyParticipants(duelData);	
 	if (null == message && participants !== true) 
 		return Mutex.unlock(mechChan, participants);
+	//Even a mod can't force a duel without a winner and a loser to award
+	const missing = describeMissingPCs(duelData);
+	if (missing)
+		return Mutex.unlock(mechChan, missing);
 	
 	//Verify that both participants put in sufficient effort in their roleplay
 	//Override / ignore this if the duel is being force-validated by a mod.
@@ -143,7 +165,6 @@ async function processDuel(channel, user, message)
 		await rpChan.send({embeds:[playerEmbed]})
 	await resetDuelButton(rpChan)
 	
-	Mutex.unlock(mechChan);
 	return {embeds:[playerEmbed]}
 }
 
@@ -380,6 +401,26 @@ function verifyParticipants(duelData)
 }
 
 ///
+/// Explain why there aren't two player characters to award, or return null if there are.
+/// A combatant only counts as one if consolidateData found its level, so the usual reason is a name that isn't in the
+/// level database. Companions and monsters are listed too, because nothing tells them apart from an unknown character.
+///
+function describeMissingPCs(duelData)
+{
+	const chars = Object.values(duelData.characters);
+	const pcCount = chars.filter(char => char.pc).length;
+	if (pcCount >= 2) return null;
+	if (chars.length == 0)
+		return "**No combatants found**\nNo names could be read from the initiative post.";
+
+	//The player is only known if the character had a turn
+	const unknown = chars.filter(char => !char.pc)
+						 .map(char => `- \`${char.name}\` (${char.user ? `<@${char.user}>` : "player unknown: never had a turn"})`);
+	return `**Player characters not recognized**\nA duel needs 2 characters with a known level, but this one has ${pcCount}.\n`
+		 + `No level found in the database for:\n${unknown.join("\n")}${ERROR_SETUP}`;
+}
+
+///
 /// Verify that both participants put in sufficient effort in their roleplay
 ///
 function verifyRoleplay(duelData)
@@ -498,7 +539,8 @@ async function promptWinnerInput(channel, pings, embed, users)
 	embed.delete();
 	if (null === response)
 		return "Input Timeout. Command canceled.";
-	if (["c","cancel"].includes((''+response).toLowerCase()))
+	//The prompt accepts these words as well as numbers. There is no winner to skip, so skipping cancels too
+	if (["c","cancel","s","skip"].includes((''+response).toLowerCase()))
 		return "Command canceled.";
 	if (typeof response !== 'number')
 		response = parseInt((''+response).replace(/\D/g,''));
