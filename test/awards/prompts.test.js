@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
+const Prompt = require('../../utilities/promptUtils.js');
 const { ask } = require('../../utilities/awards/prompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
@@ -120,6 +121,43 @@ test('live /duel is public, and the message menu is private', async (t) => {
 	assert.equal(await isReplyPrivate(t, { dev: false, option: true }), false);
 	assert.equal(await isReplyPrivate(t, { dev: false, message: {} }), true);
 	assert.equal(await isReplyPrivate(t, { dev: true, option: false, message: {} }), true);
+});
+
+// ── Waiting for both players ────────────────────────────────────────────
+
+/// After the first 👍 the button counts it, and the caller is told who it was so it can be shown. The question stays open
+/// until the other player answers too.
+test('the first player\'s 👍 is shown while the other is waited for', async () => {
+	const edits = [], on = {};
+	const message = {
+		id: QUESTION,
+		edit: async (post) => { edits.push(post); },
+		// Keeps the code that handles clicks, so the test can click
+		createMessageComponentCollector: ({ filter }) =>
+			({ on: (event, run) => { on[event] = run; on.filter = filter; }, stop: () => on.end() }),
+	};
+	const buttons = [{ style: 3, label: 'Approve', custom_id: '👍' }, { style: 4, label: 'Decline', custom_id: '👎' }];
+	const answer = Prompt.promptUserButton(null, message, [ALDER, CORIN], buttons, '👍', '👎', false, 1000,
+										   (ids) => ({ shown: [...ids] }));
+	// Let it add its buttons first
+	await new Promise(setImmediate);
+
+	const click = async (id) =>
+	{
+		const press = { user: { id }, member: { roles: { cache: new Map() } }, message, customId: '👍', deferUpdate: () => {} };
+		if (on.filter(press))
+			await on.collect(press);
+	};
+	await click(ALDER);
+	assert.equal(edits.length, 2);
+	assert.equal(edits[1].components[0].components[0].data.label, 'Approve x 1');
+	assert.deepEqual(edits[1].shown, [ALDER]);
+
+	// A second click by the same player doesn't count, so this is still the answer of both
+	await click(ALDER);
+	assert.equal(edits.length, 2);
+	await click(CORIN);
+	assert.equal((await answer).react, '👍');
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

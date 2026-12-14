@@ -241,10 +241,12 @@ async function promptUserReaction(channel, prompt, users, options,
 //@defaultOption	- returned if it times out
 //@failOptions		- early-exit options will return immediately if any are selected
 //@returnFirst 		- return after the first reaction if true, if false, wait for all @users to react
-//@time 			- time (in seconds) to wait for the user input
+//@time 			- time (in milliseconds) to wait for the user input
+//@onAnswer			- called while still waiting for others, with the IDs of the users who have answered so far
+//					  returns anything else to change on the prompt, like {embeds}
 async function promptUserButton(channel, prompt, users, options,
 								defaultOption=null, failOptions=null,
-								returnFirst=false, time=INTERACT_TIME) {
+								returnFirst=false, time=INTERACT_TIME, onAnswer=null) {
 	//Sort the users so we can compare the lists easily later
 	users.sort();
 	if (!defaultOption) defaultOption = options[0];
@@ -288,8 +290,10 @@ async function promptUserButton(channel, prompt, users, options,
 					collector.stop();
 				else {
 					const label = `${options[idx].label || ''} x ${reactCount[idx]}`
-					row.components[idx].label = label;
-					await prompt.edit({components: [row]})
+					row.components[idx].setLabel(label);
+					//Only for show, so a failure here must not stop the prompt
+					await Promise.resolve(prompt.edit({components: [row], ...onAnswer?.(reactedUsers)}))
+								 .catch(console.error);
 				}
 			}
 		});

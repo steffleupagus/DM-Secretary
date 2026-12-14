@@ -813,6 +813,8 @@ the confirmation are posted for everyone, and wait for the players.
   the break the bot finds the same duel again.
   - **The reply is filled in first** ("Working on it…"), because Discord turns the first follow-up to an empty reply into that reply.
 - **Until Duel 3,** the winner is still typed in the channel, so the answer and the "Timeout" note show briefly even from the message menu.
+- **Who has approved.** After a player's 👍, the confirmation shows a 👍 beside them, and the button counts it ("Approve x 1").
+  A Staff member or Moderator who isn't one of the players gets none. The answer that settles the question closes it, so it isn't marked.
 - **Clicks need care.** `interactionCreate` sends every click on a command's own reply to that command. In `cmd_EndDuel`, `button` passes
   anything it doesn't know to `approveDuel`, and `select` answers "Handling…". `button` now ignores customIds that don't start with `duel.`, or
   a 👍 would be treated as an approval. `select` is deleted: `duel` has no menus of its own, and Duel 3's goes to the question.

@@ -634,20 +634,28 @@ async function awaitConfirmation(interaction, duelData)
 	const win = `${winner.char} (Level ${winner.level})`;
 	const loss = `${loser.char} (Level ${loser.level})`;
 
+	//The players, with a 👍 beside those who have approved
+	const getFields = (approved=[]) =>
+	{
+		const mention = (uid) => `<@${uid}>${approved.includes(uid) ? " 👍" : ""}`;
+		return [{name:`👑 Win: ${win}`, value:mention(winner.uid)},
+				{name:`💀 Loss: ${loss}`, value:mention(loser.uid)}];
+	};
+
 	const embed = new EmbedBuilder();
 	  	embed.setTitle(title);
 	  	embed.setDescription(desc);
-		embed.addFields([
-				{name:`👑 Win: ${win}`, value:`<@${winner.uid}>`},		
-				{name:`💀 Loss: ${loss}`, value:`<@${loser.uid}>`}
-			]);
+		embed.setFields(getFields());
 		embed.setFooter({text:footer});
 	const { message, users } = await ask(interaction, players, embed);
 	const buttons = [
 		{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
 		{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}
 	]
-	const react = await Prompt.promptUserButton(interaction.channel, message, users, buttons, "👍", "👎");
+	//Runs after a player's 👍, while the other player is still to answer
+	const showApproved = (approved) => ({embeds:[embed.setFields(getFields(approved))]});
+	const react = await Prompt.promptUserButton(interaction.channel, message, users, buttons, "👍", "👎",
+												false, Prompt.Time.Std, showApproved);
 	await message.delete();
 	if (react.react == "👎")
 	{

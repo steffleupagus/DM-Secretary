@@ -96,7 +96,7 @@ passes the interaction (the command someone ran) and asks through that.
 - **What people notice:** when staff conclude a duel from the message menu, only they see the questions, and they confirm it alone. Today those
   questions are posted for everyone. `/duel` looks the same.
 - **Still posted for everyone:** the transcript, the scene breaks, the summary and the Start New Duel button.
-- **Includes:** deleting the old typed-command code in `/duel`, which the bot no longer calls.
+- **Includes:** deleting the old typed-command code in `/duel`, which the bot no longer calls, and a 👍 beside each player who has approved.
 - **Doesn't wait for Duel 1:** no exp changes, so it can go live while shadow mode is watched. So can Duels 3 and 4.
 - **Way back:** revert the pull request.
 - **Until Duel 3,** the winner is still typed in the channel, so that answer can be seen briefly even from the message menu.

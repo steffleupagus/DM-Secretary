@@ -11,7 +11,7 @@ async function execute(interaction, message=null) {
 	// "private" option. The questions are then private too
 	const isPrivate	= message || (config.DEV && interaction.options.getBoolean("private"))
 	const ephemeral	= isPrivate ? {flags:MessageFlags.Ephemeral} : {}
-	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
+	const reply		= await interaction.deferReply({withResponse:true, ...ephemeral})
 
 	// Filled in only if the duel went through to the DMs
 	let closed = null;
