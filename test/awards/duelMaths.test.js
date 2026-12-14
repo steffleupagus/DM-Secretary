@@ -1,0 +1,99 @@
+/// Duel maths tests: exp must match the live bot's, and gold must follow its rule. No Discord or database.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { CAP, PARITY } = require('../../utilities/awards/constants.js');
+const { duelExp } = require('../../utilities/awards/rules/exp.js');
+const { duelGold } = require('../../utilities/awards/rules/gold.js');
+const { calculate } = require('../../utilities/awards/types/duel/calc.js');
+// The live bot's own tables
+const ExpUtils = require('../../utilities/expUtils.js');
+
+/// Every level there is: 0 to 20
+const LEVELS = Array.from({ length: 21 }, (_, level) => level);
+
+/// An award with two characters, holding only what calculate() uses. The first one wins unless `wins` says otherwise.
+function makeAward(levels, wins = [true, false])
+{
+	return { participants: levels.map((level, i) =>
+		({ level, win: wins[i], mult: 0, reward: { xp: { calc: 0 }, gp: { calc: 0 } } })) };
+}
+
+/// Each character's [exp, gold], in order
+const amountsOf = (award) => award.participants.map(p => [p.reward.xp.calc, p.reward.gp.calc]);
+
+// ── Exp ─────────────────────────────────────────────────────────────────
+
+test('the copied exp tables match the live ones', () => {
+	for (const level of LEVELS)
+	{
+		assert.equal(CAP.DUEL.EXP[level], ExpUtils.getDuelExpCap(level), `limit for level ${level}`);
+		assert.deepEqual(PARITY.DUEL[level], ExpUtils.getDuelExp(level), `exp for level ${level}`);
+	}
+	// No extra or missing levels at the end
+	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length, PARITY.DUEL.length], [21, 21, 21]);
+});
+
+test('exp follows the live rule for every pair of levels', () => {
+	for (const w of LEVELS)
+		for (const l of LEVELS)
+		{
+			// The rule in funcsDuel.calculateExp: the loser's level sets both amounts, each held to that side's own limit
+			const [won, lost] = ExpUtils.getDuelExp(l);
+			const { winner, loser } = duelExp(w, l);
+			assert.equal(winner.xp, Math.min(won, ExpUtils.getDuelExpCap(w)), `winner, ${w} beats ${l}`);
+			assert.equal(loser.xp, Math.min(lost, ExpUtils.getDuelExpCap(l)), `loser, ${w} beats ${l}`);
+		}
+});
+
+test('mult is the exp as a part of the character\'s own limit', () => {
+	// 5 beats 8: the winner reaches their limit of 500, and the loser gets 225 of 900
+	const { winner, loser } = duelExp(5, 8);
+	assert.deepEqual([winner, loser], [{ xp: 500, mult: 1 }, { xp: 225, mult: 0.25 }]);
+	// Level 2 has a limit of 0: the mult must be 0, not NaN
+	assert.equal(duelExp(2, 5).winner.mult, 0);
+});
+
+// ── Gold ────────────────────────────────────────────────────────────────
+
+/// [what happens, winner's level, loser's level, winner's gold, loser's gold]
+const GOLD = [
+	['even match, 10 beats 10',			10, 10, 42, 14],	// The prize is 56: 42 and 14
+	['6 beats 5',						 6,  5, 12,  4],	// The prize is 16: 12 and 4
+	['5 beats 6, winner at the limit',	 5,  6, 16,  6],	// The prize is 24: 18, held to 16, and 6
+	['3 beats 20, winner at the limit',	 3, 20,  4, 70],	// The prize is 280: 210, held to 4, and 70
+	['10 beats 2, no prize',			10,  2,  0,  0],	// Level 2 has no gold
+];
+
+for (const [label, w, l, winner, loser] of GOLD)
+	test(`gold: ${label}`, () => assert.deepEqual(duelGold(w, l), { winner, loser }));
+
+// ── The whole duel ──────────────────────────────────────────────────────
+
+test('calculate fills in both characters, whichever is listed first', () => {
+	const award = makeAward([5, 6]);
+	calculate(award);
+	assert.deepEqual(amountsOf(award), [[450, 16], [150, 6]]);
+	assert.deepEqual(award.participants.map(p => p.mult), [0.9, 0.25]);
+
+	// The same duel with the loser listed first
+	const swapped = makeAward([6, 5], [false, true]);
+	calculate(swapped);
+	assert.deepEqual(amountsOf(swapped), [[150, 6], [450, 16]]);
+});
+
+test('calculate gives nothing without a winner, and clears earlier amounts', () => {
+	// Worked out once with a winner, then again after the winner is withdrawn
+	const award = makeAward([5, 6]);
+	calculate(award);
+	for (const p of award.participants)
+		p.win = null;
+	calculate(award);
+	assert.deepEqual(amountsOf(award), [[0, 0], [0, 0]]);
+	assert.deepEqual(award.participants.map(p => p.mult), [0, 0]);
+});
+
+test('calculate refuses anything but two characters', () => {
+	assert.throws(() => calculate(makeAward([5])), TypeError);
+	assert.throws(() => calculate(makeAward([5, 6, 7], [true, false, false])), TypeError);
+});
