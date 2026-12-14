@@ -1,0 +1,73 @@
+# DM Secretary: notes for Claude Code sessions
+
+A Discord bot (discord.js 14, Node 22, CommonJS, Mongoose) for an RP server. It turns duels, scenes and tables into exp and
+RPP awards that DMs approve.
+
+## Current effort: awards in small pieces
+
+- **Plan:** `plan_awards.md` says which piece is live and which is next. `plan_awards_details.md` says how every feature works,
+  with all the owner's decisions (§16). Before building a piece, read its part of §14 there and the sections it points to.
+  Follow the decisions; don't reopen them. The other `plan_*.md` files cover unrelated work.
+- **Nothing planned may be dropped quietly.** To simplify or leave out a feature, ask the owner first. When a piece is built
+  or a decision changes, update both files.
+- **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
+  Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
+- **Order:** duels, then scenes, then tables. Work only on the current piece. Don't build anything for a later one.
+- **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
+- **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
+  touches the live bot, what was tested and what wasn't. If a part is hard to explain, simplify it.
+- **`_dev_approvalUtils` is a parts shelf.** It holds the old, bigger version and its plan (`plan_approvalPipeline.md`).
+  Never merge it into `main` or `main` into it. Read files with `git show origin/_dev_approvalUtils:<path>`, copy only
+  what the piece needs, and simplify it. Its plan and its CLAUDE.md are out of date where they differ from these.
+- **The owner reviews and commits everything.** Don't commit, push or open pull requests.
+
+## Reference material (read-only)
+
+- `C:\Users\jfree\Desktop\False Starts\` holds four older attempts at the duel refactor. The newest is
+  `[[[REPLIT]]] DM-Secretary-DEV`. Look there for group duel maths.
+- **Never read or copy anything in any `content/` folder** (False Starts or here). It is off-limits.
+
+## Running and checking
+
+- **Nothing runs locally:** this Windows machine has no `node` or `python`. The bot runs on Replit, so ask the owner to run
+  the tests there: `node --test test/awards/*.test.js`. (`npm test` isn't set up on `main`.)
+- **Don't run the bot or deploy commands unless asked.** Both talk to the live Discord server.
+- `process.env.mod` picks the config: empty for `_config.json` (live), `dev` for `dev_config.json`. Add new settings to
+  **both**. Both use the same debug channels.
+- Sample data for tests goes in `data/tests/`, made up or anonymized.
+
+## Code map (awards)
+
+- **New code:** `utilities/awards/`. `shadow.js` is the way in, called by `handlers/commands/cmd_EndDuel.js`.
+  - `types/duel/read.js` reads a duel, `types/duel/calc.js` works out what it earns, with the sums in `rules/`.
+  - `prompts.js` asks the questions while a duel is closed (live, used by `funcsDuel.js`).
+  - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
+- **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`
+  (`/expcap`), `menuConclude.js` (message menu).
+- **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),
+  `messageUtils.js`, `channelUtils.js`, `promptUtils.js`, `mutexUtils.js`.
+- **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived), `interactionCreate.js`.
+- **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
+
+## Conventions
+
+- **Style:** tabs, Allman braces and `///` doc comments in new code. In existing files, match what is there.
+- **Structured constants:** `CAP.DUEL.EXP`, `SHARE.VICTOR`, not flat `SNAKE_CASE`.
+- **File size:** keep files in `utilities/awards/` under about 400 lines.
+- **Comments are required and must stay current,** because the owner reads the code through them.
+  - Every function, constant group and test gets a comment in plain words: what it does, and why if that isn't plain.
+  - Each main step inside a function gets a short `//` line.
+  - When code changes, fix its comments in the same edit. Don't describe the history of a change.
+- **Embeds only,** no components v2.
+- **Change only the files a piece needs.** No unrelated edits.
+
+## Gotchas
+
+- **Buttons:** the part of a customId before the first `.` must be a command's name (`duel.approve` goes to `duel`'s
+  `button()`).
+- **`Mutex.unlock(ch, err)` throws `err`.** In new code, unlock in a `finally`.
+- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`). Don't copy that: building a
+  message should change nothing.
+- **Tables:** `roleplayUtils.js` uses names that are never defined, so table rewards fail today.
+- **Times:** new code uses milliseconds only.
+- **Line endings:** the live files use CRLF. Git converts them, so its warnings about this are harmless.

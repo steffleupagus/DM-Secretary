@@ -1,0 +1,359 @@
+# Plan: awards in small pieces (duels → scenes → tables)
+
+**Updated:** 2026-12-14 · **Live on `main`:** Duel 1 · **Now:** watching Duel 1 · **Next:** Duel 2
+
+**This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
+Read the details for a piece before building it.
+
+Both replace `plan_approvalPipeline.md`, which planned one big merge per type. That file and its code stay on
+`_dev_approvalUtils` as a parts shelf (see [The parts shelf](#the-parts-shelf)).
+
+## Goal
+
+Duels, scenes and tables end up sharing one set of code for working out, approving and undoing awards. The live bot gets
+there in small steps, and works after every one of them. Work can stop after any piece.
+
+## Rules for every piece
+
+1. **The live bot uses it straight away.** No code goes to `main` for a later piece.
+2. **It is small.** Aim for 300 lines of new bot code or less, not counting tests and sample data. If it grows past that,
+   split it.
+3. **The owner can explain it.** If a part can't be explained in a sentence or two, it is simplified or removed before
+   it merges.
+4. **It starts on a fresh branch from `main`** and is built in parts, each reviewed and committed by the owner.
+5. **It has a way back:** a setting to turn it off, or a pull request that can be reverted on its own.
+6. **Replacing and deleting are separate pieces.** Old code goes only after the new code has been live for a week.
+
+Steps for each piece: agree what it does → build and review the parts → tests pass on Replit → try it in DEV → pull request →
+publish → watch it live → next piece.
+
+## The pieces at a glance
+
+| Piece | What changes on the live bot | Status |
+|---|---|---|
+| **Duel 1** | New code checks every duel and reports to the debug channel | **Live on `main`** |
+| *Closing a duel* | | |
+| **Duel 2** | Concluding a duel from the message menu is private from start to finish | Built, waiting for review |
+| **Duel 3** | Players pick the winner from a menu instead of typing a number, and staff can abort | |
+| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | |
+| *Approving and undoing* | | |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | |
+| **Duel 6** | The daily cap remembers what each duel used | |
+| **Duel 7** | DMs can undo an approved duel | |
+| *What DMs can change* | | |
+| **Duel 8** | DMs can add, change and remove notes | |
+| **Duel 9** | DMs choose how a rejection is explained, and can reopen it | |
+| **Duel 10** | DMs can correct the winner or the amounts | |
+| **Duel 11** | DMs can reverse a correction, or clear them all | |
+| **Duel 12** | DMs can leave a character out, or edit one directly | |
+| **Duel 13** | Nothing new: the old duel approval code is removed | |
+| *What DMs can see* | | |
+| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
+| **Duel 15** | DMs can see how an award was worked out, and its history | |
+| **Duel 16** | Duel approval posts get the Travel button | |
+| **Duel 17** | Duels are closed when their thread is archived | |
+| *Group duels* | | |
+| **Duels 18-21** | Reading them, teams, the maths view, the team editor | |
+| *Rewards* | | |
+| **Duel 22** | Duels award gold | |
+| **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
+| **Duel 24** | Staff can let one award go past the daily cap | |
+| *Everything else* | | |
+| **Scenes 1-10** | Scenes move to the new code, with NPC and Level 20 choices | |
+| **Scenes 11-13** | One scene across paired channels | |
+| **Tables 1-4** | Table awards work, then gold and loot | |
+| **Finish 1-5** | Old settings and the old cap store are removed | |
+
+Order chosen by the owner on 2026-12-14: finish what duels already do, then group duels, then new rewards. Related features are built one
+after the other, so none waits half finished.
+
+**What can't be swapped:**
+- Duel 2 before 3 and 4, which ask their questions its way.
+- Duels 5, 6, 7 in order. Undoing needs to know what a duel used.
+- Duel 8 before 10: the reason for a correction goes in the notes post. Duel 10 before 11 and 12.
+- Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
+- Duel 7 before 23: nothing should be paid that can't be taken back.
+- Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
+- Duel 12 before Scene 7.
+
+## Duels
+
+#### Duel 1: Shadow mode (live on `main`)
+
+After `/duel` closes a duel, the new code works it out again and posts a comparison in the duel debug channel. It saves and
+pays nothing. Turn it off with `FEATURES.AWARDS.DUEL: "off"` in the config and a restart.
+
+- **Finished when:** 10 to 20 real duels show no unexplained differences, including companions or summons, big level gaps,
+  long fights and unusual names.
+
+### Closing a duel
+
+#### Duel 2: Close duels through the interaction
+
+A small change of structure. Today `/duel` passes the channel along and posts its questions there, so they can never be private. From now on it
+passes the interaction (the command someone ran) and asks through that.
+
+- **What people notice:** when staff conclude a duel from the message menu, only they see the questions, and they confirm it alone. Today those
+  questions are posted for everyone. `/duel` looks the same.
+- **Still posted for everyone:** the transcript, the scene breaks, the summary and the Start New Duel button.
+- **Includes:** deleting the old typed-command code in `/duel`, which the bot no longer calls.
+- **Doesn't wait for Duel 1:** no exp changes, so it can go live while shadow mode is watched. So can Duels 3 and 4.
+- **Way back:** revert the pull request.
+- **Until Duel 3,** the winner is still typed in the channel, so that answer can be seen briefly even from the message menu.
+- **Test in DEV:** close a duel both ways, each with 👍, 👎 and no answer, and once with both characters still standing; with a second account,
+  check that no question shows up from the message menu. In DEV, `/duel` also has a `private` option to test that without the menu. The second tester needs the Builder, Staff or Helper role in DEV.
+
+#### Duel 3: A menu to pick the winner
+
+When the HP left doesn't show who won, the bot asks. Today someone types `1`, `2` or `c` in the channel, and any message with a
+digit in it counts as the answer. This piece replaces that with a menu: one option per character, with level and HP left, and
+Cancel.
+
+- **Same as today:** it only appears when the HP doesn't settle it. The two players, whoever ran the command and staff can answer.
+  The first answer counts. No answer in 30 seconds cancels, and so does Cancel.
+- **From the message menu** the question is private, so only the staff member answers.
+- **Second part: Abort.** A red button under the menu that only staff can use, for example when a player left. It ends the duel with no
+  winner, no award and no approval post, and gets both channels ready for the next duel.
+- **Way back:** revert the pull request. The typed version is deleted in Duel 13.
+- **Test in DEV:** pick each character; Cancel; let it run out; an answer from someone who isn't in the duel; chatting numbers while
+  it is open; both ways of closing a duel;
+  Abort as staff and as a player, then a new duel in the same channels.
+
+#### Duel 4: Player confirmation
+
+The 👍 / 👎 question shows each character's HP left and who was left out, with what to do about it. The bot says what it is doing while players wait,
+and its refusals say what was missing.
+
+- **Same as today:** 👍 from both players, 👎 from either, yes after 30 seconds, and staff can decide.
+- **Test in DEV:** a duel with a companion; one with a character that never ran `!setup`; too little RP; 👍, 👎 and no answer.
+
+### Approving and undoing
+
+#### Duel 5: The award file
+
+The DM approval post carries an `award.json` file made by the new code. The buttons read that file instead of the long
+"Data" link. Players and DMs see the same amounts and the same buttons.
+
+- **Why:** everything after this needs the post to remember more than a link can hold.
+- **Safety:** if the new code refuses a duel or breaks, the post uses the old link as today, and the debug channel says why.
+  Posts made before this piece keep working.
+- **Way back:** a setting. Posts that already have a file keep working after it is turned off.
+- **Test in DEV:** approve and reject; each of 👑 ⏸️ 💀 🔀; a post made before the change; a restart between closing and
+  approving.
+- **Starts after:** Duel 1 is finished, because from here the new exp is the real exp.
+
+#### Duel 6: A cap record for each duel
+
+Today the bot keeps one running total per character, so it can't tell which duel used how much. A new record keeps each
+approved duel's share. Players see the same cap.
+
+- **Exp log:** shows when that day's cap resets, as a countdown.
+- **Includes:** `/expcap` and its Staff reset read the new record for duels. Scenes keep using the old one.
+- **Changes:** usage counts on the day the duel was **closed**, however late it is approved.
+- **Known effect:** nothing is carried over, so on the day this goes live a character could use the duel cap twice.
+- **Test in DEV:** two duels on one day that go over the cap; one approved a day late; `/expcap` before and after; a reset.
+
+#### Duel 7: Undo
+
+An approved duel gets an Undo button. It gives back the cap, deletes the exp log post and puts the approval buttons back.
+
+- **Test in DEV:** approve → undo → approve gives the same amounts; double clicks do nothing extra; a restart in the middle
+  can be finished by clicking again.
+
+### What DMs can change
+
+#### Duel 8: Notes
+
+DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
+approval post, and in the exp log.
+
+- **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
+
+#### Duel 9: Reject reasons and Reopen
+
+Rejecting asks how to explain it: a written reason, none, or no exp log post at all. A rejected duel can be put back up for approval.
+
+- **Test in DEV:** each choice; reject → reopen → approve.
+
+#### Duel 10: Corrections
+
+DMs can pick the other winner or set an amount by hand, with a reason, before approving. This replaces 👑 ⏸️ 💀 🔀.
+
+- **Test in DEV:** each result the old buttons gave can still be made; changing the winner updates the exp for both.
+
+#### Duel 11: Reverse corrections
+
+DMs can put back an amount they changed, or clear every correction at once. Builders and Moderators can reverse anyone's.
+
+- **Test in DEV:** change an amount twice and reverse it twice; Clear all; another DM's correction.
+
+#### Duel 12: Skip and Raw
+
+DMs can leave a character out and bring them back. Builders can edit a character's data or add a missing one.
+
+- **Test in DEV:** skip and bring back; a corrected level changes the exp; a DM who isn't a Builder can't use Raw.
+
+#### Duel 13: Remove the old code
+
+Deletes the old duel approval code, the data link and shadow mode. Only deletions.
+
+- **Starts after:** a week without needing the way back, and no old-style posts waiting for approval.
+
+### What DMs can see
+
+Their own steps and tests are written here just before each is built.
+
+| Piece | What it does |
+|---|---|
+| **Duel 14: Warnings for DMs** | Shows problems on the approval post: closed by someone who wasn't in it, initiative still active, too little RP, characters left out, a winner picked by hand. Serious ones block Approve. Also adds HP left and the number of rounds to the post, and turns it orange when there is a warning |
+| **Duel 15: Calcs and Inspect** | Two private views: how each amount was worked out, and who did what |
+| **Duel 16: Travel button** | The button scenes already have, on duel approval posts too |
+| **Duel 17: Archived threads** | Archiving a duel's thread closes it and posts it for approval, marked "auto-closed". If the winner isn't clear, a DM must pick one first |
+
+### Group duels
+
+| Piece | What it does |
+|---|---|
+| **Duel 18: Reading group duels** | The reader understands fights with more than two characters |
+| **Duel 19: Teams** | Exp is shared out between teams, including partial victories. Gold for teams comes with Duel 22 |
+| **Duel 20: Group maths view** | Calcs for teams |
+| **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
+
+### Rewards
+
+#### Duel 22: Gold
+
+Each duelist's gold is shown on the approval post and in the exp log. Players record it themselves with `!coins`. The maths
+is already on `main` (`rules/gold.js`), and shadow mode already shows it in the debug channel.
+
+- **Until then:** `award.json` already holds the gold, but no post outside the debug channel shows it.
+- **Settle first:** what happens to exp past the daily cap (Duel 23).
+- **Daily cap:** if only half of a character's exp fits, they get half the gold.
+- **Group duels:** gold is shared out between teams the same way as exp.
+- **Corrections:** changing the winner also changes the gold, and DMs can set a gold amount by hand.
+- **Test in DEV:** a normal duel; a group duel; one where the winner reaches their gold limit; one over the daily cap; a changed winner;
+  approve → undo → approve.
+
+#### Duel 23: Exp past the daily cap (on hold)
+
+**Not decided.** The plan was to pay exp that doesn't fit under the daily cap as RPP, 1,000 for a full day's worth. The owner is
+reconsidering, because players might exploit it. It is settled together with gold (Duel 22), and nothing is built before that.
+
+- **Until then:** exp over the cap is lost, as today.
+- **Nothing else waits for it.** The cap record (Duel 6) notes how much didn't fit, so any answer can be built on it.
+- **If it is paid out:** it would be the first piece that moves real currency. Every payment is recorded, so it is paid once and Undo takes it
+  back once; DEV only logs payments; the first real one is checked by hand.
+- **If it isn't:** this piece is dropped.
+
+#### Duel 24: Cap waiver
+
+Staff can let one character's award past the daily cap, fully or in part, without freeing the cap for other duels that day.
+
+## Scenes
+
+Each gets its own steps and tests written here, as the duels have, just before it is built.
+
+| Piece | What it does |
+|---|---|
+| **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
+| **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
+| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap |
+| **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
+| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it |
+| **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
+| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
+| **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
+| **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
+| **Scene 10: Remove the old scene code** | Only deletions, after a week live |
+| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel` |
+| **Scene 12: Closing paired channels** | Every paired channel gets the summary and the scene break |
+| **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
+
+## Tables
+
+Table rewards don't work today: `roleplayUtils.js` uses names that are never defined. So there is nothing to compare with,
+and the first piece posts to the debug channel only.
+
+| Piece | What it does |
+|---|---|
+| **Table 1: In the debug channel** | Works out exp for a closed table, using each player's `!vsheet` character. The table DM earns like a player |
+| **Table 2: Live** | Closing or archiving a table posts it for approval, with everything duels and scenes already have |
+| **Table 3: Gold and loot** | Waiting for the owner's values (see [Still open](#still-open)) |
+| **Table 4: Remove the old table code** | Only deletions |
+
+## Finishing up
+
+| Piece | What it does |
+|---|---|
+| **Finish 1** | Removes the on/off settings and shadow mode |
+| **Finish 2** | Removes the old cap store (`dailyExp`) |
+| **Finish 3** | Adds an admin check that the cap record matches the approved awards |
+| **Finish 4** | Writes a guide to adding a new award type, such as quests |
+| **Finish 5** | Writes a plan for Discord's newer message style (components v2), to review only |
+
+Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are for DEV only and don't go to `main`.
+
+## Decisions that still hold
+
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 36 are in full in §16 of
+`plan_awards_details.md`, under the same numbers.
+
+**All types**
+- `award.json` on the DM approval post is the only full copy of an award. The post's text is never read back. (R1, 10)
+- The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
+- The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
+- Caps keep 7 days of history, for late approvals. (8)
+- Old cap usage isn't carried over when a type switches. (31)
+- Rejected awards can be reopened. (17)
+- DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
+- Standard embeds only, no components v2. (22)
+
+**Duels**
+- The exp caps stay as they are, and exp isn't rounded to 10. (21, 27)
+- Level 20 characters earn normally. (3)
+- 👑 ⏸️ 💀 🔀 are replaced, not copied. (16)
+- The winner is picked from a menu, not typed. Staff can end a duel there with no award. (34)
+- Closing asks and answers through the interaction, so a private command stays private. (36)
+- No "mult" is shown to DMs or changed by hand. (29)
+
+**Scenes and tables**
+- NPC and Level 20 awards wait for the player's choice. After 7 days they become RPP and are locked. (18, 20)
+- A player chooses once per award. Staff can reset that. (15)
+- A moved award is worked out again at the new character's level. (13)
+- Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)
+- Travel stays on scenes. Duels get it too, as a piece of its own. (24)
+
+**Changed by this plan:** how the work is split and merged (9 and 27). Duels, then scenes, then tables still holds. Posts made
+the old way keep working until Duel 13, so DMs no longer have to clear them before a switch (6), only before
+the old code goes.
+
+### Still open
+
+- **What happens to exp past the daily cap** (R3, 2, 12, 27). Paying it as RPP may be exploitable. Settled with gold, before Duel 22 is built.
+- **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
+
+## The parts shelf
+
+`_dev_approvalUtils` holds the finished code of the old, bigger plan. It is tested, but larger than these pieces need.
+
+- **Never merge it into `main`, and never merge `main` into it.** Both have their own versions of the same files.
+- **Copy only what a piece needs, and simplify it on the way.** Most of it handles scenes, tables and cases a piece doesn't
+  have yet.
+- Read a file with `git show origin/_dev_approvalUtils:<path>`.
+
+| Piece | Where to look in `utilities/awards/` on the shelf | Lines there |
+|---|---|---|
+| Duel 3 | `prompts.js` | 61 |
+| Duel 4 | `confirm.js` | 51 |
+| Duel 5 | `store.js`, `record.js` | 529 |
+| Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js`, `resetJob.js` | 614 |
+| Duel 7 | `approval.js` | 342 |
+| Duel 8 | `notes.js` | 122 |
+| Duel 10 | `ask.js`, `edits.js` | 256 |
+| Duel 14 | `issues.js` | 115 |
+| Duel 15 | `details.js` | 133 |
+| Duel 22 | `render.js` | 332 |
+| Duel 23 | `payout.js` | 128 |
+| Scene 5 | `rules/reassign.js` | 103 |
+
+The shelf also has notes on every function in `utilities/awards/docs/`.
