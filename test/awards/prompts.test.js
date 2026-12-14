@@ -8,7 +8,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { ask } = require('../../utilities/awards/prompts.js');
+const { ask, askWinner } = require('../../utilities/awards/prompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
 const QUESTION = '500000000000000001';
@@ -158,6 +158,88 @@ test('the first player\'s 👍 is shown while the other is waited for', async ()
 	assert.equal(edits.length, 2);
 	await click(CORIN);
 	assert.equal((await answer).react, '👍');
+});
+
+// ── Picking the winner ──────────────────────────────────────────────────
+
+/// Two characters still standing, so the HP can't show who won
+const STANDING = [{ char: 'Alder', level: 5, hp: '12', maxHp: '55' }, { char: 'Corin Vale', level: 6, hp: '30', maxHp: '47' }];
+
+///
+/// Ask who won, and answer.
+///   isPrivate   whether the command's reply is private
+///   choices     who picks what, in order: [{ id, value, isStaff }]. Without one that counts, the time runs out
+/// → { result, post, told, calls }: the answer, the question as it was sent, the ids of everyone told they can't answer,
+///   and everything sent through the command
+///
+async function pickWinner({ isPrivate = false, choices = [] })
+{
+	const interaction = makeInteraction({ isPrivate });
+	const told = [];
+	let post = null;
+	interaction.followUp = async (sent) =>
+	{
+		post = sent;
+		// Like Discord: goes through the choices until one counts, and throws if the time runs out
+		const awaitMessageComponent = async ({ filter }) =>
+		{
+			for (const { id, value, isStaff } of choices)
+			{
+				const roles = new Map(isStaff ? [[config.role.Staff, {}]] : []);
+				const choice = { user: { id }, member: { roles: { cache: roles } }, values: [value],
+								 deferUpdate: async () => {}, reply: async () => { told.push(id); } };
+				if (filter(choice))
+					return choice;
+			}
+			throw new Error('time');
+		};
+		return { id: QUESTION, awaitMessageComponent };
+	};
+	const result = await askWinner(interaction, [ALDER, CORIN], STANDING);
+	return { result, post, told, calls: interaction.calls };
+}
+
+/// Each character is listed with their level and HP, then Cancel and Abort Duel. Picking one gives their place in the list, and the question
+/// is removed.
+test('the winner is picked from a menu', async () => {
+	const { result, post, calls } = await pickWinner({ choices: [{ id: ALDER, value: '1' }] });
+	assert.deepEqual(result, { index: 1 });
+	assert.deepEqual(calls.at(-1), ['delete', QUESTION]);
+
+	const { options } = JSON.parse(JSON.stringify(post.components[0])).components[0];
+	assert.deepEqual(options.map(o => [o.label, o.description, o.value]), [
+		['Alder (5)', '12 / 55 HP left', '0'],
+		['Corin Vale (6)', '30 / 47 HP left', '1'],
+		['Cancel', 'Don\'t close the duel yet', 'cancel'],
+		['Abort Duel', 'End it with no winner and no exp', 'abort'],
+	]);
+});
+
+/// Both ways of getting no winner say why, and remove the question.
+test('canceling or not answering gives a reason instead of a winner', async () => {
+	const canceled = await pickWinner({ choices: [{ id: CORIN, value: 'cancel' }] });
+	const timedOut = await pickWinner({});
+	assert.deepEqual(canceled.result, { canceled: 'The winner question was canceled.' });
+	assert.deepEqual(timedOut.result, { canceled: 'Nobody picked a winner in time.' });
+	for (const { calls } of [canceled, timedOut])
+		assert.deepEqual(calls.at(-1), ['delete', QUESTION]);
+});
+
+/// Any player may abort, and the answer says who did. Someone who isn't in the duel may not.
+test('aborting says who did it', async () => {
+	const OUTSIDER = '100000000000000009';
+	const { result, told } = await pickWinner({ choices: [{ id: OUTSIDER, value: 'abort' }, { id: CORIN, value: 'abort' }] });
+	assert.deepEqual([result, told], [{ aborted: CORIN }, [OUTSIDER]]);
+});
+
+/// Someone who isn't in the duel is told so, and their choice doesn't count. Staff may answer for the players.
+test('only the players and staff can pick the winner', async () => {
+	const OUTSIDER = '100000000000000009';
+	const { result, told } = await pickWinner({ choices: [{ id: OUTSIDER, value: '0' }, { id: CORIN, value: '1' }] });
+	assert.deepEqual([result, told], [{ index: 1 }, [OUTSIDER]]);
+
+	const byStaff = await pickWinner({ choices: [{ id: OUTSIDER, value: '0', isStaff: true }] });
+	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0 }, []]);
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

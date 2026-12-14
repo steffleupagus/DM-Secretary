@@ -128,7 +128,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | More than one winner in that menu | Duel 21 |
 | "Default" button: accept whoever still has HP | Not needed: one character standing is never asked about. If more are standing, it can't pick one |
 | "Draw" button | Dropped (§16.16). It made everyone a loser, at 25% each |
-| "Abort" button (staff): end the duel with no award, and reset the channels | Duel 3, second part |
+| "Abort" button (staff): end the duel with no award, and reset the channels | Duel 3, as a menu option for anyone who may answer |
 | Team editor: move a character, Solo, Reset, Accept, Cancel | Duel 21 |
 | Teams, team size ("2 v 1") and who defeated whom | Duel 19 |
 | HP left for each character | Duel 4 |
@@ -812,7 +812,6 @@ the confirmation are posted for everyone, and wait for the players.
   Duel button, the approval post and the exp log. The false starts sent the transcript and scene break privately too. Don't copy that: without
   the break the bot finds the same duel again.
   - **The reply is filled in first** ("Working on it…"), because Discord turns the first follow-up to an empty reply into that reply.
-- **Until Duel 3,** the winner is still typed in the channel, so the answer and the "Timeout" note show briefly even from the message menu.
 - **Who has approved.** After a player's 👍, the confirmation shows a 👍 beside them, and the button counts it ("Approve x 1").
   A Staff member or Moderator who isn't one of the players gets none. The answer that settles the question closes it, so it isn't marked.
 - **Clicks need care.** `interactionCreate` sends every click on a command's own reply to that command. In `cmd_EndDuel`, `button` passes
@@ -823,7 +822,7 @@ the confirmation are posted for everyone, and wait for the players.
   With `private` it is a **test run**: the transcript is shown privately, and the scene breaks, summary and Start New Duel button aren't posted, so
   the same duel can be closed again. The approval post and the shadow post still come. The message menu closes for real, in DEV too.
   The approval post's role ping is broken on purpose in DEV (`<~&…>`).
-- **Cancelling** (👎, `c`, no winner picked in time, or a number that isn't an option) answers with an embed, not as a failed command.
+- **Cancelling** (👎, Cancel, or no winner picked in time) answers with an embed, not as a failed command.
   The DEV role list also applies to clicks on the questions now, so a second tester needs one of its roles (Builder, Staff, Helper).
 - **Time limit:** an interaction can be answered for 15 minutes. The questions take a minute at most.
 - **The typed command is gone already:** `messageCreate` answers "no longer supported", so `run` in `cmd_EndDuel.js` is never called. Delete it
@@ -840,23 +839,22 @@ On the shelf: `prompts.js` (`askWinner`). Decision 34.
 
 - **Only the question changes.** `promptWinner` in `funcsDuel.js` keeps returning the same result, so the confirmation, approval and
   shadow mode don't notice. The menu and its collector go in `prompts.js` (Duel 2), which Scene 1 adds to.
-- **Options:** one per character, "Alder (5)" with "12 / 40 HP left" below it, then Cancel. The value is the character's position in the
-  list, because a name can be too long or appear twice.
+- **Options:** one per character, "Alder (5)" with "12 / 40 HP left" below it, then Cancel and Abort Duel. The value is the character's position in the
+  list, because a name can be too long or appear twice. `parseInitiative` now reads the full HP too (`maxHp`).
 - **Sent through the interaction** with the helper from Duel 2: public for `/duel`, private from the message menu. No dot in the customId, so
   `cmd_EndDuel` ignores the click and the collector handles it.
 - **Who may answer:** for `/duel` as today, the players, whoever ran the command, Staff and Moderators. Others are told privately that it isn't theirs.
   From the message menu, only the person who ran it.
-- **The message is removed afterwards,** however it ends. Cancel and running out of time give today's texts.
-- **Left for Duel 13:** deleting `promptWinnerInput`, `promptWinnerReact`, `PROMPT_REACTS` and, if nothing else uses them by then,
+- **The message is removed afterwards,** however it ends. Cancel and running out of time answer with Duel 2's cancel embed.
+- **Left for Duel 13:** deleting `promptWinnerInput` (no longer called) and, if nothing else uses them by then,
   `promptUserInputOption` and `promptUserReaction` in `promptUtils.js`.
 - **Later:** who picked the winner is shown to DMs from Duel 14 (`DUEL.INVALID_OUTCOME`). More than one winner: Duel 21.
 
-- **Abort (second part, reviewed on its own).** A red button in a row below the menu. It isn't a menu option, so nobody picks it by mistake.
-  - **Who:** Staff and Moderators, the same roles that may answer for the players. Anyone else who clicks is told privately that only
-    staff can, and the question stays open.
+- **Abort Duel** is the last option in the menu, after Cancel, each with a line saying what it does. Cancel only stops the closing.
+  - **Who:** anyone who may answer the question. The first answer counts, so one player can abort without the other.
   - **What it does:** posts the scene break in the mechanics channel, and the scene break with the Start New Duel button in the RP channel
     (`resetDuelButton`). The break stops the next `/duel` from finding the same duel again. The reply says who aborted it.
-  - **What it leaves out:** the transcript, the confirmation, the approval post, exp and the shadow comparison (`onClosed` isn't called).
+  - **What it leaves out:** the transcript, the confirmation, the approval post, exp and the shadow comparison (`onClosed` isn't called). A private test run in DEV posts no scene breaks either.
   - **Can't be undone** from the bot. Closing it properly afterwards takes the message menu on the duel's own messages.
   - **Only offered with the winner question.** If the HP already shows a winner, or the duel is refused earlier (initiative still active,
     too little RP), there is no Abort. From the message menu, too little RP isn't refused, so staff can reach it that way.
@@ -864,7 +862,7 @@ On the shelf: `prompts.js` (`askWinner`). Decision 34.
 *Files:* `prompts.js`, `funcsDuel.js`, tests. *Done when:* picking either character gives the same result as typing their number did;
 Cancel and no answer close nothing and the duel can be run again; an outsider's choice isn't counted; numbers typed in the channel
 are ignored and not deleted; after Abort, `/duel` finds no duel, a new one can be started and closed, and nothing was awarded or sent
-to the DMs; a player can't abort.
+to the DMs.
 
 ### Duel 4 — Player confirmation
 
@@ -1639,7 +1637,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     the record of an override from the notes post.
 34. **Picking the winner — decided (2026-12-14): a select menu.** It replaces typing a number in the channel, on the live bot, before the
     other approval changes (Duel 3). The same kind of menu is used when a DM changes the winner (Duel 10) and for several winners (Duel 21).
-    Staff and Moderators get an Abort button there, which ends the duel without a winner or an award.
+    **Revised the same day:** Abort Duel is an option in that menu for anyone who may answer, not a button for staff only. It ends the duel
+    without a winner, an award, a transcript or an approval post.
 35. **Exp past the daily cap as RPP — OPEN again (2026-12-14).** The owner is reconsidering R3 and the RPP part of 2, 12 and 27, because
     it may be exploitable. To be settled together with gold, before Duel 22 is built. Until then exp past the cap is lost, as today.
 36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and

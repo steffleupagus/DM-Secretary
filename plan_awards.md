@@ -33,8 +33,8 @@ publish → watch it live → next piece.
 |---|---|---|
 | **Duel 1** | New code checks every duel and reports to the debug channel | **Live on `main`** |
 | *Closing a duel* | | |
-| **Duel 2** | Concluding a duel from the message menu is private from start to finish | Built, waiting for review |
-| **Duel 3** | Players pick the winner from a menu instead of typing a number, and staff can abort | |
+| **Duel 2** | Concluding a duel from the message menu is private from start to finish | **Live on `main`** |
+| **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | Built, waiting for review |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | |
@@ -88,7 +88,7 @@ pays nothing. Turn it off with `FEATURES.AWARDS.DUEL: "off"` in the config and a
 
 ### Closing a duel
 
-#### Duel 2: Close duels through the interaction
+#### Duel 2: Close duels through the interaction (live on `main`)
 
 A small change of structure. Today `/duel` passes the channel along and posts its questions there, so they can never be private. From now on it
 passes the interaction (the command someone ran) and asks through that.
@@ -99,7 +99,6 @@ passes the interaction (the command someone ran) and asks through that.
 - **Includes:** deleting the old typed-command code in `/duel`, which the bot no longer calls, and a 👍 beside each player who has approved.
 - **Doesn't wait for Duel 1:** no exp changes, so it can go live while shadow mode is watched. So can Duels 3 and 4.
 - **Way back:** revert the pull request.
-- **Until Duel 3,** the winner is still typed in the channel, so that answer can be seen briefly even from the message menu.
 - **Test in DEV:** close a duel both ways, each with 👍, 👎 and no answer, and once with both characters still standing; with a second account,
   check that no question shows up from the message menu. In DEV, `/duel` also has a `private` option to test that without the menu.
   It posts nothing in the duel's channels, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
@@ -113,12 +112,13 @@ Cancel.
 - **Same as today:** it only appears when the HP doesn't settle it. The two players, whoever ran the command and staff can answer.
   The first answer counts. No answer in 30 seconds cancels, and so does Cancel.
 - **From the message menu** the question is private, so only the staff member answers.
-- **Second part: Abort.** A red button under the menu that only staff can use, for example when a player left. It ends the duel with no
-  winner, no award and no approval post, and gets both channels ready for the next duel.
+- **Abort Duel** is also in the menu, for anyone who may answer, for example when a player left. It ends the duel with no winner, no exp,
+  no transcript and no approval post, and gets both channels ready for the next duel. Cancel only stops the closing: the duel stays as it was.
+- **Includes:** the reader now also picks up each character's full HP, to show "12 / 40 HP left".
 - **Way back:** revert the pull request. The typed version is deleted in Duel 13.
 - **Test in DEV:** pick each character; Cancel; let it run out; an answer from someone who isn't in the duel; chatting numbers while
   it is open; both ways of closing a duel;
-  Abort as staff and as a player, then a new duel in the same channels.
+  Abort, check that `/duel` no longer finds it, then start a new duel in the same channels.
 
 #### Duel 4: Player confirmation
 
@@ -313,7 +313,7 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - The exp caps stay as they are, and exp isn't rounded to 10. (21, 27)
 - Level 20 characters earn normally. (3)
 - 👑 ⏸️ 💀 🔀 are replaced, not copied. (16)
-- The winner is picked from a menu, not typed. Staff can end a duel there with no award. (34)
+- The winner is picked from a menu, not typed. The duel can also be ended there with no award. (34)
 - Closing asks and answers through the interaction, so a private command stays private. (36)
 - No "mult" is shown to DMs or changed by hand. (29)
 
