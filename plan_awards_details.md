@@ -820,6 +820,10 @@ the confirmation are posted for everyone, and wait for the players.
   a 👍 would be treated as an approval. `select` is deleted: `duel` has no menus of its own, and Duel 3's goes to the question.
 - **DEV:** `/duel` is always private there, so two players could never test the questions. Make it public, as live; the message menu stays private.
   A `private` option (yes/no, empty means public) makes it private, so both ways can be tested with the command. Live `/duel` doesn't get it.
+  With `private` it is a **test run**: the transcript is shown privately, and the scene breaks, summary and Start New Duel button aren't posted, so
+  the same duel can be closed again. The approval post and the shadow post still come. The message menu closes for real, in DEV too.
+  The approval post's role ping is broken on purpose in DEV (`<~&…>`).
+- **Cancelling** (👎, `c`, no winner picked in time, or a number that isn't an option) answers with an embed, not as a failed command.
   The DEV role list also applies to clicks on the questions now, so a second tester needs one of its roles (Builder, Staff, Helper).
 - **Time limit:** an interaction can be answered for 15 minutes. The questions take a minute at most.
 - **The typed command is gone already:** `messageCreate` answers "no longer supported", so `run` in `cmd_EndDuel.js` is never called. Delete it

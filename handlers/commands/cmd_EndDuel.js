@@ -85,11 +85,11 @@ const data = new SlashCommandBuilder()
 	.setName(`duel${config.DEV ? "dev" : ""}`)
 	.setDescription('Conclude a duel')
 
-// Only DEV has this option, so that both the public and the private way can be tested with the command
+// Only DEV has this option, for testing the same duel again and again (see isTest in funcsDuel.js)
 if (config.DEV) {
 	data.addBooleanOption(option => option
 		.setName('private')
-		.setDescription('Only you see the reply and the questions (default: everyone does)')
+		.setDescription('Test run: only you see it, and the duel can be closed again')
 		.setRequired(false))
 }
 
