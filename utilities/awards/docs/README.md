@@ -6,6 +6,8 @@ It compares `_dev_approvalUtils` with `main` as of 2026-12-13 (plan v2.19).
 - **Diagrams:** [flowcharts.md](flowcharts.md)
 - **Why it works this way:** [plan_approvalPipeline.md](../../../plan_approvalPipeline.md). References like §8.2 are sections of it.
 - **Keep it current:** when a stage adds, renames or removes a function, update its row here in the same PR.
+- **Folded tables:** from §4 on, each file has its own heading and its table is folded. Click the line under the heading to open it.
+  The browser's page search may skip folded tables, so search the raw file for a function name.
 
 ## Contents
 
@@ -135,6 +137,9 @@ and `config` (the matching `config/<mod>_config.json`). Names that only hold a `
 
 The public surface. Commands require this file instead of the ones behind it, so those can change freely.
 
+<details>
+<summary><b>Functions and values</b></summary>
+
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `featureOf(type)` | The type's flag: `'off'`, `'shadow'` or `'on'` | `cmd_EndDuel.execute` | Anything misspelled counts as `off`, so a typo can't switch the pipeline on |
@@ -144,9 +149,14 @@ The public surface. Commands require this file instead of the ones behind it, so
 | `hasAward` | `store.hasAward` | `cmd_EndDuel.button` | Tells an award's message from one the old flow posted |
 | `registerType` | `types.register` | Tests | Adds a session type |
 
+</details>
+
 ### `handlers/commands/cmd_EndDuel.js` (changed)
 
 `/duel` (`/dueldev` in DEV), and every click on a duel message.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -158,6 +168,8 @@ The public surface. Commands require this file instead of the ones behind it, so
 | `button(interaction)` | Sends a click to the right place: start a new duel, the pipeline, or the old flow | `interactionCreate` | It looks at the message, not the flag, so awards posted before a flag change keep working. |
 | `data`, `requiredRoles` | The slash command, and who may use it in DEV | Discord, `interactionCreate` | Unchanged |
 
+</details>
+
 `select()` was removed: every select box on a duel belongs to a question that waits for its own answer. `run()`, the old
 text-command version, was removed too: `messageCreate` answers text commands with "use the slash command".
 
@@ -165,12 +177,17 @@ text-command version, was removed too: `messageCreate` answers text commands wit
 
 `/awardecho` runs the pipeline on made-up characters. Its `build` setting keeps it out of production.
 
+<details>
+<summary><b>Functions and values</b></summary>
+
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `stageChoices` | Every stage name as a command option | `data` | For `stop_at` and `fail_at` |
 | `data` | The command: `characters`, `auto`, `step`, `stop_at`, `fail_at` | Discord | Tries large awards, automatic closing, stepping, and failures |
 | `execute(interaction)` | Runs `Awards.close('_echo', …)` as a dry run | `interactionCreate` | Tests the stages without a real session |
 | `button(interaction)` | Runs the clicks on the test award | `interactionCreate` | The buttons work there too, with DEV caps and logged payments |
+
+</details>
 
 ---
 
@@ -180,6 +197,9 @@ text-command version, was removed too: `messageCreate` answers text commands wit
 
 Runs the stages from the command to the DM post. It always releases its locks, reports its own errors, and never pays or
 charges anything.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -203,27 +223,44 @@ charges anything.
 | `finish(ctx)` | Saves the ids of the summaries and tells the user it worked | `close` | The award was posted before those messages existed |
 | `close(name, options, deps)` | Closes a session: builds `ctx`, runs the stages, reports errors, releases the locks | `index.js`, `shadow.js` | The way in. `options.until` stops after a stage (shadow mode); `deps` lets tests replace the database and prompts |
 
+</details>
+
 ### `utilities/awards/confirm.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `confirm(ctx, ask)` | Shows the players the summary and waits for 👍 from all of them. One 👎 cancels; no answer in 30 seconds counts as yes | Stage `CONFIRM` | Players catch a wrong level before the DMs see it. Skipped for automatic and forced closes |
 
+</details>
+
 ### `utilities/awards/prompts.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `STAFF` | Staff and Moderator roles | `askWinner` | They may answer for the players |
 | `askWinner(ctx)` | A select box asking who won. → `{ p, user }`; Cancel or no answer stops the close | The duel type's `outcome` | Used when the remaining HP doesn't show a winner. A select box has room for group duels later |
 
+</details>
+
 ### `utilities/awards/shadow.js`
 
 Removed when the flags are (stage Za).
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `compare(old, award)` | Compares exp and level per character. → `{ same, fields }` | `shadow`, tests | Exp is compared *before* the daily cap, because the old flow applies its cap only on approval. Gold has no old amount, so it is only shown |
 | `shadow(name, options, deps)` | Runs the pipeline up to `PREVIEW`, then posts the comparison in the debug channel. → `true`, `false`, or `null` if it failed | `index.js` | Proves the new maths on real duels. It never throws and uses locks of its own, so it can't disturb the old flow |
+
+</details>
 
 ---
 
@@ -231,13 +268,21 @@ Removed when the flags are (stage Za).
 
 ### `utilities/awards/types/index.js`
 
+<details>
+<summary><b>Functions and values</b></summary>
+
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `types` | Name → definition | `register`, `get` | |
 | `register(name, def)` | Adds a type and checks its required parts | This file (`duel`, and `_echo` in DEV), tests | A mistake shows at start-up instead of when a session is closed |
 | `get(name)` | A type's definition, or throws | `pipeline.close`, `approval.handle`, `shadow` | |
 
+</details>
+
 ### What a type definition can have
+
+<details>
+<summary><b>Parts</b></summary>
 
 | Part | Required | Meaning |
 |---|---|---|
@@ -249,10 +294,15 @@ Removed when the flags are (stage Za).
 | `render.sourceLines`, `.poolShare`, `.participantExtras`, `.extraComponents` | No | Extra lines and buttons in the embeds |
 | `reassignable` | No | Whether entries can move to another character. Nothing reads it yet (S2) |
 
+</details>
+
 ### `utilities/awards/types/duel/index.js`
 
 1v1 duels only. A duel has two channels: the initiative is in the mechanics channel, where `/duel` is run, and the roleplay is
 in its paired RP channel.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -268,9 +318,14 @@ in its paired RP channel.
 | `sourceLines(award)` | The RP channel with a link to where the RP starts | `render.sourceFields` | |
 | `definition` | All of the above as a type | `types/index.js` | |
 
+</details>
+
 ### `utilities/awards/types/duel/calc.js`
 
 Reads only the award, so the same award always gives the same amounts.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -281,9 +336,14 @@ Reads only the award, so the same award always gives the same amounts.
 | `calcSummary(award)` | The exp and gold pools, and whose level they come from | `edits.explain` | The top of the Calcs view |
 | `poolShare(p)` | 0.75 for the winner, 0.25 for the loser | `describe`, `render.participantField` | The `(75%)` on the DM post |
 
+</details>
+
 ### `utilities/awards/types/duel/parse.js`
 
 Moved out of `funcsDuel.js` unchanged, except that it also reads max HP. The old flow still uses it.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -297,12 +357,19 @@ Moved out of `funcsDuel.js` unchanged, except that it also reads max HP. The old
 | `generateTranscript(channel, message)` | Finds a duel and makes its transcript | Only tests | The old Transcript button used it |
 | `generateTranscriptFromData(duelData)` | Makes the transcript embeds | The duel type's `closeSource`, `funcsDuel` | |
 
+</details>
+
 ### `utilities/awards/types/_echo.js` (DEV only)
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `CAST` | Three made-up characters: normal, NPC, Level 20 | `gather` | One of each way an entry can behave |
 | `gather`, `identify`, `validate`, `calculate` | A type with the least possible in it | The pipeline, through `/awardecho` and tests | Tests the shared stages without a real session |
+
+</details>
 
 ---
 
@@ -312,6 +379,9 @@ Moved out of `funcsDuel.js` unchanged, except that it also reads max HP. The old
 
 Every action that changes an award goes the same way: lock the message, read a fresh `award.json`, check the action still fits,
 do the work, save. That is what makes a double click harmless.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -335,9 +405,14 @@ do the work, save. That is what makes a double click harmless.
 | `runLocked(ctx, action)` | Lock, read, mark, do, save | `handle` | Approve and undo first save `applying` or `reverting`, so a crash halfway can be resumed |
 | `handle(name, interaction, deps)` | Runs a click from start to finish, errors included | `index.js` | The way in |
 
+</details>
+
 ### `utilities/awards/dmMessage.js`
 
 The DM approval message as a whole. Closing and every action build it here.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -345,9 +420,14 @@ The DM approval message as a whole. Closing and every action build it here.
 | `dmComponents(award, command)` | The buttons, with Approve disabled if something blocks it | `dmMessage`, `approval.runLocked` | |
 | `dmMessage(ctx, shown, { buttons })` | The earlier pages, and the last one with the buttons. → `{ earlier, view }` | `pipeline.postDM`, `approval.save` | A new button only has to be added once |
 
+</details>
+
 ### `utilities/awards/ask.js`
 
 What a button asks before it does anything. Nothing is locked while a DM is typing.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -362,9 +442,14 @@ What a button asks before it does anything. Nothing is locked while a DM is typi
 | `askNote(ctx)` | → `{ text }` | Note | |
 | `askOverride(ctx)` | → `{ pid, field, value, reason }` | Override | |
 
+</details>
+
 ### `utilities/awards/edits.js`
 
 An override is stored *next to* the calculated amount, so it can always be removed again. The daily cap still applies to it.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -374,9 +459,14 @@ An override is stored *next to* the calculated amount, so it can always be remov
 | `explain(def, award)` | The steps for the Calcs view, and whether the rules have changed since. → `{ summary, entries }` | `approval.calcs` | The steps aren't stored in `award.json` |
 | `override(ctx)` | Sets or removes an override and notes the reason | `approval.change` | |
 
+</details>
+
 ### `utilities/awards/notes.js`
 
 The award's messages other than the DM post itself.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -390,6 +480,8 @@ The award's messages other than the DM post itself.
 | `updateLog(ctx)` | Shows a new note in the XP log | `approval.note` | |
 | `updateNotes(ctx, source)` | Writes the notes post below the DM post | `approval.note`, `change`, `recover` | Notes can grow without making the approval post longer |
 
+</details>
+
 ---
 
 ## 8. Saving and paying
@@ -397,6 +489,9 @@ The award's messages other than the DM post itself.
 ### `utilities/awards/record.js`
 
 The shape of an award. No Discord or database.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -419,9 +514,14 @@ The shape of an award. No Discord or database.
 | `migrate(award)` | Upgrades an older award | `parse` | Refuses one from a newer bot |
 | `parse(json)` | Upgrade, put back the nulls, check | `approval.load`, through `store.read` | |
 
+</details>
+
 ### `utilities/awards/entry.js`
 
 Reading one entry. Apart from the ledger and payouts, so that the views don't depend on them.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -430,9 +530,14 @@ Reading one entry. Apart from the ledger and payouts, so that the views don't de
 | `owed(p)` | The entry's own RPP plus overflow | `payout.pay`, `render.rewardLines`, `needsPing` | |
 | `needsPing(award, p)` | Whether to ping the player about an approved entry: it got something, or it's an NPC or Level 20 waiting for their choice | `render.logPosts` | Players have to know there is a choice to make |
 
+</details>
+
 ### `utilities/awards/store.js`
 
 `award.json` on the DM message is the only copy of an award.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -451,9 +556,14 @@ Reading one entry. Apart from the ledger and payouts, so that the views don't de
 | `remove(message, view)` | Removes the file | `testcmd_StoreSpike` and tests only | |
 | `pointer` | Turns a message into `channel-message` text and back: `encode`, `fromIds`, `decode`, `fromCustomId`, `resolve` | `approval`, `notes` | `resolve` fetches saved messages. Buttons away from the DM post (S2) will carry one in their id |
 
+</details>
+
 ### `utilities/awards/ledger.js`
 
 How much of each daily cap a character has used. Charging or undoing the same entry twice does nothing the second time.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -476,7 +586,12 @@ How much of each daily cap a character has used. Charging or undoing the same en
 | ↳ `pendingIn(rec, test)`, `pendingOn(dayKey)` | Entries still waiting | `prune`; `pendingOn` only in tests | For the choices in S2 |
 | ↳ `prune()` | Drops old days and empty records. → `{ overdue }` | `resetJob` | |
 
+</details>
+
 ### `utilities/awards/ledgerStore.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -486,9 +601,14 @@ How much of each daily cap a character has used. Charging or undoing the same en
 | ↳ `forUser(user)`, `all()` | A player's records, or everyone's | The ledger | |
 | ↳ `put(rec)`, `remove(rec)` | Save or delete, only if nobody changed it since | The ledger | |
 
+</details>
+
 ### `utilities/awards/payout.js`
 
 The bot pays only RPP. Players record exp and gold themselves.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -502,7 +622,12 @@ The bot pays only RPP. Players record exp and gold themselves.
 | ↳ `pay(award, pids)` | Pays each entry once | `approve` | Each payment is marked in the ledger straight away, so a retry doesn't pay again |
 | ↳ `reverse(award, pids)` | Takes back exactly what was paid | `undo` | Runs before `ledger.revert`, which deletes the marks |
 
+</details>
+
 ### `database/rewardLedgerSchema.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -512,6 +637,8 @@ The bot pays only RPP. Players record exp and gold themselves.
 | `day` | A day's contributions | `schema` | |
 | `schema` | One record per character, with a revision number | The model | A unique index stops two first writes from making two records |
 
+</details>
+
 ---
 
 ## 9. Reward maths
@@ -520,13 +647,21 @@ Only numbers: no Discord, database or config.
 
 ### `rules/round.js`
 
+<details>
+<summary><b>Functions and values</b></summary>
+
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `roundTo(value, step)` | Rounds to the nearest step | The other rules | Same formula as `utilFuncs.mround` |
 | `floorTo(value, places)` | Rounds down | `gold`, `mult`, `reassign` | Same formula as `utilFuncs.precise` |
 | `tidy(value)` | Removes noise like `0.30000000000000004` | `caps`, `ledger`, `details` | |
 
+</details>
+
 ### `rules/caps.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -538,7 +673,12 @@ Only numbers: no Discord, database or config.
 | `scale(type, kind, amount, ratio)` | Shrinks an amount to what fits | `ledger.writeResult` | Exp and gold shrink together |
 | `rppFromMult(mult)` | 1000 per mult | `split`, `ledger`, `details`, `reassign` | |
 
+</details>
+
 ### `rules/exp.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -546,7 +686,12 @@ Only numbers: no Discord, database or config.
 | `multFromExp(type, level, xp)` | Exp → mult | `duelParity` | A duel's exp comes from a table, but the cap is in mult |
 | `duelParity(winnerLevel, loserLevel)` | Both sides' exp, each held to their own cap | The duel type's `calc` | The same numbers as the old flow |
 
+</details>
+
 ### `rules/gold.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -555,9 +700,14 @@ Only numbers: no Discord, database or config.
 | `duelGold(chars)` | Everyone's gold: a share of the losing side's caps | The duel type's `calc` | Already handles teams (D4) |
 | `tableReward(kind, level, mult)` | Table gold or loot; `null` until the values are decided | `reassign.rewardsAt` | §16.11 |
 
+</details>
+
 ### `rules/mult.js` and `rules/reassign.js`
 
 For scenes and tables. They are merged because the shared code and its tests use them (§14.2).
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -569,6 +719,8 @@ For scenes and tables. They are merged because the shared code and its tests use
 | `rewardsAt(type, level, mult)` | Every reward at a level | `edits.recalculate`, `toCharacter` | |
 | `toCharacter(…)`, `takeRpp(mult)` | Give an entry to a character, or take RPP | Tests only, until S2 | |
 
+</details>
+
 ---
 
 ## 10. What people see
@@ -576,6 +728,9 @@ For scenes and tables. They are merged because the shared code and its tests use
 ### `utilities/awards/render.js`
 
 Only reads the award and returns embeds. Nothing is paid or saved while drawing.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -598,9 +753,14 @@ Only reads the award and returns embeds. Nothing is paid or saved while drawing.
 | `playerPages(award, hooks)` | The "pending review" summary, without amounts | `confirm`, `pipeline`, the duel type | Amounts can still change before approval |
 | `logPosts(award, hooks)` | The XP log posts | `notes.logEntries` | One per player if the session had several channels. Also lists whom to ping |
 
+</details>
+
 ### `utilities/awards/format.js`
 
 How single things are written.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -611,7 +771,12 @@ How single things are written.
 | `headingOf(award, p)` | `👑 Win: Aria (10)` | `render`, `ask`, `prompts`, `details` | |
 | `multText(mult)` | `0.837x` | `render`, `details`, `ask`, `edits` | |
 
+</details>
+
 ### `utilities/awards/details.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -624,9 +789,14 @@ How single things are written.
 | `valueText(value)`, `historyLine(award, entry)` | A changed value, and one action, as text | `inspectPages` | |
 | `inspectPages(award)` | The Inspect view | `approval.inspect` | |
 
+</details>
+
 ### `utilities/awards/issues.js`
 
 An award stores only a code and its data. The wording is in `constants.ISSUE`, so fixing a text fixes old awards too.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -642,7 +812,12 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 | `linesFor(award, p, audience)` | One character's issues | `render.participantField` | |
 | `fields(award, audience, severities)` | All the others, grouped | `render` | `severities` keeps problems and notes apart |
 
+</details>
+
 ### `utilities/awards/layout.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -651,6 +826,8 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 | `fieldsFrom(name, lines)` | Lines → as many fields as needed | `issues`, `render`, `details` | |
 | `paginate(base, fields, tail)` | Fields → as many embeds as needed | `render`, `details`, `shadow` | Keeps the channel and approval state on the last page, where the buttons are |
 
+</details>
+
 ---
 
 ## 11. Shared basics
@@ -658,6 +835,9 @@ An award stores only a code and its data. The wording is in `constants.ISSUE`, s
 ### `utilities/awards/constants.js`
 
 All frozen, so nothing can change a cap by accident.
+
+<details>
+<summary><b>Constants</b></summary>
 
 | Name | Holds | Used by |
 |---|---|---|
@@ -686,9 +866,14 @@ All frozen, so nothing can change a cap by accident.
 | `REWARD_KINDS` | Which kinds each type gives. Duels: exp, gold, RPP | Most files |
 | `deepFreeze(obj)` | Freezes everything inside an object | The export |
 
+</details>
+
 ### `utilities/awards/delivery.js`
 
 Where messages go and who they may ping. DEV shares the real server, so these rules are in one place.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -701,7 +886,12 @@ Where messages go and who they may ping. DEV shares the real server, so these ru
 | `userPing(ctx, users)` | Text that pings players | `notes.postLog` | |
 | `hasButtons(ctx)` | False for a dry run outside DEV | `pipeline.postDM` | Its buttons would charge and pay for real |
 
+</details>
+
 ### `utilities/awards/errors.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -710,16 +900,26 @@ Where messages go and who they may ping. DEV shares the real server, so these ru
 | `wrap(err, code, cause)` | Makes any error an `AwardError` | `pipeline.runStage`, `report` | |
 | `describe(err)` | The error as text for the log | `report` | |
 
+</details>
+
 ### `utilities/awards/report.js`
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
 | `traceText(trace)` | The stages that ran, one per line | `report`, `pipeline.finish` | |
 | `report(ctx, err, { quiet })` | One line to the user, and the details with `award.json` to the debug channel | `pipeline`, `approval`, `notes.soft`, `awardReset` | Never throws. A cancel isn't reported to the debug channel |
 
+</details>
+
 ### `utilities/awards/time.js`
 
 The only place that works out days. All times are in ms.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -731,6 +931,8 @@ The only place that works out days. All times are in ms.
 | `inWindow(key, days, now)` | Whether a day is recent enough to keep | `ledger` | |
 | `dayStart(key)`, `addDays(key, n)` | Start of a day; days later | Tests only, until S2 | For choice deadlines |
 
+</details>
+
 ---
 
 ## 12. The midnight clean-up
@@ -738,6 +940,9 @@ The only place that works out days. All times are in ms.
 ### `utilities/awards/resetJob.js`
 
 Caps don't depend on it: usage is stored per day, so a new day starts at zero even if this never runs.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -748,10 +953,15 @@ Caps don't depend on it: usage is stored per day, so a new day starts at zero ev
 | ↳ `start()` | Runs now, then every midnight | `startTimer` | Catches up on a night the bot was down |
 | ↳ `stop()` | Cancels the timer | `start`, `stopTimer` | |
 
+</details>
+
 ### `handlers/timers/awardReset.js`
 
 **Runs in production as soon as this is merged**, whatever the flag says. While duels are in `shadow` the collection is empty,
 so it finds nothing to delete.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does | Used by | Why it's needed |
 |---|---|---|---|
@@ -760,11 +970,16 @@ so it finds nothing to delete.
 | `stopTimer()` | Stops it | `startTimer` | |
 | `triggerTimer()` | Cleans up now | Nothing yet | To run it by hand, as `activityUpdate` can be |
 
+</details>
+
 ---
 
 ## 13. Changes to existing files
 
 Only what changed is listed.
+
+<details>
+<summary><b>Changed files</b></summary>
 
 | File | Change | Why |
 |---|---|---|
@@ -789,6 +1004,8 @@ Only what changed is listed.
 | `package.json`, `package-lock.json` | `test`, `smoke` and `prestart` scripts. `luxon` added | `npm start` runs the smoke check first. Nothing requires `luxon` at the moment |
 | `.replit` | A "Smoke Test" workflow | Runs the smoke check and the tests with one click |
 
+</details>
+
 `menuConclude.js` has **no** changes. It already passed the picked message to `/duel`.
 
 ## 14. Checks and tests
@@ -796,6 +1013,9 @@ Only what changed is listed.
 ### `scripts/smoke.js` (`npm run smoke`)
 
 Loads every module and checks that every `config.x.y` in the code exists in both configs. It never logs in or connects.
+
+<details>
+<summary><b>Functions and values</b></summary>
 
 | Name | What it does |
 |---|---|
@@ -807,9 +1027,14 @@ Loads every module and checks that every `config.x.y` in the code exists in both
 | `findMissingKey(config, keys)`, `checkConfig(files)` | Look each of them up in both configs |
 | `main()` | Runs it all and sets the exit code |
 
+</details>
+
 ### Tests (`npm test`)
 
 Helpers inside a test file aren't listed.
+
+<details>
+<summary><b>Test files</b></summary>
 
 | File | Covers |
 |---|---|
@@ -830,6 +1055,8 @@ Helpers inside a test file aren't listed.
 | `test/awards/helpers/duelHelpers.js` | The sample duel as messages: `BOT`, `log`, `urlOf`, `makeMessage`, `makeMessages`, `sceneBreak`, `makeChannel` |
 | `test/awards/helpers/ledgerHelpers.js` | `memoryStore` (a ledger in memory), `makeAward`, `assign` |
 | `data/tests/*.json` | Sample duels and scenes with made-up names |
+
+</details>
 
 ## 15. Left out of the merge
 
