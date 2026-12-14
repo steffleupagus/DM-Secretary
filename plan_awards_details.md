@@ -874,6 +874,7 @@ either, yes after 30 seconds, and staff can decide for everyone.
 
 - **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM. It is passed along separately (`characters`),
   because the duel's data goes in the approval post's link, which has limited room.
+- **The Duel Complete summary** shows the HP left too.
 - **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
   monsters, otherwise run `!setup` and try again. That is the one
   players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on

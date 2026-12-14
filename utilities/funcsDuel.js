@@ -182,7 +182,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
-	const playerEmbed = await closeScene(cleanedData);
+	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
 	if (!isTest)
@@ -826,14 +826,17 @@ async function sendApprovalMessage(duelData, guild)
 
 
 ///
-/// Close the scene, sends a message to the DM channel
+/// Build the Duel Complete summary, for the RP channel and the command's reply
+/// @duelData: The finished duel, with a winner, a loser and the link to the approval post
+/// @characters: The duel's characters by name, for their HP
+/// → the embed
 ///
-async function closeScene(duelData)
+async function closeScene(duelData, characters)
 {
 	const date     = new Date(duelData.logDate);
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
-	const win 	   = getExpField(duelData.winner, false)
-	const loss 	   = getExpField(duelData.loser, false)
+	const win 	   = describePlayer(characters[duelData.winner.char])
+	const loss 	   = describePlayer(characters[duelData.loser.char])
 	const playerEmbed = new EmbedBuilder()
 		.setTitle(DUELTITLE)
 		.setThumbnail(THUMB.DUEL)

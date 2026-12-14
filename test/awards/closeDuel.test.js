@@ -205,6 +205,16 @@ test('the confirmation shows the HP and who was left out', async (t) => {
 	assert.ok(question.embeds[0].data.description.includes('tell a DM'));
 });
 
+/// The summary has the HP too, both in the RP channel and in the command's reply.
+test('the summary shows the HP', async (t) => {
+	const { reply, rp: [summary] } = await closeDuel(t, { dev: false });
+	for (const { embeds: [embed] } of [reply, summary])
+	{
+		const [win, loss] = embed.data.fields;
+		assert.ok(win.value.includes('HP: <`47`/`55`>') && loss.value.includes('HP: <`0`/`47`>'));
+	}
+});
+
 /// While players wait, the command's reply says what the bot is doing.
 test('the reply shows progress', async (t) => {
 	const { progress } = await closeDuel(t, { dev: false });
