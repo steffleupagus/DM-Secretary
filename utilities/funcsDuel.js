@@ -1031,6 +1031,7 @@ function generateTranscriptFromData(duelData)
 
 module.exports = {
 	processDuel,
+	getDuelData,			// For awards/types/duel/read.js
 	approveDuel,	
 	undoApproval,
 	resetDuelButton,

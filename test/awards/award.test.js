@@ -36,8 +36,7 @@ test('new characters have earned nothing, and share nothing with each other', ()
 	assert.deepEqual([a.mult, a.reward], [0, { xp: { calc: 0 }, gp: { calc: 0 } }]);
 	// Changing one character must not change the other
 	a.reward.xp.calc = 100;
-	a.rp.posts = 5;
-	assert.deepEqual([b.reward.xp.calc, b.rp.posts], [0, 0]);
+	assert.equal(b.reward.xp.calc, 0);
 });
 
 test('the duel maths can fill in an award', () => {

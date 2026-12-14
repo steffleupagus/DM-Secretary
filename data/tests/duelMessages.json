@@ -1,0 +1,82 @@
+{
+  "note": "Made up, not captured: a 1 v 1 as Avrae logs it, oldest first. Written to fit the patterns in utilities/funcsDuel.js. 'avrae' stands for Avrae's id in the config.",
+  "guild": "400000000000000001",
+  "channel": "200000000000000002",
+  "messages": [
+    {
+      "id": "500000000000000001",
+      "author": "avrae",
+      "content": "```md\nCurrent initiative: 17 (round 2)\n===============================\n 17: Alder <47/55 HP, 5 temp> (AC 16)\n  8: Corin Vale <0/47 HP> (AC 14)\n  5: Pack\n     - Wolf <3/11 HP> (AC 13)\n```\n```-----COMBAT ENDED-----```"
+    },
+    {
+      "id": "500000000000000002",
+      "author": "avrae",
+      "content": "Everyone roll for initiative!"
+    },
+    {
+      "id": "500000000000000003",
+      "author": "avrae",
+      "content": "Alder was added to combat with initiative 1d20 (14) + 3 = `17`."
+    },
+    {
+      "id": "500000000000000004",
+      "author": "avrae",
+      "content": "Wolf was added to combat with initiative 5 as part of group Pack."
+    },
+    {
+      "id": "500000000000000005",
+      "author": "100000000000000001",
+      "content": "!init next"
+    },
+    {
+      "id": "500000000000000006",
+      "author": "avrae",
+      "content": "**Initiative 17 (round 1)**: Alder (<@100000000000000001>)\n```md\nAlder <55/55 HP> (AC 16)\n```"
+    },
+    {
+      "id": "500000000000000007",
+      "author": "avrae",
+      "content": "",
+      "embed": { "title": "Alder attacks with a Longsword!", "footer": { "text": "Corin Vale: <30/47 HP>\nWolf: <3/11 HP>" } }
+    },
+    {
+      "id": "500000000000000008",
+      "author": "avrae",
+      "content": "**Initiative 8 (round 1)**: Corin Vale (<@100000000000000002>)\n```md\nCorin Vale <30/47 HP> (AC 14)\n```"
+    },
+    {
+      "id": "500000000000000009",
+      "author": "avrae",
+      "content": "",
+      "embed": { "title": "Corin Vale casts Fire Bolt!" }
+    },
+    {
+      "id": "500000000000000010",
+      "author": "avrae",
+      "content": "",
+      "embed": { "description": "An embed without a title" }
+    },
+    {
+      "id": "500000000000000011",
+      "author": "avrae",
+      "content": "**Initiative 17 (round 2)**: Alder (<@100000000000000001>)\n```md\nAlder <47/55 HP, 5 temp> (AC 16)\n```"
+    },
+    {
+      "id": "500000000000000012",
+      "author": "avrae",
+      "content": "",
+      "embed": { "title": "Alder attacks with a Longsword!", "footer": { "text": "Corin Vale: <0/47 HP>" } }
+    },
+    {
+      "id": "500000000000000013",
+      "author": "avrae",
+      "content": "Combat ended."
+    },
+    {
+      "id": "500000000000000014",
+      "author": "avrae",
+      "content": "",
+      "embed": { "title": "Alder takes a Short Rest!" }
+    }
+  ]
+}

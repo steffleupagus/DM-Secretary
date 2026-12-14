@@ -23,9 +23,9 @@ function createAward({ type, sources = [] })
 /// One character in an award. The rewards start at 0, and types/duel/calc.js fills them in.
 ///   user, char, level   the player's Discord id, the character's name and level
 ///   hp                  what the character had left at the end
-///   rp                  how much the player wrote: { posts, length }
+///   rp                  how much the player wrote: { posts, length }, or null if that wasn't read
 ///
-function createParticipant({ user, char, level, hp, rp = { posts: 0, length: 0 } })
+function createParticipant({ user, char, level, hp, rp = null })
 {
 	return {
 		user, char, level, hp, rp,
