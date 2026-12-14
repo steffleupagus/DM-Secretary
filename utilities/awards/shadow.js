@@ -9,6 +9,13 @@ const { reportFault, toFile } = require('./report.js');
 const { readDuel } = require('./types/duel/read.js');
 const { calculate } = require('./types/duel/calc.js');
 
+/// How each result is shown, with the icons of the live duel posts. null means the new code couldn't tell who won
+const RESULT = {
+	true: { icon: config.emoji.crown, text: 'won' },
+	false: { icon: config.emoji.skull, text: 'lost' },
+	null: { icon: null, text: 'unknown' },
+};
+
 ///
 /// Compare one duel. Never throws, because the live bot's result stands whatever happens here.
 /// Works in three steps: read the duel's messages, work out the exp and gold, then post the comparison. If one breaks,
@@ -54,6 +61,7 @@ function fromLive({ uid, char, level, xp }, win)
 ///
 /// Compare who took part, their level, who won, and the exp. Gold is only shown, because the live bot has none.
 /// Goes through the live bot's characters first, then adds any that only the new code found, so nobody is left out.
+/// Each character's field is named like "✅ 👑 Alder (5)": whether everything matched, the result, and the level.
 /// @old: The live bot's two characters, from fromLive
 /// → { same, fields }: whether everything matched, and an embed field for each character
 ///
@@ -64,10 +72,12 @@ function compare(old, award)
 	const fields = [];
 	let same = true;
 	// Add one character to the post, with a tick or a warning. One mismatch makes the whole duel "different"
-	const add = (matches, { char }, lines) =>
+	const add = (matches, { char, level, win }, lines) =>
 	{
 		same = same && matches;
-		fields.push({ name: `${matches ? config.emoji.yes : config.emoji.warn} ${char}`, value: lines.join('\n') });
+		// The result is left out if nobody knows it
+		const icons = [matches ? config.emoji.yes : config.emoji.warn, RESULT[win]?.icon].filter(Boolean);
+		fields.push({ name: `${icons.join(' ')} ${char} (${level})`, value: lines.join('\n') });
 	};
 
 	for (const before of old)
@@ -79,28 +89,22 @@ function compare(old, award)
 			add(false, before, ['Only in the live result']);
 			continue;
 		}
-		// What to compare: [label, live, new]
-		const rows = [
-			['Level', before.level, after.level],
-			['Result', resultText(before.win), resultText(after.win)],
-			['Exp', before.xp, after.reward.xp.calc],
-		];
-		// A value that matches is shown once, and one that differs is shown for both sides
-		add(rows.every(([, a, b]) => a === b), before, [
-			...rows.map(([label, a, b]) => a === b ? `${label}: \`${a}\`` : `${label}: \`${a}\` live, \`${b}\` new`),
-			`Gold: \`${after.reward.gp.calc}\` (new)`,
-		]);
+		// One line for each value: shown once if it matches, and for both sides if it differs
+		const line = (label, a, b) => a === b ? `${label}: \`${a}\`` : `${label}: \`${a}\` live, \`${b}\` new`;
+		const exp = after.reward.xp.calc;
+		// The field's name already has the live level and result, so they only get a line if the new ones differ
+		const lines = [];
+		if (before.level !== after.level)
+			lines.push(line('Level', before.level, after.level));
+		if (before.win !== after.win)
+			lines.push(line('Result', RESULT[before.win].text, RESULT[after.win].text));
+		const matches = lines.length === 0 && before.xp === exp;
+		add(matches, before, [...lines, line('Exp', before.xp, exp), `Gold: \`${after.reward.gp.calc}\` (new)`]);
 	}
 	// Characters that only the new code found
 	for (const after of award.participants.filter(p => !old.some(before => isSame(p, before))))
 		add(false, after, ['Only in the new result']);
 	return { same, fields };
-}
-
-/// Who won, in words. null means the new code couldn't tell
-function resultText(win)
-{
-	return win === null ? 'unknown' : win ? 'won' : 'lost';
 }
 
 /// Post the comparison, with the award attached if there is something to look into.

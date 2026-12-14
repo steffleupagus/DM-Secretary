@@ -9,6 +9,7 @@ const DuelUtils = require('../../utilities/funcsDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const { shadowDuel } = require('../../utilities/awards/shadow.js');
 
+const { yes, warn, crown, skull } = config.emoji;
 const ALDER = '100000000000000001', CORIN = '100000000000000002', MECH = '200000000000000002';
 
 /// The live bot's result for level 5 Alder beating level 6 Corin Vale, as funcsDuel.js passes it on
@@ -49,16 +50,16 @@ function setup(t, { levels = { 'Alder': 5, 'Corin Vale': 6 }, fails = null } = {
 
 // ── The comparison ──────────────────────────────────────────────────────
 
-/// The live bot and the new code agree. Checks the whole post: the title, a tick for each character, the amounts, and
-/// no file attached.
+/// The live bot and the new code agree. Checks the whole post: the title, a tick, result and level for each
+/// character, the amounts, and no file attached.
 test('the same result is posted as no differences', async (t) => {
 	const { client, sent } = setup(t);
 	await shadowDuel(client, makeClosed());
 	assert.equal(sent.length, 1);
 	const [{ embeds: [embed], files }] = sent;
 	assert.equal(embed.title, 'Duel shadow: no differences');
-	assert.deepEqual(embed.fields.map(f => f.name), [`${config.emoji.yes} Alder`, `${config.emoji.yes} Corin Vale`]);
-	assert.equal(embed.fields[0].value, 'Level: `5`\nResult: `won`\nExp: `450`\nGold: `16` (new)');
+	assert.deepEqual(embed.fields.map(f => f.name), [`${yes} ${crown} Alder (5)`, `${yes} ${skull} Corin Vale (6)`]);
+	assert.equal(embed.fields[0].value, 'Exp: `450`\nGold: `16` (new)');
 	// Nothing to look into, so no file
 	assert.deepEqual(files, []);
 });
@@ -74,7 +75,7 @@ test('different exp is marked, with the award attached', async (t) => {
 	assert.equal(embed.title, 'Duel shadow: different');
 	assert.ok(embed.fields[0].value.includes('Exp: `500` live, `450` new'));
 	// Only the character that differs is marked
-	assert.deepEqual(embed.fields.map(f => f.name), [`${config.emoji.warn} Alder`, `${config.emoji.yes} Corin Vale`]);
+	assert.deepEqual(embed.fields.map(f => f.name), [`${warn} ${crown} Alder (5)`, `${yes} ${skull} Corin Vale (6)`]);
 	assert.deepEqual(files.map(f => f.name), ['award.json']);
 });
 
@@ -85,6 +86,18 @@ test('a different winner is a difference', async (t) => {
 	await shadowDuel(client, { ...rest, winner: loser, loser: winner });
 	const [{ embeds: [embed] }] = sent;
 	assert.ok(embed.fields[0].value.includes('Result: `won` live, `lost` new'));
+});
+
+/// The live bot is said to have used level 4 for Alder, who is level 5. The name shows the live level, so the new one must
+/// be in the text.
+test('a different level is a difference', async (t) => {
+	const { client, sent } = setup(t);
+	const closed = makeClosed();
+	closed.winner.level = 4;
+	await shadowDuel(client, closed);
+	const [{ embeds: [embed] }] = sent;
+	assert.equal(embed.fields[0].name, `${warn} ${crown} Alder (4)`);
+	assert.ok(embed.fields[0].value.includes('Level: `4` live, `5` new'));
 });
 
 /// The live result has "Someone" where the new one has Corin Vale. Both must be listed, each saying which side has it,
