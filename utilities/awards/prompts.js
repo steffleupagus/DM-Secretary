@@ -71,15 +71,13 @@ async function ask(interaction, players, embed, components = [])
 async function askWinner(interaction, players, characters)
 {
 	// The question and the menu both show each character. The HP is what left the result unclear, so it is included
-	const shown = characters.map(({ char, user, level, hp, maxHp }) => ({
-		name: `${char.slice(0, 80)} (${level})`,		// Discord allows 100 characters in a menu
-		player: `<@${user}>`,
-		health: `${hp} / ${maxHp} HP left`,
+	const nameOf = ({ char, level }) => `${char.slice(0, 80)} (${level})`;		// Discord allows 100 characters in a menu
+	const fields = characters.map(c => ({ name: nameOf(c), value: `<@${c.user}> · HP: <\`${c.hp}\`/\`${c.maxHp}\`>` }));
+	// A menu only shows plain text, so it can't show the player. The value is the character's place in the list, because a
+	// name can be too long or appear twice
+	const options = characters.map((c, index) => ({
+		label: nameOf(c), description: `${c.hp} / ${c.maxHp} HP left`, value: String(index),
 	}));
-	const fields = shown.map(({ name, player, health }) => ({ name, value: `${player}\n${health}`, inline: true }));
-	// A menu can't show who the player is, only plain text. The value is the character's place in the list, because a name
-	// can be too long or appear twice
-	const options = shown.map(({ name, health }, index) => ({ label: name, description: health, value: String(index) }));
 	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
 	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });
 

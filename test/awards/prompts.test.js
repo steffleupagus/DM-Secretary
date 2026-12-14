@@ -220,8 +220,8 @@ test('the winner is picked from a menu', async () => {
 test('the winner question shows each character, player and HP', async () => {
 	const { post } = await pickWinner({});
 	assert.deepEqual(post.embeds[0].fields.map(f => [f.name, f.value]), [
-		['Alder (5)', `<@${ALDER}>\n12 / 55 HP left`],
-		['Corin Vale (6)', `<@${CORIN}>\n30 / 47 HP left`],
+		['Alder (5)', `<@${ALDER}> · HP: <\`12\`/\`55\`>`],
+		['Corin Vale (6)', `<@${CORIN}> · HP: <\`30\`/\`47\`>`],
 	]);
 });
 
