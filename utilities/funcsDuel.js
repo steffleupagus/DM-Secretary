@@ -11,7 +11,8 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
-const { ask, askWinner } = require(`./awards/prompts.js`);
+const { STAGE, THUMB } = require(`./awards/constants.js`);
+const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -29,11 +30,15 @@ const ERROR_PROCESS_DUEL = "Already processing this duel"
 const ERROR_NO_MECH = "**No duel found**\n*Run this command in the associated Mechanics channel.*"
 const ERROR_NO_DUEL = "**No duel found**\nThe most recent duel may have already been processed.\n*If this is in error, please inform a DM on Duty.*"
 const ERROR_NO_RP = "**No roleplay found**\nThere is no RP found for the current duel.\n*If you need help, please ask a DM on Duty.*"
-const ERROR_PARTICIPANTS = "This command only supports duels between exactly 2 player characters.\nContact a DM on Duty if this is in error.\n"
-const ERROR_SETUP = "\n*If your level is wrong, you may need to run `!setup`.*"
+const ERROR_PARTICIPANTS = "**Not a 1v1 duel**\nA duel needs exactly 2 characters with a known level, each with their own player."
+const ERROR_DM = "\n*If this is in error, please contact a DM on Duty.*"
+const LEFT_OUT_HELP = "Fine for companions, summons and monsters."
+const ERROR_SETUP = `\n${LEFT_OUT_HELP} If one of them is your character, run \`!setup\` and try again.`
 
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n• Come back and do the \`duel\` command again.`
+const WRONG_WINNER_INSTRUCTIONS = `__If the winner or HP looks wrong__: \n• React with 👎 and tell a DM on Duty`
+const NOT_OFFICIAL = "Nobody chose how to close it in time."
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
 /// 
 
@@ -92,10 +97,11 @@ async function processDuel(interaction, message, onClosed=null)
 async function processLockedDuel({interaction, rpChan, mechChan, message, onClosed})
 {
 	const guild = interaction.guild
-	//In DEV, /duel with the "private" option is a test run: nothing goes in the duel's channels, so the same duel can be
-	//closed again. The message menu is private too, but it closes the duel for real
-	const isTest = config.DEV && interaction.ephemeral === true && !message;
+	//A test posts nothing, so the same duel can be closed again. In DEV, /duel with the "private" option is always one.
+	//From the message menu, the moderator is asked at the end
+	let isTest = config.DEV && interaction.ephemeral === true && !message;
 
+	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
 	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
@@ -108,6 +114,8 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
+	//Noted now, because verifyParticipants removes them
+	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
 	
 	//Verify that there were exactly two participants
 	const participants = await verifyParticipants(duelData);	
@@ -122,12 +130,16 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	//Override / ignore this if the duel is being force-validated by a mod.
 	const rpValid = await verifyRoleplay(duelData);
 	if (null == message && rpValid !== true)
-		return Mutex.unlock(mechChan, rpValid.errors);
+		return Mutex.unlock(mechChan, rpValid);
 
 	//Determine the winner of the duel
 	const outcome = await determineWinner(duelData, interaction);
 	if (outcome.aborted)
-		return await abortDuel({rpChan, mechChan, isTest, user:outcome.aborted});
+	{
+		const choice = message ? await askOfficial(interaction) : null;
+		if (message && !choice) return getCancelReply(NOT_OFFICIAL);
+		return await abortDuel({rpChan, mechChan, isTest: isTest || choice == "test", user:outcome.aborted});
+	}
 	if (!outcome.winner || !outcome.loser)
 		return getCancelReply(outcome);
 	duelData.outcome = outcome
@@ -139,9 +151,19 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 \*\                                                    /*/
 
 	const cleanedData = cleanData(duelData);
-	const confirm = await awaitConfirmation(interaction, cleanedData);
+	const confirm = await awaitConfirmation(interaction, cleanedData, duelData.characters, leftOut);
 	if (confirm !== true)
 		return getCancelReply(confirm.error);
+
+	//From the message menu, the moderator decides last whether this is for real. Nothing has been posted yet
+	if (message)
+	{
+		const choice = await askOfficial(interaction);
+		if (!choice) return getCancelReply(NOT_OFFICIAL);
+		isTest = choice == "test";
+	}
+	if (isTest) return await showTestResult(interaction, duelData, cleanedData);
+	await showProgress(interaction, STAGE.CLOSE);
 
 	cleanedData.channel = mechChan.id
 	cleanedData.id = duelData.startId
@@ -150,48 +172,78 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
-	const transcript = generateTranscriptFromData(duelData)
-	if (transcript)
-	{
-		//A test run only shows it to the person who ran it
-		const sendPage = (page) => isTest
-			? interaction.followUp({embeds:[page], flags:MessageFlags.Ephemeral})
-			: mechChan.send({embeds:[page]});
-		const transcriptLink = await sendPage(transcript[0])
-		//Nobody else could open a link to a private message
-		if (!isTest)
-			cleanedData.transcript = transcriptLink.url
-
-		for (let i=1; i < transcript.length; ++i)
-			await sendPage(transcript[i])
-	}
+	const transcriptLink = await sendTranscript(duelData, post => mechChan.send(post));
+	cleanedData.transcript = transcriptLink?.url
 	//The scene break that marks the duel as closed
-	if (!isTest)
-		mechChan.send("``` ```");
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild);	
+	mechChan.send("``` ```");
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters);	
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
-	const playerEmbed = await closeScene(cleanedData);
+	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
-	if (!isTest)
-	{
-		if (mechChan.isThread)
-			await rpChan.send({embeds:[playerEmbed]})
-		await resetDuelButton(rpChan)
-	}
+	if (mechChan.isThread)
+		await rpChan.send({embeds:[playerEmbed]})
+	await resetDuelButton(rpChan)
 
 	onClosed?.(cleanedData);
-	//The empty content clears the "Working on it…" that was shown since the first question
+	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[playerEmbed]}
+}
+
+///
+/// Generate the transcript and send its pages in order
+/// @duelData: The duel, with its events
+/// @send: Sends one post and returns the message
+/// → the message with the first page, or null if there is no transcript
+///
+async function sendTranscript(duelData, send)
+{
+	let first = null;
+	for (const page of generateTranscriptFromData(duelData) ?? [])
+	{
+		const sent = await send({embeds:[page]});
+		first = first ?? sent;
+	}
+	return first;
+}
+
+/// Send something that only the person who ran the command can see
+function sendPrivately(interaction, post)
+{
+	return interaction.followUp({...post, flags:MessageFlags.Ephemeral});
+}
+
+///
+/// End a test: show the person who ran it the transcript and what the duel would have earned. Nothing is posted, logged or
+/// compared, so the duel can still be closed for real.
+/// @interaction: The command
+/// @duelData: The duel, with its events
+/// @winner, @loser: The finished duel's two sides
+/// → the command's reply
+///
+async function showTestResult(interaction, duelData, {winner, loser})
+{
+	await sendTranscript(duelData, post => sendPrivately(interaction, post));
+	const embed = new EmbedBuilder()
+		.setTitle("Duel Test")
+		.setThumbnail(THUMB.DUEL)
+		.setDescription("This is what the duel would earn, before the daily cap.")
+		.addFields([
+			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
+			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
+		])
+		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
+	//The empty content clears what showProgress wrote
+	return {content:"", embeds:[embed]};
 }
 
 ///
 /// End a duel without a winner: no transcript, no exp and no approval post. Only posts the scene breaks, so that the next
 /// /duel doesn't find this duel again and a new one can be started.
 /// @rpChan, @mechChan: The duel's two channels
-/// @isTest: True if nothing should be posted in them (see processLockedDuel)
+/// @isTest: True if nothing should be posted in them, so that the duel stays open
 /// @user: Id of whoever aborted it
 /// → the command's reply
 ///
@@ -204,8 +256,10 @@ async function abortDuel({rpChan, mechChan, isTest, user})
 	}
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Aborted")
-		.setDescription(`Ended without a winner by <@${user}>.\nNo exp is awarded.`);
-	//The empty content clears the "Working on it…" that was shown since the first question
+		.setThumbnail(THUMB.DUEL)
+		.setDescription(isTest ? "This was a test: nothing was posted, and the duel is still open."
+							   : `Ended without a winner by <@${user}>.\nNo exp is awarded.`);
+	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
 }
 
@@ -217,9 +271,10 @@ function getCancelReply(reason)
 {
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Canceled")
+		.setThumbnail(THUMB.DUEL)
 		.setDescription(reason)
 		.setFooter({text:"Nothing was logged. Run the command again to close this duel."});
-	//The empty content clears the "Working on it…" that was shown since the first question
+	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
 }
 
@@ -428,19 +483,8 @@ function verifyParticipants(duelData)
 	const pcCount = pcs.length;
 
 	if ((playerCount != 2)||(pcCount != 2))
-	{	//Too many: Alert them and don't send the second ping.
-		//Too few: either never got a turn and/or char never got registered 
-		//TODO: Match player to character
-		//get a player ping for any character missing their player
-		var error = ERROR_PARTICIPANTS;
-		error+= "**Players**: <@" + players.join("> / <@") + ">\n";
-		error+= "**PCs**: " + pcs.join(" / ") + "\n";
-		characters.forEach( (name, idx)=> {
-			characters[idx] += ` (Level ${duelData.characters[name].level})`;
-		});	
-		error+="**In Init**: " + characters.join(" / ") + "\n";
-		error+= ERROR_SETUP;
-		return error;
+	{	//Too few usually means that a character never got registered
+		return `${ERROR_PARTICIPANTS}\n${listCombatants(Object.values(duelData.characters))}${ERROR_DM}`;
 	}
 
 	//Once we've verified the PCs, we can throw away the companions and shit
@@ -457,6 +501,27 @@ function verifyParticipants(duelData)
 }
 
 ///
+/// List who was in the initiative, for a refusal: first the characters with a known level, then everyone without one
+/// @chars: The duel's characters, from consolidateData
+///
+function listCombatants(chars)
+{
+	//Only the first 10 of each, because a message has limited room
+	const toList = (chars) => chars.slice(0, 10).map(toLine).join("\n")
+							+ (chars.length > 10 ? `\n- and ${chars.length - 10} more` : "");
+	//The player is only known if the character had a turn
+	const toLine = ({name, level, user}) =>
+		`- \`${name.slice(0, 50)}\`${level ? ` (${level})` : ""} · ${user ? `<@${user}>` : "player unknown: never had a turn"}`;
+	const known = chars.filter(char => char.pc);
+	const unknown = chars.filter(char => !char.pc);
+
+	let list = `**Found (${known.length}):**\n${toList(known) || "- nobody"}`;
+	if (unknown.length > 0)
+		list += `\n**No level on record (${unknown.length}):**\n${toList(unknown)}${ERROR_SETUP}`;
+	return list;
+}
+
+///
 /// Explain why there aren't two player characters to award, or return null if there are.
 /// A combatant only counts as one if consolidateData found its level, so the usual reason is a name that isn't in the
 /// level database. Companions and monsters are listed too, because nothing tells them apart from an unknown character.
@@ -464,42 +529,34 @@ function verifyParticipants(duelData)
 function describeMissingPCs(duelData)
 {
 	const chars = Object.values(duelData.characters);
-	const pcCount = chars.filter(char => char.pc).length;
-	if (pcCount >= 2) return null;
+	if (chars.filter(char => char.pc).length >= 2) return null;
 	if (chars.length == 0)
 		return "**No combatants found**\nNo names could be read from the initiative post.";
 
-	//The player is only known if the character had a turn
-	const unknown = chars.filter(char => !char.pc)
-						 .map(char => `- \`${char.name}\` (${char.user ? `<@${char.user}>` : "player unknown: never had a turn"})`);
-	return `**Player characters not recognized**\nA duel needs 2 characters with a known level, but this one has ${pcCount}.\n`
-		 + `No level found in the database for:\n${unknown.join("\n")}${ERROR_SETUP}`;
+	return `${ERROR_PARTICIPANTS}\n${listCombatants(chars)}${ERROR_DM}`;
 }
 
 ///
 /// Verify that both participants put in sufficient effort in their roleplay
+/// → true, or the refusal as text: what each player is still missing
 ///
 function verifyRoleplay(duelData)
 {
+	const plural = (count, word) => `${count} more ${word}${count == 1 ? "" : "s"}`;
 	//Check for RP from all participants
-	const players = Object.keys(duelData.players);
-	let pings = [];	
-	let errors = [];
-	players.forEach( uid => 
+	const errors = [];
+	Object.keys(duelData.players).forEach( uid =>
 	{
-		var rpData = duelData.players[uid].rp;
-		if ((rpData.length < MIN_CHARS)||(rpData.posts < MIN_POSTS))
-		{
-			var error = "<@"+uid+"> - Your roleplay was insufficient.\n";
-			error += " Add roleplay and re-call the command\n";
-			error += "||*"+rpData.length+" chars|"+rpData.posts+" post(s)*||";
-			errors.push(error);
-			if (!pings.includes(uid)) pings.push(uid);
-		}
+		const {posts, length} = duelData.players[uid].rp;
+		const missing = [];
+		if (length < MIN_CHARS) missing.push(plural(MIN_CHARS - length, "character"));
+		if (posts < MIN_POSTS) missing.push(plural(MIN_POSTS - posts, "post"));
+		if (missing.length > 0)
+			errors.push(`- <@${uid}> needs ${missing.join(" and ")}. ||*${length} chars | ${posts} post(s)*||`);
 	});
 
 	if (errors.length > 0)
-		return {errors: errors, pings: pings}
+		return `**Not enough roleplay**\n${errors.join("\n")}\nAdd roleplay and run the command again.`
 	return true
 }
 
@@ -664,29 +721,43 @@ function cleanData(duelData)
 /// Pause and wait for confirmation from the player(s) before continuing
 /// @interaction: The command. If its reply is private, only the person who ran it is asked
 /// @duelData: The finished duel, with a winner and a loser
+/// @characters: The duel's characters by name, for their HP. It isn't in duelData, because that goes in the approval post
+/// @leftOut: The names of everyone in the initiative who was left out, because they have no level on record
 ///
-async function awaitConfirmation(interaction, duelData)
+async function awaitConfirmation(interaction, duelData, characters, leftOut)
 {	
 	const winner = duelData.winner
 	const loser = duelData.loser	
 	const players = [winner.uid,loser.uid];
 	const inst = REFRESH_INSTRUCTIONS;
 	const title = "Confirmation";
-	const desc = CONFIRM_INSTRUCTIONS + '\n' + REFRESH_INSTRUCTIONS;
+	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, WRONG_WINNER_INSTRUCTIONS].join('\n');
 	const footer = CONFIRM_FOOTER;
 	const win = `${winner.char} (Level ${winner.level})`;
 	const loss = `${loser.char} (Level ${loser.level})`;
 
-	//The players, with a 👍 beside those who have approved
+	//Who was left out, with what to do about it. Only the first 10, because a field has limited room
+	const leftOutFields = [];
+	if (leftOut.length > 0)
+	{
+		const names = leftOut.slice(0, 10).map(name => `\`${name.slice(0, 50)}\``).join(", ");
+		const more = leftOut.length > 10 ? ` and ${leftOut.length - 10} more` : "";
+		leftOutFields.push({name:`${config.emoji.warn} Left out: no level on record`,
+			value:`${names}${more}\n${LEFT_OUT_HELP} If one of them is your character, press 👎, run \`!setup\` and try again.`});
+	}
+
+	//The players and their HP, with a 👍 beside those who have approved
 	const getFields = (approved=[]) =>
 	{
-		const mention = (uid) => `<@${uid}>${approved.includes(uid) ? " 👍" : ""}`;
-		return [{name:`👑 Win: ${win}`, value:mention(winner.uid)},
-				{name:`💀 Loss: ${loss}`, value:mention(loser.uid)}];
+		const describe = ({uid, char}) => describePlayer(characters[char]) + (approved.includes(uid) ? " 👍" : "");
+		return [{name:`👑 Win: ${win}`, value:describe(winner)},
+				{name:`💀 Loss: ${loss}`, value:describe(loser)},
+				...leftOutFields];
 	};
 
 	const embed = new EmbedBuilder();
 	  	embed.setTitle(title);
+	  	embed.setThumbnail(THUMB.DUEL);
 	  	embed.setDescription(desc);
 		embed.setFields(getFields());
 		embed.setFooter({text:footer});
@@ -702,23 +773,26 @@ async function awaitConfirmation(interaction, duelData)
 	await message.delete();
 	if (react.react == "👎")
 	{
-		return {error:`Declined by ${react.user}.\n\nIf your level was wrong:\n${inst}`,
+		return {error:`Declined by ${react.user}.\n\nIf your level was wrong:\n${inst}\n\nIf the winner or HP was wrong, please tell a DM on Duty.`,
 				user:react.user.id};
 	}
 	return true;
 }
 
 ///
-/// Close the scene, sends a message to the DM channel
+/// Send the finished duel to the DM channel for approval
+/// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
+/// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
+/// → the sent message
 ///
-async function sendApprovalMessage(duelData, guild)
+async function sendApprovalMessage(duelData, guild, characters)
 {
 	const date     = new Date(duelData.logDate)
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
-	const win 	   = getExpField(duelData.winner, true, true)
-	const loss     = getExpField(duelData.loser, true, true)
+	const win 	   = `${getExpField(duelData.winner, true, true)}\n${describeHP(characters[winner.char])}`
+	const loss     = `${getExpField(duelData.loser, true, true)}\n${describeHP(characters[loser.char])}`
 	const rpLink   = duelData.links.rp
 	const duelLink = duelData.links.duel
 	let transcript = duelData.transcript
@@ -731,7 +805,7 @@ async function sendApprovalMessage(duelData, guild)
 	const encoded = encodeURIComponent(JSON.stringify(duelData));
 	var dmEmbed = new EmbedBuilder() 
 		.setTitle(DUELTITLE)
-		.setThumbnail("https://i.imgur.com/2U90DwW.png")
+		.setThumbnail(THUMB.DUEL)
 		.addFields([
 			{name: `👑 Win: ${winner.char} (Level ${winner.level})`, value:win},
 			{name: `💀 Loss: ${loser.char} (Level ${loser.level})`, value:loss},
@@ -750,16 +824,20 @@ async function sendApprovalMessage(duelData, guild)
 
 
 ///
-/// Close the scene, sends a message to the DM channel
+/// Build the Duel Complete summary, for the RP channel and the command's reply
+/// @duelData: The finished duel, with a winner, a loser and the link to the approval post
+/// @characters: The duel's characters by name, for their HP
+/// → the embed
 ///
-async function closeScene(duelData)
+async function closeScene(duelData, characters)
 {
 	const date     = new Date(duelData.logDate);
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
-	const win 	   = getExpField(duelData.winner, false)
-	const loss 	   = getExpField(duelData.loser, false)
+	const win 	   = describePlayer(characters[duelData.winner.char])
+	const loss 	   = describePlayer(characters[duelData.loser.char])
 	const playerEmbed = new EmbedBuilder()
 		.setTitle(DUELTITLE)
+		.setThumbnail(THUMB.DUEL)
 		.setDescription(`***Please wait** for a [@Helper](${duelData.link}) to verify this before you add your exp.\nIf anything looks incorrect, please notify a <@&${config.role.Helper}> immediately*`)
 		.addFields([
 			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, value:win},
@@ -947,6 +1025,7 @@ async function postApprovedExp(message, duelData, user)
 	// /////
 	
 	let logEmbed = new EmbedBuilder().setTitle(`${DUELXPTITLE} - ${shortDate}`)
+		.setThumbnail(THUMB.DUEL)
 		.setDescription(`${emoji} ${reply}`)
 		.addFields([
 			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, 
@@ -1021,6 +1100,7 @@ async function generateTranscript(channel, message)
 	if (!duelData || !duelData.events)
 	{
 		const embed = new EmbedBuilder().setTitle("Error: No Duel Data Found")
+					.setThumbnail(THUMB.DUEL)
 					.setDescription("Must be done in a mechanics channel")
 		return [embed]	
 	}
@@ -1031,7 +1111,8 @@ function generateTranscriptFromData(duelData)
 {
 	if (!duelData.events) return null;
 	
-	let embed = new Embed()
+	//Options given here go on every page
+	let embed = new Embed({thumbnail:{url:THUMB.DUEL}})
 		embed.setTitle("Duel Transcript")
 //	embed.setDescription("")
 	for (let round=0; round <= duelData.rounds; ++round)

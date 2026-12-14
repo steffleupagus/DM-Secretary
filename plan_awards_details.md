@@ -811,7 +811,7 @@ the confirmation are posted for everyone, and wait for the players.
 - **Still posted to the channels,** because they have to stay there: the transcript, the scene breaks, the summary in the RP channel, the Start New
   Duel button, the approval post and the exp log. The false starts sent the transcript and scene break privately too. Don't copy that: without
   the break the bot finds the same duel again.
-  - **The reply is filled in first** ("Working on it…"), because Discord turns the first follow-up to an empty reply into that reply.
+  - **The reply is filled in first** ("Waiting for an answer…"), because Discord turns the first follow-up to an empty reply into that reply.
 - **Who has approved.** After a player's 👍, the confirmation shows a 👍 beside them, and the button counts it ("Approve x 1").
   A Staff member or Moderator who isn't one of the players gets none. The answer that settles the question closes it, so it isn't marked.
 - **Clicks need care.** `interactionCreate` sends every click on a command's own reply to that command. In `cmd_EndDuel`, `button` passes
@@ -819,8 +819,8 @@ the confirmation are posted for everyone, and wait for the players.
   a 👍 would be treated as an approval. `select` is deleted: `duel` has no menus of its own, and Duel 3's goes to the question.
 - **DEV:** `/duel` is always private there, so two players could never test the questions. Make it public, as live; the message menu stays private.
   A `private` option (yes/no, empty means public) makes it private, so both ways can be tested with the command. Live `/duel` doesn't get it.
-  With `private` it is a **test run**: the transcript is shown privately, and the scene breaks, summary and Start New Duel button aren't posted, so
-  the same duel can be closed again. The approval post and the shadow post still come. The message menu closes for real, in DEV too.
+  With `private` it is a **test**, the same as "Close as Test" from the message menu (Duel 4): only the person who ran it sees the result and the
+  transcript, and nothing is posted, so the same duel can be closed again. Approving is tried with a normal close in DEV.
   The approval post's role ping is broken on purpose in DEV (`<~&…>`).
 - **Cancelling** (👎, Cancel, or no winner picked in time) answers with an embed, not as a failed command.
   The DEV role list also applies to clicks on the questions now, so a second tester needs one of its roles (Builder, Staff, Helper).
@@ -839,7 +839,7 @@ On the shelf: `prompts.js` (`askWinner`). Decision 34.
 
 - **Only the question changes.** `promptWinner` in `funcsDuel.js` keeps returning the same result, so the confirmation, approval and
   shadow mode don't notice. The menu and its collector go in `prompts.js` (Duel 2), which Scene 1 adds to.
-- **Options:** one per character, "Alder (5)" with "12 / 40 HP left" below it, then Cancel and Abort Duel. The value is the character's position in the
+- **Options:** one per character, "Alder (5)" with "HP: <12/40>" below it, then Cancel and Abort Duel. The value is the character's position in the
   list, because a name can be too long or appear twice. `parseInitiative` now reads the full HP too (`maxHp`).
 - **The question itself** shows a field for each character: name and level, the player, and the HP left.
 - **Sent through the interaction** with the helper from Duel 2: public for `/duel`, private from the message menu. No dot in the customId, so
@@ -872,17 +872,26 @@ On the shelf: `confirm.js`, `render.playerPages` and the `STAGE` texts (see "Fin
 Today's question names the winner, the loser and their levels. How it is answered doesn't change: 👍 from both players, 👎 from
 either, yes after 30 seconds, and staff can decide for everyone.
 
-- **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM.
+- **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM. It is passed along separately (`characters`),
+  because the duel's data goes in the approval post's link, which has limited room.
+- **The Duel Complete summary, the approval post and a test's result** show the HP left too.
 - **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
   monsters, otherwise run `!setup` and try again. That is the one
   players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
   `DUEL.INVALID_CHARS` has the audience `all`. Warnings only useful to DMs stay off.
 - **No amounts,** as today: they can still change before approval.
 - **After 👎:** today's text about refreshing a wrong level with `!xp`.
-- **Refusals say more:** which characters and players were found, and how much RP is missing.
-- **Progress.** The command's "thinking…" reply says what the bot is doing ("Gathering roleplay…", "Waiting for confirmation…").
+- **Wrong winner or HP:** the question and the reply after 👎 say to press 👎 and tell a DM on Duty (owner, 2026-12-14). Running the command again
+  gives the same winner, so the DM closes the duel and swaps the result on the approval post: 🔀 today, the outcome edit from Duel 10.
+- **Refusals say more:** which characters and players were found, and how much RP is missing. Long lists stop after 10 names, so that they always fit in a message.
+- **Progress.** The command's "thinking…" reply says what the bot is doing (`STAGE` in `constants.js`, `showProgress` in `prompts.js`): gathering, waiting for an answer, closing.
 - **From the message menu** it asks only the staff member, privately (Duel 2). The shelf skips the question there; don't copy that.
-- *Done when:* both players see the HP and anyone left out; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
+- **Officially or as a test** (decision 37). From the message menu only, `askOfficial` in `prompts.js` asks this after every other question and right
+  before anything is posted. Abort asks it too, because it posts scene breaks.
+  - **Test:** the transcript and what the duel would earn are shown privately. No scene breaks, summary, approval post or shadow comparison.
+  - **No answer:** cancels. Unlike 👍 / 👎, it never defaults to yes.
+  - **`private` in DEV** does the same, without asking.
+- *Done when:* both players see the HP and anyone left out; a test posts nothing anywhere; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
 
 ### Duel 5 — The award file
 
@@ -1193,6 +1202,7 @@ As Duel 5, with the data model in §5.
 - The Travel button stays, and is always clickable (decision 24).
 - Owned channels are still skipped when archived (§10).
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
+- **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
 
 ### Scene 3 — Cap record and Undo
 
@@ -1644,6 +1654,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     it may be exploitable. To be settled together with gold, before Duel 22 is built. Until then exp past the cap is lost, as today.
 36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
+37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
+    for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
 
 ## 17. Risks
 

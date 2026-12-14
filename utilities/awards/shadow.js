@@ -4,6 +4,7 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const { THUMB } = require('./constants.js');
 const { Refusal } = require('./errors.js');
 const { reportFault, toFile } = require('./report.js');
 const { readDuel } = require('./types/duel/read.js');
@@ -115,6 +116,7 @@ async function post(client, closed, { same, fields, award })
 	await channel.send({
 		embeds: [{
 			title: `Duel shadow: ${same ? 'no differences' : 'different'}`,
+			thumbnail: { url: THUMB.DUEL },
 			description: `<#${closed.channel}> · [Approval post](${closed.link})`,
 			fields,
 		}],

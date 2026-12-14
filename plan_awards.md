@@ -34,8 +34,8 @@ publish → watch it live → next piece.
 | **Duel 1** | New code checks every duel and reports to the debug channel | **Live on `main`** |
 | *Closing a duel* | | |
 | **Duel 2** | Concluding a duel from the message menu is private from start to finish | **Live on `main`** |
-| **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | Built, waiting for review |
-| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | |
+| **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
+| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | Built, waiting for review |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | |
 | **Duel 6** | The daily cap remembers what each duel used | |
@@ -101,9 +101,9 @@ passes the interaction (the command someone ran) and asks through that.
 - **Way back:** revert the pull request.
 - **Test in DEV:** close a duel both ways, each with 👍, 👎 and no answer, and once with both characters still standing; with a second account,
   check that no question shows up from the message menu. In DEV, `/duel` also has a `private` option to test that without the menu.
-  It posts nothing in the duel's channels, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
+  It posts nothing anywhere, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
 
-#### Duel 3: A menu to pick the winner
+#### Duel 3: A menu to pick the winner (live on `main`)
 
 When the HP left doesn't show who won, the bot asks. Today someone types `1`, `2` or `c` in the channel, and any message with a
 digit in it counts as the answer. This piece replaces that with a menu: one option per character, with level and HP left, and
@@ -114,7 +114,7 @@ Cancel. The question also shows each character with their player.
 - **From the message menu** the question is private, so only the staff member answers.
 - **Abort Duel** is also in the menu, for anyone who may answer, for example when a player left. It ends the duel with no winner, no exp,
   no transcript and no approval post, and gets both channels ready for the next duel. Cancel only stops the closing: the duel stays as it was.
-- **Includes:** the reader now also picks up each character's full HP, to show "12 / 40 HP left".
+- **Includes:** the reader now also picks up each character's full HP, to show "HP: <12/40>".
 - **Way back:** revert the pull request. The typed version is deleted in Duel 13.
 - **Test in DEV:** pick each character; Cancel; let it run out; an answer from someone who isn't in the duel; chatting numbers while
   it is open; both ways of closing a duel;
@@ -122,11 +122,15 @@ Cancel. The question also shows each character with their player.
 
 #### Duel 4: Player confirmation
 
-The 👍 / 👎 question shows each character's HP left and who was left out, with what to do about it. The bot says what it is doing while players wait,
+The 👍 / 👎 question shows each character's HP left and who was left out, with what to do about it. If the winner or HP is wrong, players press 👎 and tell a DM. The bot says what it is doing while players wait,
 and its refusals say what was missing.
 
 - **Same as today:** 👍 from both players, 👎 from either, yes after 30 seconds, and staff can decide.
-- **Test in DEV:** a duel with a companion; one with a character that never ran `!setup`; too little RP; 👍, 👎 and no answer.
+- **From the message menu, a last question:** close officially, or as a test. A test shows the result and transcript only to the moderator, and posts
+  nothing, so the duel stays open. No answer closes nothing. It works on live too.
+- **Way back:** revert the pull request.
+- **Test in DEV:** from the message menu: officially, as a test, no answer, and Abort as a test; a duel with a companion; one with a character that never ran `!setup`; 👍, 👎 and no answer. Too little RP can't be tried there,
+  because DEV has no minimum. An automated test covers it.
 
 ### Approving and undoing
 
@@ -296,7 +300,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 36 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 37 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -315,6 +319,7 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - 👑 ⏸️ 💀 🔀 are replaced, not copied. (16)
 - The winner is picked from a menu, not typed. The duel can also be ended there with no award. (34)
 - Closing asks and answers through the interaction, so a private command stays private. (36)
+- From the message menu, staff choose last whether to close for real or only as a test. (37)
 - No "mult" is shown to DMs or changed by hand. (29)
 
 **Scenes and tables**

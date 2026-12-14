@@ -5,20 +5,29 @@
 /// interaction can send something private. If the command's reply is private, its questions are too: nobody but the person who
 /// ran it can see them, so nobody else is asked.
 ///
-const { MessageFlags } = require('discord.js');
+const { ButtonStyle, MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const { STAGE, THUMB } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
 /// Who may answer besides the players, when a question is public
 const STAFF = [config.role.Staff, config.role.Moderator];
 
-/// Shown in the command's reply from the first question until the command is done
-const WORKING = 'Working on it…';
-
 /// How a ping starts. DEV breaks it on purpose, so that testing never pings anyone
 const PING = config.DEV ? '<-' : '<@';
+
+/// Say in the command's reply what the bot is doing. It is only for show, so a failure is logged and nothing stops.
+/// @stage: One of STAGE
+async function showProgress(interaction, stage)
+{
+	await interaction.editReply({ content: stage }).catch(console.error);
+}
+
+/// A character's HP left, and the same with the player in front, for an embed's field
+const describeHP = ({ hp, maxHp }) => `HP: <\`${hp}\`/\`${maxHp}\`>`;
+const describePlayer = (character) => `<@${character.user}> · ${describeHP(character)}`;
 
 ///
 /// Post a question under the command's reply.
@@ -38,7 +47,7 @@ async function ask(interaction, players, embed, components = [])
 
 	// Discord turns the first follow-up into the command's reply, as long as that still says "thinking…". Filling in the
 	// reply first keeps the two apart, so that the question pings people and can be removed on its own
-	await interaction.editReply({ content: WORKING });
+	await showProgress(interaction, STAGE.ANSWER);
 	const sent = await interaction.followUp({
 		embeds: [embed],
 		components,
@@ -72,11 +81,11 @@ async function askWinner(interaction, players, characters)
 {
 	// The question and the menu both show each character. The HP is what left the result unclear, so it is included
 	const nameOf = ({ char, level }) => `${char.slice(0, 80)} (${level})`;		// Discord allows 100 characters in a menu
-	const fields = characters.map(c => ({ name: nameOf(c), value: `<@${c.user}> · HP: <\`${c.hp}\`/\`${c.maxHp}\`>` }));
+	const fields = characters.map(c => ({ name: nameOf(c), value: describePlayer(c) }));
 	// A menu only shows plain text, so it can't show the player. The value is the character's place in the list, because a
 	// name can be too long or appear twice
 	const options = characters.map((c, index) => ({
-		label: nameOf(c), description: `${c.hp} / ${c.maxHp} HP left`, value: String(index),
+		label: nameOf(c), description: `HP: <${c.hp}/${c.maxHp}>`, value: String(index),
 	}));
 	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
 	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });
@@ -85,6 +94,7 @@ async function askWinner(interaction, players, characters)
 	const menu = Prompt.createSelectRow('winner', options, 1, 1, 'Pick the winner');
 	const { message, users } = await ask(interaction, players, {
 		title: 'Who won the duel?',
+		thumbnail: { url: THUMB.DUEL },
 		description: 'The HP left doesn\'t show it, so please pick the winner.',
 		fields,
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
@@ -122,4 +132,42 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
-module.exports = { ask, askWinner };
+///
+/// Ask the moderator who concludes a duel from the message menu whether to close it for real or only as a test. Asked last,
+/// right before anything is posted.
+/// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
+/// → 'official', 'test', or null if there was no answer
+///
+async function askOfficial(interaction)
+{
+	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
+	const buttons = Prompt.createButtonRow([
+		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
+		{ style: ButtonStyle.Secondary, emoji: '🧪', label: 'Close as Test', custom_id: 'test' },
+	]);
+	const { message } = await ask(interaction, [], {
+		title: 'Close this duel for real?',
+		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
+			+ '**As a test:** shows the result and transcript only to you. The duel stays open.',
+		thumbnail: { url: THUMB.DUEL },
+		footer: { text: 'Cancels after 30 seconds without an answer.' },
+	}, [buttons]);
+
+	try
+	{
+		const choice = await message.awaitMessageComponent({ time: Prompt.Time.Std });
+		choice.deferUpdate().catch(console.error);
+		return choice.customId;
+	}
+	catch (error)
+	{
+		// Discord.js reports running out of time, or someone deleting the question, as an error
+		return null;
+	}
+	finally
+	{
+		await message.delete();
+	}
+}
+
+module.exports = { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial };
