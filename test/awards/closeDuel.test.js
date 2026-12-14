@@ -109,15 +109,16 @@ test('closing a duel posts the transcript, the summary and both scene breaks', a
 	assert.equal(isClosed, true);
 });
 
-/// DEV's "private" option. Nothing may reach the duel's channels, or the same duel couldn't be closed again. The person who
-/// ran it gets the transcript (after the question), and the DMs' post still comes.
-test('a private /duel in DEV leaves the duel\'s channels alone', async (t) => {
-	const { rp, mech, dm, followUps, isClosed } = await closeDuel(t, { dev: true, isPrivate: true });
-	assert.deepEqual([rp.length, mech.length], [0, 0]);
+/// DEV's "private" option is a test: the person who ran it gets the result and the transcript, and nothing is posted anywhere,
+/// not even for the DMs. It isn't asked whether it is for real.
+test('a private /duel in DEV posts nothing', async (t) => {
+	const { reply, rp, mech, dm, followUps, isClosed } = await closeDuel(t, { dev: true, isPrivate: true });
+	assert.equal(reply.embeds[0].data.title, 'Duel Test');
+	assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
+	// The confirmation, then the transcript
 	assert.ok(followUps.length >= 2);
 	assert.ok(followUps.every(post => 'flags' in post));
-	assert.equal(dm.length, 1);
-	assert.equal(isClosed, true);
+	assert.ok(!followUps.some(post => post.embeds[0].title === 'Close this duel for real?'));
 });
 
 /// The message menu is private too, but it closes the duel for real, on live and in DEV.
@@ -205,10 +206,11 @@ test('the confirmation shows the HP and who was left out', async (t) => {
 	assert.ok(question.embeds[0].data.description.includes('tell a DM'));
 });
 
-/// The summary has the HP too, both in the RP channel and in the command's reply.
-test('the summary shows the HP', async (t) => {
-	const { reply, rp: [summary] } = await closeDuel(t, { dev: false });
-	for (const { embeds: [embed] } of [reply, summary])
+/// The summary has the HP too, both in the RP channel and in the command's reply. So do the DMs' post and a test's result.
+test('the summary, the DMs\' post and a test show the HP', async (t) => {
+	const { reply, rp: [summary], dm: [approval] } = await closeDuel(t, { dev: false });
+	const { reply: tested } = await closeDuel(t, { dev: true, isPrivate: true });
+	for (const { embeds: [embed] } of [reply, summary, approval, tested])
 	{
 		const [win, loss] = embed.data.fields;
 		assert.ok(win.value.includes('HP: <`47`/`55`>') && loss.value.includes('HP: <`0`/`47`>'));

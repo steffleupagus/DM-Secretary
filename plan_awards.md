@@ -101,7 +101,7 @@ passes the interaction (the command someone ran) and asks through that.
 - **Way back:** revert the pull request.
 - **Test in DEV:** close a duel both ways, each with 👍, 👎 and no answer, and once with both characters still standing; with a second account,
   check that no question shows up from the message menu. In DEV, `/duel` also has a `private` option to test that without the menu.
-  It posts nothing in the duel's channels, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
+  It posts nothing anywhere, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
 
 #### Duel 3: A menu to pick the winner (live on `main`)
 

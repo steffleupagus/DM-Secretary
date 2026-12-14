@@ -25,8 +25,9 @@ async function showProgress(interaction, stage)
 	await interaction.editReply({ content: stage }).catch(console.error);
 }
 
-/// A character's player and HP, on one line, for a question's field
-const describePlayer = ({ user, hp, maxHp }) => `<@${user}> · HP: <\`${hp}\`/\`${maxHp}\`>`;
+/// A character's HP left, and the same with the player in front, for an embed's field
+const describeHP = ({ hp, maxHp }) => `HP: <\`${hp}\`/\`${maxHp}\`>`;
+const describePlayer = (character) => `<@${character.user}> · ${describeHP(character)}`;
 
 ///
 /// Post a question under the command's reply.
@@ -169,4 +170,4 @@ async function askOfficial(interaction)
 	}
 }
 
-module.exports = { showProgress, describePlayer, ask, askWinner, askOfficial };
+module.exports = { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial };

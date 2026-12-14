@@ -12,7 +12,7 @@ const ExpUtils = require(`./expUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
 const { STAGE, THUMB } = require(`./awards/constants.js`);
-const { showProgress, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
+const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -97,9 +97,9 @@ async function processDuel(interaction, message, onClosed=null)
 async function processLockedDuel({interaction, rpChan, mechChan, message, onClosed})
 {
 	const guild = interaction.guild
-	//In DEV, /duel with the "private" option is a test run: nothing goes in the duel's channels, so the same duel can be
-	//closed again. The message menu is private too, but it closes the duel for real
-	const isTest = config.DEV && interaction.ephemeral === true && !message;
+	//A test posts nothing, so the same duel can be closed again. In DEV, /duel with the "private" option is always one.
+	//From the message menu, the moderator is asked at the end
+	let isTest = config.DEV && interaction.ephemeral === true && !message;
 
 	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
@@ -136,8 +136,8 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	const outcome = await determineWinner(duelData, interaction);
 	if (outcome.aborted)
 	{
-		const choice = message ? await askOfficial(interaction) : "official";
-		if (!choice) return getCancelReply(NOT_OFFICIAL);
+		const choice = message ? await askOfficial(interaction) : null;
+		if (message && !choice) return getCancelReply(NOT_OFFICIAL);
 		return await abortDuel({rpChan, mechChan, isTest: isTest || choice == "test", user:outcome.aborted});
 	}
 	if (!outcome.winner || !outcome.loser)
@@ -160,8 +160,9 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	{
 		const choice = await askOfficial(interaction);
 		if (!choice) return getCancelReply(NOT_OFFICIAL);
-		if (choice == "test") return await showTestResult(interaction, duelData, cleanedData);
+		isTest = choice == "test";
 	}
+	if (isTest) return await showTestResult(interaction, duelData, cleanedData);
 	await showProgress(interaction, STAGE.CLOSE);
 
 	cleanedData.channel = mechChan.id
@@ -171,26 +172,20 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
-	//A test run only shows the transcript to the person who ran it. Nobody else could open a link to a private message
-	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
-	if (!isTest)
-		cleanedData.transcript = transcriptLink?.url
+	const transcriptLink = await sendTranscript(duelData, post => mechChan.send(post));
+	cleanedData.transcript = transcriptLink?.url
 	//The scene break that marks the duel as closed
-	if (!isTest)
-		mechChan.send("``` ```");
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild);	
+	mechChan.send("``` ```");
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters);	
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
 	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
-	if (!isTest)
-	{
-		if (mechChan.isThread)
-			await rpChan.send({embeds:[playerEmbed]})
-		await resetDuelButton(rpChan)
-	}
+	if (mechChan.isThread)
+		await rpChan.send({embeds:[playerEmbed]})
+	await resetDuelButton(rpChan)
 
 	onClosed?.(cleanedData);
 	//The empty content clears what showProgress wrote
@@ -221,11 +216,11 @@ function sendPrivately(interaction, post)
 }
 
 ///
-/// End a test close from the message menu: show the moderator the transcript and what the duel would have earned. Nothing is
-/// posted, logged or compared, so the duel can still be closed for real.
+/// End a test: show the person who ran it the transcript and what the duel would have earned. Nothing is posted, logged or
+/// compared, so the duel can still be closed for real.
 /// @interaction: The command
 /// @duelData: The duel, with its events
-/// @cleanedData: The finished duel, with a winner and a loser
+/// @winner, @loser: The finished duel's two sides
 /// → the command's reply
 ///
 async function showTestResult(interaction, duelData, {winner, loser})
@@ -236,8 +231,8 @@ async function showTestResult(interaction, duelData, {winner, loser})
 		.setThumbnail(THUMB.DUEL)
 		.setDescription("This is what the duel would earn, before the daily cap.")
 		.addFields([
-			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:getExpField(winner, true, true)},
-			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:getExpField(loser, true, true)}
+			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
+			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
 		])
 		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
 	//The empty content clears what showProgress wrote
@@ -785,16 +780,19 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 }
 
 ///
-/// Close the scene, sends a message to the DM channel
+/// Send the finished duel to the DM channel for approval
+/// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
+/// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
+/// → the sent message
 ///
-async function sendApprovalMessage(duelData, guild)
+async function sendApprovalMessage(duelData, guild, characters)
 {
 	const date     = new Date(duelData.logDate)
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
-	const win 	   = getExpField(duelData.winner, true, true)
-	const loss     = getExpField(duelData.loser, true, true)
+	const win 	   = `${getExpField(duelData.winner, true, true)}\n${describeHP(characters[winner.char])}`
+	const loss     = `${getExpField(duelData.loser, true, true)}\n${describeHP(characters[loser.char])}`
 	const rpLink   = duelData.links.rp
 	const duelLink = duelData.links.duel
 	let transcript = duelData.transcript

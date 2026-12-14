@@ -819,8 +819,8 @@ the confirmation are posted for everyone, and wait for the players.
   a 👍 would be treated as an approval. `select` is deleted: `duel` has no menus of its own, and Duel 3's goes to the question.
 - **DEV:** `/duel` is always private there, so two players could never test the questions. Make it public, as live; the message menu stays private.
   A `private` option (yes/no, empty means public) makes it private, so both ways can be tested with the command. Live `/duel` doesn't get it.
-  With `private` it is a **test run**: the transcript is shown privately, and the scene breaks, summary and Start New Duel button aren't posted, so
-  the same duel can be closed again. The approval post and the shadow post still come. The message menu closes for real, in DEV too.
+  With `private` it is a **test**, the same as "Close as Test" from the message menu (Duel 4): only the person who ran it sees the result and the
+  transcript, and nothing is posted, so the same duel can be closed again. Approving is tried with a normal close in DEV.
   The approval post's role ping is broken on purpose in DEV (`<~&…>`).
 - **Cancelling** (👎, Cancel, or no winner picked in time) answers with an embed, not as a failed command.
   The DEV role list also applies to clicks on the questions now, so a second tester needs one of its roles (Builder, Staff, Helper).
@@ -874,7 +874,7 @@ either, yes after 30 seconds, and staff can decide for everyone.
 
 - **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM. It is passed along separately (`characters`),
   because the duel's data goes in the approval post's link, which has limited room.
-- **The Duel Complete summary** shows the HP left too.
+- **The Duel Complete summary, the approval post and a test's result** show the HP left too.
 - **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
   monsters, otherwise run `!setup` and try again. That is the one
   players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
@@ -890,7 +890,7 @@ either, yes after 30 seconds, and staff can decide for everyone.
   before anything is posted. Abort asks it too, because it posts scene breaks.
   - **Test:** the transcript and what the duel would earn are shown privately. No scene breaks, summary, approval post or shadow comparison.
   - **No answer:** cancels. Unlike 👍 / 👎, it never defaults to yes.
-  - **Not the same as `private` in DEV,** which still sends the approval post so that approving can be tried.
+  - **`private` in DEV** does the same, without asking.
 - *Done when:* both players see the HP and anyone left out; a test posts nothing anywhere; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
 
 ### Duel 5 — The award file
