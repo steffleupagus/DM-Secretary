@@ -209,8 +209,8 @@ test('the winner is picked from a menu', async () => {
 
 	const { options } = JSON.parse(JSON.stringify(post.components[0])).components[0];
 	assert.deepEqual(options.map(o => [o.label, o.description, o.value]), [
-		['Alder (5)', '12 / 55 HP left', '0'],
-		['Corin Vale (6)', '30 / 47 HP left', '1'],
+		['Alder (5)', 'HP: <12/55>', '0'],
+		['Corin Vale (6)', 'HP: <30/47>', '1'],
 		['Cancel', 'Don\'t close the duel yet', 'cancel'],
 		['Abort Duel', 'End it with no winner and no exp', 'abort'],
 	]);

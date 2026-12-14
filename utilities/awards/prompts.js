@@ -84,7 +84,7 @@ async function askWinner(interaction, players, characters)
 	// A menu only shows plain text, so it can't show the player. The value is the character's place in the list, because a
 	// name can be too long or appear twice
 	const options = characters.map((c, index) => ({
-		label: nameOf(c), description: `${c.hp} / ${c.maxHp} HP left`, value: String(index),
+		label: nameOf(c), description: `HP: <${c.hp}/${c.maxHp}>`, value: String(index),
 	}));
 	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
 	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });

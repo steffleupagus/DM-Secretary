@@ -114,7 +114,7 @@ Cancel. The question also shows each character with their player.
 - **From the message menu** the question is private, so only the staff member answers.
 - **Abort Duel** is also in the menu, for anyone who may answer, for example when a player left. It ends the duel with no winner, no exp,
   no transcript and no approval post, and gets both channels ready for the next duel. Cancel only stops the closing: the duel stays as it was.
-- **Includes:** the reader now also picks up each character's full HP, to show "12 / 40 HP left".
+- **Includes:** the reader now also picks up each character's full HP, to show "HP: <12/40>".
 - **Way back:** revert the pull request. The typed version is deleted in Duel 13.
 - **Test in DEV:** pick each character; Cancel; let it run out; an answer from someone who isn't in the duel; chatting numbers while
   it is open; both ways of closing a duel;

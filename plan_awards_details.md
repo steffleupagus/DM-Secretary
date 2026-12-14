@@ -839,7 +839,7 @@ On the shelf: `prompts.js` (`askWinner`). Decision 34.
 
 - **Only the question changes.** `promptWinner` in `funcsDuel.js` keeps returning the same result, so the confirmation, approval and
   shadow mode don't notice. The menu and its collector go in `prompts.js` (Duel 2), which Scene 1 adds to.
-- **Options:** one per character, "Alder (5)" with "12 / 40 HP left" below it, then Cancel and Abort Duel. The value is the character's position in the
+- **Options:** one per character, "Alder (5)" with "HP: <12/40>" below it, then Cancel and Abort Duel. The value is the character's position in the
   list, because a name can be too long or appear twice. `parseInitiative` now reads the full HP too (`maxHp`).
 - **The question itself** shows a field for each character: name and level, the player, and the HP left.
 - **Sent through the interaction** with the helper from Duel 2: public for `/duel`, private from the message menu. No dot in the customId, so
