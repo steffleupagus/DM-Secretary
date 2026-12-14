@@ -10,6 +10,7 @@ const DuelUtils = require('../../utilities/funcsDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
+const { STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const log = require('../../data/tests/duelMessages.json');
 
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
@@ -26,11 +27,14 @@ const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
 ///   answer      how the 👍 / 👎 question is answered
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
 ///   pick        what is picked then: a character's place in the list, 'cancel' or 'abort'
+///   rp          how much each player wrote
+///   unknown     a character that has no level on record
 ///   pins        the pinned messages. Avrae pins the initiative while a duel is going on
-/// → { reply, rp, mech, dm, followUps, closed, isClosed }: the command's reply, the posts in each channel, what was sent
-///   through the command, the finished duel, and whether it went through to the DMs
+/// → { reply, rp, mech, dm, followUps, progress, closed, isClosed }: the command's reply, the posts in each channel, what was
+///   sent through the command, what the reply said meanwhile, the finished duel, and whether it went through to the DMs
 ///
-async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', pins = [] })
+async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0',
+	rp = { posts: 10, length: 5000 }, unknown = null, pins = [] })
 {
 	// Put the setting back afterwards: every test shares the config
 	const before = config.DEV;
@@ -55,7 +59,7 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		channel: { id: MECH, guild: { id: log.guild } },
 	}));
 	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
-	const rp = { posts: 10, length: 5000 };
+	delete people[unknown];
 
 	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP, MECHANICS: MECH }));
 	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) => people[name] ?? null);
@@ -65,16 +69,16 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 	t.mock.method(MsgUtils, 'findFenceposts', async () => ({ messages }));
 	t.mock.method(Prompt, 'promptUserButton', async () => ({ react: answer, user: { id: ALDER } }));
 
-	const followUps = [];
+	const followUps = [], progress = [];
 	let closed = null;
 	const interaction = {
 		guild, channel: channels[MECH], user: { id: ALDER }, ephemeral: isPrivate,
-		editReply: async () => {}, deleteReply: async () => {},
+		editReply: async ({ content }) => { progress.push(content); }, deleteReply: async () => {},
 		followUp: async (post) => { followUps.push(post); return { id: '1', url: 'https://example.com/private',
 			awaitMessageComponent: async () => ({ values: [pick], user: { id: ALDER } }) }; },
 	};
 	const reply = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
-	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], followUps, closed, isClosed: closed !== null };
+	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], followUps, progress, closed, isClosed: closed !== null };
 }
 
 /// Whether a list of posts has a scene break. That is what marks a duel as closed
@@ -134,8 +138,47 @@ test('👎 answers with an embed and posts nothing', async (t) => {
 	const { reply, rp, mech, dm, isClosed } = await closeDuel(t, { dev: false, answer: '👎' });
 	assert.equal(reply.embeds.length, 1);
 	assert.equal(reply.embeds[0].data.title, 'Duel Canceled');
+	assert.ok(reply.embeds[0].data.description.includes('tell a DM'));
 	assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
 	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
+});
+
+// ── What the players are told ───────────────────────────────────────────
+
+/// The 👍 / 👎 question shows each character's player and HP, and that the wolf was left out. The HP must not end up in
+/// the duel's data, because that is sent along with the approval post.
+test('the confirmation shows the HP and who was left out', async (t) => {
+	const { followUps: [question], closed } = await closeDuel(t, { dev: false });
+	const [win, loss, leftOut] = question.embeds[0].data.fields;
+	assert.ok(win.name.includes('Alder') && win.value.includes('HP: <`47`/`55`>'));
+	assert.ok(loss.name.includes('Corin Vale') && loss.value.includes('HP: <`0`/`47`>'));
+	assert.ok(leftOut.value.includes('`Wolf`') && leftOut.value.includes('!setup'));
+	assert.ok(!('hp' in closed.winner));
+	// A wrong winner or HP is for a DM to sort out
+	assert.ok(question.embeds[0].data.description.includes('tell a DM'));
+});
+
+/// While players wait, the command's reply says what the bot is doing.
+test('the reply shows progress', async (t) => {
+	const { progress } = await closeDuel(t, { dev: false });
+	assert.deepEqual(progress, [STAGE.GATHER, STAGE.ANSWER, STAGE.CLOSE]);
+});
+
+/// A character who was never set up is refused by name, next to the one that was found.
+test('a refusal says who was found and who wasn\'t', async (t) => {
+	await assert.rejects(closeDuel(t, { dev: false, unknown: 'Corin Vale' }), ({ message }) =>
+	{
+		const [found, missing] = message.split('No level on record');
+		assert.ok(found.includes('`Alder` (5)') && !found.includes('Corin Vale'));
+		assert.ok(missing.includes('`Corin Vale`') && missing.includes('!setup'));
+		return true;
+	});
+});
+
+/// Too little roleplay says how much is missing. DEV has no minimum, so there it can't be refused.
+test('too little roleplay says how much is missing', { skip: LOADED_IN_DEV }, async (t) => {
+	await assert.rejects(closeDuel(t, { dev: false, rp: { posts: 2, length: 500 } }),
+						 { message: /needs 250 more characters and 1 more post\./ });
 });
 
 // ── Both still standing ─────────────────────────────────────────────────
@@ -168,4 +211,20 @@ test('aborting only posts the scene breaks', async (t) => {
 test('aborting a test run leaves the channels alone', async (t) => {
 	const { rp, mech, dm } = await closeDuel(t, { dev: true, isPrivate: true, corinHp: 30, pick: 'abort' });
 	assert.deepEqual([rp.length, mech.length, dm.length], [0, 0, 0]);
+});
+
+// ── Looks ───────────────────────────────────────────────────────────────
+
+/// Every embed a duel posts has the duel picture: both questions, the transcript, the summary, the DMs' post and the replies
+/// after a 👎 or an abort.
+test('every duel embed has the duel picture', async (t) => {
+	const closed = await closeDuel(t, { dev: false, corinHp: 30 });
+	const declined = await closeDuel(t, { dev: false, answer: '👎' });
+	const aborted = await closeDuel(t, { dev: false, corinHp: 30, pick: 'abort' });
+	const posts = [closed, declined, aborted].flatMap(({ reply, rp, mech, dm, followUps }) => [reply, ...rp, ...mech, ...dm, ...followUps]);
+	// Some are plain data and some are builders, which turn into plain data as JSON
+	const embeds = JSON.parse(JSON.stringify(posts.flatMap(post => post.embeds ?? [])));
+	assert.ok(embeds.length >= 10);
+	for (const embed of embeds)
+		assert.equal(embed.thumbnail?.url, THUMB.DUEL, embed.title);
 });

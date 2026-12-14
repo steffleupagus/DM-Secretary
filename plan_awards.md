@@ -34,8 +34,8 @@ publish → watch it live → next piece.
 | **Duel 1** | New code checks every duel and reports to the debug channel | **Live on `main`** |
 | *Closing a duel* | | |
 | **Duel 2** | Concluding a duel from the message menu is private from start to finish | **Live on `main`** |
-| **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | Built, waiting for review |
-| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | |
+| **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
+| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | Built, waiting for review |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | |
 | **Duel 6** | The daily cap remembers what each duel used | |
@@ -103,7 +103,7 @@ passes the interaction (the command someone ran) and asks through that.
   check that no question shows up from the message menu. In DEV, `/duel` also has a `private` option to test that without the menu.
   It posts nothing in the duel's channels, so the same duel can be closed again and again. The second tester needs the Builder, Staff or Helper role in DEV.
 
-#### Duel 3: A menu to pick the winner
+#### Duel 3: A menu to pick the winner (live on `main`)
 
 When the HP left doesn't show who won, the bot asks. Today someone types `1`, `2` or `c` in the channel, and any message with a
 digit in it counts as the answer. This piece replaces that with a menu: one option per character, with level and HP left, and
@@ -122,11 +122,13 @@ Cancel. The question also shows each character with their player.
 
 #### Duel 4: Player confirmation
 
-The 👍 / 👎 question shows each character's HP left and who was left out, with what to do about it. The bot says what it is doing while players wait,
+The 👍 / 👎 question shows each character's HP left and who was left out, with what to do about it. If the winner or HP is wrong, players press 👎 and tell a DM. The bot says what it is doing while players wait,
 and its refusals say what was missing.
 
 - **Same as today:** 👍 from both players, 👎 from either, yes after 30 seconds, and staff can decide.
-- **Test in DEV:** a duel with a companion; one with a character that never ran `!setup`; too little RP; 👍, 👎 and no answer.
+- **Way back:** revert the pull request.
+- **Test in DEV:** a duel with a companion; one with a character that never ran `!setup`; 👍, 👎 and no answer. Too little RP can't be tried there,
+  because DEV has no minimum. An automated test covers it.
 
 ### Approving and undoing
 

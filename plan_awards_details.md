@@ -811,7 +811,7 @@ the confirmation are posted for everyone, and wait for the players.
 - **Still posted to the channels,** because they have to stay there: the transcript, the scene breaks, the summary in the RP channel, the Start New
   Duel button, the approval post and the exp log. The false starts sent the transcript and scene break privately too. Don't copy that: without
   the break the bot finds the same duel again.
-  - **The reply is filled in first** ("Working on it…"), because Discord turns the first follow-up to an empty reply into that reply.
+  - **The reply is filled in first** ("Waiting for an answer…"), because Discord turns the first follow-up to an empty reply into that reply.
 - **Who has approved.** After a player's 👍, the confirmation shows a 👍 beside them, and the button counts it ("Approve x 1").
   A Staff member or Moderator who isn't one of the players gets none. The answer that settles the question closes it, so it isn't marked.
 - **Clicks need care.** `interactionCreate` sends every click on a command's own reply to that command. In `cmd_EndDuel`, `button` passes
@@ -872,15 +872,18 @@ On the shelf: `confirm.js`, `render.playerPages` and the `STAGE` texts (see "Fin
 Today's question names the winner, the loser and their levels. How it is answered doesn't change: 👍 from both players, 👎 from
 either, yes after 30 seconds, and staff can decide for everyone.
 
-- **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM.
+- **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM. It is passed along separately (`characters`),
+  because the duel's data goes in the approval post's link, which has limited room.
 - **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
   monsters, otherwise run `!setup` and try again. That is the one
   players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
   `DUEL.INVALID_CHARS` has the audience `all`. Warnings only useful to DMs stay off.
 - **No amounts,** as today: they can still change before approval.
 - **After 👎:** today's text about refreshing a wrong level with `!xp`.
-- **Refusals say more:** which characters and players were found, and how much RP is missing.
-- **Progress.** The command's "thinking…" reply says what the bot is doing ("Gathering roleplay…", "Waiting for confirmation…").
+- **Wrong winner or HP:** the question and the reply after 👎 say to press 👎 and tell a DM on Duty (owner, 2026-12-14). Running the command again
+  gives the same winner, so the DM closes the duel and swaps the result on the approval post: 🔀 today, the outcome edit from Duel 10.
+- **Refusals say more:** which characters and players were found, and how much RP is missing. Long lists stop after 10 names, so that they always fit in a message.
+- **Progress.** The command's "thinking…" reply says what the bot is doing (`STAGE` in `constants.js`, `showProgress` in `prompts.js`): gathering, waiting for an answer, closing.
 - **From the message menu** it asks only the staff member, privately (Duel 2). The shelf skips the question there; don't copy that.
 - *Done when:* both players see the HP and anyone left out; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
 

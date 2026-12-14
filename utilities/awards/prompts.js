@@ -8,17 +8,25 @@
 const { MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const { STAGE, THUMB } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
 /// Who may answer besides the players, when a question is public
 const STAFF = [config.role.Staff, config.role.Moderator];
 
-/// Shown in the command's reply from the first question until the command is done
-const WORKING = 'Working on it…';
-
 /// How a ping starts. DEV breaks it on purpose, so that testing never pings anyone
 const PING = config.DEV ? '<-' : '<@';
+
+/// Say in the command's reply what the bot is doing. It is only for show, so a failure is logged and nothing stops.
+/// @stage: One of STAGE
+async function showProgress(interaction, stage)
+{
+	await interaction.editReply({ content: stage }).catch(console.error);
+}
+
+/// A character's player and HP, on one line, for a question's field
+const describePlayer = ({ user, hp, maxHp }) => `<@${user}> · HP: <\`${hp}\`/\`${maxHp}\`>`;
 
 ///
 /// Post a question under the command's reply.
@@ -38,7 +46,7 @@ async function ask(interaction, players, embed, components = [])
 
 	// Discord turns the first follow-up into the command's reply, as long as that still says "thinking…". Filling in the
 	// reply first keeps the two apart, so that the question pings people and can be removed on its own
-	await interaction.editReply({ content: WORKING });
+	await showProgress(interaction, STAGE.ANSWER);
 	const sent = await interaction.followUp({
 		embeds: [embed],
 		components,
@@ -72,7 +80,7 @@ async function askWinner(interaction, players, characters)
 {
 	// The question and the menu both show each character. The HP is what left the result unclear, so it is included
 	const nameOf = ({ char, level }) => `${char.slice(0, 80)} (${level})`;		// Discord allows 100 characters in a menu
-	const fields = characters.map(c => ({ name: nameOf(c), value: `<@${c.user}> · HP: <\`${c.hp}\`/\`${c.maxHp}\`>` }));
+	const fields = characters.map(c => ({ name: nameOf(c), value: describePlayer(c) }));
 	// A menu only shows plain text, so it can't show the player. The value is the character's place in the list, because a
 	// name can be too long or appear twice
 	const options = characters.map((c, index) => ({
@@ -85,6 +93,7 @@ async function askWinner(interaction, players, characters)
 	const menu = Prompt.createSelectRow('winner', options, 1, 1, 'Pick the winner');
 	const { message, users } = await ask(interaction, players, {
 		title: 'Who won the duel?',
+		thumbnail: { url: THUMB.DUEL },
 		description: 'The HP left doesn\'t show it, so please pick the winner.',
 		fields,
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
@@ -122,4 +131,4 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
-module.exports = { ask, askWinner };
+module.exports = { showProgress, describePlayer, ask, askWinner };
