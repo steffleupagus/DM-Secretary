@@ -1,4 +1,4 @@
-const { EmbedBuilder, ButtonStyle } = require('discord.js')
+const { EmbedBuilder, ButtonStyle, MessageFlags } = require('discord.js')
 
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);
@@ -11,13 +11,12 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
+const { ask } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
-const PING_PREFIX = DEBUG ? "-" : "@";
 const MIN_CHARS = DEBUG ? 0 : 750;
 const MIN_POSTS = DEBUG ? 0 : 3;
-const PROMPT_REACTS = false;
 const DUELTITLE = `${config.emoji.xp} Duel Complete`;
 const DUELXPTITLE = `${config.emoji.xp} Duel`
 const JSONURL = "http://tinyurl.com/tjson?input=";
@@ -51,14 +50,14 @@ const Debug = config.DEV;
 const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 
 ///
-/// Process the most recent duel in the specified channel
-/// @channel: The channel in which the command was executed
-/// @user: The user who executed the command
+/// Process the most recent duel in the channel where the command was run
+/// @interaction: The command. Questions go through it, so they are as private as its reply
 /// @message: Optionally, the message on which the menu command was run
 /// @onClosed: Optionally, called with the finished duel data once it has been sent to the DMs (shadow mode)
 ///
-async function processDuel(channel, user, message, onClosed=null)
+async function processDuel(interaction, message, onClosed=null)
 {
+	const channel = interaction.channel;
 	//Resolve the RP/Mech pair into actual channels
 	var channelPair = ChanUtils.getDuelChannelPair(channel)	
 	if (!channelPair) return Mutex.unlock(channel, ERROR_WRONG_CHANNEL)
@@ -78,7 +77,7 @@ async function processDuel(channel, user, message, onClosed=null)
 
 	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
 	try {
-		return await processLockedDuel({channel, rpChan, mechChan, user, message, onClosed});
+		return await processLockedDuel({interaction, rpChan, mechChan, message, onClosed});
 	} finally {
 		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
 		Mutex.unlock(mechChan);
@@ -87,12 +86,15 @@ async function processDuel(channel, user, message, onClosed=null)
 
 ///
 /// The rest of processDuel, once the mechanics channel is locked. The caller releases the lock.
-/// @channel, @user, @message, @onClosed: as for processDuel
+/// @interaction, @message, @onClosed: as for processDuel
 /// @rpChan, @mechChan: The duel's two channels
 ///
-async function processLockedDuel({channel, rpChan, mechChan, user, message, onClosed})
+async function processLockedDuel({interaction, rpChan, mechChan, message, onClosed})
 {
-	const guild = channel.guild
+	const guild = interaction.guild
+	//In DEV, /duel with the "private" option is a test run: nothing goes in the duel's channels, so the same duel can be
+	//closed again. The message menu is private too, but it closes the duel for real
+	const isTest = config.DEV && interaction.ephemeral === true && !message;
 
 	//Get the raw duel & RP data and throw an error if we don't have any
 	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
@@ -123,9 +125,9 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 		return Mutex.unlock(mechChan, rpValid.errors);
 
 	//Determine the winner of the duel
-	const outcome = await determineWinner(duelData, channel, user);
+	const outcome = await determineWinner(duelData, interaction);
 	if (!outcome.winner || !outcome.loser)
-		return Mutex.unlock(mechChan, outcome);
+		return getCancelReply(outcome);
 	duelData.outcome = outcome
 	duelData = calculateExp(duelData);
 
@@ -135,9 +137,9 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 \*\                                                    /*/
 
 	const cleanedData = cleanData(duelData);
-	const confirm = await awaitConfirmation(channel, cleanedData);
+	const confirm = await awaitConfirmation(interaction, cleanedData);
 	if (confirm !== true)
-		return Mutex.unlock(mechChan, confirm.error);
+		return getCancelReply(confirm.error);
 
 	cleanedData.channel = mechChan.id
 	cleanedData.id = duelData.startId
@@ -148,26 +150,53 @@ async function processLockedDuel({channel, rpChan, mechChan, user, message, onCl
 
 	const transcript = generateTranscriptFromData(duelData)
 	if (transcript)
-	{		
-		const transcriptLink = await mechChan.send({embeds:[transcript[0]]})
-		cleanedData.transcript = transcriptLink.url
+	{
+		//A test run only shows it to the person who ran it
+		const sendPage = (page) => isTest
+			? interaction.followUp({embeds:[page], flags:MessageFlags.Ephemeral})
+			: mechChan.send({embeds:[page]});
+		const transcriptLink = await sendPage(transcript[0])
+		//Nobody else could open a link to a private message
+		if (!isTest)
+			cleanedData.transcript = transcriptLink.url
 
 		for (let i=1; i < transcript.length; ++i)
-			await mechChan.send({embeds:[transcript[i]]})
+			await sendPage(transcript[i])
 	}
-	mechChan.send("``` ```");
+	//The scene break that marks the duel as closed
+	if (!isTest)
+		mechChan.send("``` ```");
 	const dmEmbed = await sendApprovalMessage(cleanedData, guild);	
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
 	const playerEmbed = await closeScene(cleanedData);
 
-	if (mechChan.isThread)
-		await rpChan.send({embeds:[playerEmbed]})
-	await resetDuelButton(rpChan)
+	//The summary, and the scene break with the Start New Duel button
+	if (!isTest)
+	{
+		if (mechChan.isThread)
+			await rpChan.send({embeds:[playerEmbed]})
+		await resetDuelButton(rpChan)
+	}
 
 	onClosed?.(cleanedData);
-	return {embeds:[playerEmbed]}
+	//The empty content clears the "Working on it…" that was shown since the first question
+	return {content:"", embeds:[playerEmbed]}
+}
+
+///
+/// The reply when a question was answered with a cancel, or the winner question wasn't answered properly
+/// @reason: What happened, in plain words
+///
+function getCancelReply(reason)
+{
+	const embed = new EmbedBuilder()
+		.setTitle("Duel Canceled")
+		.setDescription(reason)
+		.setFooter({text:"Nothing was logged. Run the command again to close this duel."});
+	//The empty content clears the "Working on it…" that was shown since the first question
+	return {content:"", embeds:[embed]};
 }
 
 ///
@@ -450,9 +479,11 @@ function verifyRoleplay(duelData)
 }
 
 ///
-/// Determine the winner
+/// Determine the winner from the HP left, or ask if that doesn't settle it
+/// @duelData: The duel, with the characters in it
+/// @interaction: The command, for asking
 ///
-async function determineWinner(duelData, channel, sender)
+async function determineWinner(duelData, interaction)
 {
 	let outcome = {winner:0,loser:0};
 	const chars = Object.keys(duelData.characters)
@@ -472,7 +503,7 @@ async function determineWinner(duelData, channel, sender)
 	//If we can't figure out the winner, prompt the player to select them
 	if ((outcome.winner <= 0)||(outcome.loser <= 0))
 	{
-		outcome = await promptWinner(duelData, channel, sender)
+		outcome = await promptWinner(duelData, interaction)
 	};
 
 	return outcome;
@@ -481,11 +512,11 @@ async function determineWinner(duelData, channel, sender)
 
 ///
 /// If we couldn't find the winner automatically, prompt for it
+/// @duelData, @interaction: as for determineWinner
 ///
-async function promptWinner(duelData, channel, sender)
+async function promptWinner(duelData, interaction)
 {
 	const players = Object.keys(duelData.players);
-	const options = ["1️⃣","2️⃣","❌"];	
 	let prompt = "";
 	// players.forEach( (uid, idx)=>
 	// {
@@ -495,30 +526,21 @@ async function promptWinner(duelData, channel, sender)
 	chars.forEach( (char, idx) => 
 	{
 		const level = duelData.characters[char].level;
-		if (PROMPT_REACTS)
-			prompt += `${options[idx]} - \`${char}\` (Level ${level})\n`
-		else
-			prompt += `\`${idx+1}\` - \`${char}\` (Level ${level})\n`		
+		prompt += `\`${idx+1}\` - \`${char}\` (Level ${level})\n`
 	});
 
-	const users = players;
-	if (!users.includes(sender.id)) users.push(sender.id);
-	console.log("Authorized responders: ", users);
-	const pings = `<${PING_PREFIX}${users.join("> <"+PING_PREFIX)}>`;
+	//Whoever ran the command may answer too
+	const users = [...players, interaction.user.id];
 	var embed = new EmbedBuilder();
 		embed.setTitle("Select the Winner...");
 		embed.setDescription(prompt);
 
-	let response = null;
-	if (PROMPT_REACTS)
-		response = await promptWinnerReact(channel, pings, embed, users, options)
-	else
-		response = await promptWinnerInput(channel, pings, embed, users)
+	const response = await promptWinnerInput(interaction, embed, users)
 
 	if (typeof response !== 'number')
 		return response;
 	if ((response < 0)||(response >= chars.length ))
-		return "Invalid input. Command canceled.";
+		return "That number isn't one of the options.";
 
 	const winName = chars[response];
 	const lossName = chars[1-response];
@@ -532,39 +554,26 @@ async function promptWinner(duelData, channel, sender)
 
 ///
 /// Prompt user to type their response
+/// @interaction: The command
+/// @embed: The question, without its footer
+/// @players: Ids of the people who may answer, if the question is public
 ///
-async function promptWinnerInput(channel, pings, embed, users)
+async function promptWinnerInput(interaction, embed, players)
 {
 	embed.setFooter({text: "Type the number or `c` to cancel."});
-	embed = await channel.send({content:pings,embeds:[embed]});
-	let response = await Prompt.promptUserInputOption(channel, embed, users)
-	embed.delete();
+	const { message, users } = await ask(interaction, players, embed);
+	console.log("Authorized responders: ", users);
+	let response = await Prompt.promptUserInputOption(interaction.channel, message, users)
+	await message.delete();
 	if (null === response)
-		return "Input Timeout. Command canceled.";
+		return "Nobody picked a winner in time.";
 	//The prompt accepts these words as well as numbers. There is no winner to skip, so skipping cancels too
 	if (["c","cancel","s","skip"].includes((''+response).toLowerCase()))
-		return "Command canceled.";
+		return "The winner question was canceled.";
 	if (typeof response !== 'number')
 		response = parseInt((''+response).replace(/\D/g,''));
 	--response;	//Offset by 1 since we showed 1-based instead of 0-based
 	return response;
-}
-
-///
-/// Prompt user to react with their response
-///
-async function promptWinnerReact(channel, pings, embed, users, options)
-{
-	embed.setFooter({text:"Select the winner's reaction, or ❌ to cancel."});
-	embed = await channel.send({content:pings,embeds:[embed]});	
-	let response = await Prompt.promptUserReaction(channel, embed, users, 
-										 options,"❌",options,true);
-	embed.delete();	
-	if (null === response)
-		return "Input Timeout. Command canceled.";
-	if (response.react == "❌")
-		return "Command cancelled."
-	return response.idx;	
 }
 
 ///
@@ -639,13 +648,14 @@ function cleanData(duelData)
 
 ///
 /// Pause and wait for confirmation from the player(s) before continuing
+/// @interaction: The command. If its reply is private, only the person who ran it is asked
+/// @duelData: The finished duel, with a winner and a loser
 ///
-async function awaitConfirmation(channel, duelData)
+async function awaitConfirmation(interaction, duelData)
 {	
 	const winner = duelData.winner
 	const loser = duelData.loser	
 	const players = [winner.uid,loser.uid];
-	const pings = `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
 	const inst = REFRESH_INSTRUCTIONS;
 	const title = "Confirmation";
 	const desc = CONFIRM_INSTRUCTIONS + '\n' + REFRESH_INSTRUCTIONS;
@@ -653,35 +663,32 @@ async function awaitConfirmation(channel, duelData)
 	const win = `${winner.char} (Level ${winner.level})`;
 	const loss = `${loser.char} (Level ${loser.level})`;
 
-	let embed = new EmbedBuilder();
+	//The players, with a 👍 beside those who have approved
+	const getFields = (approved=[]) =>
+	{
+		const mention = (uid) => `<@${uid}>${approved.includes(uid) ? " 👍" : ""}`;
+		return [{name:`👑 Win: ${win}`, value:mention(winner.uid)},
+				{name:`💀 Loss: ${loss}`, value:mention(loser.uid)}];
+	};
+
+	const embed = new EmbedBuilder();
 	  	embed.setTitle(title);
 	  	embed.setDescription(desc);
-		embed.addFields([
-				{name:`👑 Win: ${win}`, value:`<@${winner.uid}>`},		
-				{name:`💀 Loss: ${loss}`, value:`<@${loser.uid}>`}
-			]);
+		embed.setFields(getFields());
 		embed.setFooter({text:footer});
-		embed = await channel.send({content:pings,embeds:[embed]});
-
-	let react;
-	if (PROMPT_REACTS)
-	{
-		const reacts = ["👍","👎"];
-		react = await Prompt.promptUserReaction(channel, embed, players, reacts, "👍","👎");
-	}
-	else
-	{
-		const reacts = [
-			{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
-			{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}		
-		]
-		react = await Prompt.promptUserButton(channel, embed, players, reacts, "👍", "👎");
-	}
-	
-	embed.delete();
+	const { message, users } = await ask(interaction, players, embed);
+	const buttons = [
+		{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
+		{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}
+	]
+	//Runs after a player's 👍, while the other player is still to answer
+	const showApproved = (approved) => ({embeds:[embed.setFields(getFields(approved))]});
+	const react = await Prompt.promptUserButton(interaction.channel, message, users, buttons, "👍", "👎",
+												false, Prompt.Time.Std, showApproved);
+	await message.delete();
 	if (react.react == "👎")
 	{
-		return {error:`${react.user} If your level was wrong:\n${inst}`,
+		return {error:`Declined by ${react.user}.\n\nIf your level was wrong:\n${inst}`,
 				user:react.user.id};
 	}
 	return true;
@@ -721,7 +728,9 @@ async function sendApprovalMessage(duelData, guild)
 		.setFooter({text:`Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`});
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
-	dmEmbed = await dmChan.send({content:`<@&${config.role.Helper}>`,embeds:[dmEmbed]})
+	//DEV breaks the ping on purpose, so that testing never pings anyone
+	const ping = DEBUG ? "~" : "@";
+	dmEmbed = await dmChan.send({content:`<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]})
 	return dmEmbed;
 }
 

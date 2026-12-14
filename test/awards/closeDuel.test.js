@@ -1,0 +1,129 @@
+/// Tests for closing a whole duel with the live code: what is posted where, for a normal run, a test run and a cancel.
+/// The sample duel is level 5 Alder beating level 6 Corin Vale. Discord, the level database and the answers are stand-ins.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config the code picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const ChanUtils = require('../../utilities/channelUtils.js');
+const DuelUtils = require('../../utilities/funcsDuel.js');
+const LevelUtils = require('../../utilities/levelUtils.js');
+const MsgUtils = require('../../utilities/messageUtils.js');
+const Prompt = require('../../utilities/promptUtils.js');
+const log = require('../../data/tests/duelMessages.json');
+
+// The setting as the code read it when it loaded. Some tests change config.DEV afterwards
+const LOADED_IN_DEV = config.DEV;
+const ALDER = '100000000000000001', CORIN = '100000000000000002';
+const RP = '200000000000000001', MECH = '200000000000000002';
+const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
+
+///
+/// Close the sample duel, and collect what was posted in each channel.
+///   dev         whether the bot runs in DEV
+///   isPrivate   whether the command's reply is private
+///   message     the message it was run on, if it came from the message menu
+///   answer      how the 👍 / 👎 question is answered
+/// → { reply, rp, mech, dm, followUps, isClosed }: the command's reply, the posts in each channel, what was sent through
+///   the command, and whether it went through to the DMs
+///
+async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍' })
+{
+	// Put the setting back afterwards: every test shares the config
+	const before = config.DEV;
+	config.DEV = dev;
+	t.after(() => { config.DEV = before; });
+
+	// Channels that remember what was posted in them
+	const posts = { [RP]: [], [MECH]: [], [DM_PING]: [] };
+	const makeChannel = (id) => ({
+		id, isThread: () => false, messages: { fetchPinned: async () => new Map() },
+		send: async (post) => { posts[id].push(post); return { url: 'https://example.com/post', edit: async () => {} }; },
+	});
+	const channels = { [RP]: makeChannel(RP), [MECH]: makeChannel(MECH), [DM_PING]: makeChannel(DM_PING) };
+	const guild = { channels: { resolve: (id) => channels[id] } };
+	Object.values(channels).forEach(channel => { channel.guild = guild; });
+
+	// The sample duel's messages, with the parts of a Discord message that the reader uses
+	const messages = log.messages.map(({ id, author, content, embed }) => ({
+		id, content, url: `https://example.com/${id}`, embeds: embed ? [embed] : [],
+		author: { id: author === 'avrae' ? config.bots.avrae : author },
+		channel: { id: MECH, guild: { id: log.guild } },
+	}));
+	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
+	const rp = { posts: 10, length: 5000 };
+
+	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP, MECHANICS: MECH }));
+	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) => people[name] ?? null);
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => ({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp' }));
+	// From the menu it searches around the message, and otherwise back to the last scene break
+	t.mock.method(MsgUtils, 'findLastBreak', async () => ({ messages }));
+	t.mock.method(MsgUtils, 'findFenceposts', async () => ({ messages }));
+	t.mock.method(Prompt, 'promptUserButton', async () => ({ react: answer, user: { id: ALDER } }));
+
+	const followUps = [];
+	let isClosed = false;
+	const interaction = {
+		guild, channel: channels[MECH], user: { id: ALDER }, ephemeral: isPrivate,
+		editReply: async () => {}, deleteReply: async () => {},
+		followUp: async (post) => { followUps.push(post); return { id: '1', url: 'https://example.com/private' }; },
+	};
+	const reply = await DuelUtils.processDuel(interaction, message, () => { isClosed = true; });
+	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], followUps, isClosed };
+}
+
+/// Whether a list of posts has a scene break. That is what marks a duel as closed
+const hasBreak = (posts) => posts.some(post => (post.content ?? post) === '``` ```');
+
+// ── What is posted ──────────────────────────────────────────────────────
+
+/// The normal way: the transcript and a scene break in the mechanics channel, the summary and the Start New Duel button
+/// (with its own scene break) in the RP channel, and one post for the DMs.
+test('closing a duel posts the transcript, the summary and both scene breaks', async (t) => {
+	const { rp, mech, dm, isClosed } = await closeDuel(t, { dev: false });
+	assert.ok(mech.length >= 2);
+	assert.ok(hasBreak(mech));
+	assert.equal(rp.length, 2);
+	assert.ok(hasBreak(rp));
+	assert.equal(dm.length, 1);
+	assert.equal(isClosed, true);
+});
+
+/// DEV's "private" option. Nothing may reach the duel's channels, or the same duel couldn't be closed again. The person who
+/// ran it gets the transcript (after the question), and the DMs' post still comes.
+test('a private /duel in DEV leaves the duel\'s channels alone', async (t) => {
+	const { rp, mech, dm, followUps, isClosed } = await closeDuel(t, { dev: true, isPrivate: true });
+	assert.deepEqual([rp.length, mech.length], [0, 0]);
+	assert.ok(followUps.length >= 2);
+	assert.ok(followUps.every(post => 'flags' in post));
+	assert.equal(dm.length, 1);
+	assert.equal(isClosed, true);
+});
+
+/// The message menu is private too, but it closes the duel for real, on live and in DEV.
+test('the message menu still closes the duel for everyone', async (t) => {
+	for (const dev of [false, true])
+	{
+		const message = { id: log.messages[0].id, content: '', channel: { id: MECH, guild: { id: log.guild } } };
+		const { rp, mech } = await closeDuel(t, { dev, isPrivate: true, message });
+		assert.ok(hasBreak(mech));
+		assert.ok(hasBreak(rp));
+	}
+});
+
+/// The DMs' post pings the Helper role on live. DEV breaks the ping on purpose.
+test('the DMs\' post only pings on live', async (t) => {
+	const { dm: [post] } = await closeDuel(t, { dev: LOADED_IN_DEV });
+	assert.equal(post.content, `<${LOADED_IN_DEV ? '~' : '@'}&${config.role.Helper}>`);
+});
+
+// ── Canceling ───────────────────────────────────────────────────────────
+
+/// 👎 answers with an embed and posts nothing. The duel can then be closed after all, so it isn't left locked.
+test('👎 answers with an embed and posts nothing', async (t) => {
+	const { reply, rp, mech, dm, isClosed } = await closeDuel(t, { dev: false, answer: '👎' });
+	assert.equal(reply.embeds.length, 1);
+	assert.equal(reply.embeds[0].data.title, 'Duel Canceled');
+	assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
+	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
+});

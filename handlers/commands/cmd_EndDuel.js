@@ -7,15 +7,16 @@ const config	= require(`../../config/${mod}_config.json`);
 const util		= require('util')
 
 async function execute(interaction, message=null) {
-	const ephemeral	= (message || config.DEV) ? {flags:MessageFlags.Ephemeral} : {}
-	const channel	= interaction.channel;
-	const user		= interaction.user;
-	const reply		= await interaction.deferReply({fetchReply:true, ...ephemeral})
+	// Private when a moderator concludes a duel from the message menu, or when a tester in DEV asks for it with the
+	// "private" option. The questions are then private too
+	const isPrivate	= message || (config.DEV && interaction.options.getBoolean("private"))
+	const ephemeral	= isPrivate ? {flags:MessageFlags.Ephemeral} : {}
+	const reply		= await interaction.deferReply({withResponse:true, ...ephemeral})
 
 	// Filled in only if the duel went through to the DMs
 	let closed = null;
 	try {
-		const response = await DuelUtils.processDuel(channel, user, message, data => { closed = data; });
+		const response = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
 		if (response !== true)
 			await interaction.editReply(response);
 		else if (interaction.ephemeral)
@@ -47,27 +48,13 @@ async function runShadow(client, closed) {
 	}
 }
 
-async function run(client, message, command, args) {
-	const channel = message.channel;
-	const user = message.author;
-
-	const reply = await channel.send(`●●● ${client.user.username} is thinking...`)
-	try {
-		const response = await DuelUtils.processDuel(channel, user, null);
-		if (response === true)
-			reply.delete();
-		else
-			await reply.edit(response);
-	} catch (error) {
-		console.error(error);
-		await reply.edit(`There was an error executing this command:\n${error.message}`);
-	}
-
-	message.delete()
-}
-
 async function button(interaction) {
 	const subCommand = interaction.customId;
+
+	// Clicks on a question asked while closing a duel can land here too, because it belongs to this command. Their ids
+	// don't start with "duel.", and they are answered where the question was asked (utilities/awards/prompts.js)
+	if (!subCommand.startsWith("duel."))
+		return;
 
 	if ("duel.startDuel" == subCommand) {
 		const client = interaction.client;
@@ -94,21 +81,22 @@ async function button(interaction) {
 	await interaction.deleteReply();
 }
 
-async function select(interaction) {
-	console.log(interaction)
-	interaction.reply({content:`Handling ${interaction.customId}: ${interaction.values.join(", ")}`, ephemeral: true})
-}
-
 const data = new SlashCommandBuilder()
 	.setName(`duel${config.DEV ? "dev" : ""}`)
 	.setDescription('Conclude a duel')
 
+// Only DEV has this option, for testing the same duel again and again (see isTest in funcsDuel.js)
+if (config.DEV) {
+	data.addBooleanOption(option => option
+		.setName('private')
+		.setDescription('Test run: only you see it, and the duel can be closed again')
+		.setRequired(false))
+}
+
 module.exports = {
 	data: data,
 	execute: execute,
-	message: run,
 	button: button,
-	select: select,
 
 	build:config.PRODUCTION || config.DEV
 };

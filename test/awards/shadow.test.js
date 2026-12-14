@@ -146,9 +146,10 @@ async function runCommand(t, flag, process)
 	t.after(() => { config.FEATURES.AWARDS.DUEL = before; });
 
 	const { client, sent } = setup(t);
-	t.mock.method(DuelUtils, 'processDuel', async (channel, user, message, onClosed) => process(onClosed));
+	t.mock.method(DuelUtils, 'processDuel', async (interaction, message, onClosed) => process(onClosed));
 	const replies = [];
 	const interaction = { client, user: { id: ALDER }, channel: { id: MECH }, deferReply: async () => {},
+						  options: { getBoolean: () => null },	// DEV's "private" option, left empty
 						  // How much shadow mode had posted when the player got their answer
 						  editReply: async () => { replies.push(sent.length); } };
 	await command.execute(interaction);

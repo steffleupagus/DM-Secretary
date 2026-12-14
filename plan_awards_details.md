@@ -1,0 +1,1686 @@
+# Award details: how everything is meant to work
+
+**Updated:** 2026-12-14 · **Goes with:** `plan_awards.md`
+
+This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
+full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
+on in [§14](#14-the-pieces-in-detail), which points to the sections it needs.
+
+It carries over the old `plan_approvalPipeline.md` (v2.21). Section and decision numbers are unchanged, so "§8.3" or "decision 20"
+means the same in both. Only the old stages and merges are replaced, by the pieces in `plan_awards.md`.
+
+- **If the two disagree,** `plan_awards.md` decides the order, size and merging, and this file decides how a feature behaves.
+- **File names** are those on the parts shelf (`_dev_approvalUtils`). Most aren't on `main` yet.
+- **"Pipeline"** means the shared new award code. **"mult"** is a share of a character's own limit: 1 is the full limit.
+- When a piece is built, or a decision changes, update this file in the same pull request.
+
+## 1. Goal
+
+One pipeline that any reward type plugs into: **trigger → gather → identify → validate → calculate → confirm → DM
+approval → reward → log → undo**. Duel, Scene and Table each supply a small *type definition*. Everything else is
+shared: running stages, locking, issues, rendering, persistence, daily caps, RPP payouts, approval buttons, paired
+channels and the audit trail.
+
+Success criteria
+- Adding Table takes about 150–250 lines in `types/table.js`, plus wiring the trigger. Later types (quests and so
+  on) work the same way.
+- Every award can be inspected after the fact: what was calculated, what a DM changed, what was applied and paid,
+  who did it, and how the session was closed.
+- Approve and undo are idempotent and survive a bot restart. Double clicks never double-count a daily cap or
+  double-pay RPP.
+- **The DM approval message is the single source of truth.** Its `award.json` attachment holds the complete
+  award and is replaced on every change. The embed is only a view built from that JSON. Nothing reads state back
+  out of embed text or URLs.
+- No file in `utilities/awards/` goes over ~400 lines.
+
+## 2. Requirements (owner brief, 2026-12-10)
+
+| # | Requirement | Covered in |
+|---|---|---|
+| R1 | Keep state in a JSON file attachment that is created, read, updated and deleted, not in JSON-encoded URLs | §6 |
+| R2 | When a duel, scene or table thread is archived, make automatic decisions and post to the DMs for approval with an "auto-closed" warning. No player confirmation | §10 |
+| R3 | **On hold since 2026-12-14 (§16.35).** For all three types, anything past the daily cap is paid as RPP: `1000 × mult`, where mult is the excess multiplier. The cap is a mult budget that limits exp, gold and loot together (§16.12) | §8.2 |
+| R4 | Level 20 entries wait for the player's choice, like NPC entries: keep the exp, assign it to another of the player's characters (level 3–20), or take RPP (every reward kind is recalculated at the target's level; scenes and tables only) | §8.3 |
+| R5 | Scene and Table get an issue list for DMs like the duel's. It includes "auto-closed by archive" and "closed manually by someone who was not involved" | §11 |
+| R6 | Paired RP channels or threads come from `ChanUtils.getPairedRPChannel`. `/scene` or `/table` in one runs in all of them. A split scene posts rewards per player instead of one combined post | §12 |
+| R7 | Rewards include **gold for duels** and **gold and loot points for tables** (as well as exp and RPP) | §8.4 |
+| NF | Modular, debuggable, maintainable, reusable; Scene and Table need only small edits | §4, §15 |
+
+---
+
+## 3. Background
+
+### 3.1 Current bot (`DM Secretary - Current`)
+
+As it was before Duel 1. `main` has no smoke test (`scripts/smoke.js`), and `npm test` isn't set up there.
+
+| Area | File | State |
+|---|---|---|
+| Duel | `utilities/funcsDuel.js` (997 lines) | Old 1v1 flow. State is JSON in a URL (`tinyurl.com/tjson?input=`) in a "Data" field. Buttons: Approve / Reject / 👑 / ⏸️ / 💀 / 🔀. Not auto-closed on archive. |
+| Scene | `utilities/funcsScene.js` (1411 lines) | One data URL per character, with a "short encode" hack that truncates `daily`. **The cap is applied and NPC RPP is paid inside `generatePlayerXPField`, a render function.** `handleUndoExp` is commented out, so Undo never reverts the cap or the RPP. |
+| Scene auto-close | `autoCloseScene` + `handlers/events/threadUpdate.js` | Production only. Skips owned channels. Re-archives after posting. |
+| Table | `funcsTable.js` + `cmd_Table.js` | `awardTable` gathers RP and stops; there is no DM post. About 1000 lines of commented-out copy of the scene code. |
+| RP identify | `utilities/roleplayUtils.js` | Half-extracted copy of the scene code. `SKIP`, `NPC`, `MIN_RP_THRESHOLD`, `MATCH_THRESHOLD`, `Debug`, `ERROR_CMD_CANCELED`, `constructLevelQuery` and `assignUnknownUser` are undefined, so **table awarding throws today**. |
+| Exp math | `utilities/expUtils.js` | Caps, `calculateHybridRPMult`, `updateDailyExp`. |
+| Cap store | `database/dailyExpSchema.js` | `{name,user,type,exp,cap,reset}`, a single cumulative number. Reset uses host-local `setHours(24)`. |
+| Channels | `utilities/channelUtils.js` | Duel pairs come from config. **There is no `getPairedRPChannel` yet.** |
+| Routing | `handlers/events/interactionCreate.js` | A customId prefix before `.` is a command name. Commands need `data.name` (loader in `bot.js`). |
+| Tests | `scripts/smoke.js`, `npm test` = `node --test` | Smoke test only. |
+
+### 3.2 What the false starts tried
+
+All four `False Starts/*` folders hold one design at different points: `Duel Refactor - Committed` ≈ `[[[REPLIT]]]`
+(the latest), and `_dev_approval-backup` / `_back_approval` are older snapshots. The reverted `Stage 0–2` commits
+on this branch (`8bf032e`, `d8c63ba`, `80ba3b2`) were a further attempt at `utilities/awards/`. The false starts:
+
+1. Split `processDuel` into **named stages** (`STEP.*`), traced by `Log.TRACE` with DEV step buttons.
+2. Used **one error harness**: `Error(msg, {cause:data})`, logged to `config.debug.duel`, with the UI restored by
+   `_handleComponentError`.
+3. Generalised duels to **teams and multi-party** fights (`_groupParticipants`, partial victory) and added **gold**.
+4. Split each character's exp into `xpAmt` (calculated), `xpSet` (DM override), `xpMod` (applied) and `xpCum`
+   (daily total).
+5. Kept **warnings as keyed data** (`ERROR.NO_LEVEL` …) and rendered them as `⚠️ Warning:` fields on an orange
+   embed.
+6. Gave DMs **Approve / Reject / Comment / Calcs / Edit (teams, outcome, raw) / Undo**, and posted a diff to debug.
+7. Extracted `approvalUtils.js` + `constants.js` so Scene could reuse them (`funcsScene.updated.js`).
+
+### 3.3 Why they failed (avoid all of these)
+
+| # | Failure | Evidence |
+|---|---|---|
+| F1 | **Too much changed in one pass.** The parser, teams, gold, outcome, approval UI, edit tools and debug harness were all rewritten together. | `funcsDuel.js` 997 → ~1990 lines |
+| F2 | **Shared code was extracted after the fact,** so it never worked on its own. | `approvalUtils.js` uses undefined `STEP`, `CONTACT`, `users`, `fields`, `duelData`, `DUELTITLE`, `BR`, `DM_PING`, `DEBUGFILE`, `dmPingChannel`, `SCENE_EMBED_TITLE`; `_charToString` is empty |
+| F3 | **No shared data model.** In Scene `xp` is a *multiplier*; in Duel `xpAmt` is an *amount*. | `generatePlayerXPField` vs `_calculateExp` |
+| F4 | **Embed text used as the database:** tinyurl JSON split across fields and scraped back with regex. It hits the 1024-character field limit and breaks when wording changes. | `_getEncodedData`, `retrieveData`, `generateDMEmbed` |
+| F5 | **Rewards can't be reversed.** The cap store keeps one cumulative number, so undo has to guess. Scene undo never reverts it. | `dailyExpSchema`, `handleUndo` |
+| F6 | **Mixed time units.** Luxon seconds and JS ms both write the same `dailyExp` records. | `applyDailyExp` vs `updateDailyExp` |
+| F7 | **Latent reference bugs.** | Exports undefined `editDuel`; `rejectDuel` uses undefined `duelData`; implicit globals `response`, `duelDiff`, `customId=`, `type`, `capExp`, `xpSet`, `user`; `-data?.xpMod ?? x` is `NaN` |
+| F8 | **Two live pipelines.** `testmode` falls back to `OLD_processScene`, and `_closeSceneInternal` stops partway. | `funcsScene.updated.js:1446–1691` |
+| F9 | **Debug code and side effects tangled into business logic.** The `DEBUG` const is file-local, TRACE edits the interaction, `Mutex.unlock(…, err)` throws, and caps and payouts happen during render. | throughout |
+| F10 | **Unrelated files changed alongside the work** (configs, schemas, other commands), so nothing could merge on its own. | folder diffs |
+| F11 | **Discord objects passed into pure maths,** so nothing could be unit tested. | `processCharData(interaction, …)` |
+
+### 3.4 Worth keeping
+
+- The stage list and TRACE, rebuilt inside the runner.
+- `Error` + `cause` → one reporter that logs to `config.debug[type]` and restores the UI.
+- The warning catalog shape (`name` / `value(data)` / verbose `msg`), orange embed, verbose for players and terse for DMs.
+- `Prompt.collectComponents`, `UPDATED_confirmDialog`, `MsgUtils.getMessageFromURL` / `reactToMessageURL` (all already in current).
+- The calc / override / applied split (formalised in §5).
+- Scene's reject reason menu (Explain / None / Silent / Cancel), Duel's comment modal, Duel's diff-to-debug.
+- `_shouldSkipAutoClose` (owned channels) and `_initSceneData`.
+- The gold maths in `_calculateGold` (`goldPerLevel` table + pool split; see §8.4) and the team
+  maths in `_calculateExp` (Duels 18-21).
+- Fixtures: `data/duelData.json`, `data/sceneData.json`, and `data/test/*` from the false starts.
+
+---
+
+### 3.5 The false starts' duel posts, feature by feature
+
+Every feature they tried for confirming and approving a duel, and where it is now. Read from `utilities/funcsDuel.js`,
+`approvalUtils.js` and `constants.js` in all four folders. They hold the same design; the differences are only in how finished it is.
+
+**While the duel is closed (players)**
+
+| Feature | Now |
+|---|---|
+| Winner picked from a select menu, with level and HP left | Duel 3 |
+| More than one winner in that menu | Duel 21 |
+| "Default" button: accept whoever still has HP | Not needed: one character standing is never asked about. If more are standing, it can't pick one |
+| "Draw" button | Dropped (§16.16). It made everyone a loser, at 25% each |
+| "Abort" button (staff): end the duel with no award, and reset the channels | Duel 3, second part |
+| Team editor: move a character, Solo, Reset, Accept, Cancel | Duel 21 |
+| Teams, team size ("2 v 1") and who defeated whom | Duel 19 |
+| HP left for each character | Duel 4 |
+| Warnings in full, with what to do | Duel 4 |
+| 👍 from every player, 👎 from any one, yes after 30 seconds, a count on the buttons, staff can decide | Live today; kept |
+| What to do if a level is wrong, after 👎 | Live today; kept |
+| Refusals that list the characters and players found | Partly live today; the rest in Duel 4 |
+| Progress text while the bot works | Duel 4 |
+| Everything private when closed from the message menu, questions included | Duel 2 |
+| `/duel auto` ("Auto-select all options") | Never finished. Duel 17 closes duels without asking, when the thread is archived |
+| Summary with a link to the approval post; transcript; scene break; Start New Duel button | Live today; kept |
+
+**On the approval post (DMs)**
+
+| Feature | Now |
+|---|---|
+| One field per character with result, level and exp | Live today |
+| HP left, number of rounds | Duel 14 |
+| Gold | Duel 22 |
+| Team, who defeated whom, "(2 v 1)" in the title | Duel 19 |
+| Orange post with a field per warning | Duel 14 |
+| Links to the roleplay, duel and transcript | Live today |
+| Data links, one per character and one for the duel | Replaced by `award.json` (Duel 5) |
+| Time shown in each reader's own time zone | Duel 14 |
+| Approve, Reject | Live today |
+| Approve greyed out when there is nothing to award | Duel 14 |
+| Comment: add, change or empty one note | Duel 8 |
+| Calcs: show or hide the maths on the post | Duel 15, as a private view instead |
+| Edit → Outcome | Duel 10 |
+| Edit → Teams | Duel 21 |
+| Edit → Raw (Builder): change, add or delete a character's data | Duel 12. Deleting is Skip there, so it can be brought back |
+| Edit → Reset Edit (Builder): drop the amounts set by hand | Duel 11 (Clear all), for any DM |
+| Edit → Copy, Daily Exp Reset (DEV) | Copy is on hold (§16.28). The reset is in `/expcap` (Duel 6) |
+| Edit only for the DM role | Not copied: today whoever can see the approval channel can use its buttons |
+| A second confirmation after an edit | Not copied: the edit is saved at once, and can be changed again before approving |
+| What an edit changed, posted to the debug channel | Inspect (Duel 15) |
+| Buttons greyed out while a click is handled; the post put back after an error | Duel 5 (§9) |
+| Who decided, when, and a link to the exp log | Live today; kept |
+| Undo: gives back the cap, deletes the log post, removes the reaction | Duel 7 |
+| Reaction on the initiative post | Live today; kept |
+| Exp log: notes, how to record the reward, links | A note is live today. More notes: Duel 8. The rest: Duel 22 |
+| Exp log: pings only players who got something | Duel 22 |
+| Exp log: when the daily cap resets | Duel 6 |
+
+---
+
+## 4. Target architecture
+
+This is the shape the code grows towards, and the shape it has on the parts shelf. A piece adds only the files and fields it
+needs. `main` may use simpler names or fewer files where that is enough.
+
+```
+utilities/awards/
+  index.js          public surface: close(type, ctx), handleComponent(interaction), registerType(def)
+  constants.js      structured constants (CAP, MULT, SHARE, RPP, ROUND, LEVEL, TIME, LIMIT, STAGE, TEXT, ISSUE)
+  pipeline.js       stage runner: lock(s) → stages → trace → error harness → unlock (finally)
+  errors.js         AwardError(code, {cause, cancel, userMessage}), wrap, describe
+  report.js         report(ctx, err): one line to the user, full details + award.json to config.debug[type]
+  record.js         Award/Participant factories, validate, clone, diff, effective(), migrate(schemaVersion)
+  entry.js          reading one entry: placeFor (charged, pending or free), earnedMult, owed (pure; views, ledger and payouts use it)
+  store.js          award.json attachment CRUD + pointer helpers
+  issues.js         add/group/render issue codes (catalog in constants ISSUE)
+  time.js           dayKey(ts) / nextReset(ts) at the host's local midnight (all timestamps ms)
+  rules/
+    caps.js         unitCap(type, level), split(earnedMult, usedToday, dayMultCap) → {appliedMult, overflowMult, ratio, rpp}
+    exp.js          expFromMult(type, level, mult), multFromExp(...)
+    mult.js         hybrid(len, days, MULT.<TYPE>): per-type RP mult settings
+    gold.js         duel gold (purse split) and table gp/lp from mult
+    reassign.js     NPC / Level-20 reassignment maths (all kinds at the target's level)
+  ledger.js         apply / revert / preview / prune (per-character cap usage by close day)
+  ledgerStore.js    Mongo reads and writes for the ledger (tests swap in an in-memory store)
+  payout.js         RPP via unb-api: pay / reverse, idempotent; only production pays, DEV logs
+  resetJob.js       daily ledger clean-up at local midnight and at start-up (handlers/timers/awardReset.js)
+  confirm.js        player confirmation stage (skipped when auto or no interaction)
+  prompts.js        the only player prompts: asking through the interaction (Duel 2), (duel) winner (Duel 3); unknown user and character pick from Scene 1
+  delivery.js       which channels messages go to and who they may ping: the live bot, DEV and dry runs
+  render.js         participant field, issues, DM embed(s), player summary, log post(s); paginated
+  dmMessage.js      the DM approval message as a whole: render's pages plus the buttons; closing and every action build it here
+  format.js         how single things are written: links, times, names, headings, mults
+  shadow.js         compares the old flow's result with the pipeline's while a type is in shadow (removed in Finish 1)
+  layout.js         fitting text into embeds: clip, split lines into fields, paginate (pure)
+  approval.js       DM actions: approve, reject, reopen, note, override, edit:<id>, assign (+ assignReset), calcs, undo, inspect, raw
+  notes.js          the notes post, and the award's other messages: earlier pages, XP log posts (post, update, delete)
+  ask.js            what the actions ask first: private menus and pop-ups (reject reason, note, override)
+  edits.js          overrides: which amounts can change, typed amounts, recalculate (calculate + mult overrides on top)
+  details.js        the two private views: Calcs breakdown and Inspect
+  triggers.js       command / context menu / archive / table-close entry → sources (pairs) → close()
+  participants/
+    roleplay.js     shared identify for Scene/Table (fixed processRoleplayData + consolidateData)
+  types/
+    index.js        registry
+    _echo.js        test type, only on the shelf
+    duel/  index.js · parse.js (moved Avrae parser) · calc.js · (later) teams.js
+    scene.js
+    table.js
+database/
+  rewardLedgerSchema.js   one record per character (mult used per recent close day); old days pruned at the reset
+```
+
+`cmd_EndDuel.js`, `cmd_EndScene.js`, `cmd_Table.js`, `menuConclude.js` and `threadUpdate.js` become thin. `execute`
+calls `Awards.close('duel', ctx)`, and `button` / `select` send `<cmd>.<action>[:<pointer>]` to
+`Awards.handleComponent`. Their own buttons (`duel.startDuel`) stay local. `interactionCreate` and the loader don't
+change.
+
+- **Buttons on the DM message** need no pointer, because `interaction.message` *is* the award.
+- **Buttons on other messages** (xpLog posts, extra pages, per-player posts) carry a pointer to the DM message:
+  `scene.assign:<channelId>-<messageId>` (~50 characters, under the 100-character limit). This replaces the
+  "DM message id in the footer" trick.
+
+Dependency direction (no cycles): `types/* → awards/{record,rules,render,constants,participants}` ·
+`triggers → pipeline → errors, store, confirm, ledger (preview)` · `approval → store, ledger, payout, dmMessage, types registry` ·
+`pipeline, approval → dmMessage → render → entry, format`. Views never require `ledger.js` or `payout.js`.
+Nothing in `awards/` requires a `funcs*.js` file. `loggerUtils` must not require `constants` or `promptUtils`.
+
+### 4.1 Type definition interface
+
+```js
+// utilities/awards/types/<type>.js
+module.exports = {
+  type: 'scene',                         // ledger key + debug channel key
+  command: 'scene',                      // command module that owns the buttons (customId prefix)
+  display: { title, thumb, emoji },
+  rewardKinds: ['xp', 'rpp'],            // duel: ['xp','gp','rpp'] · table: ['xp','gp','lp','rpp'] (§8.4)
+  lockKeys: (ctx) => ctx.sources.map(s => s.channel.id),   // >1 for pairs
+
+  // ── closing (each gets ctx; mutate ctx.award; throw AwardError to stop) ──
+  resolveSource?(ctx, channel),   // called for the channel and each pair; a pair that throws becomes SOURCE.PAIR_MISSING.
+                          // validate the channel; fatal if wrong place; owned-channel skip for auto
+  sources?(ctx),          // default: [channel, ...await ChanUtils.getPairedRPChannel(channel)]
+  gather(ctx),            // raw RP / initiative per source → ctx.raw
+  identify(ctx),          // raw → participants; prompts via prompts.js, or auto defaults (§10)
+  validate(ctx),          // push issues (§11); throw only for fatal problems
+  outcome?(ctx),          // duel: winners/teams; auto → detect or leave unresolved
+  calculate(award),       // PURE: participant.mult + reward.<kind>.calc
+  steps?(award),          // PURE: [{ label: value }] per participant, for the Calcs view; not saved (§16.30)
+  calcSummary?(award),    // PURE: text above the Calcs steps (duel: the exp and gold pools)
+  unitCap(level),         // per-level exp unit used for mult ↔ exp (§8)
+  dayMultCap,             // daily cap in mult units: CAP.<TYPE>.DAY_MULT (§8.1)
+  closeSource?(ctx),      // scene break / reset duel button / mark table awarded (per source)
+
+  // ── approval side ──
+  edits?: { [id]: { label, emoji, roles, run: async (ctx) => award } },  // duel outcome/teams, scene reassign
+  reassignable?: (p) => boolean,          // scene/table: p.npc || p.level >= LEVEL.MAX; duel: () => false (§8.3)
+  onApproved?(ctx), onReverted?(ctx),     // reactions etc. (RPP is handled by payout.js, not here)
+  travelChannel?(award),                  // scene, duel: id of the channel the Travel button leads to (Duel 16)
+  render?: { participantExtras(p, award), sourceLines(award), poolShare(p, award), extraComponents(ctx) },
+};
+```
+
+`calculate` is **pure**: no Discord and no DB. Caps and overflow are applied by the ledger at approval time, so
+the maths can be unit tested from fixtures.
+
+### 4.2 Default closing stages
+
+| Stage | Owner | Notes |
+|---|---|---|
+| `RESOLVE` | type | channel validation; record `closure` (§11.1) |
+| `SOURCES` | pipeline/type | resolve paired channels (§12); missing pair → issue, not fatal |
+| `LOCK` | pipeline | `Mutex.lock` every key, sorted to avoid deadlock; unlocked in `finally` |
+| `GATHER` | type | per source |
+| `IDENTIFY` | type | prompts, or auto defaults when `ctx.auto` |
+| `VALIDATE` | type | issues; `ctx.force` (context menu / mod) downgrades fatals to warnings |
+| `OUTCOME` | type (opt) | |
+| `CALCULATE` | type | pure |
+| `PREVIEW` | pipeline | `ledger.preview` → projected cap/overflow, shown to DMs as "projected" |
+| `CONFIRM` | pipeline | `confirm.js`; skipped when `ctx.auto` or no interaction |
+| `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons, including Travel for scenes and duels (Duel 16) **with `award.json` in the same send**. The DM message id becomes the award id. Its text pings Helper and Staff (`<~&id>` instead of `<@&id>` in DEV and dry runs, so nobody is pinged). `ctx.dryRun` → ephemeral or debug channel |
+| `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel (who took part; no amounts, caps or pending choices) |
+| `CLOSE` | type (opt) | per source; after an archive trigger, re-archive (and re-lock tables) |
+
+- `POST_PLAYER` and `CLOSE` are **soft**: the award is already posted, so a failure there is reported to the debug
+  channel and the run carries on.
+- The runner also locks the DM message id from the moment it is posted until the final `store.write` (message
+  ids). The DM actions lock the same id, so an early click can't be overwritten.
+
+The runner records `{stage, ms, note}` in `ctx.trace`, for the dry run's reply and error reports. It isn't saved in the award (§16.30). Debugging is passed per run as
+`options.debug = {step, stopAt, failAt}` (the options of `/awardecho`), not through config. There are **no `DEBUG` consts in
+type files.**
+
+---
+
+## 5. Data model (`award.json`)
+
+```js
+{
+  schemaVersion: 1,
+  id: null,                 // = DM message id; set on the first write after POST_DM, never trusted over the real id
+  type: 'duel'|'scene'|'table',
+  status: 'pending'|'applying'|'approved'|'reverting'|'rejected'|'void',   // applying/reverting = write-ahead (§9)
+  loggedAt /* ms */, dayKey /* host-local day of loggedAt (session close) = the cap day */,
+  closure: { mode: 'command'|'context'|'archive'|'tableClose', by /* uid|null */, at, involved /* bool */ },
+  sources: [ { channel, start /* msg id */, end /* msg id */,
+               roleplay /* duel: RP channel id */, rpStart /* duel: msg id in it */, transcript /* msg id, if posted */, truncated } ],  // >1 = paired (§12)
+  meta: { /* rounds, tableId… */ },      // who won is each participant's `win`; a duel's matchup ("2 v 1") is worked out from the teams
+  participants: [{
+    user, char, aliases: [/* "RP as" names */], level,
+    npc: false,             // no level / chose NPC
+    skipped: false,         // a DM left this entry out: kept on the post, but no maths, pay or cap charge (Duel 12)
+    parts: [{ name, rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged (Scene 7)
+    team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
+    rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
+    mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
+    reassign: { to /* char|'rpp'|'keep' */, toLevel, mult /* mult that moved (§8.3) */, at, by, playerUsed /* one player choice per entry */,
+                auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
+    capWaiver: null,        // Staff let this entry past the daily cap: null | 'all' | extra mult (§8.2, Duel 24)
+    cap: { prevMult, dayCap, appliedMult, waivedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
+    reward: {
+      xp:  { calc, override, applied },
+      rpp: { calc /* NPC/L20-as-RPP */, overflow /* §8.2 */, override, paid },
+      gp:  { calc, override, applied },   // duel, table (§8.4)
+      lp:  { calc, override, applied },   // table (§8.4)
+    },
+  }],
+  issues: [{ code, data }],          // text lives in constants ISSUE (§11)
+  comments: [{ user, text, at, reject? /* a rejection's reason */, dm? /* only DMs see it */ }],
+  messages: { dm: {channel,id}, pages: [{channel,id}], notes: [{channel,id}], log: [{channel,id,user?}], player: [{channel,id}] },
+  history: [{ at, user, action, diff }],
+}
+```
+
+Rules
+- **Effective amount** = `override ?? calc` (`record.effective(p, kind)`). Ledger and payout read only this.
+- `cap`, `applied`, `rpp.overflow` and `rpp.paid` are written **only** by `ledger.apply` / `payout.pay`, and
+  cleared by `revert` / `reverse`. `applied = roundTo(effective × cap.ratio, roundStep(type, kind))` for xp, gp and lp alike (§8.2).
+- **`award.json` is sparse:** a field that is null ("not set") is left out of the file. `record.sparse` drops it on save and
+  `record.parse` puts it back on read, from one list (`NULLABLE`), so in memory every field exists and code can test
+  `=== null`. A new field that starts as null must be added to the list. 0, false and empty lists are kept.
+- **All timestamps are ms.** Day boundaries come only from `time.js`.
+- **No URLs are stored**, only channel and message ids. `format.link(channelId, messageId?)` builds
+  `https://discord.com/channels/<guild>/<channel>[/<message>]` when a view needs a link (the guild id comes from
+  `config.GUILDID`). This keeps `award.json` small and means links never go stale in the data.
+- **No guild id is stored** (here or in `rewardLedger`): the bot runs in one server. Code that needs the guild
+  (unb-api payouts, fetching channels) gets it at runtime from the interaction or client.
+- The embed is never parsed. It is regenerated from the JSON on every write.
+
+## 6. Store: the attachment is the source of truth (R1)
+
+```js
+const FILE = 'award.json'
+async function read(message) {               // READ
+  const att = message.attachments.find(a => a.name === FILE)
+  if (!att) throw new AwardError('STORE_NO_DATA', { cause: { url: message.url } })  // no legacy reader (§16.6)
+  const res = await fetch(att.url)           // Node 22 global fetch
+  if (!res.ok) throw new AwardError('STORE_READ', { cause: { status: res.status, url: message.url } })
+  return record.parse(await res.json())      // migrate → put back the nulls → validate
+}
+async function write(message, award, view = {}) {   // UPDATE (CREATE is the same files[] on channel.send)
+  award.id = message.id
+  const file = new AttachmentBuilder(Buffer.from(JSON.stringify(record.sparse(award), null, 2)), { name: FILE })
+  return message.edit({ ...view,   // from dmMessage.js
+                        attachments: [], files: [file] })           // drop old file, attach new, one call
+}
+async function remove(message) { return message.edit({ attachments: [] }) }   // DELETE (void/test cleanup)
+const pointer = { encode: (m) => `${m.channelId}-${m.id}`, resolve: async (client, p) => /* fetch message */ }
+```
+
+- **Only `store.write` edits the DM message.** The embed and the JSON always change together.
+- **Always read from a freshly fetched message** (`interaction.message`, or `messages.fetch(id, {force:true})`).
+  Attachment URLs are signed and expire. Never save or cache one.
+- **Paginated DM embeds** (large or split scenes): the JSON goes on the message that has the buttons (the last
+  page). Earlier pages are view-only and recorded in `messages.pages` so `write` can re-render them.
+- The xpLog posts are views. They carry pointers back to the DM message, not their own copy of the data.
+- Concurrency: a per-message mutex around read → modify → write (single bot process).
+- Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`.
+- **No copies (§16.10):** `award.json` lives only on the DM message, and an action that works posts nothing to debug.
+  Only error reports attach the award, because the failed state may never be saved.
+
+## 7. Ledger: cap usage by close day, one record per character (§16.8)
+
+Daily caps need "how much has this character earned on day D", so a small cap record stays in Mongo, one per
+character. **The cap day is the day the session was closed** (`award.dayKey`, from `loggedAt`), not the day a DM
+approves it (§16.8). Because approval can come days later, the record keeps usage for the last
+`TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes anything older. The award's `award.json` remains the
+full, permanent record of what was earned and paid.
+
+```js
+// database/rewardLedgerSchema.js  (collection rewardLedger / rewardLedger_dev)
+{ user, char, rev,                                       // rev goes up on every write (stale writes are refused)
+  days: {                                                // keyed by close dayKey, at most TIME.LEDGER_DAYS entries
+    '2026-12-10': { awards: [{ awardId, pid, ledger, appliedMult, waivedMult, prevMult, rppPaid, at }] },
+  } }                                                    // pid = source participant key (user:char) in that award
+// unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
+// appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never counted as usage
+// waivedMult: earned past the cap by a Staff waiver (§8.2); never counted as usage either
+```
+
+- `apply(award, pids?)`: for each participant that is **charged** (below), load (or create) the target character's
+  record and its `days[award.dayKey]` entry. The idempotency key is **(awardId, pid)**, not the award alone: if
+  that contribution already exists, change nothing. Otherwise run `rules/caps.split` (§8.2) against
+  that day's usage and push the contribution. `pids` limits the call to some participants (used by a
+  post-approval assign, §8.3). If the contribution exists but doesn't match the entry's current choice, it
+  refuses (`LEDGER_MISMATCH`): the caller forgot to revert first.
+- **Usage is never stored.** `usedOn(day, type)` adds up the contributions, so there is no running total to
+  drift or to repair.
+- **Simultaneous approvals.** Each award has its own lock, so two awards can write one character's record at once.
+  A write succeeds only if `rev` is unchanged since the read; otherwise it re-reads and tries again
+  (`LEDGER.RETRIES`, then `LEDGER_BUSY`).
+- **Who is charged:** every participant with a character and a level, *except* pending entries: NPC and (scene/
+  table) Level 20 entries with no choice yet (§8.3). A pending entry is charged when the choice is made, on the
+  award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
+  re-pick moves the charge: the current contribution is reverted and the new one is charged. "Take RPP" charges
+  no cap.
+- **Pending entries are recorded, not charged (§16.20).** On approval, `apply` writes a pending contribution for
+  each undecided entry, `appliedMult: LEDGER.PENDING` (-1): on the Level 20 character's own record, or for an NPC
+  on the player's `char: null` record, under the award's close day. A choice is the usual revert → apply: `revert`
+  removes the pending contribution (same (awardId, pid) key) and `apply` writes the real one. Undo removes pending
+  contributions with everything else.
+  - **`-1` must never reach the maths.** Code uses `LEDGER.PENDING` and `isPending(c)`, never a bare `-1`, and
+    every usage total goes through `usedOn`, which skips pending contributions. The schema sets `min: -1`.
+- `revert(award, pids?)`: remove the matching contributions from that day, whichever of the player's characters
+  they are on. Exact, with no guessing. It refuses (`LEDGER_PAID`) while `rppPaid` is set, because the marker would
+  be lost: always `payout.reverse` first.
+- `preview(award)`: the same maths, read-only, for the `PREVIEW` stage and the Calcs view.
+- **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
+  `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
+  entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
+  - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
+    fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
+    there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
+    player's turn). Same lock, write-ahead and idempotent payout as any assign. Then the day is removed.
+  - **Prune-on-read never drops a day that still holds a pending contribution.** Only the job converts and then
+    prunes, so a missed job converts late but never loses an entry. If the bot was down at midnight, the job runs
+    at start-up as well as at the next reset.
+- **Older than the window:** approving or undoing an award whose close day has already been pruned finds no usage
+  for that day. Approve then treats the day as unused, and undo has nothing to remove; both add `LEDGER.WINDOW`
+  for the DM. RPP is still paid or reversed from `award.json`. Pending entries on such an award are past their
+  deadline, so approval converts them to RPP immediately (`reassign.auto`).
+- Undo is exact for the award being undone. Awards approved after it keep the split they got at the time.
+- **Payouts** (`payout.js`): pays `effective(rpp.calc) + rpp.overflow` through unb-api. Immediately after each
+  successful call it sets `rppPaid` on that participant's ledger contribution (Mongo), *then* `rpp.paid` in
+  `award.json`. Before paying it checks both, so a retry after a crash never pays twice. `reverse` pays the
+  negative and clears both. Take-RPP payouts with no cap contribution get a zero-mult contribution so they have a
+  `rppPaid` marker too. DEV is a dry run that logs instead of sending. One gap remains: a crash in the instant
+  between the unb-api call and its marker, or a lost reply to a payment that did go through, can't be detected, and the
+  retry would pay again.
+- **Write-ahead:** approve first saves `award.json` with `status:'applying'`, undo with `status:'reverting'`, before
+  any side effect. If an action finds the award in one of those states (a crash mid-action), it resumes the same
+  action; every step is idempotent, so resuming is safe.
+- **Gold and loot** (`gp`, `lp`) are *logged* kinds: the bot does not pay them. Players record them with
+  `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
+  scales them with exp.
+- Cutover can happen at any time. The ledger starts empty, so on the switch-on day a character can use that type's cap a
+  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at the host's local midnight, as today.
+
+## 8. Reward rules (pure, unit tested)
+
+### 8.1 Caps and multipliers
+
+Every award is measured in **mult** (multiples of the character's per-level unit cap). The daily cap is a mult
+budget per type, and it limits exp, gold and loot together (§16.12).
+
+| Type | `unitCap(level)` | Daily cap (`DAY_MULT`) | Earning |
+|---|---|---|---|
+| Duel | `CAP.DUEL.EXP` (`getDuelExpCap`) | `CAP.DUEL.DAY_MULT` = 1 | parity: `getDuelExp(loserLevel)` winner/loser; `mult = xp / unitCap` |
+| Scene | `CAP.SCENE.EXP` (`getRPExpCap`) | `CAP.SCENE.DAY_MULT` = 3 | `mult = rules/mult.hybrid(len, days, MULT.SCENE)`; `xp = round10(unitCap × mult)` |
+| Table | `CAP.TABLE.EXP` (`getTableExpCap`) | `CAP.TABLE.DAY_MULT` = 1 | `mult = rules/mult.hybrid(len, days, MULT.TABLE)`; `xp = round10(unitCap × mult)` |
+
+- **Table has its own cap and mult settings (§16.1).** `CAP.TABLE.*` and `MULT.TABLE` start as copies of today's
+  values, but they are separate constants, so tables can be retuned without touching scene code or scene numbers.
+- `rules/mult.hybrid` is today's `calculateHybridRPMult` with its numbers moved into a parameter object
+  (`MULT.SCENE`, `MULT.TABLE`).
+- The tables move from `expUtils.js` into `CAP.*`, and `expUtils` keeps thin getters so existing callers keep working.
+
+### 8.2 Daily cap and overflow → RPP (R3)
+
+> **The RPP part is on hold (§16.35).** Wherever this file says that exp past the cap (overflow) becomes RPP, it applies only if the
+> owner decides so with gold. Until then it is lost, as today. The cap itself, and scaling gold and loot by it, aren't affected. Neither
+> is RPP for NPC and Level 20 awards (§8.3), which is a player's choice.
+
+Inside `ledger.apply`, for each participant (`rules/caps.split`):
+
+```
+earned       = reassign.mult ?? effectiveMult(p)        // the mult that moved, else multOverride ?? mult
+remaining    = max(0, DAY_MULT − usedOn(day, type))
+appliedMult  = min(earned, remaining)
+waivedMult   = min(earned − appliedMult, capWaiver)     // 0 without a waiver; 'all' = no limit (Duel 24)
+overflowMult = earned − appliedMult − waivedMult
+ratio        = earned > 0 ? (appliedMult + waivedMult) / earned : 1
+applied[k]   = roundTo(effective(p, k) × ratio, roundStep(type, k))   // k = xp, gp, lp: one cap for all three kinds
+rpp.overflow = roundTo(RPP.PER_MULT × overflowMult, ROUND.RPP)   // RPP.PER_MULT = 1000
+```
+
+Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } }`), matching today's
+`mround(…, 10)` for scene and table exp. A type group overrides one kind for that type: **duel exp rounds to whole
+exp, not 10**, so today's exact parity values (563, 187, …) are paid unchanged (§16.21). `rules/caps.roundStep(type,
+kind)` picks the step. `LP` may change with §16.19.
+
+- One formula for all three types and all three kinds. It matches the existing NPC rate (`1000 × mult`), and for
+  scenes the excess mult is relative to `getRPExpCap` as before (§16.2).
+- Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
+  applied (600 xp) and 0.5 overflow (500 RPP). A table character at a 50% ratio gets half their gold and loot too.
+- Before approval, DMs see it as **projected** (from `ledger.preview`). After approval, players see it in the log
+  as RPP next to the exp ("600 xp · 500 RPP"), with "Daily cap: used / cap" on the line below. It is reverted on undo
+  (`payout.reverse`).
+- DM overrides: `multOverride` changes the earning and recalculates every kind. **Duels don't have it** (§16.29): their
+  amounts come from who won. A per-kind
+  `override` replaces that kind's amount before the cap ratio. An `override` of rpp replaces only `rpp.calc`. It doesn't change
+  how much of the day's cap the entry uses, or its overflow RPP: those follow the earned mult.
+- **Cap waiver (§16.23, Duel 24).** Staff can let one entry of one award earn past the cap, fully or by a set amount
+  of mult. Only the excess is waived: the part that fits uses up the day as usual, and `waivedMult` is stored apart from
+  `appliedMult`, so `usedOn` never counts it and the player's other sessions that day come out the same as without the
+  waiver. Example: a level 10 scene worth 2 mult with 0.5 left gives 600 xp + 1500 RPP normally, 2400 xp and no RPP with
+  `'all'`, and 1800 xp + 500 RPP with a waiver of 1.
+- Issue `AWARD.CAPPED` (info) whenever `overflowMult > 0`.
+
+### 8.3 NPC and Level 20 reassignment (R4)
+
+- `reassignable(p)` = `p.npc || p.level >= LEVEL.MAX (20)` for **Scene and Table only**. Duels set
+  `reassignable: () => false` (§16.3); a Level 20 duelist keeps their award, and the daily cap still converts any
+  overflow to RPP.
+- **NPC and Level 20 entries both wait for a choice (§16.18)**, unless they earned no mult (nothing to choose). Their rewards are calculated as usual but are
+  **pending**: nothing is applied, paid or charged to any cap (§7) until a choice is made. Approval doesn't wait
+  for them; the choice can be made before or after approval.
+  - **NPC** entries (issue `AWARD.PENDING_NPC`): **Assign** to a character or **Take RPP**.
+  - **Level 20** entries (issue `AWARD.PENDING_L20`): **Keep** (take the exp, gold and loot on the Level 20
+    character itself, charged to its own cap), **Assign** to another character, or **Take RPP**.
+  - The choice is stored as `reassign.to`: a character name, `'rpp'`, or `'keep'` (Level 20 only).
+- A **👥 Assign** button appears for reassignable entries: on the DM message while pending (DMs only), and on the
+  xpLog post after approval (`<cmd>.assign:<pointer>`; the owning player or a DM). For Level 20 entries its menu
+  also offers **Keep**.
+- Assign targets: any of the same player's characters that can earn, **levels 3–20** (the server starts at
+  level 3; Level 20 characters can receive a reassigned award like anyone else).
+  - **Target character:** the earned **mult** moves, and **every kind** the type awards is recalculated at the
+    target's level (§16.13): `xp = expFromMult(type, target.level, mult)`, and for tables
+    `gp = round(CAP.TABLE.GP[target.level] × mult)`, `lp = round(CAP.TABLE.LP[target.level] × mult)`. If the target
+    already earned in this award, **merge the RP, not the mults** (today's `handleNPC` behaviour): combine both
+    entries' RP with `consolidateData`, recompute the mult from the combined RP, and award only the difference
+    over the target's own mult. Adding the two mults would overpay, because the hybrid curve isn't linear. The
+    target's daily cap and overflow apply (§8.2). If the target is itself a pending Level 20 entry in the same
+    award, receiving the merge settles that entry as **Keep**.
+  - **Keep** (Level 20 only): the entry's own exp, gold and loot apply to the Level 20 character, charged to its
+    own cap with the usual overflow → RPP (§8.2).
+  - **Take RPP:** `rpp.calc = round10(RPP.PER_MULT × mult)`, charged to no cap.
+  - **No choice** (default, or auto-close): NPC and Level 20 entries both stay pending.
+- **Before approval**, a DM's assign just edits the pending award (re-`calculate`).
+- **After approval (§16.15):** an assign takes effect **immediately**, with no DM confirmation. Under the
+  DM-message mutex: `payout.reverse(award, [pid])` → `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
+  anything: the L20 character itself after Keep, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
+  close day** → `payout.pay(award, [pid])` (Take RPP, overflow) → rewrite
+  `award.json` and the log post. The change is recorded in `history` and shown on the DM message
+  with issue `AWARD.PLAYER_ASSIGNED` (info), so staff can see it.
+- **Players get one choice per entry.** Any player choice (Assign, Take RPP, or Keep for Level 20) sets
+  `reassign.playerUsed = true`; after that the Assign
+  button refuses that player for that entry ("Already reassigned; ask staff to reset it"). **Staff** (DM roles) are
+  not limited: they can assign at any time, which doesn't use up the player's turn, and can **Reset assign**
+  (`assignReset`) to clear `playerUsed` so the player can choose again after a mistake.
+- Undoing the award reverts any assignment made after approval; the chosen target is kept in `award.json`, so
+  re-approving applies it again. `playerUsed` is kept as well.
+- **Choice deadline → automatic RPP (§16.20).** A pending entry on an **approved** award can be decided until its
+  close day leaves the ledger window: the host-local midnight that starts close day + `TIME.LEDGER_DAYS`
+  (`time.choiceDeadline(dayKey)`). Unapproved awards never convert: they have no ledger contributions.
+  - **At the deadline** the daily reset converts the entry to **Take RPP** (§7): `reassign = { to: 'rpp', auto:
+    true, by: null }`, RPP paid, `AWARD.AUTO_RPP` (info) added, `award.json`, the DM message and the log post
+    re-rendered.
+  - **Locked completely.** Once `reassign.auto` is set, `assign` and `assignReset` refuse the entry for everyone,
+    staff included. `assign` also refuses any choice after the deadline even if the job hasn't run yet, so a late
+    click can't race the conversion. The only thing that still touches it is **undo of the whole award**, which
+    reverses the RPP with everything else; re-approving applies the kept RPP choice again.
+  - **One ping, when the log post goes up** (§16.20), so the player knows there is a choice to make. No reminder before the deadline,
+    and none at the conversion. The log post (with the Assign button) and any later player-facing view, but not the players' summary, show
+    the deadline on each pending entry as Discord timestamps: "Choose by <t:…:f> (<t:…:R>); after that this
+    becomes RPP" (`TEXT.INSTRUCT.CHOICE_DEADLINE`). After conversion they show "Converted to RPP automatically".
+- Implemented as the `assign` action + `rules/reassign.js`. It replaces `funcsScene.handleNPC` and the
+  `NPC_RPP_AMOUNT` logic.
+
+### 8.4 Gold and loot (R7)
+
+Gold and loot are calculated in the type's pure `calculate` and stored per participant as `reward.gp` / `reward.lp`.
+They appear in the DM and log views and can be overridden per kind. The players' summary shows no amounts of any kind:
+they can still change before approval. It doesn't show NPC / Level 20 choices either, and is never edited after it is
+posted. The log footer (`TEXT.INSTRUCT.LOG_FOOTER`)
+says "Record your rewards", then one line per kind someone in the post received: `Exp: !xp <#>`, `Gold: !coins <#>`,
+`Loot: !loot <#>`. The daily mult cap scales them
+with exp (§8.2); the overflow is paid once, as RPP.
+
+| Type | Gold | Loot points |
+|---|---|---|
+| Duel | Ported from the false start's `_calculateGold`. Per-level cap `CAP.DUEL.GP` = `[0,0,0,4,8,16,24,32,40,48,56,72,88,104,120,136,152,184,216,248,280]`. The defeated side's gold caps form the purse. Each character gets `purse × SHARE[victor 0.75 / partial 0.5 / defeat 0.25] × (own cap ÷ own side's cap total)`, rounded and capped at their own cap. A 1v1 is the same maths with two sides of one | — |
+| Table | `round(CAP.TABLE.GP[level] × mult)`, using the same RP mult as exp *(values to be supplied, §16.11)* | `round(CAP.TABLE.LP[level] × mult)` *(values and rounding to be supplied, §16.11)* |
+| Scene | none | none |
+
+- Duel gold depends on the outcome, so `edit:outcome` (set the winning side) recalculates gold as well as xp. The
+  old preset buttons are not ported (§16.16): draws, one-sided awards and other adjustments are made with
+  a per-kind `override` of the xp and the gold (duels have no mult override, §16.29).
+- Tables: the table DM earns **the same way as players** (§16.14): from their own RP, as their `!vsheet`
+  character, with the same exp, gold, loot and cap rules. `meta.role:'dm'` is kept only for display.
+- Validation: issue `AWARD.NO_REWARD_TABLE` (warn) when a type lists `gp`/`lp` but its cap table has no value for a
+  character's level, so a missing value is never silently paid as 0.
+
+## 9. DM approval actions (generic)
+
+Every action:
+1. Locks on the DM message id.
+2. Runs `store.read` and checks `status` (`applying` / `reverting` → resume that action, §7).
+3. Acts on the in-memory award. While it runs, the lock refuses other clicks.
+4. For approve and undo: `store.write` with `status:'applying'` / `'reverting'` (write-ahead), leaving only that action's own
+   button, still enabled so it can resume after a restart.
+5. Applies side effects in the order ledger → payout → posts, each idempotent.
+6. Runs `store.write` with the final state.
+7. On error, runs `report()` and tells the DM privately. Without a write-ahead nothing was saved, so the message is
+   unchanged. After one, the progress so far is saved, the award stays in `applying` / `reverting`, and clicking again
+   resumes it.
+
+**Pending-only edits:** `override`, `cap`, `edit:<id>`, `raw` and DM `assign` work only while `status:'pending'`. To change
+an approved award, Undo first. The one exception is `assign` of an NPC or Level 20 entry after approval (§8.3): a
+player's one assign per entry, or a staff assign, which applies immediately.
+
+| Action | Effect |
+|---|---|
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
+| `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
+| `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
+| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one, or an existing one to change or remove: your own, or for a Builder or Moderator removing anyone's (Duel 8, §16.32) |
+| `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, Duel 11, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
+| `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
+| `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
+| `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
+| `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
+| `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
+| `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
+| `inspect` | Ephemeral summary of history and closure; takes no lock. Approve and Undo show only who and when, not every value they changed. The full data is the `award.json` attachment |
+| `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), or add a new one; then re-`calculate` and `record.validate` (Duel 12) |
+
+Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
+`config.debug[type]` unless something goes wrong; then `report()` posts the error, who clicked, a link to the DM message
+and the award as it was at that moment (§16.10).
+
+## 10. Archive auto-close (R2)
+
+- `threadUpdate`: when a thread is archived and is a duel mechanics thread, an exp-eligible RP thread or a table RP
+  thread, call `Awards.close(type, { channel, auto:true, closure:{mode:'archive', by:null} })`. Keep the "last
+  message is from a user or Tupper" check, and the owned-channel skip (`_shouldSkipAutoClose`) for scenes.
+  **Duels are new here.** Drop the `config.PRODUCTION`-only gate in favour of the per-type feature flag (§14).
+- With `ctx.auto` set, nobody is prompted. Every interactive step uses its default:
+
+| Decision | Interactive | Auto default |
+|---|---|---|
+| Unknown proxy user | @ping prompt | skip + `PART.UNKNOWN_USER` |
+| Character match < `LIMIT.MATCH.OK` (0.9) | select menu | best match if ≥ `LIMIT.MATCH.MIN` + `PART.LOW_MATCH`; else NPC if Tupper, else skip |
+| Duel outcome | winner prompt | auto-detect by HP. If unclear: every `win` stays null + `DUEL.OUTCOME_UNRESOLVED` (**block**: the DM sets it with `edit:outcome`) |
+| Duel teams (Duels 18-21) | team editor | group by user + `DUEL.USER_GROUP` |
+| Insufficient RP | blocks the command | warning only; the DM decides |
+| Table character | `!vsheet` | vsheet character, else best match + `PART.NO_VSHEET` |
+| Player confirmation | 👍/👎 | skipped + `CLOSE.AUTO` |
+
+- Players get the "pending review" summary with an "auto-closed" footer. Sending a message unarchives the thread,
+  so `CLOSE` re-archives it (and re-locks tables) afterwards.
+- The DM embed shows `⚠️ Auto-closed (thread archived) — players did not confirm` at the top.
+
+## 11. Issues (R5)
+
+Issues are `{code, data}` on the award. `constants.ISSUE.<GROUP>.<NAME>` = `{ name, severity: 'info'|'warn'|'block',
+audience: 'dm'|'all', render(data), help, perChar }`. General issues are grouped by code into fields: errors and warnings above the participants, info notes below them.
+Issues about one character (`perChar`, data has `{user, char}`) are shown inside that character's field instead. The
+embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
+
+### 11.1 Closure attribution (every type)
+
+`closure.by` is the invoking user (null for archive). `closure.involved` is true when `by` is among the
+participants, or is the table DM for tables.
+
+### 11.2 Catalog
+
+| Code | Types | Sev | Meaning |
+|---|---|---|---|
+| CLOSE.AUTO | all | warn | Closed because the thread was archived; no player confirmation |
+| CLOSE.UNINVOLVED | all | warn | Closed by `<@user>`, who did not take part |
+| CLOSE.FORCED | all | info | Closed from a context-menu message range (RP checks relaxed) |
+| SOURCE.PAIR_MISSING | scene/table | warn | A paired channel couldn't be resolved or read |
+| SOURCE.SPLIT | scene/table | info | Combined from N paired channels; rewards posted per player |
+| SOURCE.TRUNCATED | all | warn | Hit the message fetch limit; RP may be incomplete |
+| SOURCE.LONG_SPAN | scene/table | info | Spans more than `LIMIT.SPAN_DAYS` days |
+| SOURCE.ACTIVE_INIT | duel | warn | Initiative still pinned / active |
+| PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
+| PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
+| PART.LOW_MATCH | scene/table | warn | Auto-matched below the match threshold |
+| PART.SOLO | scene/table | info | Only one player took part |
+| PART.MULTI_CHAR | table | warn | Player RP'd as more than one PC (only one earns) |
+| PART.NO_VSHEET | table | warn | Player never ran `!vsheet` in the OOC thread |
+| RP.INSUFFICIENT | all | warn | Below the minimum posts or length (blocks the command when interactive, warning on auto/force) |
+| AWARD.CAPPED | all | info | Daily mult cap reached; exp, gold and loot scaled down, overflow converted to RPP |
+| AWARD.PENDING_NPC | scene/table | info | NPC award awaiting assignment |
+| AWARD.PENDING_L20 | scene/table | info | Level 20 award awaiting the player's choice: keep, assign or take RPP |
+| AWARD.AUTO_RPP | scene/table | info | No choice was made by the deadline; the NPC / Level 20 entry was converted to RPP and is locked |
+| AWARD.PLAYER_ASSIGNED | scene/table | info | A player reassigned an entry after approval (applied; staff can reset to allow another try) |
+| AWARD.NO_REWARD_TABLE | duel/table | warn | No gold/loot value defined for a character's level |
+| DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `INVALID_CHARS` (the rest weren't needed) |
+| DUEL.OUTCOME_UNRESOLVED | duel | block | No winner could be determined; the DM must set the outcome |
+| CHAN.OWNED | scene | info | Personal channel (auto-close skipped; manual close allowed) |
+| LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid/reversed |
+
+## 12. Paired channels and split scenes (R6)
+
+- **Contract:** `ChanUtils.getPairedRPChannel(channel) → Promise<Channel[]>`. It excludes `channel`, returns `[]`
+  when unpaired, and accepts a channel or a thread. Until the real one lands, it doesn't exist on `main`;
+  the shelf has a stub that returns `[]`.
+- `SOURCES` stage: `[channel, ...pairs]`, deduplicated. Pairs that fail to resolve, or that the bot can't read, add
+  `SOURCE.PAIR_MISSING` without failing the close. Each pair must pass the same `resolveSource` eligibility.
+- **One award per session:** RP from every source is gathered and identified together. Characters are merged
+  across sources (`consolidateData`), so each character gets one cap application and one DM approval.
+- Locks cover every source id. A second `/scene` in the partner channel gets "already processing".
+- `POST_PLAYER` and `CLOSE` run **per source**: summary + scene break in each channel. For an archive trigger
+  on one channel of a pair, the others are closed in the same run (§16.5).
+- **Split (`sources.length > 1`):** on approve, the XP log posts **one message per player** (their characters,
+  xp, RPP and pending assigns, each with a pointer) instead of one combined post. `messages.log` holds every id,
+  so undo deletes them all.
+- Tables: `sources` = the table's RP thread + any pairs. The OOC thread is used only for `!vsheet` lookup.
+
+## 13. Constants (structured, per the project convention)
+
+```js
+// utilities/awards/constants.js
+const CAP   = { DUEL:  { EXP: [/* by level */], GP: [/* goldPerLevel */], DAY_MULT: 1 },
+                SCENE: { EXP: [...], DAY_MULT: 3 },
+                TABLE: { EXP: [...], GP: [/* TBD §16.11 */], LP: [/* TBD §16.11 */], DAY_MULT: 1 } };
+const MULT  = { SCENE: { /* today's calculateHybridRPMult numbers */ },
+                TABLE: { /* own copy, tuned independently (§16.1) */ } };
+const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };                 // duel gold + team xp (Duels 18-21)
+const RPP   = { PER_MULT: 1000 };
+const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } };             // per-kind rounding; DUEL overrides (§8.2)
+const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
+const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
+const LEDGER = { PENDING: -1, RETRIES: 5 };                                   // pending appliedMult; write retries (§7)
+const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
+const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
+const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at host-local midnight (§16.7)
+const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
+const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
+                                        CHOICE_DEADLINE: (ms) => … } };
+const ISSUE = { CLOSE: { AUTO: {…}, UNINVOLVED: {…} }, PART: {…}, AWARD: {…}, DUEL: {…}, … };
+```
+
+DEV overrides (for example `RP.MIN.CHARS = 0`) come from config, not from ternaries spread through the code.
+
+## 14. The pieces in detail
+
+Each piece adds to what `plan_awards.md` says about it. *Files* are where the code is on the shelf. *Done when* is what has to work
+before it merges. A piece that turns out larger than about 300 lines is split again.
+
+### 14.1 Shadow mode
+
+- **Shadow compares pre-cap amounts.** In shadow the old flow writes `dailyExp` and `rewardLedger` stays empty, so
+  capped amounts can't match. The diff compares `calc` (before caps) and leaves out amounts after the cap.
+- **Shadow only watches.** It asks nobody anything, posts only to the debug channel and writes nothing to the database. It takes
+  the winner the old flow settled on, and compares what is calculated at closing, before any DM changes. Duel gold has no
+  old amount to compare with, so it is shown for information.
+- **No cap usage is carried over.** When a type switches to `on`, what `dailyExp` counted that day is ignored (§16.31).
+
+### 14.2 The way back
+
+How to return a type to its old flow after Duel 5 or Scene 2, for as long as the old code is still there (until Duel 13 or Scene 10).
+
+- **Switch:** set the flag to `off` and restart. New sessions use the old flow from then on.
+- **Awards already posted by the pipeline keep working.** A click is sent by what is on the message, not by the flag: with
+  an `award.json` it goes to the pipeline, without one to the old handler. Both use the same `duel.` and `scene.` prefixes.
+- **Cap usage isn't copied, in either direction** (§16.31). On a day the flag is switched, the worst case is that a character can
+  use that type's daily cap a second time. Switching just after the daily reset avoids it.
+- **Rehearse it in DEV before Duel 5 and Scene 2:** switch off with one award pending and one approved, close a new session on the
+  old flow, then approve and undo the two awards.
+
+### Duel 1 — Shadow mode
+
+Live on `main`, in a smaller form than on the shelf.
+
+### Duel 2 — Close duels through the interaction
+
+Decision 36. Structure first, so that Duels 3 and 4 can build their questions on it.
+
+**Today:** `cmd_EndDuel` passes `interaction.channel` and `interaction.user` to `processDuel`, which posts its questions with `channel.send`.
+Nothing sent that way can be private. So when staff conclude a duel from the message menu, the reply is private but the winner question and
+the confirmation are posted for everyone, and wait for the players.
+
+- **The change:** `processDuel(interaction, message, onClosed)`. The channel, guild and user come from the interaction.
+- **One helper,** `ask` in a new `utilities/awards/prompts.js`. It posts a question and returns it with the people who may answer. The
+  question can then be changed and removed, also through the interaction.
+  - **Public command:** a follow-up that pings the players. Not an edit of the "thinking…" reply, because edits don't ping.
+  - **Private command:** the same, but private. Only the person who ran the command can see it, so only they answer, and nobody is pinged.
+- **What changes for people:** concluding a duel from the message menu is private from start to finish. The staff member confirms it alone.
+  `/duel` looks the same as today.
+- **Still posted to the channels,** because they have to stay there: the transcript, the scene breaks, the summary in the RP channel, the Start New
+  Duel button, the approval post and the exp log. The false starts sent the transcript and scene break privately too. Don't copy that: without
+  the break the bot finds the same duel again.
+  - **The reply is filled in first** ("Working on it…"), because Discord turns the first follow-up to an empty reply into that reply.
+- **Until Duel 3,** the winner is still typed in the channel, so the answer and the "Timeout" note show briefly even from the message menu.
+- **Who has approved.** After a player's 👍, the confirmation shows a 👍 beside them, and the button counts it ("Approve x 1").
+  A Staff member or Moderator who isn't one of the players gets none. The answer that settles the question closes it, so it isn't marked.
+- **Clicks need care.** `interactionCreate` sends every click on a command's own reply to that command. In `cmd_EndDuel`, `button` passes
+  anything it doesn't know to `approveDuel`, and `select` answers "Handling…". `button` now ignores customIds that don't start with `duel.`, or
+  a 👍 would be treated as an approval. `select` is deleted: `duel` has no menus of its own, and Duel 3's goes to the question.
+- **DEV:** `/duel` is always private there, so two players could never test the questions. Make it public, as live; the message menu stays private.
+  A `private` option (yes/no, empty means public) makes it private, so both ways can be tested with the command. Live `/duel` doesn't get it.
+  With `private` it is a **test run**: the transcript is shown privately, and the scene breaks, summary and Start New Duel button aren't posted, so
+  the same duel can be closed again. The approval post and the shadow post still come. The message menu closes for real, in DEV too.
+  The approval post's role ping is broken on purpose in DEV (`<~&…>`).
+- **Cancelling** (👎, `c`, no winner picked in time, or a number that isn't an option) answers with an embed, not as a failed command.
+  The DEV role list also applies to clicks on the questions now, so a second tester needs one of its roles (Builder, Staff, Helper).
+- **Time limit:** an interaction can be answered for 15 minutes. The questions take a minute at most.
+- **The typed command is gone already:** `messageCreate` answers "no longer supported", so `run` in `cmd_EndDuel.js` is never called. Delete it
+  here, because it would break with the new arguments.
+- **Closing without an interaction** (archived threads, Duel 17) asks nothing, so it needs no helper.
+- **Scenes** already pass the interaction. **Tables** get it in Table 2.
+
+*Files:* `cmd_EndDuel.js`, `funcsDuel.js`, `prompts.js`, tests. *Done when:* `/duel` gives the same posts as before; from the message menu nobody else
+sees a question, and the duel still reaches the DMs; 👍 and 👎 never reach `approveDuel`; a cancelled duel can be closed again.
+
+### Duel 3 — A menu to pick the winner
+
+On the shelf: `prompts.js` (`askWinner`). Decision 34.
+
+- **Only the question changes.** `promptWinner` in `funcsDuel.js` keeps returning the same result, so the confirmation, approval and
+  shadow mode don't notice. The menu and its collector go in `prompts.js` (Duel 2), which Scene 1 adds to.
+- **Options:** one per character, "Alder (5)" with "12 / 40 HP left" below it, then Cancel. The value is the character's position in the
+  list, because a name can be too long or appear twice.
+- **Sent through the interaction** with the helper from Duel 2: public for `/duel`, private from the message menu. No dot in the customId, so
+  `cmd_EndDuel` ignores the click and the collector handles it.
+- **Who may answer:** for `/duel` as today, the players, whoever ran the command, Staff and Moderators. Others are told privately that it isn't theirs.
+  From the message menu, only the person who ran it.
+- **The message is removed afterwards,** however it ends. Cancel and running out of time give today's texts.
+- **Left for Duel 13:** deleting `promptWinnerInput`, `promptWinnerReact`, `PROMPT_REACTS` and, if nothing else uses them by then,
+  `promptUserInputOption` and `promptUserReaction` in `promptUtils.js`.
+- **Later:** who picked the winner is shown to DMs from Duel 14 (`DUEL.INVALID_OUTCOME`). More than one winner: Duel 21.
+
+- **Abort (second part, reviewed on its own).** A red button in a row below the menu. It isn't a menu option, so nobody picks it by mistake.
+  - **Who:** Staff and Moderators, the same roles that may answer for the players. Anyone else who clicks is told privately that only
+    staff can, and the question stays open.
+  - **What it does:** posts the scene break in the mechanics channel, and the scene break with the Start New Duel button in the RP channel
+    (`resetDuelButton`). The break stops the next `/duel` from finding the same duel again. The reply says who aborted it.
+  - **What it leaves out:** the transcript, the confirmation, the approval post, exp and the shadow comparison (`onClosed` isn't called).
+  - **Can't be undone** from the bot. Closing it properly afterwards takes the message menu on the duel's own messages.
+  - **Only offered with the winner question.** If the HP already shows a winner, or the duel is refused earlier (initiative still active,
+    too little RP), there is no Abort. From the message menu, too little RP isn't refused, so staff can reach it that way.
+
+*Files:* `prompts.js`, `funcsDuel.js`, tests. *Done when:* picking either character gives the same result as typing their number did;
+Cancel and no answer close nothing and the duel can be run again; an outsider's choice isn't counted; numbers typed in the channel
+are ignored and not deleted; after Abort, `/duel` finds no duel, a new one can be started and closed, and nothing was awarded or sent
+to the DMs; a player can't abort.
+
+### Duel 4 — Player confirmation
+
+On the shelf: `confirm.js`, `render.playerPages` and the `STAGE` texts (see "Finished on the shelf"). Uses the helpers from Duel 2.
+
+Today's question names the winner, the loser and their levels. How it is answered doesn't change: 👍 from both players, 👎 from
+either, yes after 30 seconds, and staff can decide for everyone.
+
+- **Shows more:** HP left for each character, so a wrong HP is noticed here and not by a DM.
+- **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
+  monsters, otherwise run `!setup` and try again. That is the one
+  players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
+  `DUEL.INVALID_CHARS` has the audience `all`. Warnings only useful to DMs stay off.
+- **No amounts,** as today: they can still change before approval.
+- **After 👎:** today's text about refreshing a wrong level with `!xp`.
+- **Refusals say more:** which characters and players were found, and how much RP is missing.
+- **Progress.** The command's "thinking…" reply says what the bot is doing ("Gathering roleplay…", "Waiting for confirmation…").
+- **From the message menu** it asks only the staff member, privately (Duel 2). The shelf skips the question there; don't copy that.
+- *Done when:* both players see the HP and anyone left out; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
+
+### Duel 5 — The award file
+
+On the shelf: 1a, 1b, 2a-1 and D1c (see "Finished on the shelf").
+
+The data model is §5 and the file is §6. Approve and Reject follow the steps in §9.
+
+- The file holds only the fields duels use so far. Later pieces add theirs.
+- The switch to the new exp comes with this piece, so it needs clean shadow results and the way back tried in DEV (§14.2).
+- A click goes to the new code if the post has an `award.json`, and to the old code if not, whatever the setting says (§14.2).
+- A click reads the file again every time, and only one click on a post is handled at once (§6, §9).
+
+### Duel 6 — A cap record for each duel
+
+On the shelf: 1c, 1d and 2a-2 (see "Finished on the shelf").
+
+The record is §7 and the cap maths is §8.1 and §8.2.
+
+- **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is
+  moved to the new record it would no longer see that type's new awards.
+  - **Reading.** Per type: if it uses the new record, show `usedOn` from today's ledger day, otherwise show `dailyExp` as
+    today. A contribution still counts on its close day, so yesterday's award approved
+    today doesn't show up under today.
+  - **Display.** Still exp, as players know it: `used × unitCap(type, level)` out of `DAY_MULT × unitCap(type, level)`,
+    with the reset from `time.nextReset()`. Tables get a row too. NPC entries (`char: null`) aren't shown.
+  - **Staff "Reset Daily Exp" button.** It must not delete contributions: undo needs them, and they hold the `rppPaid`
+    marker that stops a double payment. A new `ledger.forgive(user, char)` marks today's as `forgiven: true`, `usedOn`
+    skips those. The old `dailyExp` records are still deleted too.
+
+  *Files:* `cmd_ExpCap.js`, `ledger.js`, `ledgerStore.js` (if needed), `rewardLedgerSchema.js`, tests. *Done when:* a
+  type on the old store shows the same numbers as today; one on the new record shows the ledger's; a reset gives back the full cap, and an award approved before it can still be
+  undone with its RPP taken back exactly once.
+
+- **Reset time in the exp log.** Shown as a Discord countdown, from the day the duel was closed (`time.nextReset(loggedAt)`). The shelf
+  shows only the cap day there.
+
+### Duel 7 — Undo
+
+On the shelf: 2a-1 (see "Finished on the shelf").
+
+Undo and the steps every action follows are in §9. Resuming after a restart is "Write-ahead" in §7.
+
+- *Done when:* approve → undo → approve gives the same amounts and cap; a double click does nothing extra; a restart in the middle is
+  finished by clicking again; undoing one duel leaves the day's other duels as they were.
+
+### Duel 8 — Notes: add, change and remove
+
+On the shelf: 2b (see "Finished on the shelf") for adding. Changing and removing are new.
+
+The rules are in §9 and decision 32.
+
+- **Add a note.** Notes are kept in a post of their own under the approval post, and shown in the exp log. They work in every status.
+  Later pieces put the reasons for their changes in the same post.
+- **Change or remove a note.** In any settled status, a DM can change or remove **their own** notes, and a Builder or Moderator can remove
+  **anyone's** (§16.32). Nobody can change another person's text.
+  - **Asking.** With nothing the clicker may touch, Note opens the pop-up as it does now. Otherwise a private menu offers a new
+    note or one of the notes they may touch, then Change (own notes only) or Remove.
+  - **Who may.** Checked again after the lock, on the fresh `award.json`: `comments[].user` is the clicker, or they have
+    `config.role.Builder` or `config.role.Moderator`. Anyone else is refused privately. A note is found by its writer and time,
+    not its place in the list, because the list may have changed while the menu was open.
+  - **Reaching the button.** On the live bot the buttons have no role check of their own: whoever can see the approval channel can
+    click them. In DEV, `/duel` and `/scene` have a role list that also covers their buttons and has no Moderator, so add it there.
+  - **Afterwards.** The notes post and XP log posts are edited. `history` keeps the old text and who changed or removed it, and
+    Inspect shows it (it leaves out `comments` today). So a removed note is gone from the posts, not from `award.json`.
+- **Two parts:** adding first, then changing and removing. Both go live together.
+
+*Files:* `notes.js`, `ask.js`, `approval.js`, `record.js`, `render.js`, `cmd_EndDuel.js` (the DEV role list), tests. *Done when:* a note added before and after
+approval is right on every post; a changed note too; removing the only note removes the notes post; a DM can't remove another DM's note, while a Builder
+and a Moderator each can.
+
+### Duel 9 — Reject reasons and Reopen
+
+On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
+
+- **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
+- **Reopen** puts a rejected duel back to pending, with any corrections kept, and removes the rejection from the exp log.
+- *Done when:* each reject choice works; reject → reopen → approve works.
+
+### Duel 10 — Corrections
+
+On the shelf: 2b (see "Finished on the shelf").
+
+After Duel 8, because every correction's reason goes in the notes post.
+Override is in §9 and §8.2. It has no mult for duels (decision 29).
+Where this says gold, it applies from Duel 22 on.
+
+- **Edit menu.** Pending awards only. The **Edit** button, which opens a private menu of the
+  type's own edits. Nothing else; Duel 12 adds the first shared edits to it.
+  - **Buttons.** Discord allows five per row: Approve, Reject, Edit, Assign, Travel, then Note, Override, Cap, Calcs, Inspect.
+    Once all of those exist both rows are full, so later edits go in the Edit menu.
+
+  *Files:* `ask.js`, `approval.js`, `dmMessage.js` (the buttons), tests.
+- **Duel outcome edit.** In the Edit menu, with the same kind of menu as Duel 3. It marks who the winner is now. `edit:outcome`: pick the winning side (note required) → re-`calculate` xp and gold.
+  Required to clear `DUEL.OUTCOME_UNRESOLVED`. The old preset buttons (👑 winOnly, 💀 lossOnly, ⏸️ draw, 🔀 reverse)
+  are **not ported** (§16.16): reverse = pick the other winner; draws and one-sided awards = `override`. The old
+  `duel.decline` button maps to `reject`. *Done when:* changing the winner on a fixture duel recalculates xp and gold
+  for both sides, and an override can reproduce each old preset's xp.
+  - **Main use:** the players closed the duel before a character's HP was updated, so the wrong side won. The result can be
+    changed whatever the logged HP says. (Correcting the HP itself is Raw, Duel 12.) Single characters and several winners: Duel 21.
+  - **Check:** an xp override of 0 for one side still uses their cap (§8.2).
+
+### Duel 11 — Reverse corrections
+
+Decision 33. Completes Duel 10.
+
+- **Reverse a change** in the Override menu (§16.33). Puts an amount back to what it was before its latest override: the override
+  before that, or the calculated amount. Today a DM can only go back to the calculated one, or retype the old number.
+  - **Asking.** A list of the changes that can be reversed ("Aria, Exp: 900 → 1200, by @DM"), then done. It needs no reason.
+  - **Which ones.** Only the latest change of each amount that hasn't been reversed; after that, the one before it is offered, so a DM
+    can go back step by step. Not offered if the amount is no longer what that change set, its entry is gone (merged, Scene 7), or
+    Clear all came after it. Checked again after the lock. Clear all itself can't be reversed.
+  - **When.** As Override: pending awards only (undo an approved one first).
+  - **Who.** The same rule as removing a note, from one shared check: a DM can reverse **their own** overrides, a Builder or Moderator
+    **anyone's**. If someone else's override of the same amount came later, a DM can't reverse theirs underneath it. Overriding an
+    amount again, emptying it and Clear all stay open to any DM.
+  - **Data.** The line an override adds to `comments` is only text today. Save `change: { pid, field, from, to }` with it, as a new
+    optional field; overrides made before this can't be reversed, only cleared. Reversing sets `reversed: { user, at }` on it.
+  - **Afterwards.** A mult change recalculates everything (`edits.recalculate`). The notes post shows the line struck through with
+    who reversed it, `history` gets the diff, and issues are refreshed.
+- **Clear all** in the Override menu removes every mult and amount override, with one reason. Cap waivers, skips and
+  assignments stay.
+- **Override lines.** A Builder or Moderator can also remove the line an override added, from the same menu. A DM can't, not even
+  their own. Only the line goes: the amount stays as it is, and that override can't be reversed any more. Nobody can change its text.
+
+*Files:* `ask.js`, `edits.js`, `approval.js`, `record.js`, `render.js`, `constants.js`, tests. *Done when:* Clear all gives exactly the calculated amounts;
+after two overrides of one amount, reversing twice gives the first override and then the calculated amount, for a mult too (scenes); a DM can't
+reverse another DM's override, while a Builder and a Moderator each can; only those two can remove an override's line, and the amount doesn't change.
+
+### Duel 12 — Skip and Raw
+
+Skip is needed before Scene 7.
+
+- **Skip and Raw.** After Duel 10; needed by Scene 7. Pending awards only. Adds two edits to the Edit menu.
+  - **Skip / bring back** (any DM, every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
+    `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel left
+    without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
+  - **Raw** (Builder; moved here from Scene 5). Changes one participant's JSON or adds a new one. Afterwards everything is
+    recalculated (`edits.recalculate`), so a corrected level or HP changes the amounts; overrides stay on top. Bad JSON, a
+    failed `record.validate` or a second entry with the same player and character is refused and nothing is saved.
+
+  *Files:* `record.js`, `edits.js`, `ask.js`, `approval.js`, `render.js`, `ledger.js`, tests. *Done when:* a skipped entry is
+  neither charged nor paid and its amounts come back when it is brought back; an added participant is approved and undone like
+  the others; changing a level in Raw changes the exp; a non-Builder can't use Raw.
+
+### Duel 13 — Remove the old code
+
+On the shelf: D1a (see "Finished on the shelf").
+
+The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.js` (its own pull request).
+
+- **Delete old duel approval code.** After a week `on`, remove the
+  old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
+  deletion PR.
+- Shadow mode for duels goes too. The settings and shared leftovers go in Finish 1.
+
+### Duel 14 — Warnings for DMs
+
+On the shelf: 1e and D1b (see "Finished on the shelf").
+
+The warning list is §11. The ones for duels: closed by someone who didn't take part, closed from the message menu, initiative still active,
+too little RP, characters left out, a winner picked by hand, the daily cap reached, and too many messages to read.
+
+- Problems players can fix (active initiative, no or too little RP) stop a normal close. On a forced or automatic one they
+  become warnings.
+- **Duel closure attribution (manual closes).** After Duel 1. Record `closure` in `RESOLVE`; add `CLOSE.UNINVOLVED` and
+  `CLOSE.FORCED`. No archive changes. *Done when:* a DEV `/duel` run by a non-participant shows the warning.
+
+- **Also on the approval post:** each character's HP left, and the number of rounds (the award already has it in `meta.rounds`, but the
+  shelf never shows it). The closing time shows in each reader's own time zone. The amount of RP stays for duels, as today; the shelf leaves it out.
+
+### Duel 15 — Calcs and Inspect
+
+On the shelf: 2b (see "Finished on the shelf").
+
+Two private views, both in §9 and decisions 29 and 30.
+
+- **Calcs** shows how each amount was worked out: the exp and gold pools, each side's share, DM changes, the daily cap in exp, and the RPP past it.
+- **Inspect** shows how the duel was closed, and who did what and when.
+- *Done when:* both open without changing the award, and Calcs says so if the rules would now give other amounts.
+
+### Duel 16 — Travel button
+
+Decision 24. Scenes already have this button and keep it in Scene 2.
+
+- **Travel button.** After Scene 1; before Scene 2, because scenes have it today. Duels get it here too. Scene and duel approval posts get today's scene Travel button (§16.24); tables don't.
+  It comes from the travel command's own `attach.dmPing(channel)`, so its look, customId (`travel.dmtoggle:<role>`) and
+  clicks stay entirely in `cmd_Travel.js`, which doesn't change.
+  - **Built from the RP channel**, which the type's `travelChannel(award)` names: a scene's `sources[0].channel`, a duel's
+    `sources[0].roleplay` (its source is the mechanics channel). A type without the hook has no button. Never `interaction.channel`: the post is redrawn after
+    every action, and by then the interaction's channel is the approval channel, which would give a wrong button or none.
+  - **As today:** in the first row; no button when the channel has no location.
+  - **Unlike today, always clickable:** it is on the post in every status and is never greyed out, approved and rejected
+    awards included.
+  - The hook is tested on `_echo`, and the duel and scene types get theirs here.
+  - If the button can't be built (channel deleted, lookup failed), the post is saved without it and the error is reported.
+    It never blocks an action.
+
+  *Files:* `dmMessage.js` (closing and every action build the post there), the types, tests. *Done when:* on a DEV scene channel the button does the same as
+  the one on an old scene approval post; it is still right after a note, an override, and approve → undo, and still
+  works while approved or rejected; a table award has no button.
+
+### Duel 17 — Close a duel when its thread is archived
+
+What is decided automatically is in §10.
+
+- **Duel archive trigger.** New for duels: archive of a mechanics thread runs `Awards.close('duel',
+  {auto:true})`; auto outcome or `DUEL.OUTCOME_UNRESOLVED` (block). *Done when:* an unresolved auto-closed duel has
+  Approve disabled until `edit:outcome` sets the winner.
+
+### Duel 18 — Group duels: reading them
+
+- The improved `INIT_REGEX`/`EVENT_REGEX` parser, checked against fixtures. Also fixes `GROUP_REGEX`, whose `g` flag can let
+  the second of two "added to group" lines in a row into the transcript (found in Duel 13, which kept it).
+
+### Duel 19 — Group duels: teams and shares
+
+On the shelf: D1b (see "Finished on the shelf").
+
+- Teams/multi-party exp (including `poolShare`, which is 1v1 only until then) with `SHARE` pool maths and partial victory behind a constant.
+- Gold isn't shown yet. Team gold uses the same shares (§8.4) and is checked and shown in Duel 22.
+
+### Duel 20 — Group duels: Calcs
+
+- The Calcs breakdown for team maths: exp here, gold with Duel 22.
+
+### Duel 21 — Group duels: the team editor
+
+- The team editor, after Duel 19, at closing and as `edit:teams` on the approval post. Move a player (with all their
+  characters) to another team or Solo, or reset to the teams first detected; there must always be at least two. Then the
+  winner is picked again and everything is recalculated. `edit:outcome` can then name more than one winning team, as long as
+  one team lost. Adds `DUEL.MANUAL_GROUP`. *Done when:* a 2 v 1 fixture can be changed to 1 v 1 v 1 with two winners and back,
+  with the first amounts restored.
+
+### Duel 22 — Gold
+
+On the shelf: 1c and D1b (see "Finished on the shelf").
+
+The rules are §8.4: the gold limits per level, the 75% / 25% split and how the daily cap scales it.
+
+- The exp log's footer tells players to record it with `!coins`, and exp with `!xp`.
+- The exp log also gets links to the roleplay, the duel and the transcript, and pings only players who got something. Today it pings both.
+- `AWARD.NO_REWARD_TABLE` warns if a level has no gold value (§11.2).
+- Group duels come first, so this covers them too: each side's gold is split by the shares in §8.4, partial victories included, and Calcs shows it.
+
+### Duel 23 — Exp past the daily cap (on hold)
+
+On the shelf: 1d and 2a-2 (see "Finished on the shelf").
+
+**Not decided** (decision 35). Settled together with gold. Until then nothing is paid for exp past the cap, and it is lost as today.
+Duel 6 still records how much didn't fit (`overflowMult`), but pays nothing and tells nobody it becomes RPP.
+
+If it is paid as RPP, the maths is §8.2 and the payments are "Payouts" in §7:
+
+- DMs see the RPP as "projected" before approval. Players see it next to the exp in the log, with the daily cap below it.
+- *Done when:* the examples in §8.2 come out; a payment is made once and taken back once, also after a crash; DEV only logs.
+
+### Duel 24 — Cap waiver
+
+The rules are in §8.2 and decision 23.
+
+- **Cap waiver.** Until then, Staff have only the `/expcap` reset, which frees the whole day. Lets Staff give a player the exp
+  of one session regardless of the daily cap (§8.2, §16.23).
+  - **Maths.** `rules/caps.split` takes the waiver and returns `waivedMult`; `ratio` covers applied + waived, so gold and
+    loot follow the exp. An amount larger than the excess waives only the excess.
+  - **Ledger.** `waivedMult` is saved on the contribution (default 0, so existing records need no migration), and
+    `writeResult` works from it, so a resumed approval gives the same result. `usedOn` still adds up `appliedMult` only.
+  - **Action.** `cap` (§9), with its questions in `ask.js` and the change in `edits.js`. ACTIONS gets a `role` option,
+    checked before anything is asked. The button joins the second row (Discord allows five per row; this is the fifth).
+  - **Views.** DMs see "Cap waived: all" / "Cap waived: up to 1x" on the entry, and Calcs shows the waived mult as its own
+    line. Players see only the resulting amounts.
+  - **Kept and cleared.** The waiver survives undo, reject and reopen, like an override. It belongs to the character it
+    was given for: assigning the entry to someone else (`assign`, Scene 5) clears it. Whichever of Scene 5 and Duel 24 lands second adds
+    that rule.
+
+  *Files:* `rules/caps.js`, `ledger.js`, `rewardLedgerSchema.js`, `record.js`, `ask.js`, `edits.js`, `approval.js`,
+  `render.js`, `details.js`, `constants.js`, tests. That is over the six-file limit: split into Duel 24 part 1 (maths, ledger, record)
+  and Duel 24 part 2 (action and views) if it passes ~400 lines. *Done when:* the three results in the §8.2 example come out, projected
+  and approved; another session on the same day gets the same split with and without the waiver; with no waiver every
+  existing result is unchanged; undo takes it all back and approving again gives the same result; a DM without the Staff
+  role is refused and nothing changes; gold scales with exp on a duel.
+
+### Scene 1 — Shadow mode
+
+On the shelf: 0b and 1c (see "Finished on the shelf").
+
+Likely two or more pull requests: the shared reading code first, with no change in behaviour, then the comparison.
+
+- **Extract shared identify (refactor only).** Move `processData` / `processCharData` / `consolidateData` /
+  `assignExperience` and the character prompts into `awards/participants/roleplay.js` (+ `prompts.js`).
+  `funcsScene.js` calls the moved code; `roleplayUtils.js` becomes a re-export. *Done when:* golden tests and a
+  manual `/scene` in DEV give identical results.
+- **Scene type definition + shadow.** `types/scene.js` (`calculate` = `rules/mult.hybrid` with `MULT.SCENE`, NPC rpp, `travelChannel`; merging at closing fills each entry's `parts`, §5);
+  `cmd_EndScene.js` uses the flag. *Done when:* shadow diffs show only the intended
+  changes (RPP paid at approval instead of at render).
+- **Split `constants.js` (refactor only).** Before Scene 1, because scenes add a lot of text and issues and the file is near the
+  400-line limit. Move `TEXT` to `text.js` and the issue catalog (`SEVERITY`, `ISSUE`, `issueDef`) to `issueCatalog.js`; numbers and enums stay.
+  Both stay frozen. *Files:* those three and the `require` lines of every file that uses them, so it is over the six-file limit
+  on purpose: nothing else may change in it. *Done when:* smoke and all tests pass with no test changed except its `require` lines.
+- **One fake Discord for the tests.** Before Scene 1, which would otherwise add a fourth. `approval.test.js`, `pipeline.test.js`
+  and `duel.test.js` each have their own stand-ins for channels and messages; move them to `test/awards/helpers/discordHelpers.js`.
+  Tests only. *Done when:* the same tests pass, and those three files build no channels or messages of their own.
+
+### Scene 2 — The award file
+
+As Duel 5, with the data model in §5.
+
+- It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
+- The Travel button stays, and is always clickable (decision 24).
+- Owned channels are still skipped when archived (§10).
+- Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
+
+### Scene 3 — Cap record and Undo
+
+As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21).
+
+### Scene 4 — RPP paid on approval
+
+On the shelf: 1d and 2a-2 (see "Finished on the shelf").
+
+RPP is paid on approval, never while a message is being built. This covers the RPP scenes already pay for NPCs. RPP past the cap is
+added only if Duel 23 is decided that way. If Duel 23 hasn't been built, the payment code ("Payouts" in §7) comes with this piece.
+
+### Scene 5 — NPC and Level 20 choices
+
+On the shelf: 1c and 1d (see "Finished on the shelf").
+
+The rules are §8.3 and decisions 13, 15 and 18.
+
+- **Assign action.** The generic `assign` action using
+  `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
+  pointer on another message; every kind recalculated at the target's level), applied immediately after approval
+  (charged on the close day), with the one-per-entry player limit and staff `assignReset`. *Done when:* `_echo`
+  with an NPC and an L20 participant leaves both pending (uncharged) through approval; each can be assigned both
+  ways, and the L20 kept, before and after approval; an L20 Keep followed by a staff reassign moves the charge; a
+  player's second choice is refused until staff reset it; a staff assign doesn't use up the
+  player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
+  works from the RP and ignores it today); `edits.recalculate` (run by override and reopen) keeps an assigned entry's
+  amounts at the target's level (today it would put them back to the entry's own); undo reverses it all.
+
+### Scene 6 — The choice deadline
+
+On the shelf: 1d and 2a-2 (see "Finished on the shelf").
+
+§8.3 and decision 20.
+
+- **Choice deadline + auto RPP.** Needs the daily reset job (§7) and Scene 5 (`assign`). `time.choiceDeadline(dayKey)`; the
+  reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
+  (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
+  once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
+  pending entries at once when the close day is already outside the window; `AWARD.AUTO_RPP` and
+  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the XP log post (no extra ping). *Files:* `time.js`, `approval.js`, the job,
+  `constants.js`, `render.js`, tests. *Done when:* with `_echo` and a mocked clock, an approved award's pending
+  NPC and L20 entries convert to RPP at close day + 7 and are paid once (also on a retry after a crash
+  mid-conversion), a pending entry on an unapproved award is untouched, a choice made before the deadline is
+  never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
+  before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
+  re-approve re-applies it, and the XP log post shows the deadline timestamp.
+
+### Scene 7 — DM edits
+
+Decisions 25 and 26.
+
+- **Scene edits.** Needs Duel 12 (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
+  to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 12).
+  **Un-merge:** the edit lists RP names, not entries. Each name keeps its own RP in `parts`, also when the bot merged them at
+  closing, so giving one name of a merged entry another character (or NPC) moves it out with its own RP, and both mults are
+  worked out again from what each has left. An entry whose `parts` change loses its overrides, cap waiver and assignment, since
+  they were set for a different amount of RP; the notes post says so.
+  The Assign button on xpLog posts uses Scene 5's `assign` (replaces `handleNPC`; now also offered to Level 20 entries, which stay pending until the player keeps,
+  assigns or takes RPP). *Done when:* assign and reassign round-trip
+  through undo; "Bob (Dragon form)" and "Bob (Human form)" can be merged into one entry, with the mult worked out from the
+  combined RP and one cap charge; merging and then un-merging gives back exactly the first
+  amounts, also for a merge made at closing.
+
+### Scene 8 — Warnings for DMs
+
+§11.
+
+- **Scene closure attribution (manual closes).** After Scene 1. The same as Duel 14, for scenes. If this comes before Duel 14,
+  the shared part is built here. *Done when:* a DEV `/scene` run by a non-participant shows the warning.
+- **Scene validation issues.** Implement the scene `validate` checks from the §11.2 catalog
+  (`PART.UNKNOWN_USER` / `NO_LEVEL` / `LOW_MATCH` / `SOLO`, `SOURCE.TRUNCATED`, `SOURCE.LONG_SPAN`,
+  `RP.INSUFFICIENT`, `AWARD.*`) in shared `participants/roleplay.js` where Table can reuse them. Table-only issues
+  (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
+  once.
+
+### Scene 9 — Auto-close with the new rules
+
+§10.
+
+- **Scene archive trigger.** `triggers.js` archive path; `threadUpdate.js` calls `Awards.close('scene',
+  {auto:true})` when `SCENE` is `on`; auto defaults for identify (§10); re-archive after posting; `CLOSE.AUTO`.
+  Replaces `autoCloseScene`. *Done when:* archiving a DEV thread posts an auto-closed DM approval and the thread
+  ends archived.
+
+### Scene 10 — Remove the old scene code
+
+- **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
+  tinyurl constants. Pure deletion PR, after a week `on`.
+
+### Scene 11 — Paired channels: one award
+
+On the shelf: 0a (see "Finished on the shelf").
+
+§12 and decisions 4 and 5.
+
+- **Multi-source gather.** `SOURCES` stage, sorted multi-lock, gather and merge across sources (one award),
+  `SOURCE.PAIR_MISSING`. Single-channel behaviour unchanged. *Done when:* a test with a fake `getPairedRPChannel`
+  merges one character's RP from two sources into one participant.
+- **Real `getPairedRPChannel`.** Swap the stub for the real implementation (owner-supplied). *Files:*
+  `channelUtils.js` only.
+
+### Scene 12 — Paired channels: closing
+
+- **Per-source summary and close.** `POST_PLAYER` and `CLOSE` per source; an archive of one channel closes
+  its partners (§16.5). *Done when:* both DEV channels get a summary and a scene break.
+
+### Scene 13 — Paired channels: a log post per player
+
+- **Split log posts.** More than one source → one xpLog post per player; `messages.log` holds every id;
+  undo deletes them all; `SOURCE.SPLIT`. *Done when:* approve → undo on a split award leaves no log posts behind.
+
+### Table 1 — Table awards in the debug channel
+
+On the shelf: 0a (see "Finished on the shelf").
+
+§8.1, and decisions 1 and 14.
+
+- **Table type (xp only).** `types/table.js`: `gather` per source, shared `identify` with `!vsheet` preference,
+  table exp cap and `MULT.TABLE` (own settings, §16.1), the table DM as an ordinary participant (§16.14),
+  NPC/L20 `assign`, `PART.NO_VSHEET` / `PART.MULTI_CHAR`, `closeSource` marks `table.awarded`.
+  Shadow = post to the debug channel (there is no old DM post to compare). *Done when:* a closed DEV table posts an
+  approval to debug.
+
+### Table 2 — Table awards live
+
+With everything duels and scenes already have: cap record, Undo, RPP, choices, edits, warnings and auto-close.
+
+- **Wire table triggers.** `cmd_Table.closeTable` (Close/Rewards) and the `threadUpdate` table archive path (reusing Scene 9's `triggers.js`) call
+  `Awards.close('table', …)` when `TABLE` is `on`. *Done when:* closing and archiving a DEV table both post a DM
+  approval.
+
+### Table 3 — Gold and loot
+
+§8.4. Needs decisions 11 and 19.
+
+- **Table gold and loot.** `rewardKinds:['xp','gp','lp','rpp']`, `CAP.TABLE.GP/LP`, `!coins` / `!loot` footer,
+  `AWARD.NO_REWARD_TABLE`. **Blocked on decision §16.11.** *Done when:* fixture tests cover gold and loot by level,
+  scaled by the daily cap and recalculated on assign.
+
+### Table 4 — Remove the old table code
+
+- **Delete old table code.** `funcsTable.awardTable` and its ~1000 commented-out lines. Pure deletion PR.
+
+### Finish 1 — Remove the settings and shadow mode
+
+- **Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers.
+
+### Finish 2 — Remove the old cap store
+
+- **Retire `dailyExpSchema`.** After at least one daily reset with everything on `rewardLedger`. Includes the `dailyExp`
+  half of `/expcap` (Duel 6) and the clean-up in `levelUtils.PurgeUser`.
+
+### Finish 3 — A check for the cap record
+
+- **`ledger verify [user]`.** Admin command that rebuilds or checks the last `TIME.LEDGER_DAYS` days of
+  `rewardLedger` records from the approved `award.json` files in that window (found by `awardId` in the DM approval channel).
+
+### Finish 4 — A guide to the award code
+
+- **`utilities/awards/README.md`.** How to add a type, the stage contract, how to debug an award.
+
+### Finish 5 — A plan for components v2
+
+Only a plan to review. Nothing in it is carried out.
+
+- **Write and review a components v2 plan.** Write a new plan file, `plan_componentsV2.md`, for moving all the
+  bot's messages from embeds to Discord components v2: the award pipeline and the other commands. Then review it
+  with the owner. **Don't carry out any of it**: no code, config or message changes. Work starts only if the owner
+  separately approves the new plan. It should cover at least:
+  - An inventory of everything that sends, edits or reads embeds, and whether each one is worth moving.
+  - `store.js`: the DEV spike (`/storespike format:v2`, 2026-12-11) showed that a v2 message's `award.json` is not in
+    `message.attachments`, so `store.read` fails with `STORE_NO_DATA`. It can be read from the URL in the file
+    component. `findAttachment` would need to look there too, and every view would need the file component and the
+    `IsComponentsV2` flag (but not the file component after a remove).
+  - Rendering: `render.js`, `layout.js` and `confirm.js` page by embed limits, and v2 has its own text and component
+    limits. v2 messages also can't have `content` or `embeds`, which the pipeline's status edits and error reports
+    set.
+  - Existing messages: approved awards that can still be undone or reassigned are embeds, and a message can't go
+    back once it is switched to v2. Decide whether to support both formats or convert on edit.
+  - Small pieces, with tests, a rollout order, a way back, and open questions for the owner.
+
+  *Files:* `plan_componentsV2.md` only. *Depends on:* all earlier stages. *Done when:* the owner has reviewed the plan
+  and their decisions are recorded in it, with nothing implemented.
+
+### Finished on the shelf
+
+The old stages that were already built on `_dev_approvalUtils`, with the piece that will use each. They say what the code there does and
+what was tested, so read the matching one before copying from it. "Cutover" and "switch" here mean the piece going live. `npm run smoke`
+and the golden tests are only on the shelf. The full approve and undo run on a real duel in DEV was never finished.
+
+- **0a (for Table 1, Scene 11) — Fix the broken RP identify + pair stub.** Define or import `SKIP`, `NPC`, `MIN_RP_THRESHOLD`,
+  `MATCH_THRESHOLD`, `Debug`, `ERROR_CMD_CANCELED` in `roleplayUtils.js`; import `constructLevelQuery` /
+  `assignUnknownUser` or move them in. Add `ChanUtils.getPairedRPChannel` returning `[]`.
+  *Files:* `roleplayUtils.js`, `channelUtils.js`. *Done when:* smoke is green and the table Rewards button no longer
+  throws on `processRoleplayData`.
+- **0b (for Scene 1) — Fixtures + golden tests.** Copy the false-start test data into `data/tests/`. Write `node --test` golden
+  tests for the *current* `calculateExp` (duel 1v1), `assignExperience` (scene mult) and `calculateHybridRPMult`.
+  *Files:* `data/tests/*`, `test/golden/*.test.js`. *Done when:* the tests pass on Replit.
+- **1a (for Duel 5) — Store spike + store.** First, a spike in DEV (one `message.edit({attachments:[], files:[…]})` swaps
+  `award.json` cleanly; fetching a freshly fetched URL works after a restart; `interaction.editReply` behaves the
+  same). Then `store.js` (create/read/update/delete, pointer helpers; no legacy reader, §16.6).
+  *Files:* `store.js`, `test/awards/store.test.js` (stub message). *Done when:* the spike notes are recorded in the PR
+  and the round-trip test passes.
+- **1b (for Duel 5 on) — Data model.** `constants.js` (CAP, MULT, SHARE, RPP, ROUND, LEVEL, LIMIT, TIME, STAGE; ISSUE/TEXT skeletons),
+  `record.js` (factories, `validate`, `effective`, `clone`, `diff`, `migrate`), `time.js` (`dayKey`, `nextReset`),
+  `errors.js`. *Done when:* tests cover `effective/validate/migrate` and `dayKey` across the local-midnight boundary (with
+  `TZ` set in the test so it doesn't depend on the machine running it).
+- **1c (for Duels 6, 22 and 23, Scenes 1 and 5) — Rules.** `rules/caps.js` (+ `rules/round.js`, shared rounding) (mult cap `split` → applied mult, overflow mult, ratio), `rules/exp.js`,
+  `rules/mult.js` (`hybrid` with `MULT.SCENE` / `MULT.TABLE` parameters), `rules/reassign.js` (all kinds at the
+  target's level), plus duel gold maths (`rules/gold.js`, ported from `_calculateGold`). Pure functions only.
+  *Done when:* unit tests cover every cap table lookup, mult↔exp round-trips, the cap scaling xp/gp/lp by the same
+  ratio, overflow→RPP at and past the cap, reassign recalculation and the RP-merge difference maths (matching
+  today's `handleNPC` on a fixture), `hybrid` matching today's `calculateHybridRPMult`, and gold for a 1v1 win
+  and loss at several level gaps.
+- **1d (for Duels 6 and 23, Scenes 5 and 6) — Ledger + payout.** `database/rewardLedgerSchema.js` (one record per character), `ledgerStore.js` (Mongo
+  reads and writes), `ledger.js`
+  (`apply/revert/preview/prune`, `isPending`, `pendingOn(dayKey)`), `payout.js` (dry run only); adds
+  `LEDGER.PENDING` to `constants.js`. *Done when:* tests with an in-memory model show
+  that apply is idempotent, apply → revert → apply gives the same usage, an award closed yesterday and approved
+  today is charged to yesterday, days past `TIME.LEDGER_DAYS` are pruned (and raise `LEDGER.WINDOW`), pending NPC
+  and Level 20 entries aren't charged until a choice is made, approval writes a `LEDGER.PENDING` contribution for
+  each (NPC on the player's `char: null` record) and **every** scenario's usage totals are unchanged by them,
+  prune-on-read keeps a day that still holds a pending contribution, `pendingOn(dayKey)` finds them, a Level 20 Keep is charged to itself and moves to
+  the target on a later reassign (and moves again on a re-pick), a Level 20 target can be charged, a merge-assign into a character already in the award is applied
+  (per-participant key), and RPP is never paid twice, including on a retry
+  after a simulated crash between payout and write.
+- **1e (for Duels 4, 5 and 14) — Issues + render.** `issues.js` (full catalog text from §11.2), `render.js` (participant field, issue
+  fields, DM embed, player summary, log post; pagination), `layout.js`. *Done when:* snapshot tests render the fixtures,
+  including an orange embed with warnings and a paginated large scene.
+- **1f (for Duel 4 and shared closing) — Pipeline runner + `_echo`.** `pipeline.js` (stages, locks in `try/finally`, trace, `report()`, DEV
+  stepping), `confirm.js`, `report.js`, `types/index.js`, `types/_echo.js`, and a DEV-only test command
+  (`/awardecho`). `prompts.js` moved to Scene 1 with the scene code it depends on. *Done when:* `_echo` runs end to end in DEV with `dryRun` and posts a readable
+  trace.
+- **2a-1 (for Duels 5, 7 and 9) — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
+  with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`);
+  full error reports in debug, and nothing there when an action works (§16.10). Payouts still use the dry-run payer. A dry run outside DEV gets no
+  buttons. Old pending messages are cleared by DMs before
+  each cutover (§16.6), so no legacy code is needed. *Done when:* with `_echo`, approve → undo → approve
+  gives the same ledger totals, payouts and final `award.json` (apart from history and log post ids); a double click does nothing;
+  a restart between clicks still works; an award left in `applying` resumes on the next click without paying
+  twice; an action that doesn't fit the status is refused; reject → reopen → approve works and leaves no reject post.
+- **2a-2 (for Duels 6 and 23) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
+  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). Needed by Duels 6 and 23 and Scene 6. *Done when:* the payer is
+  tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
+- **2b (for Duels 8, 10 and 15) — Annotation actions.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
+  `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
+  both show as "Manual override", and both are undone cleanly.
+
+- **D1a (for Duel 13) — Move the parser (no behaviour change).** Move `getDuelData` / `parseInitiative` / `parseDuel` /
+  transcript generation unchanged into `types/duel/parse.js`; `funcsDuel.js` re-exports them so the old flow
+  still works. *Files:* `types/duel/parse.js`, `funcsDuel.js`. *Done when:* the old `/duel` works unchanged and
+  parser tests pass on a made-up message log (`data/tests/duelMessages.json`; the older fixtures hold only finished results).
+  `generateTranscriptFromLog` and `undoApproval` were removed before D1 was merged: nothing showed their buttons.
+- **D1b (for Duels 14, 19 and 22) — Duel type definition.** `types/duel/index.js` + `calc.js`: `resolveSource`, `gather`, `identify`,
+  `validate` (DUEL.* issues), `outcome` (HP rule + winner prompt), `calculate` (today's `getDuelExp` +
+  `rules/gold.js`), `closeSource`, `reassignable: () => false` (§16.3). Not wired to any command. *Done when:* a pipeline test on the duel fixtures
+  produces the expected award.
+  - The winner question is the first one in `awards/prompts.js` (Duel 3); Scene 1 adds the scene ones there.
+    It is a select box, so group duels can list every character or team and allow more than one winner.
+  - Problems players can fix (active initiative, no or too little RP) stop a normal close and become warnings on a forced or automatic
+    one. Anything but two characters with a player each is always refused until group duels.
+  - Issues added: `DUEL.INVALID_OUTCOME` (a player picked the winner) and `DUEL.INVALID_CHARS` (combatants left out). Of the false
+    start's other codes, `USER_GROUP` and `MANUAL_GROUP` come with group duels; the rest are covered by these, by the refusals or by `DUEL.OUTCOME_UNRESOLVED`.
+- **D1c (for Duels 1 and 5) — Feature flag + shadow mode.** Add `config.FEATURES.AWARDS` to both configs and smoke; add the generic
+  shadow runner (old flow runs, pipeline builds the award with `dryRun`, diff posted to `config.debug[type]`);
+  `cmd_EndDuel.js` + `menuConclude.js` call it when `DUEL` is `shadow`/`on`. Clicks are sent to the pipeline when the message has an
+  `award.json` and to the old handler otherwise, whatever the flag says (§14.2). *Done when:* in DEV, `shadow` posts
+  diffs, `on` posts a DM approval with `award.json`, and a failure in shadow never disturbs the old flow.
+  - **Flag:** `FEATURES.AWARDS.DUEL` is `shadow` in both configs, so duels start in shadow when D1 reaches `main`. Set it to `on` in
+    `dev_config.json` for the DEV run. `FEATURES.RP_MINIMUM` is false in DEV (as in the old flow), so test duels need no real RP.
+  - **Shadow:** `shadow.js` runs after the old flow has answered, with the old winner and the duel's initiative post. It stops after
+    `PREVIEW` (`close`'s `until`) and has its own locks, so it can't hold up the next `/duel`. A refusal counts as a difference. The old
+    capped amount isn't shown: the old flow only works it out on approval.
+  - **Clicks:** `cmd_EndDuel` ignores clicks on the pipeline's own questions, and its `select` is gone. `menuConclude.js` needed no
+    change, because it goes through `/duel`.
+- **D1 clean-up (2026-12-13, not run in DEV).** Structure only, no change in behaviour, done before the approve → undo → approve run so
+  that run covers it. Meant as three PRs, in this order:
+  1. `entry.js` and `format.js`: the helpers every view shares, so views no longer require the ledger or payouts.
+  2. `delivery.js`: the DEV and dry-run rules for channels and pings, which were written out in five places.
+  3. `dmMessage.js`: one place that builds the DM message and its buttons, used by `pipeline.js` and `approval.js`.
+
+
+### Only for testing (DEV)
+
+Neither goes to `main` unless the owner asks, because the live bot doesn't use them.
+
+- **Copy button. On hold.** Not to be built until the owner asks for it; nothing depends on it. A button that posts the award again as a new pending one, to test approval repeatedly
+  without processing the duel again. It was in the false starts for the same reason.
+  - The copy is an award of its own: it takes the new message's id, and starts without history, cap results, notes
+    post or log posts. Participants, outcome, overrides and choices are kept.
+  - It has its own third button row, in every settled status. It exists only when `config.DEV` is set, where RPP payments are
+    only logged; the action is refused in production too. It never goes to `main`.
+
+  *Files:* `approval.js`, `record.js`, `dmMessage.js`, `constants.js`, tests. *Done when:* an approved award can be copied, and the
+  copy approved and undone, without changing the first one or its ledger entries; outside DEV there is no button, and a
+  made-up click does nothing.
+
+
+- **Test award tool (`/awardecho`).** Makes up an award, so the buttons can be tried without a real session. It is on the shelf.
+  - **Duel test awards.** Useful before Duel 24, so the cap waiver can be tried on duels. Duels and tables use
+    parts of the approval post that the scene test never reaches (gold, loot, HP, winners, a cap of 1 mult, whole-number exp),
+    which are otherwise only tried by hand (Duel 1 and Table 1; Copy would make that quicker). `/awardecho` gets a `type` option: scene (default)
+    or duel; the test award tool adds table.
+    - **Duel:** a made-up 1v1 with HP, a winner and a loser, using the real exp and gold maths (`rules/exp.js`, `rules/gold.js`).
+      A second option makes the loser Level 20, which earns normally in a duel (§16.3).
+    - **Buttons** all start with `awardecho.`, so a click must use the definition that fits the saved `award.type`.
+    - Still DEV only and a dry run, with payouts only logged. It doesn't replace Duel 1 and Table 1: made-up characters can't test reading
+      an initiative, finding the players or closing a channel.
+
+    *Files:* `types/_echo.js`, `types/index.js`, `testcmd_AwardEcho.js`, `index.js` or `approval.js` (routing), tests. *Done when:*
+    the duel goes through approve → undo → approve, reject → reopen, a note, an override and Calcs in DEV with the right amounts
+    and cap; the scene test is unchanged.
+  - **Table test awards.** After the test award tool. Adds table to the `type` option of `/awardecho`: the scene cast with the table maths
+    and cap. Gold and loot are placeholder amounts inside the test type only, until §16.11 is decided. A mult override works them
+    out from the real tables, so until Table 3 it shows them as not set. Files and limits as in the test award tool. *Done when:* the table goes
+    through the same actions as the duel in the test award tool with the right amounts and cap; the scene and duel tests are unchanged.
+
+### Tidy-ups to make when copying from the shelf
+
+Found in the review before D1 (2026-12-13). None is urgent or changes behaviour. Each goes into a piece that edits the same code
+anyway, as its own commit; strike it out here when it lands.
+
+| Tidy-up | With |
+|---|---|
+| `pipeline.preview` and `approval.updateIssues` both add the ledger's issues and then refresh: let `issues.refresh(award, found)` do both | Duel 10 |
+| `cancel: true` is repeated at every throw of the same codes (`CANCELED`, `LOCKED`, `WRONG_STATUS`, …): set it once per code in `errors.js` | Duel 10 |
+| Discord's select-menu, row and label limits (100, 25, 5 and 45) are written in `ask.js` and `prompts.js`: move them to `LIMIT` | Duel 10 |
+| `pick(award, pids)` is in both `ledger.js` and `payout.js`: move it to `entry.js` | Duel 6 |
+| The message id pattern is in both `store.js` and `record.js`: keep one | Duel 12 |
+| `ledger.writeResult` repeats the overflow and ratio maths of `caps.split`: share it, still working from the stored contribution | Duel 24 |
+| `details.calcLines` writes `1000 ×` instead of using `RPP.PER_MULT` | Duel 24 |
+| `types/duel/parse.js` keeps the old code style while the old flow uses it: restyle it | Duel 18 (after Duel 13) |
+
+**Looked at and left alone:** subfolders for `utilities/awards/` (much churn, little gain); speeding up the ledger's one-at-a-time
+writes (two entries can charge the same character, so the order matters); and a shared way for types to report a transcript
+(only duels have one; scenes and tables are roleplay without mechanics, so the duel type keeps its own code for it).
+
+
+## 15. Debuggability and testing
+
+- `award.history` and `closure` live in `award.json`. `inspect` summarises them, and the attachment
+  shows the whole life of the award.
+- To reproduce a bug: download `award.json`, run it through `record.parse` and feed it to the pure `calculate` / `render` / `rules/caps.split`
+  functions in a test.
+- Every error is an `AwardError` with a code. `report()` gives the user a short message and posts a full embed
+  with the attachment to `config.debug[type]` (reusing `Log.EMBED`). Cancellations aren't logged in full.
+- `dryRun` replaces the `testmode` fork: same pipeline, but it posts ephemerally or to debug, and payouts are
+  logged instead of sent.
+- DEV stepping (`options.debug`) lives only in `pipeline.js`.
+- `node --test` covers rules, ledger, store, record and render snapshots, plus a pipeline run with `auto:true` on
+  fixtures. (The smoke test is only on the shelf.)
+
+## 16. Decisions
+
+Reviewed with the owner on 2026-12-10. **Open: 11 and 19** (table gold/loot values and loot rounding; both block
+only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
+
+1. **Table maths — decided.** Hybrid RP mult × `getTableExpCap(level)`, daily cap 1 × the table cap, **as separate
+   settings** (`CAP.TABLE.*`, `MULT.TABLE`) that can be changed later without touching scene code (§8.1).
+2. **Scene cap and overflow — decided.** The scene daily cap stays at 3 × `getRPExpCap`. Overflow RPP = 1000 ×
+   excess mult, measured in `getRPExpCap` units (§8.2). **The RPP part is open again (35).**
+3. **L20 reassignment for duels — decided: no.** Scenes and tables only; duels set `reassignable: () => false`.
+4. **Split scenes — decided.** One DM approval for the whole paired session, with per-player log posts (§12).
+5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12).
+6. **Old pending DM messages — decided.** DMs clear the queue (approve or reject everything pending) before each
+   type is switched on (Duel 5, Scene 2). **Revised 2026-12-13:** only before the old code is removed (Duel 13, Scene 10). No legacy reader or converter is built.
+7. **Day boundary — decided.** The host's local midnight, as today (`TIME.ZONE = 'local'`). `time.js` is the only
+   place that computes it.
+8. **Ledger — decided.** New `rewardLedger` collection with **one record per character**, updated by each award
+   (§7). **The cap day is the day the session is closed**, not the day it is approved. To allow for late approvals,
+   the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
+9. **Duel order — decided.** 1v1 first, teams later (Duels 18-21). **Revised 2026-12-14:** gold comes after everything duels do today and after group duels (Duel 22),
+   and features that belong together are built one after the other, so that none waits half finished (Duels 2-4, 5-7, 8-13, 14-17, 18-21, 22-24).
+10. **Backup — decided (revised 2026-12-11): none.** `award.json` stays only on the DM message. The debug
+    channel gets a report, with the award attached, only when something goes wrong (§6).
+11. **Table gold and loot values — OPEN (deferred).** The per-level `CAP.TABLE.GP` and `CAP.TABLE.LP` tables.
+    Planned shape: `cap[level] × mult`. Blocks Table 3 only.
+12. **Daily caps for gold/loot — decided.** The daily cap is a **mult** budget that caps exp, gold and loot together:
+    once it is reached, all three are scaled by the same ratio and the overflow mult is paid as RPP (§8.2). **The RPP part is open again (35).**
+13. **What reassignment moves — decided: everything.** The earned mult moves, and exp, gold and loot are recalculated
+    at the recipient character's level (§8.3).
+14. **Table DM rewards — decided.** The DM earns the same way as players: from their own RP, as their `!vsheet`
+    character (§8.4).
+15. **Assign after approval — decided.** No DM confirmation: an assignment after approval applies immediately,
+    charging the target's cap on the award's **close day** and paying any Take RPP then. A player may reassign an
+    entry **once**; staff can reset that to allow another try, and staff assigns are unlimited (§8.3).
+16. **Duel outcome presets — decided: removed.** The 👑 💀 ⏸️ 🔀 buttons are not ported. `edit:outcome` sets the
+    winning side (recalculating xp and gold), and draws or other adjustments use `override` (§8.4, Duel 10).
+17. **Rejected sessions — decided.** A DM **Reopen** action puts a rejected award back to `pending`, recalculated,
+    for editing and approval (§9).
+18. **Assign targets and Level 20 — decided (revised 2026-12-11).** The server starts at level 3, so level 3–20
+    characters are assign targets (Level 20 characters can receive a reassigned award). In scenes and tables, a
+    Level 20 entry **stays pending like an NPC entry** until the player chooses: **Keep** the exp, **Assign** it to
+    another character, or **Take RPP**. NPC entries choose Assign or Take RPP. Nothing is charged or paid for a
+    pending entry, and any player choice uses the one-per-entry turn (§8.3). Duels are unchanged (§16.3).
+19. **Loot point rounding — OPEN.** Whole numbers (Rec, `ROUND.LP = 1`) or one decimal? Settle with 11; needed by Table 3.
+20. **Undecided NPC / Level 20 entries — decided (2026-12-11).** On **approved** awards only, a pending entry
+    converts to **Take RPP** automatically when its close day leaves the ledger window (midnight starting close
+    day + `TIME.LEDGER_DAYS`). After that it is **locked completely**: no player or staff assign or reset; only undo
+    of the whole award reverses it. Players are pinged once, when the XP log post goes up (changed 2026-12-13), and
+    **not** again at the deadline or the conversion; the post shows the deadline as a Discord timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
+    (-1), so no separate collection is needed (§7, §8.3; Scene 6).
+21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
+    exact parity values (e.g. 563), rounding only to whole exp when the daily cap scales it (`ROUND.DUEL.XP = 1`).
+    Scene and table exp still round to 10 (§8.2).
+22. **Embeds or components v2 — decided (2026-12-11): embeds only.** Every piece of this plan uses standard embeds.
+    Moving to components v2 gets its own plan, written and reviewed at the very end (Finish 5) and not carried out as part
+    of this one.
+23. **Exp past the daily cap — decided (2026-12-12): a waiver per entry, not a day reset.** Staff (`config.role.Staff`
+    only) can waive the cap for one character on one pending award, fully or by an amount of mult. A reset of the cap day
+    was rejected: it would also free the cap for the player's other sessions that day, undo couldn't put it back, and it
+    wouldn't change excess already paid as RPP. `/expcap` keeps its own reset for today (Duel 6).
+24. **Travel button — decided (2026-12-12).** Scene and duel approval posts have the Travel button, and clicking
+    it works exactly as today. It stays clickable after approve and reject (today it is greyed out). Tables don't get it (Duel 16).
+25. **Scene and table edits — decided (2026-12-12).** DMs keep full control of who an entry belongs to while the award is
+    pending: another of the player's characters, merged with an entry already there, NPC, or Skip (Scene 7). This is separate
+    from `assign` (§8.3), which is the player's choice of where an NPC or Level 20 award goes.
+26. **Un-merge and the false starts' edits — decided (2026-12-12).** Merged characters can be split again (Scene 7). Ported from the
+    false starts: adding and leaving out participants, recalculating after Raw (Duel 12), changing and deleting notes, clearing
+    all overrides (Duels 8 and 11), the team editor and several winning teams (Duel 21). Not ported: Draw and the presets (§16.16), the edit
+    menu's daily reset (Duel 6 and Duel 24 cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
+27. **Order and merging — decided (2026-12-12).** Duels, then scenes, then tables, each finished and live before the next
+    starts, so the live bot doesn't carry unused code. The cap waiver (Duel 24)
+    and Travel button (Duel 16) therefore come after duels go live, instead of before. ~~RPP for exp past the cap **is** on when duels go
+    live (§8.2).~~ Open again (35). The duel exp caps stay as they are, so that shadow mode can match today's results.
+28. **Copy — decided (2026-12-12): DEV only.** It was a testing tool and never meant for the live bot. On hold since 2026-12-12 (see "Only for testing" in §14).
+29. **Mult in duels — decided (2026-12-12): not shown or changed by hand.** The DM post leaves out the "`0.75x` cap" of each duelist
+    and shows their share of the reward pool instead ("Projected (75%): …" for the winner, 25% for the loser, before caps). Calcs shows
+    the exp and gold pools, then pool × share = amount, and the daily cap in exp for every type, not as a mult;
+    and Override has no Mult for duels, only the single amounts. The mult is still worked out, because the daily cap needs it.
+    A better way to adjust a whole duel award can be added later.
+30. **Trace and Calcs steps — decided (2026-12-12): not in `award.json`.** The trace only showed how long closing took, and error
+    reports have their own. The steps can be worked out again when a DM clicks Calcs. The amounts stay saved, because they are what was
+    approved; if the rules give other amounts by then, Calcs says so.
+31. **Old cap usage — decided (2026-12-13): not carried over.** When a type is switched on, the ledger starts empty instead of
+    from `dailyExp`. A character can use that type's cap twice on that one day, which is fine. It replaces the seeding planned before.
+32. **Removing notes — decided (2026-12-13).** A DM can remove their own notes; a Builder or Moderator can remove any (Duel 8). This narrows
+    26, under which the plan let any DM change or delete any note.
+33. **Reversing overrides — decided (2026-12-13).** The Override menu gets "Reverse a change", which puts back what the amount was before
+    (Duel 11). Who may is the same as for notes (32): your own, or anyone's for a Builder or Moderator.
+    Overriding an amount again, emptying it and Clear all stay open to any DM, whoever set it. Only a Builder or Moderator can remove
+    the record of an override from the notes post.
+34. **Picking the winner — decided (2026-12-14): a select menu.** It replaces typing a number in the channel, on the live bot, before the
+    other approval changes (Duel 3). The same kind of menu is used when a DM changes the winner (Duel 10) and for several winners (Duel 21).
+    Staff and Moderators get an Abort button there, which ends the duel without a winner or an award.
+35. **Exp past the daily cap as RPP — OPEN again (2026-12-14).** The owner is reconsidering R3 and the RPP part of 2, 12 and 27, because
+    it may be exploitable. To be settled together with gold, before Duel 22 is built. Until then exp past the cap is lost, as today.
+36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and
+    asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
+
+## 17. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Large or split scenes overflow embed limits | `render` paginates (`layout.paginate`, which keeps the channel and approval fields together on the last page; `EmbedPaginator` can't); JSON and buttons go on the last page; pages are recorded |
+| DM message deleted → award data lost | Recent cap usage (last `TIME.LEDGER_DAYS` days) survives in the ledger; there is no other copy of the award (§16.10); restrict Manage Messages in the DM channel |
+| Edit races on one message | Per-message mutex (single process) |
+| Attachment fetch fails or URL expired | Always re-fetch the message; retry once; `report()` with UI restored |
+| Crash between ledger/payout and `store.write` | Write-ahead `status:'applying'` / `'reverting'`, so a retry resumes the action; `ledger.apply` is idempotent per (award, participant); payout checks the ledger contribution's `rppPaid` before paying (§7) |
+| unb-api or Mongo outage mid-approve | Fail loudly, keep the buttons enabled, retry safely (idempotent apply) |
+| Award approved or undone more than `TIME.LEDGER_DAYS` after its session closed | Its day's usage was pruned, so the cap isn't checked/undone exactly; `LEDGER.WINDOW` warns the DM; raise `LEDGER_DAYS` if this happens often |
+| Host timezone changes (Replit) | The reset follows the host clock by decision (§16.7); `awardReset.js` logs the resolved zone at startup so a shift is visible |
+| Rate limits from pair fan-out and per-player posts | Post sequentially; one summary per source |
+| Behaviour drift while porting | Shadow mode + amount diff before each flag flip |
+| A type has to be switched back after going live | The way back (§14.2), tried in DEV before each switch; old code is deleted only after a week `on` |
+| Scope creep returns | One small piece at a time, under the rules in `plan_awards.md`; no unrelated file edits |
+
+## 18. Where the old stages went
+
+| Old stage | Now |
+|---|---|
+| 0a–2b, D1 clean-up (finished) | "Finished on the shelf" in §14 lists the piece that uses each |
+| D1a | Duel 13 (moving the parser) |
+| D1b | Duel 22 (gold) and Duel 14 (warnings). The exp maths is in Duel 1 |
+| D1c | Duel 1 |
+| D2a · D2b, D2c · D2d | Duel 6 · Duel 10 · Duel 5 |
+| D3a | Duel 13 |
+| D4a · D4b · D4c · D4d | Duel 18 · Duel 19 · Duel 20 · Duel 21 |
+| D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duel 12 · Duels 8 and 11 · Duel 24 |
+| S0a, S0b, S1a, S1b | Scene 1 |
+| S2a · S2b · S2c · S2d | Scene 5 · Scene 6 · Duel 16 and Scene 2 · Scene 7 |
+| S2e, S2f · S2g · S2h | Scene 8 · Scene 9 · Scene 2 |
+| S3a | Scene 10 |
+| S4a, S4d · S4b · S4c | Scene 11 · Scene 12 · Scene 13 |
+| T1a · T2b · T2c · T3a | Table 1 · Table 3 · Table 2 · Table 4 |
+| Za · Zb · Zc · Zd · Ze | Finish 1 · 2 · 3 · 4 · 5 |
+| D5e, T2a, Copy (2k) | DEV testing only (end of §14) |
+
+The history of the old plan's versions is in §18 of `plan_approvalPipeline.md` on `_dev_approvalUtils`.
