@@ -3,7 +3,7 @@
 /// Their ids are kept in award.messages, so they can be edited or deleted later. `ctx` is approval.js's state of a click.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
-const { LOG_CHANNEL } = require('./delivery.js');
+const { LOG_CHANNEL, userPing } = require('./delivery.js');
 const { link } = require('./format.js');
 const { report } = require('./report.js');
 const render = require('./render.js');
@@ -34,21 +34,25 @@ async function deleteMessage(client, ref)
 	}
 }
 
-/// The award's XP log posts as they should look now, one { embed, user } per message
+/// The award's XP log posts as they should look now, one { embed, user, ping } per message. ping has the users to ping
+/// (see render.logPosts), on the first message of their post only.
 function logEntries({ award, def })
 {
-	return render.logPosts(award, def.render).flatMap(({ user, embeds }) => embeds.map(embed => ({ embed, user })));
+	return render.logPosts(award, def.render).flatMap(({ user, ping, embeds }) =>
+		embeds.map((embed, i) => ({ embed, user, ping: i ? [] : ping })));
 }
 
-/// Post the result in the XP log. The ids are kept in award.messages.log so it can be deleted again.
+/// Post the result in the XP log and ping the players who got a reward or have a choice to make. The ids are kept in
+/// award.messages.log so it can be deleted again.
 async function postLog(ctx)
 {
 	const { award, client } = ctx;
 	const channel = await client.channels.fetch(LOG_CHANNEL);
 	// The order is always the same, so a resumed approval skips as many as were already sent
-	for (const { user, embed } of logEntries(ctx).slice(award.messages.log.length))
+	for (const { user, embed, ping } of logEntries(ctx).slice(award.messages.log.length))
 	{
-		const { id } = await channel.send({ embeds: [embed] });
+		// Only text outside the embed pings anyone
+		const { id } = await channel.send({ ...(ping.length && { content: userPing(ctx, ping) }), embeds: [embed] });
 		award.messages.log.push({ channel: LOG_CHANNEL, id, user });
 	}
 }
@@ -93,7 +97,12 @@ async function updateLog(ctx)
 {
 	const { award, client } = ctx;
 	if (award.messages.log.length)
-		await soft(ctx, async () => updatePosts(ctx, award.messages.log, logEntries(ctx), await client.channels.fetch(LOG_CHANNEL)));
+		await soft(ctx, async () =>
+		{
+			// Without the pings: an edit leaves the text above the embed alone, and nobody needs telling twice
+			const posts = logEntries(ctx).map(({ embed, user }) => ({ embed, user }));
+			await updatePosts(ctx, award.messages.log, posts, await client.channels.fetch(LOG_CHANNEL));
+		});
 }
 
 ///

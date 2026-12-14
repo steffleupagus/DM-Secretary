@@ -27,7 +27,7 @@ function createAward({ type, loggedAt = Date.now(), closure = null, sources = []
 		dayKey: time.dayKey(loggedAt),			// The cap day: the host-local day of loggedAt (§16.8)
 		closure,								// Who closed it and how (§11.1)
 		sources,								// The channel(s) the RP came from. Several = paired: one log post per player (§12)
-		meta,									// Type-specific extras (duel outcome, table id, …)
+		meta,									// Type-specific extras (duels: the number of rounds)
 		participants: [],
 		issues: [],								// [{ code, data }] warnings and notes for the DMs
 		comments: [],							// [{ user, text, at }] notes. reject: a rejection's reason; dm: only DMs see it
@@ -236,7 +236,7 @@ const NULLABLE = {
 	AWARD: ['id', 'closure'],
 	MESSAGES: ['dm'],
 	CLOSURE: ['by'],
-	SOURCE: ['start', 'end', 'roleplay', 'transcript'],
+	SOURCE: ['start', 'end', 'roleplay', 'rpStart', 'transcript'],
 	PARTICIPANT: ['char', 'level', 'team', 'win', 'hp', 'multOverride', 'reassign', 'cap'],
 	REWARD: ['calc', 'override', 'applied'],
 	RPP: ['calc', 'override', 'paid'],

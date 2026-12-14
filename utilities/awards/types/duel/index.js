@@ -2,7 +2,8 @@
 /// Duel type definition (plan §4.1): how the pipeline reads, checks, scores and ends a duel. 1v1 only until D4b.
 ///
 /// A duel has two channels. The initiative is in the mechanics channel, which is the award's source and where the
-/// command is run; the roleplay is in its paired RP channel, which is saved as the source's `roleplay`.
+/// command is run; the roleplay is in its paired RP channel, which is saved as the source's `roleplay`,
+/// with the message the RP starts at as `rpStart`.
 ///
 /// Options in ctx.args:
 ///   message   a message in the duel to close, when it was picked from the message menu. Without it: the latest duel
@@ -86,11 +87,9 @@ async function gather(ctx)
 		throw refusal('DUEL_NO_RP');
 
 	Object.assign(ctx.raw, { duel, rp });
-	Object.assign(source, { start: duel.startId, roleplay: rpChannel.id });
+	// There may be no RP when a moderator forces the close
+	Object.assign(source, { start: duel.startId, roleplay: rpChannel.id, rpStart: rp?.startId ?? null });
 	ctx.award.meta.rounds = Number(duel.rounds);
-	// Where the RP starts, for the link in sourceLines
-	if (rp?.startId)
-		ctx.award.meta.rpStart = rp.startId;
 	return `${Object.keys(duel.characters).length} combatant(s), ${duel.rounds} round(s)`;
 }
 
@@ -223,8 +222,8 @@ async function closeSource(ctx, source)
 /// The RP channel, with a link to where the RP starts. The view itself lists the mechanics channel and the transcript.
 function sourceLines(award)
 {
-	const roleplay = award.sources[0]?.roleplay, start = award.meta.rpStart;
-	return roleplay ? [`<#${roleplay}>${start ? ` · [Start](${link(roleplay, start)})` : ''}`] : [];
+	const { roleplay, rpStart } = award.sources[0] ?? {};
+	return roleplay ? [`<#${roleplay}>${rpStart ? ` · [Start](${link(roleplay, rpStart)})` : ''}`] : [];
 }
 
 /// The definition. Named, because closeSource needs its own render hooks.

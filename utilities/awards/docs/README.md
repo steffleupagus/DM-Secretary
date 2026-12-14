@@ -70,7 +70,7 @@ charges caps nor pays RPP.
 |---|---|
 | `schemaVersion`, `id`, `type`, `status` | File format version, DM message id, `duel`/`scene`/`table`, and where it is in its life (`pending`, `approved`, …) |
 | `loggedAt`, `dayKey`, `closure` | When it was closed (ms), its cap day, and who closed it and how |
-| `sources`, `meta` | Channels the RP came from (more than one = paired channels, which get one XP log post per player), and type-specific extras (duels: `rounds`, `rpStart`) |
+| `sources`, `meta` | Channels the RP came from (more than one = paired channels, which get one XP log post per player), and type-specific extras (duels: `rounds`). A duel's source is its mechanics channel, with the RP channel as `roleplay` and where the RP starts as `rpStart` |
 | `participants` | The entries (below) |
 | `issues`, `comments`, `history` | Warnings and notes as `{ code, data }`, DMs' notes, and every DM action with what it changed |
 | `messages` | Ids of every message that shows this award: `dm`, `pages`, `notes`, `log`, `player` |
@@ -383,8 +383,8 @@ The award's messages other than the DM post itself.
 | `GONE` | Discord's "already deleted" errors | `deleteMessage` | Deleting something twice isn't a problem |
 | `soft(ctx, run)` | Runs something and only reports a failure | This file, `approval.js` | A missing message shouldn't block an approval |
 | `deleteMessage(client, ref)` | Deletes one of our messages | `deleteLog`, `updatePosts` | |
-| `logEntries(ctx)` | The XP log posts as they should look now | `postLog`, `updateLog` | |
-| `postLog(ctx)` | Posts the result in the XP log | `approve`, `reject` | A resumed approval skips what was already sent |
+| `logEntries(ctx)` | The XP log posts as they should look now, and whom each one pings | `postLog`, `updateLog` | |
+| `postLog(ctx)` | Posts the result in the XP log, and pings the players who got a reward or have a choice to make | `approve`, `reject` | A resumed approval skips what was already sent |
 | `deleteLog(ctx)` | Deletes those posts | `undo`, `reopen`, `recover` | |
 | `updatePosts(ctx, refs, posts, channel)` | Edits, adds or deletes messages until they match | `updateLog`, `updateNotes`, `approval.save` | The number of pages can change |
 | `updateLog(ctx)` | Shows a new note in the XP log | `approval.note` | |
@@ -427,7 +427,8 @@ Reading one entry. Apart from the ledger and payouts, so that the views don't de
 |---|---|---|---|
 | `placeFor(award, p)` | Whether an entry is charged, pending or free, and to whom | `ledger`, `issues`, `render`, `details`, `edits` | The one place that decides it |
 | `earnedMult(p)` | The mult an entry earns, reassigned or not | `ledger`, `render`, `details` | |
-| `owed(p)` | The entry's own RPP plus overflow | `payout.pay`, `render.rewardLines` | |
+| `owed(p)` | The entry's own RPP plus overflow | `payout.pay`, `render.rewardLines`, `needsPing` | |
+| `needsPing(award, p)` | Whether to ping the player about an approved entry: it got something, or it's an NPC or Level 20 waiting for their choice | `render.logPosts` | Players have to know there is a choice to make |
 
 ### `utilities/awards/store.js`
 
@@ -595,7 +596,7 @@ Only reads the award and returns embeds. Nothing is paid or saved while drawing.
 | `dmPages(award, hooks)` | The DM approval post | `dmMessage`, the duel type | Problems come first, "Omitted" and similar notes after the characters |
 | `notePages(award, approvalUrl)` | The notes post | `notes.updateNotes` | |
 | `playerPages(award, hooks)` | The "pending review" summary, without amounts | `confirm`, `pipeline`, the duel type | Amounts can still change before approval |
-| `logPosts(award, hooks)` | The XP log posts | `notes.logEntries` | One per player if the session had several channels |
+| `logPosts(award, hooks)` | The XP log posts | `notes.logEntries` | One per player if the session had several channels. Also lists whom to ping |
 
 ### `utilities/awards/format.js`
 
@@ -616,6 +617,7 @@ How single things are written.
 |---|---|---|---|
 | `HISTORY_MAX`, `CHANGES_MAX` | 15 actions, 6 changes each | `inspectPages`, `historyLine` | `award.json` has them all |
 | `SKIP` | Parts of the award Inspect leaves out | `historyLine` | Bookkeeping that would only be noise |
+| `NO_CHANGES` | Approve and Undo, whose changes Inspect doesn't list | `historyLine` | They change many cap and payment values at once; the post and Calcs show the result |
 | `capUsage(award, p)` | Daily cap used and total, in exp | `calcLines`, `render.rewardLines` | Players think in exp, not mult |
 | `calcLines(award, p, explained)` | One character's steps | `calcPages` | |
 | `calcPages(award, explained)` | The Calcs view | `approval.calcs` | |
@@ -692,9 +694,11 @@ Where messages go and who they may ping. DEV shares the real server, so these ru
 |---|---|---|---|
 | `LOG_CHANNEL` | The XP log, or its DEV version | `notes` | |
 | `dmChannelId(ctx)` | The approval channel: the real one, DEV's, or the debug channel for a dry run | `pipeline.postDM` | |
-| `isQuiet(ctx)` | True in DEV and dry runs | `allowedMentions`, `rolePing` | Nobody may be pinged then |
+| `isQuiet(ctx)` | True in DEV and dry runs | `allowedMentions`, `pingMark` | Nobody may be pinged then |
 | `allowedMentions(ctx, users)` | Which users a message may ping | `confirm`, `prompts` | The names still show |
-| `rolePing(ctx, roles)` | Text that pings roles, with `~` instead of `@` in a quiet run | `pipeline.postDM` | |
+| `pingMark(ctx)` | `@`, or `~` in a quiet run | `rolePing`, `userPing` | The text looks the same but notifies nobody |
+| `rolePing(ctx, roles)` | Text that pings roles | `pipeline.postDM` | |
+| `userPing(ctx, users)` | Text that pings players | `notes.postLog` | |
 | `hasButtons(ctx)` | False for a dry run outside DEV | `pipeline.postDM` | Its buttons would charge and pay for real |
 
 ### `utilities/awards/errors.js`

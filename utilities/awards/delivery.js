@@ -31,11 +31,22 @@ function allowedMentions(ctx, users)
 	return { users: isQuiet(ctx) ? [] : users };
 }
 
-/// Text that pings these roles. In a quiet run a ~ instead of the @ shows the same text without pinging anyone.
+/// What starts a ping. In a quiet run a ~ instead of the @ shows the same text without pinging anyone.
+function pingMark(ctx)
+{
+	return isQuiet(ctx) ? '~' : '@';
+}
+
+/// Text that pings these roles
 function rolePing(ctx, roles)
 {
-	const mark = isQuiet(ctx) ? '~' : '@';
-	return roles.map(role => `<${mark}&${role}>`).join(' ');
+	return roles.map(role => `<${pingMark(ctx)}&${role}>`).join(' ');
+}
+
+/// Text that pings these users
+function userPing(ctx, users)
+{
+	return users.map(user => `<${pingMark(ctx)}${user}>`).join(' ');
 }
 
 /// True if the DM message gets its buttons. A dry run outside DEV is only for comparing amounts, and its buttons would
@@ -45,4 +56,4 @@ function hasButtons({ dryRun })
 	return !dryRun || config.DEV;
 }
 
-module.exports = { LOG_CHANNEL, dmChannelId, allowedMentions, rolePing, hasButtons };
+module.exports = { LOG_CHANNEL, dmChannelId, allowedMentions, rolePing, userPing, hasButtons };

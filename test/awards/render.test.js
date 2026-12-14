@@ -379,6 +379,27 @@ test('log post: paired sessions get one post per player', () => {
 	]);
 });
 
+test('log post: the ping is for players who got something or have a choice to make, each once', async () => {
+	// u1 has two characters: one over her cap, and one who earns. u2's NPC and u4's Level 20 wait for a choice, and
+	// u3 earned nothing.
+	const award = scene(ARIA, { ...ARIA, char: 'Cleo' }, NPC, { ...ARIA, user: 'u3', char: 'Bram', mult: 0 },
+						{ ...ARIA, user: 'u4', char: 'Vex', level: 20 });
+	await (await busyLedger()).apply(award);
+	award.status = 'approved';
+	assert.deepEqual(render.logPosts(award).map(post => post.ping), [['u1', 'u2', 'u4']]);
+	// RPP alone is a reward too: her cap is already full
+	const full = createLedger({ store: memoryStore(), clock: () => NOW });
+	await full.apply(makeAward('scene', 'earlier', NOW, [{ ...ARIA, mult: 3 }]));
+	const overflow = scene(ARIA);
+	await full.apply(overflow);
+	overflow.status = 'approved';
+	assert.equal(overflow.participants[0].reward.xp.applied, 0);
+	assert.deepEqual(render.logPosts(overflow)[0].ping, ['u1']);
+	// A rejection gives nothing
+	award.status = 'rejected';
+	assert.deepEqual(render.logPosts(award)[0].ping, []);
+});
+
 test('log post: the footer lists a command for each kind received', async () => {
 	// A duel worth 42 gold
 	const award = makeAward('duel', 'a1', NOW, [{ ...ARIA, mult: 0.75 }]);

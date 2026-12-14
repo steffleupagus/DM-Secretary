@@ -1,6 +1,6 @@
 # Plan: Shared Approval & Reward Pipeline (Duel → Scene → Table)
 
-**Updated:** 2026-12-13 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.19 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
+**Updated:** 2026-12-13 · **Branch:** `_dev_approvalUtils` · **Status:** merged plan v2.21 (§16.11 and §16.19 open; both block only T2b); stages 0a–2b done. Copy is on hold at the owner's request.
 **Now working towards:** merge point **D1**, duels in shadow mode (§14.2). Nothing is on `main` yet.
 This plan replaces the earlier version of this file and every earlier approval plan. It merges two drafts that were
 written separately: §18 says where each part came from.
@@ -247,8 +247,8 @@ type files.**
   loggedAt /* ms */, dayKey /* host-local day of loggedAt (session close) = the cap day */,
   closure: { mode: 'command'|'context'|'archive'|'tableClose', by /* uid|null */, at, involved /* bool */ },
   sources: [ { channel, start /* msg id */, end /* msg id */,
-               roleplay /* duel: RP channel id */, transcript /* msg id, if posted */, truncated } ],  // >1 = paired (§12)
-  meta: { /* rounds, tableId, outcome… */ },      // a duel's matchup ("2 v 1") is worked out from the teams
+               roleplay /* duel: RP channel id */, rpStart /* duel: msg id in it */, transcript /* msg id, if posted */, truncated } ],  // >1 = paired (§12)
+  meta: { /* rounds, tableId… */ },      // who won is each participant's `win`; a duel's matchup ("2 v 1") is worked out from the teams
   participants: [{
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
@@ -509,7 +509,8 @@ kind)` picks the step. `LP` may change with §16.19.
     staff included. `assign` also refuses any choice after the deadline even if the job hasn't run yet, so a late
     click can't race the conversion. The only thing that still touches it is **undo of the whole award**, which
     reverses the RPP with everything else; re-approving applies the kept RPP choice again.
-  - **No ping.** The log post (with the Assign button) and any later player-facing view, but not the players' summary, show
+  - **One ping, when the log post goes up** (§16.20), so the player knows there is a choice to make. No reminder before the deadline,
+    and none at the conversion. The log post (with the Assign button) and any later player-facing view, but not the players' summary, show
     the deadline on each pending entry as Discord timestamps: "Choose by <t:…:f> (<t:…:R>); after that this
     becomes RPP" (`TEXT.INSTRUCT.CHOICE_DEADLINE`). After conversion they show "Converted to RPP automatically".
 - Implemented as the `assign` action + `rules/reassign.js`. It replaces `funcsScene.handleNPC` and the
@@ -559,18 +560,18 @@ player's one assign per entry, or a staff assign, which applies immediately.
 
 | Action | Effect |
 |---|---|
-| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
-| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one or an existing one to change or delete (D5d) |
-| `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, D5d). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
+| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one, or an existing one to change or remove: your own, or for a Builder or Moderator removing anyone's (D5d, §16.32) |
+| `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, D5d, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (D4), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; D5c) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
 | `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
 | `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
 | `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
-| `inspect` | Ephemeral summary of history and closure; takes no lock. The full data is the `award.json` attachment |
+| `inspect` | Ephemeral summary of history and closure; takes no lock. Approve and Undo show only who and when, not every value they changed. The full data is the `award.json` attachment |
 | `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), or add a new one; then re-`calculate` and `record.validate` (D5c) |
 
 Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
@@ -589,7 +590,7 @@ and the award as it was at that moment (§16.10).
 |---|---|---|
 | Unknown proxy user | @ping prompt | skip + `PART.UNKNOWN_USER` |
 | Character match < `LIMIT.MATCH.OK` (0.9) | select menu | best match if ≥ `LIMIT.MATCH.MIN` + `PART.LOW_MATCH`; else NPC if Tupper, else skip |
-| Duel outcome | winner prompt | auto-detect by HP. If unclear: `meta.outcome = null` + `DUEL.OUTCOME_UNRESOLVED` (**block**: the DM sets it with `edit:outcome`) |
+| Duel outcome | winner prompt | auto-detect by HP. If unclear: every `win` stays null + `DUEL.OUTCOME_UNRESOLVED` (**block**: the DM sets it with `edit:outcome`) |
 | Duel teams (D4) | team editor | group by user + `DUEL.USER_GROUP` |
 | Insufficient RP | blocks the command | warning only; the DM decides |
 | Table character | `!vsheet` | vsheet character, else best match + `PART.NO_VSHEET` |
@@ -978,14 +979,44 @@ One PR each, ported from the false starts. They can run in parallel after D2d, e
   neither charged nor paid and its amounts come back when it is brought back; an added participant is approved and undone like
   the others; changing a level in Raw changes the exp; a non-Builder can't use Raw.
 - **D5d — Correct notes and overrides ∥.** After 2b.
-  - **Notes.** Any DM can change or delete a note, in any settled status. The notes post and XP log posts are edited. The old
-    text is kept in `history`, and Inspect shows it (it leaves out `comments` today). The lines that overrides add, and
-    rejection reasons, can't be changed.
+  - **Notes.** In any settled status, a DM can change or remove **their own** notes, and a Builder or Moderator can remove
+    **anyone's** (§16.32). Nobody can change another person's text.
+    - **Asking.** With nothing the clicker may touch, Note opens the pop-up as it does now. Otherwise a private menu offers a new
+      note or one of the notes they may touch, then Change (own notes only) or Remove.
+    - **Who may.** Checked again after the lock, on the fresh `award.json`: `comments[].user` is the clicker, or they have
+      `config.role.Builder` or `config.role.Moderator`. Anyone else is refused privately. A note is found by its writer and time,
+      not its place in the list, because the list may have changed while the menu was open.
+    - **Reaching the button.** On the live bot the buttons have no role check of their own: whoever can see the approval channel can
+      click them. In DEV, `/duel` and `/scene` have a role list that also covers their buttons and has no Moderator, so add it there.
+    - **Afterwards.** The notes post and XP log posts are edited. `history` keeps the old text and who changed or removed it, and
+      Inspect shows it (it leaves out `comments` today). So a removed note is gone from the posts, not from `award.json`.
+    - **Override lines.** A Builder or Moderator can also remove the line an override added, from the same menu. A DM can't, not even
+      their own. Only the line goes: the amount stays as it is, and that override can't be reversed any more. Nobody can change its text.
+    - **Rejection reasons** can't be changed or removed here; Reopen removes them.
+  - **Reverse a change** in the Override menu (§16.33). Puts an amount back to what it was before its latest override: the override
+    before that, or the calculated amount. Today a DM can only go back to the calculated one, or retype the old number.
+    - **Asking.** A list of the changes that can be reversed ("Aria, Exp: 900 → 1200, by @DM"), then done. It needs no reason.
+    - **Which ones.** Only the latest change of each amount that hasn't been reversed; after that, the one before it is offered, so a DM
+      can go back step by step. Not offered if the amount is no longer what that change set, its entry is gone (merged, S2d), or
+      Clear all came after it. Checked again after the lock. Clear all itself can't be reversed.
+    - **When.** As Override: pending awards only (undo an approved one first).
+    - **Who.** The same rule as removing a note, from one shared check: a DM can reverse **their own** overrides, a Builder or Moderator
+      **anyone's**. If someone else's override of the same amount came later, a DM can't reverse theirs underneath it. Overriding an
+      amount again, emptying it and Clear all stay open to any DM.
+    - **Data.** The line an override adds to `comments` is only text today. Save `change: { pid, field, from, to }` with it, as a new
+      optional field; overrides made before this can't be reversed, only cleared. Reversing sets `reversed: { user, at }` on it.
+    - **Afterwards.** A mult change recalculates everything (`edits.recalculate`). The notes post shows the line struck through with
+      who reversed it, `history` gets the diff, and issues are refreshed.
   - **Clear all** in the Override menu removes every mult and amount override, with one reason. Cap waivers, skips and
     assignments stay.
 
-  *Files:* `ask.js`, `edits.js`, `approval.js`, `details.js`, tests. *Done when:* a changed note is right on every post, and
-  deleting the only note removes the notes post; Clear all gives exactly the calculated amounts.
+  Two PRs: D5d-1 (notes) and D5d-2 (Reverse and Clear all).
+
+  *Files:* `ask.js`, `edits.js`, `approval.js`, `record.js`, `render.js`, `details.js`, `constants.js`, `cmd_EndDuel.js` and `cmd_EndScene.js` (the DEV role list), tests. *Done when:* a
+  changed note is right on every post, and removing the only note removes the notes post; a DM can't remove another DM's note, while
+  a Builder and a Moderator each can; only those two can remove an override's line, and the amount doesn't change; Clear all gives exactly the calculated amounts;
+  after two overrides of one amount, reversing twice gives the first override and then the calculated amount, for a mult too;
+  a DM can't reverse another DM's override, while a Builder and a Moderator each can.
 - **D5e — Duel test awards.** After 2b; before D5f, so the cap waiver can be tried on duels. Duels and tables use
   parts of the approval post that the scene test never reaches (gold, loot, HP, winners, a cap of 1 mult, whole-number exp),
   which are otherwise only tried by hand (D1c and T1a; Copy would make that quicker). `/awardecho` gets a `type` option: scene (default)
@@ -1054,7 +1085,7 @@ One PR each, ported from the false starts. They can run in parallel after D2d, e
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
   once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
   pending entries at once when the close day is already outside the window; `AWARD.AUTO_RPP` and
-  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the XP log post (no ping). *Files:* `time.js`, `approval.js`, the job,
+  `TEXT.INSTRUCT.CHOICE_DEADLINE` on the XP log post (no extra ping). *Files:* `time.js`, `approval.js`, the job,
   `constants.js`, `render.js`, tests. *Done when:* with `_echo` and a mocked clock, an approved award's pending
   NPC and L20 entries convert to RPP at close day + 7 and are paid once (also on a retry after a crash
   mid-conversion), a pending entry on an unapproved award is untouched, a choice made before the deadline is
@@ -1254,8 +1285,8 @@ only stage T2b).
 20. **Undecided NPC / Level 20 entries — decided (2026-12-11).** On **approved** awards only, a pending entry
     converts to **Take RPP** automatically when its close day leaves the ledger window (midnight starting close
     day + `TIME.LEDGER_DAYS`). After that it is **locked completely**: no player or staff assign or reset; only undo
-    of the whole award reverses it. Players are **not pinged**; the XP log post shows the deadline as a Discord
-    timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
+    of the whole award reverses it. Players are pinged once, when the XP log post goes up (changed 2026-12-13), and
+    **not** again at the deadline or the conversion; the post shows the deadline as a Discord timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
     (-1), so no separate collection is needed (§7, §8.3; stage S2b).
 21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
     exact parity values (e.g. 563), rounding only to whole exp when the daily cap scales it (`ROUND.DUEL.XP = 1`).
@@ -1291,6 +1322,12 @@ only stage T2b).
     approved; if the rules give other amounts by then, Calcs says so.
 31. **Old cap usage — decided (2026-12-13): not carried over.** When a type is switched on, the ledger starts empty instead of
     from `dailyExp`. A character can use that type's cap twice on that one day, which is fine. It replaces the seeding planned before.
+32. **Removing notes — decided (2026-12-13).** A DM can remove their own notes; a Builder or Moderator can remove any (D5d). This narrows
+    26, under which D5d let any DM change or delete any note.
+33. **Reversing overrides — decided (2026-12-13).** The Override menu gets "Reverse a change", which puts back what the amount was before
+    (D5d). Who may is the same as for notes (32): your own, or anyone's for a Builder or Moderator.
+    Overriding an amount again, emptying it and Clear all stay open to any DM, whoever set it. Only a Builder or Moderator can remove
+    the record of an override from the notes post.
 
 ## 17. Risks
 
@@ -1386,6 +1423,8 @@ Everything below up to v2.15, and every commit before the rename, uses the old s
 - **v2.19 (owner, 2026-12-13):** the structure review before D1. `entry.js`, `format.js`, `delivery.js` and `dmMessage.js` split off without
   changing behaviour; new stages S0a (split `constants.js`) and S0b (shared test stand-ins); the small tidy-ups are listed at the end
   of §14 with the stage that takes each.
+- **v2.20 (owner, 2026-12-13):** decision 32. D5d: DMs remove only their own notes, Builders and Moderators any.
+- **v2.21 (owner, 2026-12-13):** decision 33. D5d: an override can be reversed to the value before it, by the same people as notes, and only Builders and Moderators remove its line; D5d is now two PRs.
 - **From the parallel draft (added):** the brief's requirements R2–R6 (archive auto-close for all three types with
   an auto-decision table, overflow→RPP rule, normalised `mult` with NPC/L20 reassignment, the Scene/Table issue
   catalog with closure attribution, paired channels with one award and per-player split posts, the

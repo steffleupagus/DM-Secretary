@@ -17,7 +17,7 @@ function sampleAward(type = 'table')
 {
 	// Closed by command by u1, from one channel. The source has every field, as it does after a read: parse puts missing ones back as null
 	const award = record.createAward({ type, loggedAt: LOGGED, closure: { mode: 'command', by: 'u1', at: LOGGED, involved: true },
-									   sources: [{ channel: CHANNEL, start: null, end: null, roleplay: null, transcript: null }] });
+									   sources: [{ channel: CHANNEL, start: null, end: null, roleplay: null, rpStart: null, transcript: null }] });
 	award.participants.push(record.createParticipant(type, { user: 'u1', char: 'Aria', level: 10, mult: 1.5 }));
 	award.participants.push(record.createParticipant(type, { user: 'u2', char: 'Bram', level: 20, mult: 0.8 }));
 	return award;
@@ -206,7 +206,7 @@ test('sparse leaves every null out of award.json, and parse puts them back', () 
 		const award = sampleAward(type);
 		award.participants.push(record.createParticipant(type, { user: 'u3', npc: true }));
 		award.participants[0].reward.xp.calc = null;
-		Object.assign(award.sources[0], { start: null, end: null, roleplay: null, transcript: null });
+		Object.assign(award.sources[0], { start: null, end: null, roleplay: null, rpStart: null, transcript: null });
 		award.closure.by = null;
 		award.history.push({ at: LOGGED, user: 'u1', action: 'approve', diff: [{ path: 'participants[0].cap', from: null, to: 1 }] });
 		const full = record.clone(award);

@@ -198,7 +198,7 @@ test('the sample duel becomes the expected award', async (t) => {
 	// The only thing to mention is the wolf: no warnings
 	assert.deepEqual(award.issues, [{ code: 'DUEL.INVALID_CHARS', data: { names: ['Wolf'] } }]);
 	assert.equal(award.closure.involved, true);
-	assert.deepEqual(award.meta, { rounds: 2, rpStart: RP_START });
+	assert.deepEqual(award.meta, { rounds: 2 });
 	// Nobody had to be asked for the winner, and everything is unlocked
 	assert.ok(!s.questions.sent.some(m => m.payload.embeds?.[0].description === TEXT.INSTRUCT.WINNER));
 	assert.equal(s.deps.mutex.test(s.mech.id), false);
@@ -231,7 +231,7 @@ test('after posting, both channels get the summary and a scene break', async (t)
 	const [edit] = s.dm.sent[0].edits;
 	const saved = savedAward(edit);
 	assert.deepEqual(saved.messages.player, [{ channel: s.mech.id, id: summary.id }, { channel: RP_CHANNEL, id: rpSummary.id }]);
-	assert.deepEqual(saved.sources, [{ channel: log.channel, start: '500000000000000001', end: null, roleplay: RP_CHANNEL,
+	assert.deepEqual(saved.sources, [{ channel: log.channel, start: '500000000000000001', end: null, roleplay: RP_CHANNEL, rpStart: RP_START,
 									   transcript: transcript.id, truncated: false }]);
 	// One field has every link: the mechanics channel with the transcript, then the RP channel
 	const [mechLine, rpLine, ...rest] = fieldOf(edit.embeds[0], 'Channels').split('\n');

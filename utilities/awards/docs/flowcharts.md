@@ -237,7 +237,7 @@ flowchart LR
     subgraph A["Approve"]
         direction TB
         a1["Charge the daily caps<br/>ledger.apply"] --> a2["Pay overflow as RPP<br/>payout.pay"]
-        a2 --> a3["Post in the XP log<br/>notes.postLog"] --> a4["Add ✅ where the duel starts"]
+        a2 --> a3["Post in the XP log, ping players<br/>notes.postLog"] --> a4["Add ✅ where the duel starts"]
     end
     subgraph U["Undo: take it all back"]
         direction TB

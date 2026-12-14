@@ -1,5 +1,6 @@
 ///
-/// Reading one entry (participant) of an award: where it counts, what it earns, and the RPP it is owed.
+/// Reading one entry (participant) of an award: where it counts, what it earns, the RPP it is owed, and whether its
+/// player should hear about it.
 /// Pure, and shared by the ledger, payouts and every view. Kept apart from ledger.js and payout.js, so that showing an
 /// award never loads the code that stores or pays it.
 ///
@@ -46,4 +47,11 @@ function owed(p)
 	return record.effective(p, KIND.RPP) + (p.reward.rpp.overflow ?? 0);
 }
 
-module.exports = { placeFor, earnedMult, owed };
+/// True if the player should be pinged about an approved entry: it got exp, gold, loot or RPP, or it is an NPC or Level 20
+/// waiting for their choice, which they can only make if they know about it.
+function needsPing(award, p)
+{
+	return placeFor(award, p).kind === 'pending' || owed(p) > 0 || Object.values(p.reward).some(reward => reward.applied > 0);
+}
+
+module.exports = { placeFor, earnedMult, owed, needsPing };

@@ -16,6 +16,9 @@ const { tidy } = require('./rules/round.js');
 const HISTORY_MAX = 15, CHANGES_MAX = 6;
 /// Parts of the award left out of Inspect's changes: bookkeeping, or already clear from the action itself
 const SKIP = /^(status|messages|issues|comments)\b/;
+/// Actions whose changes Inspect doesn't list. They change many cap and payment values at once, and the approval post and
+/// the Calcs view already show the result in a readable way.
+const NO_CHANGES = ['approve', 'undo'];
 
 /// How full a charged entry's daily cap is, this award included: { used, total }, in exp, as players are used to. The cap is
 /// the charged character's, not the original entry's.
@@ -93,10 +96,11 @@ function valueText(value)
 	return value === undefined || value === null ? 'none' : clip(JSON.stringify(value).replaceAll('`', '\''), 40);
 }
 
-/// One history entry: when, who, which action, and the amounts it changed
+/// One history entry: when, who, which action, and the amounts it changed (not for NO_CHANGES)
 function historyLine(award, { at, user, action, diff = [] })
 {
-	const changes = diff.filter(({ path }) => !SKIP.test(path)).map(({ path, from, to }) =>
+	const shown = NO_CHANGES.includes(action) ? [] : diff.filter(({ path }) => !SKIP.test(path));
+	const changes = shown.map(({ path, from, to }) =>
 	{
 		// "participants[0].multOverride" → "Aria.multOverride"
 		const name = path.replace(/^participants\[(\d+)\]/, (all, i) => award.participants[i]?.char ?? all);
@@ -107,7 +111,7 @@ function historyLine(award, { at, user, action, diff = [] })
 }
 
 ///
-/// The Inspect view: how the session was closed, and the latest actions with what they changed.
+/// The Inspect view: how the session was closed, and the latest actions with what they changed (not for NO_CHANGES).
 /// → [embed, …], one message each
 ///
 function inspectPages(award)

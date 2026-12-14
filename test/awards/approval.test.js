@@ -184,6 +184,10 @@ test('approve charges, pays, posts the log and leaves an Undo button', async (t)
 	assert.deepEqual(award.messages.log.map(m => m.id), [...s.log.all.keys()]);
 	assert.equal(s.log.all.size, 1);
 	assert.ok(s.start.reactions.has(config.emoji.yes));
+	// It pings the player, once for all their characters. In DEV the ~ keeps it from reaching anyone.
+	assert.equal([...s.log.all.values()][0].view.content, `<${config.DEV ? '~' : '@'}${USER}>`);
+	// Only what finds the post again is saved, not the ping
+	assert.deepEqual(Object.keys(award.messages.log[0]).sort(), ['channel', 'id', 'user']);
 	// The DM message links to that post
 	assert.ok(textOf(s.message).includes(link(LOG, award.messages.log[0].id)));
 	// The DM message says who approved it
@@ -384,6 +388,8 @@ test('reject with a reason tells the players; reopen removes both, and it can be
 	const [post] = s.log.all.values();
 	assert.ok(textOf(s.message).includes('Out of character') && textOf(post).includes('Out of character'));
 	assert.ok(textOf(post).includes('Scene Rejected'));
+	// Nobody got anything, so nobody is pinged
+	assert.equal(post.view.content, undefined);
 	// Nothing was charged or paid
 	assert.deepEqual(s.sent, []);
 	assert.deepEqual(await s.deps.ledger.pendingOn(before.dayKey), []);

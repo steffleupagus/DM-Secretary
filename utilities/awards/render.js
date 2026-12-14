@@ -16,7 +16,7 @@ const config = require(`../../config/${mod}_config.json`);
 const { TYPE, STATUS, KIND, CLOSURE, REWARD_KINDS, ASSIGN, SEVERITY, TEXT, EMBED, LIMIT } = require('./constants.js');
 const issues = require('./issues.js');
 const record = require('./record.js');
-const { placeFor, earnedMult, owed } = require('./entry.js');
+const { placeFor, earnedMult, owed, needsPing } = require('./entry.js');
 const { capUsage } = require('./details.js');
 const { link, timeText, codeText, nameOf, headingOf, multText } = require('./format.js');
 const { clip, fieldsFrom, paginate } = require('./layout.js');
@@ -297,7 +297,8 @@ function playerPages(award, hooks = {})
 ///
 /// The XP log post(s) after approval or rejection. Paired sessions (more than one source) get one per player,
 /// so each player sees only their own characters (§12); otherwise there is one for everyone.
-/// → [{ user, embeds }]: user is null for a shared post; each embed is its own message
+/// → [{ user, ping, embeds }]: user is null for a shared post; ping has the players in it who got something or have a choice
+///   to make; each embed is its own message
 ///
 function logPosts(award, hooks = {})
 {
@@ -316,6 +317,8 @@ function logPosts(award, hooks = {})
 		const base = baseEmbed(award, commands.length ? [LOG_FOOTER.TITLE, ...commands].join('\n') : `Cap day: ${award.dayKey}`);
 		return {
 			user,
+			// Each player once, however many characters they have. A rejection gives nothing, so it pings nobody.
+			ping: rejected ? [] : [...new Set(shown.filter(p => needsPing(award, p)).map(p => p.user))],
 			embeds: paginate({ ...base, description: `${rejected ? '❌' : '✅'} ${label} ${rejected ? 'Rejected' : 'Approved'}` }, [
 				// A rejected award gives nothing, so it only names who took part
 				...shown.map(p => rejected ? { name: headingOf(award, p), value: `<@${p.user}>` } : participantField(award, p, { hooks })),

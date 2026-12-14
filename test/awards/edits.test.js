@@ -200,6 +200,25 @@ test('explain works the steps out again, and says when the rules have changed', 
 	assert.deepEqual([summary, entries[1]], [null, { steps: {}, changed: false }]);
 });
 
+test('Inspect lists what an override changed, but not the values an approval or undo changed', () => {
+	const award = makeAward('scene', 'a1', NOW, [ARIA]);
+	// The same change under each action, so only the action decides whether it is listed
+	const diff = [{ path: 'participants[0].cap.appliedMult', from: 0, to: 1 }];
+	// The History field after one such action
+	const historyOf = (action) =>
+	{
+		award.history = [{ at: NOW, user: 'dm1', action, diff }];
+		return details.inspectPages(award)[0].fields.find(f => f.name === 'History').value;
+	};
+	assert.match(historyOf('override'), /Aria\.cap\.appliedMult/);
+	// Who did it and when is still there, on a single line
+	for (const action of ['approve', 'undo'])
+	{
+		assert.match(historyOf(action), new RegExp(`<@dm1> \\*\\*${action}\\*\\*$`));
+		assert.equal(historyOf(action).includes('\n'), false);
+	}
+});
+
 test('Inspect keeps to the latest actions and fits Discord\'s limits', () => {
 	const award = makeAward('scene', 'a1', NOW, [ARIA]);
 	award.closure = { mode: 'archive', by: null };
