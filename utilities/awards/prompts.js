@@ -5,7 +5,7 @@
 /// interaction can send something private. If the command's reply is private, its questions are too: nobody but the person who
 /// ran it can see them, so nobody else is asked.
 ///
-const { MessageFlags } = require('discord.js');
+const { ButtonStyle, MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { STAGE, THUMB } = require('./constants.js');
@@ -131,4 +131,42 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
-module.exports = { showProgress, describePlayer, ask, askWinner };
+///
+/// Ask the moderator who concludes a duel from the message menu whether to close it for real or only as a test. Asked last,
+/// right before anything is posted.
+/// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
+/// → 'official', 'test', or null if there was no answer
+///
+async function askOfficial(interaction)
+{
+	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
+	const buttons = Prompt.createButtonRow([
+		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
+		{ style: ButtonStyle.Secondary, emoji: '🧪', label: 'Close as Test', custom_id: 'test' },
+	]);
+	const { message } = await ask(interaction, [], {
+		title: 'Close this duel for real?',
+		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
+			+ '**As a test:** shows the result and transcript only to you. The duel stays open.',
+		thumbnail: { url: THUMB.DUEL },
+		footer: { text: 'Cancels after 30 seconds without an answer.' },
+	}, [buttons]);
+
+	try
+	{
+		const choice = await message.awaitMessageComponent({ time: Prompt.Time.Std });
+		choice.deferUpdate().catch(console.error);
+		return choice.customId;
+	}
+	catch (error)
+	{
+		// Discord.js reports running out of time, or someone deleting the question, as an error
+		return null;
+	}
+	finally
+	{
+		await message.delete();
+	}
+}
+
+module.exports = { showProgress, describePlayer, ask, askWinner, askOfficial };

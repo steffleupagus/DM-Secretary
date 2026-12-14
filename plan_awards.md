@@ -126,8 +126,10 @@ The 👍 / 👎 question shows each character's HP left and who was left out, wi
 and its refusals say what was missing.
 
 - **Same as today:** 👍 from both players, 👎 from either, yes after 30 seconds, and staff can decide.
+- **From the message menu, a last question:** close officially, or as a test. A test shows the result and transcript only to the moderator, and posts
+  nothing, so the duel stays open. No answer closes nothing. It works on live too.
 - **Way back:** revert the pull request.
-- **Test in DEV:** a duel with a companion; one with a character that never ran `!setup`; 👍, 👎 and no answer. Too little RP can't be tried there,
+- **Test in DEV:** from the message menu: officially, as a test, no answer, and Abort as a test; a duel with a companion; one with a character that never ran `!setup`; 👍, 👎 and no answer. Too little RP can't be tried there,
   because DEV has no minimum. An automated test covers it.
 
 ### Approving and undoing
@@ -298,7 +300,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 36 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 37 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -317,6 +319,7 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - 👑 ⏸️ 💀 🔀 are replaced, not copied. (16)
 - The winner is picked from a menu, not typed. The duel can also be ended there with no award. (34)
 - Closing asks and answers through the interaction, so a private command stays private. (36)
+- From the message menu, staff choose last whether to close for real or only as a test. (37)
 - No "mult" is shown to DMs or changed by hand. (29)
 
 **Scenes and tables**

@@ -885,7 +885,12 @@ either, yes after 30 seconds, and staff can decide for everyone.
 - **Refusals say more:** which characters and players were found, and how much RP is missing. Long lists stop after 10 names, so that they always fit in a message.
 - **Progress.** The command's "thinking…" reply says what the bot is doing (`STAGE` in `constants.js`, `showProgress` in `prompts.js`): gathering, waiting for an answer, closing.
 - **From the message menu** it asks only the staff member, privately (Duel 2). The shelf skips the question there; don't copy that.
-- *Done when:* both players see the HP and anyone left out; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
+- **Officially or as a test** (decision 37). From the message menu only, `askOfficial` in `prompts.js` asks this after every other question and right
+  before anything is posted. Abort asks it too, because it posts scene breaks.
+  - **Test:** the transcript and what the duel would earn are shown privately. No scene breaks, summary, approval post or shadow comparison.
+  - **No answer:** cancels. Unlike 👍 / 👎, it never defaults to yes.
+  - **Not the same as `private` in DEV,** which still sends the approval post so that approving can be tried.
+- *Done when:* both players see the HP and anyone left out; a test posts nothing anywhere; 👍 👍, 👎 and no answer do what they do today; nothing is left in the channel.
 
 ### Duel 5 — The award file
 
@@ -1196,6 +1201,7 @@ As Duel 5, with the data model in §5.
 - The Travel button stays, and is always clickable (decision 24).
 - Owned channels are still skipped when archived (§10).
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
+- **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
 
 ### Scene 3 — Cap record and Undo
 
@@ -1647,6 +1653,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     it may be exploitable. To be settled together with gold, before Duel 22 is built. Until then exp past the cap is lost, as today.
 36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
+37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
+    for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
 
 ## 17. Risks
 

@@ -12,7 +12,7 @@ const ExpUtils = require(`./expUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
 const { STAGE, THUMB } = require(`./awards/constants.js`);
-const { showProgress, describePlayer, ask, askWinner } = require(`./awards/prompts.js`);
+const { showProgress, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -38,6 +38,7 @@ const ERROR_SETUP = `\n${LEFT_OUT_HELP} If one of them is your character, run \`
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n• Come back and do the \`duel\` command again.`
 const WRONG_WINNER_INSTRUCTIONS = `__If the winner or HP looks wrong__: \n• React with 👎 and tell a DM on Duty`
+const NOT_OFFICIAL = "Nobody chose how to close it in time."
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
 /// 
 
@@ -134,7 +135,11 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	//Determine the winner of the duel
 	const outcome = await determineWinner(duelData, interaction);
 	if (outcome.aborted)
-		return await abortDuel({rpChan, mechChan, isTest, user:outcome.aborted});
+	{
+		const choice = message ? await askOfficial(interaction) : "official";
+		if (!choice) return getCancelReply(NOT_OFFICIAL);
+		return await abortDuel({rpChan, mechChan, isTest: isTest || choice == "test", user:outcome.aborted});
+	}
 	if (!outcome.winner || !outcome.loser)
 		return getCancelReply(outcome);
 	duelData.outcome = outcome
@@ -149,6 +154,14 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	const confirm = await awaitConfirmation(interaction, cleanedData, duelData.characters, leftOut);
 	if (confirm !== true)
 		return getCancelReply(confirm.error);
+
+	//From the message menu, the moderator decides last whether this is for real. Nothing has been posted yet
+	if (message)
+	{
+		const choice = await askOfficial(interaction);
+		if (!choice) return getCancelReply(NOT_OFFICIAL);
+		if (choice == "test") return await showTestResult(interaction, duelData, cleanedData);
+	}
 	await showProgress(interaction, STAGE.CLOSE);
 
 	cleanedData.channel = mechChan.id
@@ -158,21 +171,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
-	const transcript = generateTranscriptFromData(duelData)
-	if (transcript)
-	{
-		//A test run only shows it to the person who ran it
-		const sendPage = (page) => isTest
-			? interaction.followUp({embeds:[page], flags:MessageFlags.Ephemeral})
-			: mechChan.send({embeds:[page]});
-		const transcriptLink = await sendPage(transcript[0])
-		//Nobody else could open a link to a private message
-		if (!isTest)
-			cleanedData.transcript = transcriptLink.url
-
-		for (let i=1; i < transcript.length; ++i)
-			await sendPage(transcript[i])
-	}
+	//A test run only shows the transcript to the person who ran it. Nobody else could open a link to a private message
+	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
+	if (!isTest)
+		cleanedData.transcript = transcriptLink?.url
 	//The scene break that marks the duel as closed
 	if (!isTest)
 		mechChan.send("``` ```");
@@ -196,10 +198,57 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 }
 
 ///
+/// Generate the transcript and send its pages in order
+/// @duelData: The duel, with its events
+/// @send: Sends one post and returns the message
+/// → the message with the first page, or null if there is no transcript
+///
+async function sendTranscript(duelData, send)
+{
+	let first = null;
+	for (const page of generateTranscriptFromData(duelData) ?? [])
+	{
+		const sent = await send({embeds:[page]});
+		first = first ?? sent;
+	}
+	return first;
+}
+
+/// Send something that only the person who ran the command can see
+function sendPrivately(interaction, post)
+{
+	return interaction.followUp({...post, flags:MessageFlags.Ephemeral});
+}
+
+///
+/// End a test close from the message menu: show the moderator the transcript and what the duel would have earned. Nothing is
+/// posted, logged or compared, so the duel can still be closed for real.
+/// @interaction: The command
+/// @duelData: The duel, with its events
+/// @cleanedData: The finished duel, with a winner and a loser
+/// → the command's reply
+///
+async function showTestResult(interaction, duelData, {winner, loser})
+{
+	await sendTranscript(duelData, post => sendPrivately(interaction, post));
+	const embed = new EmbedBuilder()
+		.setTitle("Duel Test")
+		.setThumbnail(THUMB.DUEL)
+		.setDescription("This is what the duel would earn, before the daily cap.")
+		.addFields([
+			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:getExpField(winner, true, true)},
+			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:getExpField(loser, true, true)}
+		])
+		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
+	//The empty content clears what showProgress wrote
+	return {content:"", embeds:[embed]};
+}
+
+///
 /// End a duel without a winner: no transcript, no exp and no approval post. Only posts the scene breaks, so that the next
 /// /duel doesn't find this duel again and a new one can be started.
 /// @rpChan, @mechChan: The duel's two channels
-/// @isTest: True if nothing should be posted in them (see processLockedDuel)
+/// @isTest: True if nothing should be posted in them, so that the duel stays open
 /// @user: Id of whoever aborted it
 /// → the command's reply
 ///
@@ -213,7 +262,8 @@ async function abortDuel({rpChan, mechChan, isTest, user})
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Aborted")
 		.setThumbnail(THUMB.DUEL)
-		.setDescription(`Ended without a winner by <@${user}>.\nNo exp is awarded.`);
+		.setDescription(isTest ? "This was a test: nothing was posted, and the duel is still open."
+							   : `Ended without a winner by <@${user}>.\nNo exp is awarded.`);
 	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
 }

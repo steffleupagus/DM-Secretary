@@ -18,6 +18,8 @@ const LOADED_IN_DEV = config.DEV;
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
 const RP = '200000000000000001', MECH = '200000000000000002';
 const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
+/// A message for the message menu to be run on
+const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guild: { id: log.guild } } };
 
 ///
 /// Close the sample duel, and collect what was posted in each channel.
@@ -27,13 +29,14 @@ const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
 ///   answer      how the 👍 / 👎 question is answered
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
 ///   pick        what is picked then: a character's place in the list, 'cancel' or 'abort'
+///   closeAs     from the message menu: 'official', 'test', or null for no answer
 ///   rp          how much each player wrote
 ///   unknown     a character that has no level on record
 ///   pins        the pinned messages. Avrae pins the initiative while a duel is going on
 /// → { reply, rp, mech, dm, followUps, progress, closed, isClosed }: the command's reply, the posts in each channel, what was
 ///   sent through the command, what the reply said meanwhile, the finished duel, and whether it went through to the DMs
 ///
-async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0',
+async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
 	rp = { posts: 10, length: 5000 }, unknown = null, pins = [] })
 {
 	// Put the setting back afterwards: every test shares the config
@@ -75,7 +78,15 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		guild, channel: channels[MECH], user: { id: ALDER }, ephemeral: isPrivate,
 		editReply: async ({ content }) => { progress.push(content); }, deleteReply: async () => {},
 		followUp: async (post) => { followUps.push(post); return { id: '1', url: 'https://example.com/private',
-			awaitMessageComponent: async () => ({ values: [pick], user: { id: ALDER } }) }; },
+			// Answers the question it belongs to. Only the winner question has a menu instead of buttons
+			awaitMessageComponent: async () =>
+			{
+				if (post.embeds[0].title === 'Who won the duel?')
+					return { values: [pick], user: { id: ALDER } };
+				if (!closeAs)
+					throw new Error('time');
+				return { customId: closeAs, deferUpdate: async () => {} };
+			} }; },
 	};
 	const reply = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
 	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], followUps, progress, closed, isClosed: closed !== null };
@@ -113,8 +124,7 @@ test('a private /duel in DEV leaves the duel\'s channels alone', async (t) => {
 test('the message menu still closes the duel for everyone', async (t) => {
 	for (const dev of [false, true])
 	{
-		const message = { id: log.messages[0].id, content: '', channel: { id: MECH, guild: { id: log.guild } } };
-		const { rp, mech } = await closeDuel(t, { dev, isPrivate: true, message });
+		const { rp, mech } = await closeDuel(t, { dev, isPrivate: true, message: MESSAGE });
 		assert.ok(hasBreak(mech));
 		assert.ok(hasBreak(rp));
 	}
@@ -129,6 +139,43 @@ test('the DMs\' post only pings on live', async (t) => {
 /// While a duel is still going on its initiative is pinned, and it can't be closed yet.
 test('a duel that is still active is refused', async (t) => {
 	await assert.rejects(closeDuel(t, { dev: false, pins: [{ message: {} }] }), { message: /Duel Active/ });
+});
+
+// ── The message menu: for real or as a test ─────────────────────────────
+
+/// A test shows the moderator the exp and the transcript. Nothing is posted anywhere, not even for the DMs, on live and in DEV.
+test('a test close from the message menu posts nothing', async (t) => {
+	for (const dev of [false, true])
+	{
+		const { reply, rp, mech, dm, followUps, isClosed } = await closeDuel(t, { dev, isPrivate: true, message: MESSAGE, closeAs: 'test' });
+		assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
+		assert.ok(followUps.every(post => 'flags' in post));
+		assert.ok(followUps.some(post => JSON.parse(JSON.stringify(post.embeds[0])).title === 'Duel Transcript'));
+		assert.equal(reply.embeds[0].data.title, 'Duel Test');
+		assert.ok(reply.embeds[0].data.fields[0].value.includes('`450`xp'));
+	}
+});
+
+/// Without an answer the duel isn't closed, because nobody said it was for real.
+test('no answer to the last question closes nothing', async (t) => {
+	const { reply, rp, mech, dm } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, closeAs: null });
+	assert.equal(reply.embeds[0].data.title, 'Duel Canceled');
+	assert.deepEqual([rp.length, mech.length, dm.length], [0, 0, 0]);
+});
+
+/// Aborting posts scene breaks, so from the menu it is asked there too.
+test('aborting from the message menu can be a test too', async (t) => {
+	const abort = { dev: false, isPrivate: true, message: MESSAGE, corinHp: 30, pick: 'abort' };
+	const tested = await closeDuel(t, { ...abort, closeAs: 'test' });
+	assert.deepEqual([tested.rp.length, tested.mech.length], [0, 0]);
+	const official = await closeDuel(t, abort);
+	assert.ok(hasBreak(official.rp) && hasBreak(official.mech));
+});
+
+/// /duel never asks this: players can't close a duel as a test.
+test('/duel doesn\'t ask whether it is for real', async (t) => {
+	const { followUps } = await closeDuel(t, { dev: false });
+	assert.ok(!followUps.some(post => post.embeds[0].title === 'Close this duel for real?'));
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────
