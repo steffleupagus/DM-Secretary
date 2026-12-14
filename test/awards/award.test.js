@@ -1,0 +1,100 @@
+/// Award and error report tests. No Discord: the client is a stand-in that keeps what is sent.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config report.js picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const { createAward, createParticipant } = require('../../utilities/awards/record.js');
+const { Refusal } = require('../../utilities/awards/errors.js');
+const { reportFault, toFile } = require('../../utilities/awards/report.js');
+const { calculate } = require('../../utilities/awards/types/duel/calc.js');
+
+/// A duel in which Alder (5) beat Corin (6)
+function makeDuel()
+{
+	const award = createAward({ type: 'duel', sources: [{ channel: '20', start: '50' }] });
+	award.participants.push(
+		createParticipant({ user: '1', char: 'Alder', level: 5, hp: 47 }),
+		createParticipant({ user: '2', char: 'Corin', level: 6, hp: 0 }));
+	award.participants[0].win = true;
+	award.participants[1].win = false;
+	return award;
+}
+
+/// A client with one channel, the debug channel for duels. `sent` collects what is posted there.
+function makeClient()
+{
+	const sent = [];
+	const channel = { send: async (post) => { sent.push(post); } };
+	return { sent, channels: { fetch: async (id) => id === config.debug.duel ? channel : null } };
+}
+
+// ── The award ───────────────────────────────────────────────────────────
+
+test('new characters have earned nothing, and share nothing with each other', () => {
+	const [a, b] = makeDuel().participants;
+	assert.deepEqual([a.mult, a.reward], [0, { xp: { calc: 0 }, gp: { calc: 0 } }]);
+	// Changing one character must not change the other
+	a.reward.xp.calc = 100;
+	a.rp.posts = 5;
+	assert.deepEqual([b.reward.xp.calc, b.rp.posts], [0, 0]);
+});
+
+test('the duel maths can fill in an award', () => {
+	const award = makeDuel();
+	calculate(award);
+	assert.deepEqual(award.participants.map(p => [p.char, p.reward.xp.calc, p.reward.gp.calc]), [['Alder', 450, 16], ['Corin', 150, 6]]);
+});
+
+test('an award can be attached as JSON without losing anything', () => {
+	const award = makeDuel();
+	const file = toFile(award);
+	assert.equal(file.name, 'award.json');
+	assert.deepEqual(JSON.parse(file.attachment.toString()), award);
+});
+
+// ── Errors ──────────────────────────────────────────────────────────────
+
+test('a refusal has a code and a reason', () => {
+	const refusal = new Refusal('DUEL_NONE', 'No duel found');
+	assert.ok(refusal instanceof Error);
+	assert.deepEqual([refusal.code, refusal.message], ['DUEL_NONE', 'No duel found']);
+});
+
+test('a fault is posted once to the debug channel, with the award', async (t) => {
+	// The log is not under test: keep it out of the output
+	t.mock.method(console, 'error', () => {});
+	const client = makeClient(), award = makeDuel();
+	await reportFault(new Error('Missing Access'), { client, type: 'duel', channel: '20', step: 'gather', award });
+
+	assert.equal(client.sent.length, 1);
+	const [post] = client.sent;
+	// What broke, where, and during what
+	assert.ok(post.embeds[0].description.includes('Missing Access'));
+	assert.deepEqual(post.embeds[0].fields.map(f => f.value), ['<#20>', 'gather']);
+	assert.deepEqual(post.files.map(f => f.name), ['award.json']);
+	// Nobody is pinged
+	assert.deepEqual(post.allowedMentions, { parse: [] });
+});
+
+test('a long error, or one with a code block in it, still fits and stays readable', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const client = makeClient();
+	await reportFault(new Error('```' + 'x'.repeat(10000)), { client, type: 'duel', channel: '20', step: 'gather' });
+	const { description } = client.sent[0].embeds[0];
+	assert.ok(description.length <= 4096);
+	// Only the ``` at the start and the end are left
+	assert.equal(description.split('```').length, 3);
+	// There was no award yet, so nothing is attached
+	assert.deepEqual(client.sent[0].files, []);
+});
+
+test('reporting never throws, even when the debug channel is gone', async (t) => {
+	const log = t.mock.method(console, 'error', () => {});
+	const details = { type: 'duel', channel: '20', step: 'gather' };
+	// The channel can't be found, then Discord itself fails
+	await reportFault(new Error('Broken'), { ...details, client: { channels: { fetch: async () => null } } });
+	await reportFault(new Error('Broken'), { ...details, client: { channels: { fetch: async () => { throw new Error('Offline'); } } } });
+	// Each time, both the fault and the failed report are in the log
+	assert.equal(log.mock.callCount(), 4);
+});
