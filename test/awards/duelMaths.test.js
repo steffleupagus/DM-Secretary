@@ -24,6 +24,8 @@ const amountsOf = (award) => award.participants.map(p => [p.reward.xp.calc, p.re
 
 // ── Exp ─────────────────────────────────────────────────────────────────
 
+/// The new code has its own copy of the live bot's exp tables. Compares the two at every level, so a typo or a
+/// later change to only one of them shows up here.
 test('the copied exp tables match the live ones', () => {
 	for (const level of LEVELS)
 	{
@@ -34,6 +36,7 @@ test('the copied exp tables match the live ones', () => {
 	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length, PARITY.DUEL.length], [21, 21, 21]);
 });
 
+/// Works out the exp for all 441 pairings of levels 0 to 20, and checks both sides against the live bot's rule.
 test('exp follows the live rule for every pair of levels', () => {
 	for (const w of LEVELS)
 		for (const l of LEVELS)
@@ -46,6 +49,8 @@ test('exp follows the live rule for every pair of levels', () => {
 		}
 });
 
+/// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a
+/// winner at their limit, a loser below theirs, and a level whose limit is 0.
 test('mult is the exp as a part of the character\'s own limit', () => {
 	// 5 beats 8: the winner reaches their limit of 500, and the loser gets 225 of 900
 	const { winner, loser } = duelExp(5, 8);
@@ -65,11 +70,15 @@ const GOLD = [
 	['10 beats 2, no prize',			10,  2,  0,  0],	// Level 2 has no gold
 ];
 
+/// Runs one test for each row of the table above. The winner gets three quarters of the prize and the loser one quarter,
+/// and the rows cover the winner being held to their own limit and a loser's level that has no prize.
 for (const [label, w, l, winner, loser] of GOLD)
 	test(`gold: ${label}`, () => assert.deepEqual(duelGold(w, l), { winner, loser }));
 
 // ── The whole duel ──────────────────────────────────────────────────────
 
+/// Works out a whole duel, level 5 beating level 6, and checks both characters' exp and gold. Then does it again with
+/// the loser listed first: the amounts must follow who won, not the order.
 test('calculate fills in both characters, whichever is listed first', () => {
 	const award = makeAward([5, 6]);
 	calculate(award);
@@ -82,6 +91,8 @@ test('calculate fills in both characters, whichever is listed first', () => {
 	assert.deepEqual(amountsOf(swapped), [[150, 6], [450, 16]]);
 });
 
+/// If nobody has won, nobody earns anything. The duel is worked out once with a winner first, to check that those
+/// amounts are cleared and not left behind.
 test('calculate gives nothing without a winner, and clears earlier amounts', () => {
 	// Worked out once with a winner, then again after the winner is withdrawn
 	const award = makeAward([5, 6]);
@@ -93,6 +104,7 @@ test('calculate gives nothing without a winner, and clears earlier amounts', () 
 	assert.deepEqual(award.participants.map(p => p.mult), [0, 0]);
 });
 
+/// The duel maths only works for a 1v1. One character or three must give an error, not a wrong amount.
 test('calculate refuses anything but two characters', () => {
 	assert.throws(() => calculate(makeAward([5])), TypeError);
 	assert.throws(() => calculate(makeAward([5, 6, 7], [true, false, false])), TypeError);

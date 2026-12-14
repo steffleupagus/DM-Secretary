@@ -31,6 +31,8 @@ function makeClient()
 
 // ── The award ───────────────────────────────────────────────────────────
 
+/// A character starts with no exp and no gold. Also gives one character exp and checks that the other still has none,
+/// since two characters sharing one reward by mistake would both be paid.
 test('new characters have earned nothing, and share nothing with each other', () => {
 	const [a, b] = makeDuel().participants;
 	assert.deepEqual([a.mult, a.reward], [0, { xp: { calc: 0 }, gp: { calc: 0 } }]);
@@ -39,12 +41,16 @@ test('new characters have earned nothing, and share nothing with each other', ()
 	assert.equal(b.reward.xp.calc, 0);
 });
 
+/// Makes an award and runs the duel maths on it, to check that the two fit together: Alder and Corin must get the
+/// right exp and gold.
 test('the duel maths can fill in an award', () => {
 	const award = makeDuel();
 	calculate(award);
 	assert.deepEqual(award.participants.map(p => [p.char, p.reward.xp.calc, p.reward.gp.calc]), [['Alder', 450, 16], ['Corin', 150, 6]]);
 });
 
+/// An award can be posted as a file, to look into a problem later. Reads the file back and checks that it holds
+/// exactly what the award did.
 test('an award can be attached as JSON without losing anything', () => {
 	const award = makeDuel();
 	const file = toFile(award);
@@ -54,12 +60,16 @@ test('an award can be attached as JSON without losing anything', () => {
 
 // ── Errors ──────────────────────────────────────────────────────────────
 
+/// A refusal is how the new code says "this duel breaks a rule". Checks that it carries a short code for the program
+/// and a reason for people to read.
 test('a refusal has a code and a reason', () => {
 	const refusal = new Refusal('DUEL_NONE', 'No duel found');
 	assert.ok(refusal instanceof Error);
 	assert.deepEqual([refusal.code, refusal.message], ['DUEL_NONE', 'No duel found']);
 });
 
+/// When something breaks, one post must reach the debug channel. Checks that it says what broke, where and at which
+/// step, that the award is attached, and that nobody is pinged.
 test('a fault is posted once to the debug channel, with the award', async (t) => {
 	// The log is not under test: keep it out of the output
 	t.mock.method(console, 'error', () => {});
@@ -76,6 +86,8 @@ test('a fault is posted once to the debug channel, with the award', async (t) =>
 	assert.deepEqual(post.allowedMentions, { parse: [] });
 });
 
+/// Discord rejects a description over 4096 characters, and a code block inside the error would break the post's own.
+/// Reports an error with both problems and checks that the post still works.
 test('a long error, or one with a code block in it, still fits and stays readable', async (t) => {
 	t.mock.method(console, 'error', () => {});
 	const client = makeClient();
@@ -88,6 +100,8 @@ test('a long error, or one with a code block in it, still fits and stays readabl
 	assert.deepEqual(client.sent[0].files, []);
 });
 
+/// A problem with reporting must not cause a second problem. Tries it with the debug channel missing and then with
+/// Discord failing: neither may throw, and everything must still reach the log.
 test('reporting never throws, even when the debug channel is gone', async (t) => {
 	const log = t.mock.method(console, 'error', () => {});
 	const details = { type: 'duel', channel: '20', step: 'gather' };

@@ -61,6 +61,8 @@ const resultsOf = (award) => award.participants.map(p => [p.char, p.win]);
 
 // ── A normal duel ───────────────────────────────────────────────────────
 
+/// Reads the whole sample duel and checks everything that comes out: both characters with their player, level, HP and
+/// result, the number of rounds, and the wolf left out. Then runs the duel maths on it, from messages to exp and gold.
 test('a finished duel becomes an award', async (t) => {
 	const award = await readDuel({ channel: setup(t), startId: START });
 	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.level, p.hp, p.win]), [
@@ -80,17 +82,22 @@ test('a finished duel becomes an award', async (t) => {
 
 // ── Who won ─────────────────────────────────────────────────────────────
 
+/// Corin Vale is at 0 HP, but the live bot is said to have picked them as the winner. The new code must go by the HP
+/// and give it to Alder.
 test('the HP decides who won, even if the live bot says otherwise', async (t) => {
 	// Shadow mode is there to notice exactly this kind of difference
 	const award = await readDuel({ channel: setup(t), startId: START, knownWinner: { user: CORIN, char: 'Corin Vale' } });
 	assert.deepEqual(resultsOf(award), [['Alder', true], ['Corin Vale', false]]);
 });
 
+/// Corin Vale has 12 HP left, so the HP can't decide. The winner that the live bot used must win instead.
 test('when both are standing, the known winner is used', async (t) => {
 	const award = await readDuel({ channel: setup(t, { hp: 12 }), startId: START, knownWinner: { user: CORIN, char: 'Corin Vale' } });
 	assert.deepEqual(resultsOf(award), [['Alder', false], ['Corin Vale', true]]);
 });
 
+/// Both are standing and there is no usable winner: none is given, or the name isn't in the duel. The result must stay
+/// open for both, not be guessed.
 test('without a known winner either, nobody has won', async (t) => {
 	const channel = setup(t, { hp: 12 });
 	// Nobody given, then someone who wasn't in the duel
@@ -100,6 +107,8 @@ test('without a known winner either, nobody has won', async (t) => {
 
 // ── Refusals ────────────────────────────────────────────────────────────
 
+/// Only a 1v1 between two players can be worked out. Tries a character with no level on record, a third character and
+/// one player with both characters. Each must be refused, with a reason that says what is wrong.
 test('refused unless there are exactly two characters with a player each', async (t) => {
 	const cases = [
 		// One was never set up: the reason names them
@@ -113,6 +122,8 @@ test('refused unless there are exactly two characters with a player each', async
 		await assert.rejects(readDuel({ channel: setup(t, options), startId: START }), { code: 'DUEL_PARTICIPANTS', message: reason });
 });
 
+/// Takes "COMBAT ENDED" out of the sample's first message, as if the fight were still going. It must be refused,
+/// because there is no finished duel to read.
 test('refused when the combat never ended', async (t) => {
 	const channel = setup(t);
 	const start = await channel.messages.fetch(START);
