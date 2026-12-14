@@ -11,7 +11,7 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
-const { ask } = require(`./awards/prompts.js`);
+const { ask, askWinner } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -40,7 +40,7 @@ const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\
 /// REGEX
 const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(<@([0-9]+)>\).*/gim;
 //const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/[0-9]+ HP>.*/gim;
-const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/[0-9]+ HP(?:, [0-9]+ temp)?>.*/gim;
+const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/([0-9]+) HP(?:, [0-9]+ temp)?>.*/gim;
 const ROUND_MATCH = /.*\(round ([0-9]+)\)/i;
 const INIT_REGEX = /Initiative [0-9]+ \(round [0-9]+\)/i;
 const INIT_MATCH = /\-*COMBAT ENDED\-*/i;
@@ -70,8 +70,8 @@ async function processDuel(interaction, message, onClosed=null)
 	if (channelPair.RP == channel.id) return Mutex.unlock(mechChan, ERROR_RP_CHANNEL);
 
 	//Check pinned messages and early exit if there's an active init
-	const pins = await mechChan.messages.fetchPinned()
-	if (pins.size > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
+	const pins = await mechChan.messages.fetchPins()
+	if (pins.items.length > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
@@ -126,6 +126,8 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 
 	//Determine the winner of the duel
 	const outcome = await determineWinner(duelData, interaction);
+	if (outcome.aborted)
+		return await abortDuel({rpChan, mechChan, isTest, user:outcome.aborted});
 	if (!outcome.winner || !outcome.loser)
 		return getCancelReply(outcome);
 	duelData.outcome = outcome
@@ -183,6 +185,28 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	onClosed?.(cleanedData);
 	//The empty content clears the "Working on it…" that was shown since the first question
 	return {content:"", embeds:[playerEmbed]}
+}
+
+///
+/// End a duel without a winner: no transcript, no exp and no approval post. Only posts the scene breaks, so that the next
+/// /duel doesn't find this duel again and a new one can be started.
+/// @rpChan, @mechChan: The duel's two channels
+/// @isTest: True if nothing should be posted in them (see processLockedDuel)
+/// @user: Id of whoever aborted it
+/// → the command's reply
+///
+async function abortDuel({rpChan, mechChan, isTest, user})
+{
+	if (!isTest)
+	{
+		await mechChan.send("``` ```");
+		await resetDuelButton(rpChan);
+	}
+	const embed = new EmbedBuilder()
+		.setTitle("Duel Aborted")
+		.setDescription(`Ended without a winner by <@${user}>.\nNo exp is awarded.`);
+	//The empty content clears the "Working on it…" that was shown since the first question
+	return {content:"", embeds:[embed]};
 }
 
 ///
@@ -276,7 +300,8 @@ function parseInitiative(message)
 	matches.forEach(match=>{
 		var name = match[1].replace(/\"/g,'');
 		var hp   = match[2];
-		duelData.characters[name] = { name: name, hp: hp, user: 0};
+		var maxHp = match[3];
+		duelData.characters[name] = { name: name, hp: hp, maxHp: maxHp, user: 0};
 	});
 
 	return duelData;
@@ -511,39 +536,27 @@ async function determineWinner(duelData, interaction)
 
 
 ///
-/// If we couldn't find the winner automatically, prompt for it
+/// If we couldn't find the winner automatically, ask with a menu
 /// @duelData, @interaction: as for determineWinner
+/// → { winner, loser }, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
 ///
 async function promptWinner(duelData, interaction)
 {
 	const players = Object.keys(duelData.players);
-	let prompt = "";
-	// players.forEach( (uid, idx)=>
-	// {
-	// 	const char = duelData.players[uid].char;
 	const chars = Object.keys(duelData.characters)
 						.filter(c=>duelData.characters[c].pc)
-	chars.forEach( (char, idx) => 
-	{
-		const level = duelData.characters[char].level;
-		prompt += `\`${idx+1}\` - \`${char}\` (Level ${level})\n`
-	});
 
 	//Whoever ran the command may answer too
 	const users = [...players, interaction.user.id];
-	var embed = new EmbedBuilder();
-		embed.setTitle("Select the Winner...");
-		embed.setDescription(prompt);
+	const options = chars.map(char => ({...duelData.characters[char], char}));
+	const {index, aborted, canceled} = await askWinner(interaction, users, options);
+	if (canceled)
+		return canceled;
+	if (aborted)
+		return {aborted};
 
-	const response = await promptWinnerInput(interaction, embed, users)
-
-	if (typeof response !== 'number')
-		return response;
-	if ((response < 0)||(response >= chars.length ))
-		return "That number isn't one of the options.";
-
-	const winName = chars[response];
-	const lossName = chars[1-response];
+	const winName = chars[index];
+	const lossName = chars[1-index];
 	let outcome = {
 		winner:{uid: duelData.characters[winName].user, char:winName },
 		loser:{uid: duelData.characters[lossName].user, char:lossName }
@@ -554,6 +567,7 @@ async function promptWinner(duelData, interaction)
 
 ///
 /// Prompt user to type their response
+/// Not used: the menu in awards/prompts.js asks this instead. Goes with the rest of the old code in Duel 13
 /// @interaction: The command
 /// @embed: The question, without its footer
 /// @players: Ids of the people who may answer, if the question is public
@@ -569,7 +583,7 @@ async function promptWinnerInput(interaction, embed, players)
 		return "Nobody picked a winner in time.";
 	//The prompt accepts these words as well as numbers. There is no winner to skip, so skipping cancels too
 	if (["c","cancel","s","skip"].includes((''+response).toLowerCase()))
-		return "The winner question was canceled.";
+		return "Winner selection was canceled.";
 	if (typeof response !== 'number')
 		response = parseInt((''+response).replace(/\D/g,''));
 	--response;	//Offset by 1 since we showed 1-based instead of 0-based

@@ -8,6 +8,11 @@
 const { MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const Prompt = require('../promptUtils.js');
+const Utils = require('../utilFuncs.js');
+
+/// Who may answer besides the players, when a question is public
+const STAFF = [config.role.Staff, config.role.Moderator];
 
 /// Shown in the command's reply from the first question until the command is done
 const WORKING = 'Working on it…';
@@ -20,11 +25,12 @@ const PING = config.DEV ? '<-' : '<@';
 /// @interaction: The command, already deferred. Its reply decides whether the question is private
 /// @players: Ids of the players who should answer
 /// @embed: The question
+/// @components: Optionally, the rows of menus or buttons below it
 /// → { message, users }: the posted question, and the ids of the people who may answer it. `message` has the parts of a
 ///   Discord message that promptUtils.js uses. Its edit and delete go through the interaction too, because a private
 ///   message can't be changed any other way
 ///
-async function ask(interaction, players, embed)
+async function ask(interaction, players, embed, components = [])
 {
 	const isPrivate = interaction.ephemeral === true;
 	// A private question is only seen by whoever ran the command. This is always a new list, because promptUtils sorts it
@@ -35,6 +41,7 @@ async function ask(interaction, players, embed)
 	await interaction.editReply({ content: WORKING });
 	const sent = await interaction.followUp({
 		embeds: [embed],
+		components,
 		// Pinging someone who is already looking at it has no use
 		...(!isPrivate && { content: users.map(id => `${PING}${id}>`).join(' ') }),
 		...(isPrivate && { flags: MessageFlags.Ephemeral }),
@@ -43,6 +50,7 @@ async function ask(interaction, players, embed)
 	const message = {
 		id: sent.id,
 		createMessageComponentCollector: (options) => sent.createMessageComponentCollector(options),
+		awaitMessageComponent: (options) => sent.awaitMessageComponent(options),
 		edit: (changes) => interaction.editReply({ ...changes, message: sent.id }),
 		// The question has been answered by now, so failing to tidy it up must not stop the duel from closing
 		delete: () => interaction.deleteReply(sent.id).catch(console.error),
@@ -50,4 +58,68 @@ async function ask(interaction, players, embed)
 	return { message, users };
 }
 
-module.exports = { ask };
+///
+/// Ask who won a duel, with a menu of its characters. The first answer counts.
+/// @interaction: The command, already deferred
+/// @players: Ids of the people who may answer. Staff and Moderators always may
+/// @characters: [{ char, user, level, hp, maxHp }], in the order to list them. `user` is the player's id
+/// → one of three:
+///   { index }      the winner's place in @characters
+///   { aborted }    the id of whoever chose to end the duel without a winner
+///   { canceled }   why nobody was picked, in plain words. The duel stays as it was
+///
+async function askWinner(interaction, players, characters)
+{
+	// The question and the menu both show each character. The HP is what left the result unclear, so it is included
+	const nameOf = ({ char, level }) => `${char.slice(0, 80)} (${level})`;		// Discord allows 100 characters in a menu
+	const fields = characters.map(c => ({ name: nameOf(c), value: `<@${c.user}> · HP: <\`${c.hp}\`/\`${c.maxHp}\`>` }));
+	// A menu only shows plain text, so it can't show the player. The value is the character's place in the list, because a
+	// name can be too long or appear twice
+	const options = characters.map((c, index) => ({
+		label: nameOf(c), description: `${c.hp} / ${c.maxHp} HP left`, value: String(index),
+	}));
+	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
+	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });
+
+	// The menu's id has no dot, so that interactionCreate doesn't take it for a command's button
+	const menu = Prompt.createSelectRow('winner', options, 1, 1, 'Pick the winner');
+	const { message, users } = await ask(interaction, players, {
+		title: 'Who won the duel?',
+		description: 'The HP left doesn\'t show it, so please pick the winner.',
+		fields,
+		footer: { text: 'Cancels after 30 seconds without an answer.' },
+	}, [menu]);
+
+	// Runs for every choice. Only one that returns true counts as the answer
+	const filter = (choice) =>
+	{
+		const mayAnswer = users.includes(choice.user.id) || Utils.hasAnyRole(choice.member, STAFF);
+		// Discord shows an error for a choice that gets no response, so outsiders are told why nothing happened
+		const response = mayAnswer ? choice.deferUpdate()
+			: choice.reply({ content: 'Only the players in this duel and staff can answer this.', flags: MessageFlags.Ephemeral });
+		response.catch(console.error);
+		return mayAnswer;
+	};
+
+	try
+	{
+		const choice = await message.awaitMessageComponent({ filter, time: Prompt.Time.Std });
+		const [value] = choice.values;
+		if (value === 'cancel')
+			return { canceled: 'Winner selection was canceled.' };
+		if (value === 'abort')
+			return { aborted: choice.user.id };
+		return { index: Number(value) };
+	}
+	catch (error)
+	{
+		// Discord.js reports running out of time, or someone deleting the question, as an error
+		return { canceled: 'Nobody picked a winner in time.' };
+	}
+	finally
+	{
+		await message.delete();
+	}
+}
+
+module.exports = { ask, askWinner };
