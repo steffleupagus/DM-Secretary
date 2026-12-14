@@ -46,6 +46,10 @@ async function execute(interaction)
 /// Every button on the test award
 async function button(interaction)
 {
+	// The pipeline's own questions (Next / Stop, the confirmation) are replies to /awardecho, so their clicks can arrive
+	// here too. They are already being waited for, and Discord accepts only one response per click.
+	if (!interaction.customId.startsWith('awardecho.'))
+		return;
 	await Awards.handleComponent('_echo', interaction);
 }
 
