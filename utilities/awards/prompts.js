@@ -62,7 +62,7 @@ async function ask(interaction, players, embed, components = [])
 /// Ask who won a duel, with a menu of its characters. The first answer counts.
 /// @interaction: The command, already deferred
 /// @players: Ids of the people who may answer. Staff and Moderators always may
-/// @characters: [{ char, level, hp, maxHp }], in the order to list them
+/// @characters: [{ char, user, level, hp, maxHp }], in the order to list them. `user` is the player's id
 /// → one of three:
 ///   { index }      the winner's place in @characters
 ///   { aborted }    the id of whoever chose to end the duel without a winner
@@ -70,13 +70,16 @@ async function ask(interaction, players, embed, components = [])
 ///
 async function askWinner(interaction, players, characters)
 {
-	// The value is the character's place in the list, because a name can be too long or appear twice. The HP is what left
-	// the result unclear, so show it
-	const options = characters.map(({ char, level, hp, maxHp }, index) => ({
-		label: `${char.slice(0, 80)} (${level})`,		// Discord allows 100 characters
-		description: `${hp} / ${maxHp} HP left`,
-		value: String(index),
+	// The question and the menu both show each character. The HP is what left the result unclear, so it is included
+	const shown = characters.map(({ char, user, level, hp, maxHp }) => ({
+		name: `${char.slice(0, 80)} (${level})`,		// Discord allows 100 characters in a menu
+		player: `<@${user}>`,
+		health: `${hp} / ${maxHp} HP left`,
 	}));
+	const fields = shown.map(({ name, player, health }) => ({ name, value: `${player}\n${health}`, inline: true }));
+	// A menu can't show who the player is, only plain text. The value is the character's place in the list, because a name
+	// can be too long or appear twice
+	const options = shown.map(({ name, health }, index) => ({ label: name, description: health, value: String(index) }));
 	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
 	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });
 
@@ -85,6 +88,7 @@ async function askWinner(interaction, players, characters)
 	const { message, users } = await ask(interaction, players, {
 		title: 'Who won the duel?',
 		description: 'The HP left doesn\'t show it, so please pick the winner.',
+		fields,
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [menu]);
 

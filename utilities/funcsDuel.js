@@ -70,8 +70,8 @@ async function processDuel(interaction, message, onClosed=null)
 	if (channelPair.RP == channel.id) return Mutex.unlock(mechChan, ERROR_RP_CHANNEL);
 
 	//Check pinned messages and early exit if there's an active init
-	const pins = await mechChan.messages.fetchPinned()
-	if (pins.size > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
+	const pins = await mechChan.messages.fetchPins()
+	if (pins.items.length > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 

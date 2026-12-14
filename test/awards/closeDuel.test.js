@@ -26,10 +26,11 @@ const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
 ///   answer      how the 👍 / 👎 question is answered
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
 ///   pick        what is picked then: a character's place in the list, 'cancel' or 'abort'
+///   pins        the pinned messages. Avrae pins the initiative while a duel is going on
 /// → { reply, rp, mech, dm, followUps, closed, isClosed }: the command's reply, the posts in each channel, what was sent
 ///   through the command, the finished duel, and whether it went through to the DMs
 ///
-async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0' })
+async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', pins = [] })
 {
 	// Put the setting back afterwards: every test shares the config
 	const before = config.DEV;
@@ -39,7 +40,7 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 	// Channels that remember what was posted in them
 	const posts = { [RP]: [], [MECH]: [], [DM_PING]: [] };
 	const makeChannel = (id) => ({
-		id, isThread: () => false, messages: { fetchPinned: async () => new Map() },
+		id, isThread: () => false, messages: { fetchPins: async () => ({ items: pins, hasMore: false }) },
 		send: async (post) => { posts[id].push(post); return { url: 'https://example.com/post', edit: async () => {} }; },
 	});
 	const channels = { [RP]: makeChannel(RP), [MECH]: makeChannel(MECH), [DM_PING]: makeChannel(DM_PING) };
@@ -119,6 +120,11 @@ test('the message menu still closes the duel for everyone', async (t) => {
 test('the DMs\' post only pings on live', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: LOADED_IN_DEV });
 	assert.equal(post.content, `<${LOADED_IN_DEV ? '~' : '@'}&${config.role.Helper}>`);
+});
+
+/// While a duel is still going on its initiative is pinned, and it can't be closed yet.
+test('a duel that is still active is refused', async (t) => {
+	await assert.rejects(closeDuel(t, { dev: false, pins: [{ message: {} }] }), { message: /Duel Active/ });
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────

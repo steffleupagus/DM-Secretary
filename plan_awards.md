@@ -107,7 +107,7 @@ passes the interaction (the command someone ran) and asks through that.
 
 When the HP left doesn't show who won, the bot asks. Today someone types `1`, `2` or `c` in the channel, and any message with a
 digit in it counts as the answer. This piece replaces that with a menu: one option per character, with level and HP left, and
-Cancel.
+Cancel. The question also shows each character with their player.
 
 - **Same as today:** it only appears when the HP doesn't settle it. The two players, whoever ran the command and staff can answer.
   The first answer counts. No answer in 30 seconds cancels, and so does Cancel.

@@ -163,7 +163,8 @@ test('the first player\'s 👍 is shown while the other is waited for', async ()
 // ── Picking the winner ──────────────────────────────────────────────────
 
 /// Two characters still standing, so the HP can't show who won
-const STANDING = [{ char: 'Alder', level: 5, hp: '12', maxHp: '55' }, { char: 'Corin Vale', level: 6, hp: '30', maxHp: '47' }];
+const STANDING = [{ char: 'Alder', user: ALDER, level: 5, hp: '12', maxHp: '55' },
+				  { char: 'Corin Vale', user: CORIN, level: 6, hp: '30', maxHp: '47' }];
 
 ///
 /// Ask who won, and answer.
@@ -212,6 +213,15 @@ test('the winner is picked from a menu', async () => {
 		['Corin Vale (6)', '30 / 47 HP left', '1'],
 		['Cancel', 'Don\'t close the duel yet', 'cancel'],
 		['Abort Duel', 'End it with no winner and no exp', 'abort'],
+	]);
+});
+
+/// The question itself shows the same characters, with their players.
+test('the winner question shows each character, player and HP', async () => {
+	const { post } = await pickWinner({});
+	assert.deepEqual(post.embeds[0].fields.map(f => [f.name, f.value]), [
+		['Alder (5)', `<@${ALDER}>\n12 / 55 HP left`],
+		['Corin Vale (6)', `<@${CORIN}>\n30 / 47 HP left`],
 	]);
 });
 
