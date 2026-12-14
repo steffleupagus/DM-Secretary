@@ -229,7 +229,7 @@ test('the winner question shows each character, player and HP', async () => {
 test('canceling or not answering gives a reason instead of a winner', async () => {
 	const canceled = await pickWinner({ choices: [{ id: CORIN, value: 'cancel' }] });
 	const timedOut = await pickWinner({});
-	assert.deepEqual(canceled.result, { canceled: 'The winner question was canceled.' });
+	assert.deepEqual(canceled.result, { canceled: 'Winner selection was canceled.' });
 	assert.deepEqual(timedOut.result, { canceled: 'Nobody picked a winner in time.' });
 	for (const { calls } of [canceled, timedOut])
 		assert.deepEqual(calls.at(-1), ['delete', QUESTION]);

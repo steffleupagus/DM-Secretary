@@ -106,7 +106,7 @@ async function askWinner(interaction, players, characters)
 		const choice = await message.awaitMessageComponent({ filter, time: Prompt.Time.Std });
 		const [value] = choice.values;
 		if (value === 'cancel')
-			return { canceled: 'The winner question was canceled.' };
+			return { canceled: 'Winner selection was canceled.' };
 		if (value === 'abort')
 			return { aborted: choice.user.id };
 		return { index: Number(value) };

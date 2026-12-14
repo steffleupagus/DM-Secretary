@@ -583,7 +583,7 @@ async function promptWinnerInput(interaction, embed, players)
 		return "Nobody picked a winner in time.";
 	//The prompt accepts these words as well as numbers. There is no winner to skip, so skipping cancels too
 	if (["c","cancel","s","skip"].includes((''+response).toLowerCase()))
-		return "The winner question was canceled.";
+		return "Winner selection was canceled.";
 	if (typeof response !== 'number')
 		response = parseInt((''+response).replace(/\D/g,''));
 	--response;	//Offset by 1 since we showed 1-based instead of 0-based
