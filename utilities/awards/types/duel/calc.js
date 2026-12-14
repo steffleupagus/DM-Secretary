@@ -7,6 +7,7 @@ const { duelGold } = require('../../rules/gold.js');
 
 ///
 /// Fill in both characters' exp and gold. Changes the award it is given.
+/// Works in three steps: clear any earlier amounts, find the winner and the loser, then write what each has earned.
 ///   award.participants   the two characters, each with:
 ///     level
 ///     win                true, false, or null while nobody knows who won
@@ -16,6 +17,7 @@ const { duelGold } = require('../../rules/gold.js');
 ///
 function calculate(award)
 {
+	// Both characters, in whichever order they were listed
 	const all = award.participants;
 	// Only 1v1 duels are supported, so anything else is a bug: stop rather than give a wrong amount
 	if (all.length !== 2)
@@ -30,12 +32,15 @@ function calculate(award)
 	if (!winner || !loser)
 		return;
 
+	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
 	const exp = duelExp(winner.level, loser.level), gold = duelGold(winner.level, loser.level);
+	// Write each side's amounts on the award
 	setReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
 	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
-/// Write one character's amounts
+/// Write one character's amounts.
+/// Everything that writes an amount goes through here, so clearing and filling in always cover the same three values.
 function setReward(p, mult, xp, gp)
 {
 	p.mult = mult;

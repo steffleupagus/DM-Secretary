@@ -1,6 +1,7 @@
 ///
 /// What an award looks like: one finished session, who took part, and what each character earned.
 /// These functions build empty ones for the other files to fill in. An award is plain data, so it can be saved as JSON.
+/// For a duel: types/duel/read.js builds the award and adds both characters, then types/duel/calc.js fills in the amounts.
 ///
 
 ///
@@ -14,7 +15,7 @@ function createAward({ type, sources = [] })
 		type,
 		loggedAt: Date.now(),		// When it was worked out (ms)
 		sources,
-		meta: {},					// Extras that only some types have (duels: the number of rounds)
+		meta: {},					// Extras that only some types have (duels: the number of rounds, and who was left out)
 		participants: [],			// From createParticipant
 	};
 }
@@ -28,11 +29,14 @@ function createAward({ type, sources = [] })
 function createParticipant({ user, char, level, hp, rp = null })
 {
 	return {
+		// Who they are and what was read about them, kept as given
 		user, char, level, hp, rp,
+		// Not known yet when a character is added: setWinner in types/duel/read.js sets `win`, and calc.js sets the rest
 		win: null,					// true or false once the winner is known
 		mult: 0,					// The exp as a part of the character's limit (see rules/exp.js)
 		// `calc` is the calculated amount. It has a name of its own because later amounts, like the one left after the
 		// daily limit, go next to it.
+		// Built new for every character, so that paying one can't change another
 		reward: { xp: { calc: 0 }, gp: { calc: 0 } },
 	};
 }
