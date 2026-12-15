@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-14 · **Live on `main`:** Duel 1 · **Now:** watching Duel 1 · **Next:** Duel 2
+**Updated:** 2026-12-14 · **Live on `main`:** Duels 1-5 · **Now:** Duel 6 · **Next:** Duel 7
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -37,8 +37,8 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | Tested in DEV, ready to merge. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
+| **Duel 6** | The daily cap remembers what each duel used | Building: part 1 of 3 built |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
@@ -309,14 +309,15 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 39 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 40 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
 - `award.json` on the DM approval post is the only full copy of an award. The post's text is never read back. (R1, 10)
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
 - The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
-- Caps keep 7 days of history, for late approvals. (8)
+- Caps keep 7 days of history, for late approvals. (8) Older days are cleared when a record is saved; the nightly clean-up comes
+  with Scene 5. (40)
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
@@ -365,7 +366,7 @@ the old code goes.
 | Duel 3 | `prompts.js` | 61 |
 | Duel 4 | `confirm.js` | 51 |
 | Duel 5 | `store.js`, `record.js` | 529 |
-| Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js`, `resetJob.js` | 614 |
+| Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js` | 557 |
 | Duel 7 | `approval.js` | 342 |
 | Duel 8 | `notes.js` | 122 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
@@ -373,6 +374,6 @@ the old code goes.
 | Duel 15 | `details.js` | 133 |
 | Duel 22 | `render.js` | 332 |
 | Duel 23 | `payout.js` | 128 |
-| Scene 5 | `rules/reassign.js` | 103 |
+| Scene 5 | `rules/reassign.js`, `resetJob.js` | 160 |
 
 The shelf also has notes on every function in `utilities/awards/docs/`.

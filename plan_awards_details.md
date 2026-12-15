@@ -446,6 +446,7 @@ full, permanent record of what was earned and paid.
 - **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
   `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
   entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
+  **The job comes with Scene 5 (§16.40).** Until then, old days are only cleared when a record is saved.
   - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
     fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
     there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
@@ -934,9 +935,21 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
 
 ### Duel 6 — A cap record for each duel
 
-On the shelf: 1c, 1d and 2a-2 (see "Finished on the shelf").
+On the shelf: 1c and 1d (see "Finished on the shelf").
 
 The record is §7 and the cap maths is §8.1 and §8.2.
+
+- **Three parts,** reviewed one at a time and merged together:
+  1. *The record (built):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
+     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedToday`
+       and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
+     - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
+       `rppPaid` (comes with the first piece that pays RPP, Duel 23), no `revert` (Duel 7), no `preview` (Duel 15), no `prune` job (Scene 5).
+       The cap split is in `ledger.js` rather than `rules/caps.js`, and the 7 days are `LEDGER.DAYS` rather than `TIME.LEDGER_DAYS`.
+     - Sums of mults are rounded to 9 places (`tidy`), so that shares like 563 / 750 add up to exactly the cap. Rounding the mults in
+       `award.json` themselves is still a tidy-up for later.
+  2. Approving a duel with a file counts it in the record instead of `dailyExp`, carries on after a restart, and shows the reset in the exp log.
+  3. `/expcap` and its Staff reset read the record for duels.
 
 - **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is
   moved to the new record it would no longer see that type's new awards.
@@ -955,6 +968,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
 
 - **Carry on after a restart (§9).** Duel 5 refuses a click on an award left `approving`. With the cap record, a click carries the approval
   on instead. An award left `approving` before this piece was counted in `dailyExp`, not the record, so it still needs checking by hand.
+- **No nightly clean-up yet (§16.40).** Old days are cleared from a character's record whenever it is saved. A character who stops
+  duelling keeps a few small old days until the job comes with Scene 5. Nothing reads them, because usage is looked up by day.
 - **Reset time in the exp log.** Shown as a Discord countdown, from the day the duel was closed (`time.nextReset(loggedAt)`). The shelf
   shows only the cap day there.
 
@@ -1256,9 +1271,14 @@ added only if Duel 23 is decided that way. If Duel 23 hasn't been built, the pay
 
 ### Scene 5 — NPC and Level 20 choices
 
-On the shelf: 1c and 1d (see "Finished on the shelf").
+On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
 The rules are §8.3 and decisions 13, 15 and 18.
+
+- **Nightly clean-up (moved here from Duel 6, §16.40).** `resetJob.js`, started by `handlers/timers/awardReset.js`: at the host's
+  local midnight, and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and deletes records left empty (§7). It never
+  removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before the day goes. *Done when:* the job prunes
+  at the next local midnight and at start-up, keeps days with pending entries, and starting it twice leaves one timer.
 
 - **Assign action.** The generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
@@ -1484,8 +1504,8 @@ and the golden tests are only on the shelf. The full approve and undo run on a r
   gives the same ledger totals, payouts and final `award.json` (apart from history and log post ids); a double click does nothing;
   a restart between clicks still works; an award left in `applying` resumes on the next click without paying
   twice; an action that doesn't fit the status is refused; reject → reopen → approve works and leaves no reject post.
-- **2a-2 (for Duels 6 and 23) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
-  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). Needed by Duels 6 and 23 and Scene 6. *Done when:* the payer is
+- **2a-2 (for Duel 23, Scenes 5 and 6) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
+  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). The payer is needed by Duel 23, the job by Scenes 5 and 6 (§16.40). *Done when:* the payer is
   tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
 - **2b (for Duels 8, 10 and 15) — Annotation actions.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
   `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
@@ -1704,6 +1724,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 39. **Reject reasons through a menu — decided (2026-12-14).** Duels stop asking for a reason in the channel. Reject gets the scenes'
     choices (Explain with a pop-up, None, Silent, Cancel), asked privately through the interaction, built once in `ask.js` so that scenes and
     tables use the same code (Duel 9, Scene 2). The presets' reason goes with the presets (Duel 10).
+
+40. **Nightly clean-up — decided (2026-12-14): moved from Duel 6 to Scene 5.** Duels have no pending NPC or Level 20 entries, which
+    the job is really for. Duel 6 clears old days whenever it saves a character's record, so caps are right without it; the only
+    cost is a few small old days left on characters who stop duelling (Duel 6, Scene 5, §7).
 
 ## 17. Risks
 

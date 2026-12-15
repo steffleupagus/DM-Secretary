@@ -1,0 +1,173 @@
+/// Tests for the daily cap record and its days. No database: the records are kept in memory.
+// A fixed time zone with clock changes, so the tests give the same result on any machine. Set before any date is made
+process.env.TZ = 'America/New_York';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { LEDGER } = require('../../utilities/awards/constants.js');
+const { createLedger } = require('../../utilities/awards/ledger.js');
+const time = require('../../utilities/awards/time.js');
+
+/// A time on a day, in the time zone above: at('2026-12-14', 23) is 11 pm that day
+function at(key, hour = 12)
+{
+	const [y, m, d] = key.split('-').map(Number);
+	return new Date(y, m - 1, d, hour).getTime();
+}
+
+///
+/// A store that keeps records in memory and works like the database one: a save from an old copy is refused.
+/// `busy` refuses that many saves first, as if another approval had saved the record in between.
+/// → the store, with `records` to look inside
+///
+function memoryStore({ busy = 0 } = {})
+{
+	const records = new Map();
+	return {
+		records,
+		async get(user, char)
+		{
+			const rec = records.get(`${user}:${char}`);
+			return rec ? structuredClone(rec) : { user, char, rev: null, days: {} };
+		},
+		async put(rec)
+		{
+			const saved = records.get(`${rec.user}:${rec.char}`);
+			if (busy-- > 0 || (saved?.rev ?? null) !== rec.rev)
+				return false;
+			records.set(`${rec.user}:${rec.char}`, { ...structuredClone(rec), rev: (rec.rev ?? 0) + 1 });
+			return true;
+		},
+	};
+}
+
+/// A ledger with its own store, and a clock that the test can move: `now.ms` is the time it gives
+function makeLedger(options)
+{
+	const store = memoryStore(options);
+	const now = { ms: at('2026-12-14') };
+	return { ledger: createLedger({ store, clock: () => now.ms }), store, now };
+}
+
+/// One duel of Alder's, closed at `closedAt`, earning `earned` of a duel cap
+const duel = (awardId, earned, closedAt = at('2026-12-14', 9)) =>
+	({ awardId, type: 'duel', closedAt, entries: [{ user: '1', char: 'Alder', earned }] });
+
+// ── Counting against the cap ────────────────────────────────────────────
+
+/// The first duel of the day fits, and the second only gets what is left of the cap
+test('a second duel on one day gets only what is left of the cap', async () => {
+	const { ledger } = makeLedger();
+	assert.deepEqual(await ledger.charge(duel('A', 0.75)), [{ prevMult: 0, appliedMult: 0.75 }]);
+	assert.deepEqual(await ledger.charge(duel('B', 0.75)), [{ prevMult: 0.75, appliedMult: 0.25 }]);
+	// The day is full now, so a third gets nothing
+	assert.deepEqual(await ledger.charge(duel('C', 0.5)), [{ prevMult: 1, appliedMult: 0 }]);
+	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 1);
+});
+
+/// Real duel shares are fractions like 563 / 750. Added up, they must reach the cap exactly, or a sliver would stay free
+test('fractions of the cap add up to exactly the cap', async () => {
+	const { ledger } = makeLedger();
+	await ledger.charge(duel('A', 563 / 750));
+	const [second] = await ledger.charge(duel('B', 1));
+	// What was left, rounded to 9 places
+	assert.equal(second.appliedMult, 0.249333333);
+	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 1);
+});
+
+/// Counting the same award again, as after a restart, gives back the first result and uses nothing more
+test('counting the same award twice changes nothing', async () => {
+	const { ledger, store } = makeLedger();
+	const first = await ledger.charge(duel('A', 0.6));
+	const again = await ledger.charge(duel('A', 0.6));
+	assert.deepEqual(again, first);
+	assert.equal(store.records.get('1:Alder').days['2026-12-14'].awards.length, 1);
+	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0.6);
+});
+
+/// Both characters of a duel are counted, each on their own record
+test('each character of a duel is counted on their own record', async () => {
+	const { ledger, store } = makeLedger();
+	const entries = [{ user: '1', char: 'Alder', earned: 0.75 }, { user: '2', char: 'Corin', earned: 0.25 }];
+	const results = await ledger.charge({ awardId: 'A', type: 'duel', closedAt: at('2026-12-14'), entries });
+	assert.deepEqual(results, [{ prevMult: 0, appliedMult: 0.75 }, { prevMult: 0, appliedMult: 0.25 }]);
+	assert.deepEqual([...store.records.keys()], ['1:Alder', '2:Corin']);
+});
+
+/// A duel closed yesterday and approved today uses yesterday's cap, and leaves today's alone
+test('a duel approved a day late counts on the day it was closed', async () => {
+	const { ledger, store } = makeLedger();
+	await ledger.charge(duel('A', 1, at('2026-12-13', 23)));
+	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0);
+	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-13']);
+	// Today's duel still gets the full cap
+	assert.deepEqual(await ledger.charge(duel('B', 1)), [{ prevMult: 0, appliedMult: 1 }]);
+});
+
+/// Days older than LEDGER.DAYS are cleared when the record is saved. The day being written stays, however old
+test('old days are cleared when a record is saved', async () => {
+	const { ledger, store } = makeLedger();
+	const tooOld = time.dayKey(at('2026-12-14') - LEDGER.DAYS * 24 * 3600 * 1000);
+	await ledger.charge(duel('A', 1, at(tooOld)));
+	await ledger.charge(duel('B', 1, at('2026-12-08')));
+	// The old day was the one being written the first time, so it stayed. The second save cleared it
+	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-08']);
+});
+
+/// If another approval saves the record in between, the save is tried again with the new copy, up to LEDGER.RETRIES times
+test('a save that collides with another approval is tried again', async () => {
+	const ok = makeLedger({ busy: LEDGER.RETRIES - 1 });
+	assert.deepEqual(await ok.ledger.charge(duel('A', 0.5)), [{ prevMult: 0, appliedMult: 0.5 }]);
+	const stuck = makeLedger({ busy: LEDGER.RETRIES });
+	await assert.rejects(stuck.ledger.charge(duel('A', 0.5)), /kept changing/);
+});
+
+// ── Staff's reset ───────────────────────────────────────────────────────
+
+/// A reset gives the full cap back for today, and keeps the contributions, only marked as forgiven
+test('a reset gives back the cap but keeps the record of what was approved', async () => {
+	const { ledger, store } = makeLedger();
+	await ledger.charge(duel('A', 1));
+	await ledger.forgive('1', 'Alder');
+	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0);
+	assert.deepEqual(await ledger.charge(duel('B', 0.75)), [{ prevMult: 0, appliedMult: 0.75 }]);
+	const [a, b] = store.records.get('1:Alder').days['2026-12-14'].awards;
+	assert.deepEqual([a.awardId, a.forgiven, b.awardId, b.forgiven], ['A', true, 'B', false]);
+});
+
+/// A reset only forgives today. A duel closed yesterday and approved later still counts on yesterday
+test('a reset leaves other days alone', async () => {
+	const { ledger, store } = makeLedger();
+	await ledger.charge(duel('A', 1, at('2026-12-13')));
+	await ledger.forgive('1', 'Alder');
+	assert.equal(store.records.get('1:Alder').days['2026-12-13'].awards[0].forgiven, false);
+});
+
+// ── Days ────────────────────────────────────────────────────────────────
+
+/// The day changes at local midnight, not at midnight UTC
+test('the day changes at local midnight', () => {
+	assert.equal(time.dayKey(at('2026-12-14', 23)), '2026-12-14');
+	assert.equal(time.dayKey(at('2026-12-14', 23) + 3600 * 1000), '2026-12-15');
+});
+
+/// The reset is the next local midnight, also at the end of a month and on the days the clocks change
+test('the reset is the next local midnight', () => {
+	assert.equal(time.nextReset(at('2026-12-14', 9)), new Date(2026, 11, 15).getTime());
+	assert.equal(time.nextReset(at('2026-12-31', 9)), new Date(2027, 0, 1).getTime());
+	// The clocks go forward on 8 March 2026 here, so that day is 23 hours long
+	assert.equal(time.nextReset(at('2026-03-08', 1)) - at('2026-03-08', 0), 23 * 3600 * 1000);
+});
+
+/// A time in seconds by mistake would give a day in 1970, so it is refused
+test('a time in seconds is refused', () => {
+	assert.throws(() => time.dayKey(1765700000), /milliseconds/);
+});
+
+/// Age counts whole days, also across the clock change
+test('a day\'s age counts whole days', () => {
+	assert.equal(time.age('2026-12-14', at('2026-12-14')), 0);
+	assert.equal(time.age('2026-03-07', at('2026-03-09')), 2);
+	assert.equal(time.age('2026-12-15', at('2026-12-14')), -1);
+});
