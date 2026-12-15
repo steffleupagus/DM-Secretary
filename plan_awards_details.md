@@ -919,8 +919,16 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
     HP is `hp` and `maxHp` (§5 has `hp: { cur, max }`).
   - **Test with Approval** (DEV only, decision 37): a third button on the message menu's last question. Like Close as Test, but the DMs get the
     approval post, marked as a test, to try approving. It is not offered on live, where a DM could approve a test and give real exp.
-- *Part 3, the buttons:* approve, reject and 👑 ⏸️ 💀 🔀 work from the file. To settle there: §9 lets a click resume after a restart, but
-  `dailyExp` can't tell whether a duel was already counted, so resuming may have to wait for the cap record (Duel 6).
+- *Part 3, the buttons (built):* a click on a post with `award.json` goes to `decideDuel` in `approval.js`; a post without one uses its Data
+  link as before (`cmd_EndDuel.js`).
+  - The old code still does the work (`approveDuel`, which now takes its data from outside): the daily cap in `dailyExp`, the reason typed in
+    the channel, the exp log post and the reaction. Players and DMs see the same as before.
+  - One click per post at a time, the file read fresh every time, and a decided post refuses the click. The DM is told privately.
+  - The file gets the status (approved or rejected), `decision` (button, who, when, reason, exp log post) and `reward.xp.applied`.
+  - **No resuming after a restart yet (decided 2026-12-14).** The file is saved as `approving` first (§9 calls it `applying`). A click that finds
+    it so is refused, and the DM is told to check the exp log and tell a Builder, because `dailyExp` can't tell whether the duel was already
+    counted. Resuming comes with the cap record (Duel 6).
+  - The Data link stays on the post until Duel 13. Nothing reads it once a post has a file.
 - *Done when:* every button gives the same result from a file as from a link; a post made before this piece still works; a restart between closing and
   approving changes nothing.
 
@@ -945,6 +953,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
   type on the old store shows the same numbers as today; one on the new record shows the ledger's; a reset gives back the full cap, and an award approved before it can still be
   undone with its RPP taken back exactly once.
 
+- **Carry on after a restart (§9).** Duel 5 refuses a click on an award left `approving`. With the cap record, a click carries the approval
+  on instead. An award left `approving` before this piece was counted in `dailyExp`, not the record, so it still needs checking by hand.
 - **Reset time in the exp log.** Shown as a Discord countdown, from the day the duel was closed (`time.nextReset(loggedAt)`). The shelf
   shows only the cap day there.
 

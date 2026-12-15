@@ -1,4 +1,5 @@
-/// Tests for closing a whole duel with the live code: what is posted where, for a normal run, a test run and a cancel.
+/// Tests for closing a whole duel with the live code: what is posted where, for a normal run, a test run and a cancel. Then
+/// approving it, from the Data link or from the award file.
 /// The sample duel is level 5 Alder beating level 6 Corin Vale. Discord, the level database and the answers are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,6 +8,8 @@ const assert = require('node:assert/strict');
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChanUtils = require('../../utilities/channelUtils.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
+const ExpUtils = require('../../utilities/expUtils.js');
+const command = require('../../handlers/commands/cmd_EndDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
@@ -269,29 +272,123 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 
 // ── Approving ───────────────────────────────────────────────────────────
 
-/// The reward post pings both players on live. DEV breaks the pings on purpose, as on the DMs' post.
-test('the reward post only pings players on live', async (t) => {
-	const ExpUtils = require('../../utilities/expUtils.js');
-	// The daily limit is in the database, which is left out here
+///
+/// Close the sample duel, then click a button on the DMs' post, the way Discord would send it to /duel.
+/// The daily cap is in the database, which is left out: each character gets everything they earned.
+///   setting   "on" gives the post an award file, so the click goes to the new code
+///   button    the button's id
+///   status    if given, the award file says this instead of pending
+///   clicks    how many clicks arrive at once
+///   fails     an error that the old approval code throws
+/// → { log, replies, file, debug, edits }: the exp log posts (and the question for a reason: here every channel is the same one), what each clicking DM was told, the award file afterwards,
+///   the debug channel's posts, and the edits to the DMs' post
+///
+async function approve(t, { setting = 'on', button = 'duel.approve', status = null, clicks = 1, fails = null } = {})
+{
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
-	const { dm: [approval] } = await closeDuel(t, { dev: LOADED_IN_DEV });
+	t.mock.method(Prompt, 'promptUserInput', async () => 'Too little RP');
+	t.mock.method(console, 'error', () => {});	// Faults are logged too
+	if (fails)
+		t.mock.method(DuelUtils, 'approveDuel', async () => { throw fails; });
+	const { dm: [approval], debug } = await closeDuel(t, { dev: LOADED_IN_DEV, setting });
 
-	const sent = [], edits = [];
-	// The approval goes on after the post is sent: it updates the DMs' post and reacts to the duel's first message
+	// The DMs' post. Its file is kept as text, the way Discord keeps it, and each edit can replace it
+	let file = approval.files?.[0].attachment.toString() ?? null;
+	if (file && status)
+		file = JSON.stringify({ ...JSON.parse(file), status });
+	const log = [], edits = [];
 	const channel = {
-		send: async (post) => { sent.push(post); return { url: 'https://example.com/log' }; },
+		send: async (post) => { log.push(post); return { id: '700000000000000001', channelId: '7', url: 'https://example.com/log', delete: async () => {} }; },
 		messages: { fetch: async () => ({ react: async () => {} }) },
 	};
 	const message = {
-		embeds: [{ fields: approval.embeds[0].data.fields, toJSON: () => approval.embeds[0].data }], channel, edit: async (change) => { edits.push(change); },
+		id: '600000000000000001', channelId: DM_PING, url: 'https://example.com/approval', channel,
 		guild: { channels: { resolve: () => channel } },
+		embeds: [{ fields: approval.embeds[0].data.fields, toJSON: () => approval.embeds[0].data }],
+		get attachments() { return file ? [{ name: 'award.json', url: 'file' }] : []; },
+		fetch: async () => message,
+		edit: async (change) => { edits.push(change); if (change.files) file = change.files[0].attachment.toString(); },
 	};
-	await DuelUtils.approveDuel(message, { id: ALDER }, 'duel.approve');
+	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
+
+	// Each DM's click, answered privately
+	const replies = [];
+	const click = () => command.button({
+		message, customId: button, user: { id: ALDER }, client: { channels: { fetch: async (id) => channels(id) } },
+		deferReply: async () => {}, deleteReply: async () => {},
+		editReply: async (reply) => { replies.push(reply.embeds[0].description); },
+	});
+	// The debug channel, for faults
+	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : null;
+	await Promise.all(Array.from({ length: clicks }, click));
+	return { log, replies, file: file && JSON.parse(file), debug, edits };
+}
+
+/// Approving from the file must give the same exp log post as approving from the Data link. Tries every button.
+test('every button gives the same exp log post from the file as from the link', async (t) => {
+	for (const button of ['duel.approve', 'duel.decline', 'duel.winOnly', 'duel.lossOnly', 'duel.draw', 'duel.reverse'])
+	{
+		const fromLink = await approve(t, { setting: 'off', button });
+		const fromFile = await approve(t, { button });
+		assert.equal(fromLink.file, null);
+		assert.deepEqual(JSON.parse(JSON.stringify(fromFile.log)), JSON.parse(JSON.stringify(fromLink.log)), button);
+		// One exp log post, after the question for a reason if the button asks for one
+		assert.equal(fromFile.log.filter(post => post.embeds).length, 1);
+	}
+});
+
+/// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is.
+test('the decision is saved in the file', async (t) => {
+	const approved = await approve(t);
+	assert.equal(approved.file.status, 'approved');
+	assert.deepEqual(approved.file.participants.map(p => p.reward.xp.applied), [450, 150]);
+	assert.deepEqual({ ...approved.file.decision, at: 0 },
+		{ button: 'duel.approve', by: ALDER, at: 0, reason: null, log: { channel: '7', id: '700000000000000001' } });
+
+	const rejected = await approve(t, { button: 'duel.decline' });
+	assert.equal(rejected.file.status, 'rejected');
+	assert.equal(rejected.file.decision.reason, 'Too little RP');
+	assert.deepEqual(rejected.file.participants.map(p => p.reward.xp.applied), [0, 0]);
+
+	// 🔀 gives the loser's side to Alder, who is found by name
+	const reversed = await approve(t, { button: 'duel.reverse' });
+	assert.deepEqual(reversed.file.participants.map(p => p.reward.xp.applied), [150, 450]);
+});
+
+/// A duel can only be decided once: a click on a decided one, or two clicks at once, give one exp log post.
+test('a duel is decided only once', async (t) => {
+	for (const status of ['approved', 'rejected'])
+	{
+		const { log, replies } = await approve(t, { status });
+		assert.deepEqual([log.length, replies], [0, ['This duel has already been decided.']]);
+	}
+	const { log, replies } = await approve(t, { clicks: 2 });
+	assert.equal(log.length, 1);
+	assert.ok(replies[0].startsWith('Another click'));
+});
+
+/// If approving was cut off, it might have counted the exp already, so it is refused and a Builder has to look.
+test('a cut-off approval is refused', async (t) => {
+	const { log, replies } = await approve(t, { status: 'approving' });
+	assert.equal(log.length, 0);
+	assert.ok(replies[0].startsWith('Approving this duel was cut off'));
+});
+
+/// When something breaks after the duel was marked, the debug channel gets the details, the DM is told it can't be tried
+/// again, and so it is the next time too.
+test('a fault leaves the duel marked, and says so', async (t) => {
+	const { log, replies, file, debug } = await approve(t, { fails: new Error('Missing Access') });
+	assert.equal(log.length, 0);
+	assert.equal(file.status, 'approving');
+	assert.ok(replies[0].includes('debug channel') && replies[0].includes('cut off'));
+	assert.ok(JSON.stringify(debug.at(-1).embeds).includes('Missing Access'));
+});
+
+/// The reward post pings both players on live. DEV breaks the pings on purpose, as on the DMs' post.
+test('the reward post only pings players on live', async (t) => {
+	const { log: [post] } = await approve(t, { setting: 'off' });
 	const ping = LOADED_IN_DEV ? '~' : '@';
-	assert.ok(sent[0].content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), sent[0].content);
-	// Wait for the rest of the approval, so that nothing is still running when the test ends
-	await new Promise(resolve => setTimeout(resolve, 10));
-	assert.equal(edits.length, 1);
+	assert.ok(post.content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), post.content);
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────

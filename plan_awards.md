@@ -37,7 +37,7 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | Parts 1 and 2 of 3 built, waiting for review |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | All 3 parts built, waiting for review |
 | **Duel 6** | The daily cap remembers what each duel used | |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
@@ -143,7 +143,8 @@ The DM approval post carries an `award.json` file made by the new code. The butt
 - **Three parts,** reviewed one at a time and merged together:
   1. Save an award in a post's file, and read it back. Nothing on the live bot uses it yet.
   2. Closing a duel puts the file on the approval post, if the setting is on. Until part 3, the buttons still use the link.
-  3. The buttons read the file, and save the decision in it.
+  3. The buttons read the file, and save the decision in it. One click per post at a time. An approval cut off by a restart is refused
+     afterwards, and a DM checks it by hand, until the cap record (Duel 6) can carry on safely.
 - **Safety:** if the new code refuses a duel, breaks, or gets another result than the old code, the post uses the old link as today, and the
   debug channel says why.
   Posts made before this piece keep working.

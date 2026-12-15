@@ -77,11 +77,33 @@ async function button(interaction) {
 		return;
 	}
 
+	// A post with an award file is decided from the file (Duel 5). Only the DM who clicked sees the answer
+	if (hasAwardFile(interaction.message)) {
+		await interaction.deferReply({flags:MessageFlags.Ephemeral});
+		const { decideDuel } = require(`../../utilities/awards/approval.js`);
+		await decideDuel(interaction);
+		return;
+	}
+
 	await interaction.deferReply();
 	const confirmResult = await DuelUtils.approveDuel(interaction.message,
 													  interaction.user,
 													  subCommand)
 	await interaction.deleteReply();
+}
+
+///
+/// Whether an approval post has an award file. Posts made before Duel 5, or while the setting was off, don't: those still use
+/// their Data link
+///
+function hasAwardFile(message) {
+	try {
+		// Loaded here, so that a problem in the new code can't stop /duel from loading. The post still has its Data link then
+		return require(`../../utilities/awards/store.js`).hasAward(message);
+	} catch (error) {
+		console.error("Could not check for an award file:", error);
+		return false;
+	}
 }
 
 const data = new SlashCommandBuilder()

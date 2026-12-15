@@ -982,12 +982,18 @@ function getWinLossRatio(subCommand)
 }
 
 ///
-/// Handle reactions to the exp log message for ease of DM validation
+/// Approve or reject a duel from its DM approval post: apply the daily cap, ask for a reason if the amounts change, then post
+/// the exp log and mark the approval post as decided
+/// @duelLogMessage: The DM approval post
+/// @user: The DM who clicked
+/// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse
+/// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file
+///             (utilities/awards/approval.js)
+/// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand)
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage))
 {
 	const channel = duelLogMessage.channel;
-	const duelData = retrieveDuelData(duelLogMessage);	
 	const date = duelData.logDate;
 	const cmd = duelData.command;
 	const [winRatio, lossRatio] = getWinLossRatio(subCommand)
@@ -1012,7 +1018,7 @@ async function approveDuel(duelLogMessage, user, subCommand)
 	const winner = await ExpUtils.updateDailyExp(duelData.winner, cmd, date);
 	const loser  = await ExpUtils.updateDailyExp(duelData.loser, cmd, date);	
 	if (winner == null || loser == null)
-		return "Something went wrong";
+		return null;
 	duelData.winner = winner;
 	duelData.loser  = loser;
 	duelData.subCommand = subCommand;
@@ -1027,10 +1033,14 @@ async function approveDuel(duelLogMessage, user, subCommand)
 		await prompt.delete();
 	}
 	
-	await postApprovedExp(duelLogMessage, duelData, user);
+	const logPost = await postApprovedExp(duelLogMessage, duelData, user);
+	return { duelData, logPost };
 }
 
-//Post the approved exp message to the Log channel
+///
+/// Post the approved exp to the log channel, and mark the approval post as decided
+/// → the exp log post
+///
 async function postApprovedExp(message, duelData, user)
 {
 	const guild 	= message.guild;
@@ -1083,23 +1093,23 @@ async function postApprovedExp(message, duelData, user)
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
-	pingChan.send({content:pings,embeds:[logEmbed]}).then(async (msg)=>
-	{
-		let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-		let link = `<@${user.id}> [Link](${msg.url})`
-		
-		embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
-		embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
-		const row = Prompt.createButtonRow([
-//			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
-			{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
-		])
-		await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+	const msg = await pingChan.send({content:pings,embeds:[logEmbed]})
 
-		//Add a react to the original initiative post when approved by a DM
-		const initMsg = await channel?.messages.fetch(duelData.id);
-		await initMsg?.react(emoji);
-	});
+	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
+	let link = `<@${user.id}> [Link](${msg.url})`
+	
+	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
+	embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
+	const row = Prompt.createButtonRow([
+//			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
+		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
+	])
+	await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+
+	//Add a react to the original initiative post when approved by a DM
+	const initMsg = await channel?.messages.fetch(duelData.id);
+	await initMsg?.react(emoji);
+	return msg;
 }
 
 async function undoApproval(logMessage, client)

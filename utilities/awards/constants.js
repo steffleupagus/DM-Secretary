@@ -36,8 +36,8 @@ const PARITY =
 /// Each side's part of the duel's gold
 const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 
-/// Where an award is between being posted and being decided by a DM
-const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' };
+/// Where an award is between being posted and being decided by a DM. APPROVING is only seen if approving was cut off
+const STATUS = { PENDING: 'pending', APPROVING: 'approving', APPROVED: 'approved', REJECTED: 'rejected' };
 
 /// What the command's reply says while the bot is busy
 const STAGE =
