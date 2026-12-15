@@ -14,6 +14,10 @@ function memoryStore({ busy = 0 } = {})
 			const rec = records.get(`${user}:${char}`);
 			return rec ? structuredClone(rec) : { user, char, rev: null, days: {} };
 		},
+		async forUser(user)
+		{
+			return [...records.values()].filter(rec => rec.user === user).map(rec => structuredClone(rec));
+		},
 		async put(rec)
 		{
 			const saved = records.get(`${rec.user}:${rec.char}`);

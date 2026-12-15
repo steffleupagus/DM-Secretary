@@ -38,7 +38,7 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | Building: parts 1 and 2 of 3 built |
+| **Duel 6** | The daily cap remembers what each duel used | Building: all 3 parts built, Part 3 to test |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
@@ -291,7 +291,7 @@ and the first piece posts to the debug channel only.
 | Piece | What it does |
 |---|---|
 | **Table 1: In the debug channel** | Works out exp for a closed table, using each player's `!vsheet` character. The table DM earns like a player |
-| **Table 2: Live** | Closing or archiving a table posts it for approval, with everything duels and scenes already have |
+| **Table 2: Live** | Closing or archiving a table posts it for approval, with everything duels and scenes already have. `/expcap` gets a table line |
 | **Table 3: Gold and loot** | Waiting for the owner's values (see [Still open](#still-open)) |
 | **Table 4: Remove the old table code** | Only deletions |
 

@@ -955,11 +955,19 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
      - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
      - `award.json` keeps `loggedAt` as the real time. The old code's `logDate` is on the server clock (§16.7), so `shadow.js` and
-       `approval.js` turn one into the other. Files made in DEV before this have the server-clock time.
+       `approval.js` turn one into the other. Files made in DEV before this have the server-clock time. (Tests pass on Replit.)
      - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
        once, so nothing is wrong but the file's status. Undo (Duel 7) will have to accept such a file.
-  3. `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
+  3. *`/expcap` (built):* `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
      `Utils.getDate`, so a change of host can't move the reset (§16.42).
+     - Duels are read from the record while `FEATURES.AWARDS.DUEL` is `on`, and from `dailyExp` otherwise. A post without a file approved
+       while it is `on` still goes to `dailyExp`, so `/expcap` doesn't show it (the known effect of §16.31).
+     - The record's share of the day is shown as exp at the character's level now (§16.38), with the cap's reset. No table line yet
+       (decided 2026-12-14): it comes with Table 2, when tables have exp to show.
+     - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records.
+     - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
+     - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
+       when scenes move to the record (Scene 3).
 
 - **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is
   moved to the new record it would no longer see that type's new awards.
@@ -967,7 +975,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
     today. A contribution still counts on its close day, so yesterday's award approved
     today doesn't show up under today.
   - **Display.** Still exp, as players know it: `used × unitCap(type, level)` out of `DAY_MULT × unitCap(type, level)`,
-    with the reset from `time.nextReset()`. Tables get a row too. NPC entries (`char: null`) aren't shown.
+    with the reset from `time.nextReset()`. Tables get a row with Table 2, not before (decided 2026-12-14). NPC entries
+    (`char: null`) aren't shown.
   - **Staff "Reset Daily Exp" button.** It must not delete contributions: undo needs them, and they hold the `rppPaid`
     marker that stops a double payment. A new `ledger.forgive(user, char)` marks today's as `forgiven: true`, `usedOn`
     skips those. The old `dailyExp` records are still deleted too.
@@ -1412,6 +1421,7 @@ With everything duels and scenes already have: cap record, Undo, RPP, choices, e
 - **Wire table triggers.** `cmd_Table.closeTable` (Close/Rewards) and the `threadUpdate` table archive path (reusing Scene 9's `triggers.js`) call
   `Awards.close('table', …)` when `TABLE` is `on`. *Done when:* closing and archiving a DEV table both post a DM
   approval.
+- **A table line in `/expcap`** (moved here from Duel 6, 2026-12-14), read from the cap record like duels, with the table cap.
 
 ### Table 3 — Gold and loot
 

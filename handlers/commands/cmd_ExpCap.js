@@ -64,7 +64,43 @@ async function getExpData(user, chars = null) {
 		}
 	})
 
+	// Duels approved with an award file are counted in the new cap record instead of dailyExp, so they are read there
+	if (config.FEATURES.AWARDS.DUEL === "on")
+		await addDuelsFromRecord(user, data)
+
 	return data;
+}
+
+///
+/// Put each character's duel exp for today from the new cap record (utilities/awards/ledger.js) in place of dailyExp's.
+/// The record keeps the share of the day's cap used, so it is shown as exp at the character's level now
+///
+async function addDuelsFromRecord(user, data) {
+	// Loaded here, so that a problem in the new code can't stop /expcap from loading
+	const { createLedger } = require(`../../utilities/awards/ledger.js`)
+	const { CAP } = require(`../../utilities/awards/constants.js`)
+	const time = require(`../../utilities/awards/time.js`)
+
+	const used = await createLedger().usedToday(user, "duel")
+	// In seconds, for Discord's countdown
+	const reset = Math.floor(time.nextReset() / 1000)
+	Object.values(data).forEach(char => {
+		const limit = CAP.DUEL.EXP[char.level] ?? 0
+		const mult = used[char.name] ?? 0
+		if (mult > 0)
+			char.xp.duel = {exp:Math.round(mult * limit), cap:limit * CAP.DUEL.DAY_MULT, reset}
+		else
+			delete char.xp.duel
+	})
+}
+
+///
+/// Give a character their full duel cap back for today in the new cap record. Today's entries are kept but no longer count,
+/// so that an approved duel can still be undone
+///
+async function forgiveDuels(user, char) {
+	const { createLedger } = require(`../../utilities/awards/ledger.js`)
+	await createLedger().forgive(user, char)
 }
 
 async function updateEmbed(interaction, user, staff = false, subcmd = null)
@@ -150,6 +186,8 @@ async function handleInteraction(interaction) {
 		case `resetchar`:
 			char = { user, name:interaction.values[0] }
 			await expUtils.resetDailyExp(char)
+			//Duels approved with an award file are in the new cap record too. Done whatever the setting, in case it was on today
+			await forgiveDuels(user, char.name)
 			await updateEmbed(interaction, user, staff)
 			break;
 		default:

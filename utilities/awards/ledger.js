@@ -107,11 +107,18 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 		return results.map(({ prevMult, appliedMult }) => ({ prevMult, appliedMult }));
 	}
 
-	/// How much of one type's cap a character has used today, as a part of the per-duel limit
-	async function usedToday(user, char, type)
+	///
+	/// How much of one type's cap each of a player's characters has used today, as a part of the per-duel limit (for /expcap).
+	/// Read in one go, because /expcap shows every character at once
+	/// → { char: mult }. Characters with no record are left out
+	///
+	async function usedToday(user, type)
 	{
-		const rec = await store.get(user, char);
-		return usedOn(rec.days[time.dayKey(clock())], type);
+		const key = time.dayKey(clock());
+		const used = {};
+		for (const rec of await store.forUser(user))
+			used[rec.char] = usedOn(rec.days[key], type);
+		return used;
 	}
 
 	///

@@ -5,18 +5,18 @@ process.env.TZ = 'UTC';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { LEDGER } = require('../../utilities/awards/constants.js');
+const { LEDGER, TIME } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const time = require('../../utilities/awards/time.js');
 const Utils = require('../../utilities/utilFuncs.js');
 const { memoryStore } = require('./memoryStore.js');
 
-/// The real time when the server clock shows an hour of a day: at('2026-12-14', 23) is 11 pm that day on the server clock
+/// The real time when the cap's clock shows an hour of a day: at('2026-12-14', 23) is 11 pm that day on the cap's clock
 function at(key, hour = 12)
 {
 	const [y, m, d] = key.split('-').map(Number);
-	// A time moved onto the server clock reads the server's time of day, so this is one. Then back to the real time
-	return time.fromServerClock(new Date(y, m - 1, d, hour).getTime());
+	// That hour in UTC, then moved back by the cap clock's offset
+	return Date.UTC(y, m - 1, d, hour) - TIME.OFFSET;
 }
 
 /// A ledger with its own store, and a clock that the test can move: `now.ms` is the time it gives
@@ -31,6 +31,9 @@ function makeLedger(options)
 const duel = (awardId, earned, closedAt = at('2026-12-14', 9)) =>
 	({ awardId, type: 'duel', closedAt, entries: [{ user: '1', char: 'Alder', earned }] });
 
+/// How much of today's duel cap Alder has used
+const alderToday = async (ledger) => (await ledger.usedToday('1', 'duel')).Alder ?? 0;
+
 // ── Counting against the cap ────────────────────────────────────────────
 
 /// The first duel of the day fits, and the second only gets what is left of the cap
@@ -40,7 +43,7 @@ test('a second duel on one day gets only what is left of the cap', async () => {
 	assert.deepEqual(await ledger.charge(duel('B', 0.75)), [{ prevMult: 0.75, appliedMult: 0.25 }]);
 	// The day is full now, so a third gets nothing
 	assert.deepEqual(await ledger.charge(duel('C', 0.5)), [{ prevMult: 1, appliedMult: 0 }]);
-	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 1);
+	assert.equal(await alderToday(ledger), 1);
 });
 
 /// Real duel shares are fractions like 563 / 750. Added up, they must reach the cap exactly, or a sliver would stay free
@@ -50,7 +53,7 @@ test('fractions of the cap add up to exactly the cap', async () => {
 	const [second] = await ledger.charge(duel('B', 1));
 	// What was left, rounded to 9 places
 	assert.equal(second.appliedMult, 0.249333333);
-	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 1);
+	assert.equal(await alderToday(ledger), 1);
 });
 
 /// Counting the same award again, as after a restart, gives back the first result and uses nothing more
@@ -60,7 +63,7 @@ test('counting the same award twice changes nothing', async () => {
 	const again = await ledger.charge(duel('A', 0.6));
 	assert.deepEqual(again, first);
 	assert.equal(store.records.get('1:Alder').days['2026-12-14'].awards.length, 1);
-	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0.6);
+	assert.equal(await alderToday(ledger), 0.6);
 });
 
 /// Both characters of a duel are counted, each on their own record
@@ -76,7 +79,7 @@ test('each character of a duel is counted on their own record', async () => {
 test('a duel approved a day late counts on the day it was closed', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.charge(duel('A', 1, at('2026-12-13', 23)));
-	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0);
+	assert.equal(await alderToday(ledger), 0);
 	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-13']);
 	// Today's duel still gets the full cap
 	assert.deepEqual(await ledger.charge(duel('B', 1)), [{ prevMult: 0, appliedMult: 1 }]);
@@ -107,7 +110,7 @@ test('a reset gives back the cap but keeps the record of what was approved', asy
 	const { ledger, store } = makeLedger();
 	await ledger.charge(duel('A', 1));
 	await ledger.forgive('1', 'Alder');
-	assert.equal(await ledger.usedToday('1', 'Alder', 'duel'), 0);
+	assert.equal(await alderToday(ledger), 0);
 	assert.deepEqual(await ledger.charge(duel('B', 0.75)), [{ prevMult: 0, appliedMult: 0.75 }]);
 	const [a, b] = store.records.get('1:Alder').days['2026-12-14'].awards;
 	assert.deepEqual([a.awardId, a.forgiven, b.awardId, b.forgiven], ['A', true, 'B', false]);
@@ -123,32 +126,39 @@ test('a reset leaves other days alone', async () => {
 
 // ── Days ────────────────────────────────────────────────────────────────
 
-/// The day changes at midnight on the server clock, not at midnight on the host
-test('the day changes at midnight on the server clock', () => {
+/// The day changes at midnight on the cap's clock, not at midnight on the host
+test('the day changes at midnight on the cap\'s clock', () => {
 	assert.equal(time.dayKey(at('2026-12-14', 23)), '2026-12-14');
 	assert.equal(time.dayKey(at('2026-12-14', 23) + 3600 * 1000), '2026-12-15');
+	// The cap's clock is UTC−6 for now
+	assert.equal(time.dayKey(Date.UTC(2026, 11, 15, 5, 59)), '2026-12-14');
+	assert.equal(time.dayKey(Date.UTC(2026, 11, 15, 6, 0)), '2026-12-15');
 });
 
-/// The cap day is the day the duel posts' "Logged at (server time)" footers show, every hour of the day, and on a host in
-/// another time zone too
-test('the cap day is the day the duel footers show', (t) => {
-	t.after(() => { process.env.TZ = 'UTC'; });
+/// On Replit, the cap day is the day the duel posts' "Logged at (server time)" footers show, every hour of the day, so the old
+/// and the new cap change day together
+test('the cap day is the day the duel footers show', () => {
 	const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
 		'November', 'December'];
-	for (const zone of ['UTC', 'America/New_York'])
+	for (let hour = 0; hour < 48; hour++)
 	{
-		process.env.TZ = zone;
-		for (let hour = 0; hour < 48; hour++)
-		{
-			const ms = Date.UTC(2026, 11, 14, hour, 30);
-			const [y, m, d] = time.dayKey(ms).split('-').map(Number);
-			assert.equal(Utils.formatDate(Utils.getDate(ms), 'DD MMMM YYYY'), `${d} ${months[m - 1]} ${y}`, `${zone}, hour ${hour}`);
-		}
+		const ms = Date.UTC(2026, 11, 14, hour, 30);
+		const [y, m, d] = time.dayKey(ms).split('-').map(Number);
+		assert.equal(Utils.formatDate(Utils.getDate(ms), 'DD MMMM YYYY'), `${d} ${months[m - 1]} ${y}`, `hour ${hour}`);
 	}
 });
 
-/// The reset is the next midnight on the server clock, also at the end of a month
-test('the reset is the next midnight on the server clock', () => {
+/// The host's time zone can't move the cap day or the reset, also in summer, when hosts that change their clocks are an hour off
+test('the cap day doesn\'t depend on the host', (t) => {
+	t.after(() => { process.env.TZ = 'UTC'; });
+	const times = [Date.UTC(2026, 6, 14, 5, 30), Date.UTC(2026, 6, 14, 6, 30), Date.UTC(2026, 11, 14, 12)];
+	const onHost = (zone) => { process.env.TZ = zone; return times.map(ms => [time.dayKey(ms), time.nextReset(ms)]); };
+	assert.deepEqual(onHost('America/New_York'), onHost('UTC'));
+	assert.deepEqual(onHost('Asia/Tokyo'), onHost('UTC'));
+});
+
+/// The reset is the next midnight on the cap's clock, also at the end of a month
+test('the reset is the next midnight on the cap\'s clock', () => {
 	assert.equal(time.nextReset(at('2026-12-14', 9)), at('2026-12-15', 0));
 	assert.equal(time.nextReset(at('2026-12-31', 23)), at('2027-01-01', 0));
 	// Always in the future, so a duel closed just now never shows a reset in the past

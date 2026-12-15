@@ -1,6 +1,6 @@
 ///
 /// Loads and saves the daily cap records in the database. The rules for what goes in them are in ledger.js.
-/// Kept apart so that the tests can use a store in memory with the same two functions.
+/// Kept apart so that the tests can use a store in memory with the same three functions.
 ///
 /// A record is { user, char, rev, days }. `rev` is how many times it had been saved when it was read: null for one that
 /// isn't saved yet. A save only works if nobody saved the record in between, because two duels of one character can be
@@ -21,6 +21,13 @@ function mongoStore()
 		{
 			const doc = await model().findOne({ user, char }).lean();
 			return doc ? { user, char, rev: doc.rev, days: doc.days ?? {} } : { user, char, rev: null, days: {} };
+		},
+
+		/// Every record a player has, one per character
+		async forUser(user)
+		{
+			const docs = await model().find({ user }).lean();
+			return docs.map(doc => ({ user, char: doc.char, rev: doc.rev, days: doc.days ?? {} }));
 		},
 
 		/// Save a record. → true, or false if someone else saved it since it was read
