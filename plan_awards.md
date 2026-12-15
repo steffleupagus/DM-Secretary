@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-14 · **Live on `main`:** Duels 1-5 · **Now:** Duel 6 · **Next:** Duel 7
+**Updated:** 2026-12-15 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 · **Next:** Duel 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -38,7 +38,7 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | Merged, not deployed: a fix for late approvals' reset time to test |
+| **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |

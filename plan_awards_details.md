@@ -939,7 +939,8 @@ On the shelf: 1c and 1d (see "Finished on the shelf").
 
 The record is §7 and the cap maths is §8.1 and §8.2.
 
-- **Three parts,** reviewed one at a time and merged together:
+- **Built and merged into `main` (2026-12-15).** All tests pass on Replit with both configs, and DEV checks passed. Three parts,
+  reviewed one at a time and merged together:
   1. *The record (built, tests pass on Replit):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
      - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedOnDay`
        and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
