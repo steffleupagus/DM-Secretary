@@ -191,7 +191,7 @@ utilities/awards/
   entry.js          reading one entry: placeFor (charged, pending or free), earnedMult, owed (pure; views, ledger and payouts use it)
   store.js          award.json attachment CRUD + pointer helpers
   issues.js         add/group/render issue codes (catalog in constants ISSUE)
-  time.js           dayKey(ts) / nextReset(ts) at the host's local midnight (all timestamps ms)
+  time.js           dayKey(ts) / nextReset(ts) at midnight on the server clock (all timestamps ms, §16.7)
   rules/
     caps.js         unitCap(type, level), split(earnedMult, usedToday, dayMultCap) → {appliedMult, overflowMult, ratio, rpp}
     exp.js          expFromMult(type, level, mult), multFromExp(...)
@@ -443,7 +443,7 @@ full, permanent record of what was earned and paid.
   they are on. Exact, with no guessing. It refuses (`LEDGER_PAID`) while `rppPaid` is set, because the marker would
   be lost: always `payout.reverse` first.
 - `preview(award)`: the same maths, read-only, for the `PREVIEW` stage and the Calcs view.
-- **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
+- **Daily reset:** at `time.nextReset()` (midnight on the server clock, §16.7) a job removes `days` entries older than
   `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
   entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
   **The job comes with Scene 5 (§16.40).** Until then, old days are only cleared when a record is saved.
@@ -473,7 +473,7 @@ full, permanent record of what was earned and paid.
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
 - Cutover can happen at any time. The ledger starts empty, so on the switch-on day a character can use that type's cap a
-  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at the host's local midnight, as today.
+  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at midnight on the server clock, as today (§16.7).
 
 ## 8. Reward rules (pure, unit tested)
 
@@ -756,7 +756,7 @@ const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   /
 const LEDGER = { PENDING: -1, RETRIES: 5 };                                   // pending appliedMult; write retries (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
-const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at host-local midnight (§16.7)
+const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
 const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
                                         CHOICE_DEADLINE: (ms) => … } };
@@ -948,14 +948,18 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        The cap split is in `ledger.js` rather than `rules/caps.js`, and the 7 days are `LEDGER.DAYS` rather than `TIME.LEDGER_DAYS`.
      - Sums of mults are rounded to 9 places (`tidy`), so that shares like 563 / 750 add up to exactly the cap. Rounding the mults in
        `award.json` themselves is still a tidy-up for later.
-  2. *Approving (built):* approving a duel with a file counts it in the record instead of `dailyExp` (`capSides` in `approval.js`, passed to
+  2. *Approving (built, tests pass on Replit; two duels on one day checked in DEV):* approving a duel with a file counts it in the record instead of `dailyExp` (`capSides` in `approval.js`, passed to
      `approveDuel`), carries on after a restart, and shows the reset in the exp log. Posts without a file still use `dailyExp`.
      - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
+     - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+     - `award.json` keeps `loggedAt` as the real time. The old code's `logDate` is on the server clock (§16.7), so `shadow.js` and
+       `approval.js` turn one into the other. Files made in DEV before this have the server-clock time.
      - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
        once, so nothing is wrong but the file's status. Undo (Duel 7) will have to accept such a file.
-  3. `/expcap` and its Staff reset read the record for duels.
+  3. `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
+     `Utils.getDate`, so a change of host can't move the reset (§16.42).
 
 - **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is
   moved to the new record it would no longer see that type's new awards.
@@ -1268,6 +1272,10 @@ As Duel 5, with the data model in §5.
 
 As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21).
 
+- **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
+  players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
+  exp log posts show it.
+
 ### Scene 4 — RPP paid on approval
 
 On the shelf: 1d and 2a-2 (see "Finished on the shelf").
@@ -1281,10 +1289,15 @@ On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
 The rules are §8.3 and decisions 13, 15 and 18.
 
-- **Nightly clean-up (moved here from Duel 6, §16.40).** `resetJob.js`, started by `handlers/timers/awardReset.js`: at the host's
-  local midnight, and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and deletes records left empty (§7). It never
-  removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before the day goes. *Done when:* the job prunes
-  at the next local midnight and at start-up, keeps days with pending entries, and starting it twice leaves one timer.
+- **Nightly clean-up (moved here from Duel 6, §16.40).** `resetJob.js`, started by `handlers/timers/awardReset.js`: at the cap's
+  midnight (`time.nextReset`, midnight UTC by then, §16.42), and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and
+  deletes records left empty (§7). It never removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before
+  the day goes. *Done when:* the job prunes at the next midnight and at start-up, keeps days with pending entries, and starting it twice
+  leaves one timer.
+- **Reset message (wanted, 2026-12-14, §16.43).** At each midnight the job also posts a short message in a channel to tell players that the
+  daily caps have reset, with the time of the next reset as a Discord countdown. Only at midnight, not at start-up, and once per reset,
+  even if the bot restarts around midnight. The channel is a new setting in both configs; DEV posts in a debug channel. *To settle with
+  the owner when built:* which channel, and whether it pings a role.
 
 - **Assign action.** The generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
@@ -1653,8 +1666,12 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12).
 6. **Old pending DM messages — decided.** DMs clear the queue (approve or reject everything pending) before each
    type is switched on (Duel 5, Scene 2). **Revised 2026-12-13:** only before the old code is removed (Duel 13, Scene 10). No legacy reader or converter is built.
-7. **Day boundary — decided.** The host's local midnight, as today (`TIME.ZONE = 'local'`). `time.js` is the only
-   place that computes it.
+7. **Day boundary — decided.** Midnight on the bot's server clock, as today. `time.js` is the only place that computes it.
+   **Corrected (2026-12-14, Duel 6):** this said "the host's local midnight", but the old cap doesn't use that. `Utils.getDate()` moves
+   every duel time onto a server clock first (the "Logged at (server time)" footers), and the old cap's day follows that clock. The new
+   code keeps real times and works the day out on the same clock (`time.dayKey`, `time.nextReset`), so both caps change day together.
+   That clock is UTC−6 when the host doesn't change its clocks, which Replit doesn't, so it is Central Standard Time all year, not New
+   York time as `getDate`'s comment says. Changing that is the owner's call, and would change the old cap's day too.
 8. **Ledger — decided.** New `rewardLedger` collection with **one record per character**, updated by each award
    (§7). **The cap day is the day the session is closed**, not the day it is approved. To allow for late approvals,
    the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
@@ -1755,6 +1772,15 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 41. **A small award file — decided (2026-12-14).** `award.json` is sent to Discord on every save and fetched on every click, which counts
     against the bot host's data quota. In the end it is made as small as it can be: nothing that isn't needed, short keys, no indentation,
     and older files still readable (Finish 6). Until then, a piece adds to the file only what something reads.
+
+42. **A fixed reset, then UTC — decided (2026-12-14).** The new code's day stops depending on the host's clock: `time.js` uses a fixed
+    `TIME.OFFSET` of UTC−6 (Duel 6, part 3), the same midnight the old cap uses on Replit today. Players are around the world, so the reset
+    moves to midnight UTC (`TIME.OFFSET` 0), but only once scenes are on the cap record too (Scene 3), so that duels and scenes keep
+    resetting together. The day of that switch is 6 hours shorter, and nothing is counted twice. The old cap (`dailyExp`) keeps reading
+    the host through `Utils.getDate` until it is removed (Finish 2). This narrows 7.
+
+43. **A reset message — decided (2026-12-14).** Once the daily reset job exists (Scene 5), it posts in a channel at each reset to tell
+    players their daily caps have reset. Which channel, and whether it pings anyone, is settled when it is built.
 
 ## 17. Risks
 

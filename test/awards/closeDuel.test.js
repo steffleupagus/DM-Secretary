@@ -239,7 +239,7 @@ test('with the setting on, the DMs\' post has the award file', async (t) => {
 	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
 	const award = checkAward(JSON.parse(post.files[0].attachment.toString()));
 
-	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', closed.logDate]);
+	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', time.fromServerClock(closed.logDate)]);
 	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.win, p.reward.xp.calc, p.hp, p.maxHp]),
 		[['Alder', ALDER, true, 450, 47, 55], ['Corin Vale', CORIN, false, 150, 0, 47]]);
 	assert.deepEqual(award.participants[0].rp, { posts: 10, length: 5000 });
@@ -347,10 +347,17 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	return { log, replies, file: file && JSON.parse(file), debug, edits, store };
 }
 
-/// The exp log posts as plain data, without what each exp line says about the daily cap. The old and the new cap word that
-/// part differently: only the new one knows the day's total and when it resets
+/// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
+/// differently: only the new one knows the day's total and when it resets, which it shows in a field of its own
 const withoutCap = (log) => JSON.parse(JSON.stringify(log, (key, value) =>
-	key === 'value' && typeof value === 'string' ? value.replace('Gain: ', '').replace(/xp \[[^\n]*/, 'xp') : value));
+{
+	if (key === 'fields')
+		return value.filter(field => field.name !== 'Daily Cap');
+	return key === 'value' && typeof value === 'string' ? value.replace('Gain: ', '').replace(/xp \[[^\n]*/, 'xp') : value;
+}));
+
+/// A field of the exp log post, by its name
+const logField = (log, name) => log.find(post => post.embeds).embeds[0].data.fields.find(field => field.name === name);
 
 /// The exp line of each character in the exp log post: winner first
 const expLines = (log) => log.find(post => post.embeds).embeds[0].data.fields.slice(0, 2).map(field => field.value);
@@ -369,10 +376,20 @@ test('every button gives the same exp log post from the file as from the link', 
 	}
 });
 
+/// The DM Comment field is only there when the DM gave a reason. ✅ doesn't ask for one, 👑 does
+test('the exp log post only has a DM comment when there is one', async (t) => {
+	for (const setting of ['off', 'on'])
+	{
+		assert.equal(logField((await approve(t, { setting })).log, 'DM Comment'), undefined, setting);
+		const halved = await approve(t, { setting, button: 'duel.winOnly' });
+		assert.equal(logField(halved.log, 'DM Comment').value, 'Too little RP', setting);
+	}
+});
+
 // ── The daily cap ───────────────────────────────────────────────────────
 
-/// Alder earns 450 of his 500 cap in the first duel, so a second one that day gives only 50. Corin Vale's 150 of 600 fits
-/// both times. The exp log says how much of the day's cap is used, and when it resets.
+/// Alder earns 450 of their 500 cap in the first duel, so a second one that day gives only 50. Corin Vale's 150 of 600 fits
+/// both times. The exp log says how much of the day's cap is used, and once when it resets.
 test('a second duel on one day gets only what is left of the cap', async (t) => {
 	const store = memoryStore();
 	await approve(t, { store, postId: '600000000000000001' });
@@ -381,7 +398,8 @@ test('a second duel on one day gets only what is left of the cap', async (t) => 
 
 	const [alder, corin] = expLines(second.log);
 	const reset = Math.floor(time.nextReset(second.file.loggedAt) / 1000);
-	assert.ok(alder.includes(`Gain: \`50\`xp [Cap: ||\`500\` / \`500\`||] · Cap resets <t:${reset}:R>`), alder);
+	assert.ok(alder.includes('Gain: `50`xp [Cap: ||`500` / `500`||]'), alder);
+	assert.equal(logField(second.log, 'Daily Cap').value, `Resets <t:${reset}:f> (<t:${reset}:R>)`);
 	assert.ok(corin.includes('Gain: `150`xp [Cap: ||`300` / `600`||]'), corin);
 });
 

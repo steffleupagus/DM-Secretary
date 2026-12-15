@@ -271,9 +271,9 @@ Each gets its own steps and tests written here, as the duels have, just before i
 |---|---|
 | **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
 | **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
-| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap |
+| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
-| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it |
+| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
 | **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
@@ -310,13 +310,15 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 41 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 43 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
 - `award.json` on the DM approval post is the only full copy of an award. The post's text is never read back. (R1, 10)
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
-- The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
+- The cap day is the day the session was closed. Days change at midnight on the bot's server clock, the one its duel footers show. (7, 8)
+  From Duel 6 the new code uses a fixed UTC−6 for that, and from Scene 3 midnight UTC, for players around the world. (42)
+- The nightly reset job (Scene 5) posts a message telling players their caps have reset. (43)
 - Caps keep 7 days of history, for late approvals. (8) Older days are cleared when a record is saved; the nightly clean-up comes
   with Scene 5. (40)
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
@@ -351,6 +353,7 @@ the old code goes.
 ### Still open
 
 - **What happens to exp past the daily cap** (R3, 2, 12, 27). Paying it as RPP may be exploitable. Settled with gold, before Duel 22 is built.
+- **The reset message** (43): which channel it posts in, and whether it pings a role. Needed for Scene 5.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).

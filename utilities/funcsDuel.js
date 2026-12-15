@@ -906,9 +906,6 @@ function getExpField(record, includeXP = true, includeRP = false)
 			ret += `[Cap: ||\`${xp.total}\` / \`${xp.cap}\`||]`
 		else
 			ret += `[of \`${xp.cap}\` cap]`
-		//Only the new cap record gives the reset (in seconds, for Discord's countdown)
-		if (xp.reset)
-			ret += ` · Cap resets <t:${xp.reset}:R>`
 	}
 	else
 	{
@@ -1085,12 +1082,20 @@ async function postApprovedExp(message, duelData, user)
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(`${emoji} ${reply}`)
 		.addFields([
-			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, 
+			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`,
 			 value: win + winNote},
-			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`, 
+			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`,
 			 value: loss + lossNote},
-			{name:"DM Comment",value:duelData.comment ? duelData.comment : "[None]"}
 		]);
+
+	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it
+	const reset = duelData.winner.xp.reset;
+	if (reset)
+		logEmbed.addFields([{name:"Daily Cap", value:`Resets <t:${reset}:f> (<t:${reset}:R>)`}]);
+
+	//Only shown when the DM gave a reason
+	if (duelData.comment)
+		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
 	
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)

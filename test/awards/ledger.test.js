@@ -1,6 +1,6 @@
 /// Tests for the daily cap record and its days. No database: the records are kept in memory.
-// A fixed time zone with clock changes, so the tests give the same result on any machine. Set before any date is made
-process.env.TZ = 'America/New_York';
+// The host's time zone on Replit, so the tests give the same result on any machine. Set before any date is made
+process.env.TZ = 'UTC';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,13 +8,15 @@ const assert = require('node:assert/strict');
 const { LEDGER } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const time = require('../../utilities/awards/time.js');
+const Utils = require('../../utilities/utilFuncs.js');
 const { memoryStore } = require('./memoryStore.js');
 
-/// A time on a day, in the time zone above: at('2026-12-14', 23) is 11 pm that day
+/// The real time when the server clock shows an hour of a day: at('2026-12-14', 23) is 11 pm that day on the server clock
 function at(key, hour = 12)
 {
 	const [y, m, d] = key.split('-').map(Number);
-	return new Date(y, m - 1, d, hour).getTime();
+	// A time moved onto the server clock reads the server's time of day, so this is one. Then back to the real time
+	return time.fromServerClock(new Date(y, m - 1, d, hour).getTime());
 }
 
 /// A ledger with its own store, and a clock that the test can move: `now.ms` is the time it gives
@@ -121,18 +123,45 @@ test('a reset leaves other days alone', async () => {
 
 // ── Days ────────────────────────────────────────────────────────────────
 
-/// The day changes at local midnight, not at midnight UTC
-test('the day changes at local midnight', () => {
+/// The day changes at midnight on the server clock, not at midnight on the host
+test('the day changes at midnight on the server clock', () => {
 	assert.equal(time.dayKey(at('2026-12-14', 23)), '2026-12-14');
 	assert.equal(time.dayKey(at('2026-12-14', 23) + 3600 * 1000), '2026-12-15');
 });
 
-/// The reset is the next local midnight, also at the end of a month and on the days the clocks change
-test('the reset is the next local midnight', () => {
-	assert.equal(time.nextReset(at('2026-12-14', 9)), new Date(2026, 11, 15).getTime());
-	assert.equal(time.nextReset(at('2026-12-31', 9)), new Date(2027, 0, 1).getTime());
-	// The clocks go forward on 8 March 2026 here, so that day is 23 hours long
-	assert.equal(time.nextReset(at('2026-03-08', 1)) - at('2026-03-08', 0), 23 * 3600 * 1000);
+/// The cap day is the day the duel posts' "Logged at (server time)" footers show, every hour of the day, and on a host in
+/// another time zone too
+test('the cap day is the day the duel footers show', (t) => {
+	t.after(() => { process.env.TZ = 'UTC'; });
+	const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+		'November', 'December'];
+	for (const zone of ['UTC', 'America/New_York'])
+	{
+		process.env.TZ = zone;
+		for (let hour = 0; hour < 48; hour++)
+		{
+			const ms = Date.UTC(2026, 11, 14, hour, 30);
+			const [y, m, d] = time.dayKey(ms).split('-').map(Number);
+			assert.equal(Utils.formatDate(Utils.getDate(ms), 'DD MMMM YYYY'), `${d} ${months[m - 1]} ${y}`, `${zone}, hour ${hour}`);
+		}
+	}
+});
+
+/// The reset is the next midnight on the server clock, also at the end of a month
+test('the reset is the next midnight on the server clock', () => {
+	assert.equal(time.nextReset(at('2026-12-14', 9)), at('2026-12-15', 0));
+	assert.equal(time.nextReset(at('2026-12-31', 23)), at('2027-01-01', 0));
+	// Always in the future, so a duel closed just now never shows a reset in the past
+	const now = Date.now();
+	assert.ok(time.nextReset(now) > now && time.nextReset(now) - now <= 24 * 3600 * 1000);
+});
+
+/// The old duel code's times are on the server clock. Moving one there and back gives the same time
+test('a time moved onto the server clock and back is unchanged', () => {
+	const ms = Date.UTC(2026, 11, 14, 3);
+	assert.equal(time.fromServerClock(time.toServerClock(ms)), ms);
+	// On Replit the server clock is 6 hours behind
+	assert.equal(time.toServerClock(ms), ms - 6 * 3600 * 1000);
 });
 
 /// A time in seconds by mistake would give a day in 1970, so it is refused
@@ -140,7 +169,7 @@ test('a time in seconds is refused', () => {
 	assert.throws(() => time.dayKey(1765700000), /milliseconds/);
 });
 
-/// Age counts whole days, also across the clock change
+/// Age counts whole days, also across a clock change
 test('a day\'s age counts whole days', () => {
 	assert.equal(time.age('2026-12-14', at('2026-12-14')), 0);
 	assert.equal(time.age('2026-03-07', at('2026-03-09')), 2);

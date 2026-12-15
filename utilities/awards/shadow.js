@@ -13,6 +13,7 @@ const { reportFault } = require('./report.js');
 const { toFile } = require('./store.js');
 const { readDuel } = require('./types/duel/read.js');
 const { calculate } = require('./types/duel/calc.js');
+const time = require('./time.js');
 
 /// How each result is shown, with the icons of the live duel posts. null means the new code couldn't tell who won
 const RESULT = {
@@ -87,7 +88,8 @@ async function checkDuel(client, closed, details = null)
 
 ///
 /// Add what only the live bot knows, so that the award holds everything the approval post shows.
-///   closed.logDate       when the duel was closed. The daily limit goes by this day
+///   closed.logDate       when the duel was closed. The daily limit goes by this day. The live bot keeps it on the server
+///                        clock, and the award keeps it as the real time
 ///   details.rp           how much each player wrote, by player id: { posts, length }
 ///   details.roleplay     where the roleplay starts: { channel, start }, both ids
 ///   details.transcript   the id of the transcript's first post, or null if there is none
@@ -95,7 +97,7 @@ async function checkDuel(client, closed, details = null)
 ///
 function addDetails(award, closed, { rp, roleplay, transcript })
 {
-	award.loggedAt = closed.logDate;
+	award.loggedAt = time.fromServerClock(closed.logDate);
 	Object.assign(award.sources[0], { roleplay, transcript });
 	for (const p of award.participants)
 		p.rp = rp[p.user] ?? null;

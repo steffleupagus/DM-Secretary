@@ -150,7 +150,8 @@ async function capSides(award, awardId, button, sides)
 
 ///
 /// The award in the shape the old approval code reads from the Data link
-/// → { winner, loser, command, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }
+/// → { winner, loser, command, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. logDate is on the
+///   server clock, as the old code keeps it, so its footers show the same time
 ///
 function toLiveData(award)
 {
@@ -161,7 +162,7 @@ function toLiveData(award)
 	if (!winner || !loser)
 		throw new Error('The award has no winner and loser');
 	const [{ channel, start }] = award.sources;
-	return { winner: side(winner), loser: side(loser), command: 'duel', logDate: award.loggedAt, channel, id: start };
+	return { winner: side(winner), loser: side(loser), command: 'duel', logDate: time.toServerClock(award.loggedAt), channel, id: start };
 }
 
 ///
