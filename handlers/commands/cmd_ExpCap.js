@@ -212,5 +212,5 @@ module.exports =
 	button: handleInteraction,
 	select: handleInteraction,
 
-	build:config.PRODUCTION
+	build:config.PRODUCTION || config.DEV
 };
