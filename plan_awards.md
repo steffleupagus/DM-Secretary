@@ -183,6 +183,9 @@ approval post, and in the exp log.
 
 Rejecting asks how to explain it: a written reason, none, or no exp log post at all. A rejected duel can be put back up for approval.
 
+- **Replaces typing the reason in the channel** with the menu scenes use: privately, with a pop-up for the reason. It is built once for every
+  type, and scenes switch to it in Scene 2.
+
 - **Test in DEV:** each choice; reject → reopen → approve.
 
 #### Duel 10: Corrections
@@ -305,7 +308,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 38 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 39 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -316,6 +319,7 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
+- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
 - DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
 - Standard embeds only, no components v2. (22)
 

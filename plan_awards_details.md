@@ -987,6 +987,14 @@ and a Moderator each can.
 On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
 
 - **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
+- **It replaces asking in the channel** (decision 39). Today a duel rejection posts "Please provide a reason for the decision:" in the DM channel
+  and waits for someone to type a message. Scenes already ask with a menu and a pop-up (`handleReject` in `funcsScene.js`), and duels get the
+  same, through the interaction, so only the DM who clicked sees it.
+  - **Built once, for every type,** in `ask.js` (§4): nothing in it is about duels. The texts name the type ("Why was this duel rejected?"),
+    and the menu's choices come from one list in `constants.js`.
+  - **Scenes switch to it** in Scene 2, and their own copy in `funcsScene.js` is removed with the old scene code (Scene 10).
+  - **The old preset buttons** (👑 ⏸️ 💀 🔀) also ask in the channel. They are replaced in Duel 10, where corrections ask for their reason
+    with a pop-up (Override) or the notes post. Until Duels 9 and 10, duels keep asking in the channel.
 - **Reopen** puts a rejected duel back to pending, with any corrections kept, and removes the rejection from the exp log.
 - *Done when:* each reject choice works; reject → reopen → approve works.
 
@@ -1222,6 +1230,7 @@ As Duel 5, with the data model in §5.
 - The Travel button stays, and is always clickable (decision 24).
 - Owned channels are still skipped when archived (§10).
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
+- Reject uses the shared reason menu from Duel 9 (decision 39), with the same choices as the scene menu today.
 - **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
 
 ### Scene 3 — Cap record and Undo
@@ -1681,6 +1690,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     stays the same share, and what is left is worth exp at the level of the next award. Example: level 5 (cap 500) earns 375, so 75% of the day is
     used; at level 6 (cap 600) the rest is worth 150. Each award uses the level from when it was closed. Unlike today's `dailyExp`, the order of
     approvals doesn't matter (Duel 6, Scene 3).
+39. **Reject reasons through a menu — decided (2026-12-14).** Duels stop asking for a reason in the channel. Reject gets the scenes'
+    choices (Explain with a pop-up, None, Silent, Cancel), asked privately through the interaction, built once in `ask.js` so that scenes and
+    tables use the same code (Duel 9, Scene 2). The presets' reason goes with the presets (Duel 10).
 
 ## 17. Risks
 
