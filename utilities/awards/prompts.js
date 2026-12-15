@@ -136,7 +136,7 @@ async function askWinner(interaction, players, characters)
 /// Ask the moderator who concludes a duel from the message menu whether to close it for real or only as a test. Asked last,
 /// right before anything is posted.
 /// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
-/// → 'official', 'test', or null if there was no answer
+/// → 'official', 'test', 'testApproval' (DEV only), or null if there was no answer
 ///
 async function askOfficial(interaction)
 {
@@ -144,11 +144,14 @@ async function askOfficial(interaction)
 	const buttons = Prompt.createButtonRow([
 		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
 		{ style: ButtonStyle.Secondary, emoji: '🧪', label: 'Close as Test', custom_id: 'test' },
+		// DEV only: on the live bot, a DM could approve a test and give real exp
+		...(config.DEV ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: 'Test with Approval', custom_id: 'testApproval' }] : []),
 	]);
 	const { message } = await ask(interaction, [], {
 		title: 'Close this duel for real?',
 		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
-			+ '**As a test:** shows the result and transcript only to you. The duel stays open.',
+			+ '**As a test:** shows the result and transcript only to you. The duel stays open.'
+			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : ''),
 		thumbnail: { url: THUMB.DUEL },
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [buttons]);

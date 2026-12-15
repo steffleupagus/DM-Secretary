@@ -97,9 +97,11 @@ async function processDuel(interaction, message, onClosed=null)
 async function processLockedDuel({interaction, rpChan, mechChan, message, onClosed})
 {
 	const guild = interaction.guild
-	//A test posts nothing, so the same duel can be closed again. In DEV, /duel with the "private" option is always one.
-	//From the message menu, the moderator is asked at the end
+	//A test posts nothing in the duel's channels, so the same duel can be closed again. In DEV, /duel with the "private"
+	//option is always one. From the message menu, the moderator is asked at the end
 	let isTest = config.DEV && interaction.ephemeral === true && !message;
+	//A test with approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
+	let withApproval = false;
 
 	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
@@ -160,9 +162,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	{
 		const choice = await askOfficial(interaction);
 		if (!choice) return getCancelReply(NOT_OFFICIAL);
-		isTest = choice == "test";
+		isTest = choice != "official";
+		withApproval = choice == "testApproval";
 	}
-	if (isTest) return await showTestResult(interaction, duelData, cleanedData);
+	if (isTest && !withApproval) return await showTestResult(interaction, duelData, cleanedData);
 	await showProgress(interaction, STAGE.CLOSE);
 
 	cleanedData.channel = mechChan.id
@@ -172,20 +175,33 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
-	const transcriptLink = await sendTranscript(duelData, post => mechChan.send(post));
-	cleanedData.transcript = transcriptLink?.url
-	//The scene break that marks the duel as closed
-	mechChan.send("``` ```");
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters);	
+	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
+	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
+	if (!isTest)
+	{
+		cleanedData.transcript = transcriptLink?.url
+		//The scene break that marks the duel as closed
+		mechChan.send("``` ```");
+	}
+	//What the new code can't read from the duel itself, for the award file
+	const details = {
+		rp:{[cleanedData.winner.uid]:cleanedData.winner.rp, [cleanedData.loser.uid]:cleanedData.loser.rp},
+		roleplay:{channel:rpChan.id, start:rpData.startId},
+		transcript:isTest ? null : transcriptLink?.id ?? null
+	}
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters, details, isTest);
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
 	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
-	if (mechChan.isThread)
-		await rpChan.send({embeds:[playerEmbed]})
-	await resetDuelButton(rpChan)
+	if (!isTest)
+	{
+		if (mechChan.isThread)
+			await rpChan.send({embeds:[playerEmbed]})
+		await resetDuelButton(rpChan)
+	}
 
 	onClosed?.(cleanedData);
 	//The empty content clears what showProgress wrote
@@ -783,9 +799,11 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 /// Send the finished duel to the DM channel for approval
 /// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
 /// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
+/// @details: For the award file, see postApproval
+/// @isTest: True if the duel stays open (a test with approval). The post then says so
 /// → the sent message
 ///
-async function sendApprovalMessage(duelData, guild, characters)
+async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 {
 	const date     = new Date(duelData.logDate)
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
@@ -818,8 +836,31 @@ async function sendApprovalMessage(duelData, guild, characters)
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	dmEmbed = await dmChan.send({content:`<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]})
-	return dmEmbed;
+	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
+	return await postApproval(dmChan, post, guild.client, duelData, details);
+}
+
+///
+/// Send the approval post, with the award file on it if config.FEATURES.AWARDS.DUEL is "on". Without the setting, or if the
+/// file can't be made, the post is sent as it is.
+/// @duelData: The finished duel
+/// @details: What the new code can't read from the duel itself: { rp, roleplay, transcript }
+/// → the sent message
+///
+async function postApproval(dmChan, post, client, duelData, details)
+{
+	if (config.FEATURES.AWARDS.DUEL === "on")
+	{
+		try {
+			//Loaded here, so that a problem in the new code can't stop the bot from closing duels
+			const { sendWithAward } = require(`./awards/approval.js`);
+			const sent = await sendWithAward(dmChan, post, {client, closed:duelData, details});
+			if (sent) return sent;
+		} catch (error) {
+			console.error("Award file failed:", error);
+		}
+	}
+	return await dmChan.send(post);
 }
 
 
@@ -941,12 +982,18 @@ function getWinLossRatio(subCommand)
 }
 
 ///
-/// Handle reactions to the exp log message for ease of DM validation
+/// Approve or reject a duel from its DM approval post: apply the daily cap, ask for a reason if the amounts change, then post
+/// the exp log and mark the approval post as decided
+/// @duelLogMessage: The DM approval post
+/// @user: The DM who clicked
+/// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse
+/// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file
+///             (utilities/awards/approval.js)
+/// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand)
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage))
 {
 	const channel = duelLogMessage.channel;
-	const duelData = retrieveDuelData(duelLogMessage);	
 	const date = duelData.logDate;
 	const cmd = duelData.command;
 	const [winRatio, lossRatio] = getWinLossRatio(subCommand)
@@ -971,7 +1018,7 @@ async function approveDuel(duelLogMessage, user, subCommand)
 	const winner = await ExpUtils.updateDailyExp(duelData.winner, cmd, date);
 	const loser  = await ExpUtils.updateDailyExp(duelData.loser, cmd, date);	
 	if (winner == null || loser == null)
-		return "Something went wrong";
+		return null;
 	duelData.winner = winner;
 	duelData.loser  = loser;
 	duelData.subCommand = subCommand;
@@ -986,10 +1033,14 @@ async function approveDuel(duelLogMessage, user, subCommand)
 		await prompt.delete();
 	}
 	
-	await postApprovedExp(duelLogMessage, duelData, user);
+	const logPost = await postApprovedExp(duelLogMessage, duelData, user);
+	return { duelData, logPost };
 }
 
-//Post the approved exp message to the Log channel
+///
+/// Post the approved exp to the log channel, and mark the approval post as decided
+/// → the exp log post
+///
 async function postApprovedExp(message, duelData, user)
 {
 	const guild 	= message.guild;
@@ -1039,24 +1090,26 @@ async function postApprovedExp(message, duelData, user)
 	if (DEBUG)
 		pingChan = message.channel;
 
-	const pings = `<@${duelData.winner.uid}> <@${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
-	pingChan.send({content:pings,embeds:[logEmbed]}).then(async (msg)=>
-	{
-		let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-		let link = `<@${user.id}> [Link](${msg.url})`
-		
-		embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
-		embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
-		const row = Prompt.createButtonRow([
-//			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
-			{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
-		])
-		await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+	//DEV breaks the pings on purpose, so that testing never pings anyone
+	const ping = DEBUG ? "~" : "@";
+	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
+	const msg = await pingChan.send({content:pings,embeds:[logEmbed]})
 
-		//Add a react to the original initiative post when approved by a DM
-		const initMsg = await channel?.messages.fetch(duelData.id);
-		await initMsg?.react(emoji);
-	});
+	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
+	let link = `<@${user.id}> [Link](${msg.url})`
+	
+	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
+	embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
+	const row = Prompt.createButtonRow([
+//			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
+		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
+	])
+	await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+
+	//Add a react to the original initiative post when approved by a DM
+	const initMsg = await channel?.messages.fetch(duelData.id);
+	await initMsg?.react(emoji);
+	return msg;
 }
 
 async function undoApproval(logMessage, client)

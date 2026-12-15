@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const { createAward, createParticipant } = require('../../utilities/awards/record.js');
 const { Refusal } = require('../../utilities/awards/errors.js');
-const { reportFault, toFile } = require('../../utilities/awards/report.js');
+const { reportFault } = require('../../utilities/awards/report.js');
+const { toFile } = require('../../utilities/awards/store.js');
 const { calculate } = require('../../utilities/awards/types/duel/calc.js');
 
 /// A duel in which Alder (5) beat Corin (6)

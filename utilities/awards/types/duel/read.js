@@ -49,7 +49,7 @@ async function readDuel({ channel, startId, knownWinner })
 /// Turn a combatant into a character, or return null if it has no level on record. Those without one are companions,
 /// summons and monsters, or a character who was never set up.
 ///
-async function identify({ name, user, hp })
+async function identify({ name, user, hp, maxHp })
 {
 	// The player is 0 if the combatant never had a turn. getLevelData then searches by name alone
 	const data = await LevelUtils.getLevelData({ name, user });
@@ -57,7 +57,7 @@ async function identify({ name, user, hp })
 	if (!data?.user || !data.level)
 		return null;
 	// Use the player on record, because the messages may not have shown one
-	return createParticipant({ user: data.user, char: name, level: data.level, hp: Number(hp) });
+	return createParticipant({ user: data.user, char: name, level: data.level, hp: Number(hp), maxHp: Number(maxHp) });
 }
 
 /// Refuse anything but two characters with a player each, because the duel maths only covers 1v1

@@ -426,6 +426,7 @@ full, permanent record of what was earned and paid.
 - **Simultaneous approvals.** Each award has its own lock, so two awards can write one character's record at once.
   A write succeeds only if `rev` is unchanged since the read; otherwise it re-reads and tries again
   (`LEDGER.RETRIES`, then `LEDGER_BUSY`).
+- **Levelling up mid-day (§16.38):** usage is mult, so what is left is worth exp at the new level from the next award on.
 - **Who is charged:** every participant with a character and a level, *except* pending entries: NPC and (scene/
   table) Level 20 entries with no choice yet (§8.3). A pending entry is charged when the choice is made, on the
   award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
@@ -903,6 +904,33 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
 - The switch to the new exp comes with this piece, so it needs clean shadow results and the way back tried in DEV (§14.2).
 - A click goes to the new code if the post has an `award.json`, and to the old code if not, whatever the setting says (§14.2).
 - A click reads the file again every time, and only one click on a post is handled at once (§6, §9).
+- *Part 1, the file (built):* `store.js` (`toFile`, `hasAward`, `readAward`, `saveAward`) and `checkAward` in `record.js`. An award now has a
+  `version` (`schemaVersion` in §5) and a `status`: pending, approved or rejected.
+  - Reading always gets the post again first, so no retry for expired links is needed.
+  - An award is checked when it is read and before it is saved. Every mistake is listed at once.
+  - Not copied from the shelf: pointers (for buttons on other posts), leaving nulls out of the file, upgrading old versions, and the post's id in the
+    file. They come with the first piece that needs them.
+- *Part 2, closing (built):* with `config.FEATURES.AWARDS.DUEL` on `on`, the approval post carries the file (`approval.js`, and `awardDuel` in
+  `shadow.js`). DEV is set to `on`, and live stays on `shadow` until the owner switches it.
+  - The post is written as before, with its Data link. The file is only attached if its result is the same as the old code's, so the two can't disagree.
+  - If the new code refuses the duel, breaks, gets another result, or the file can't be sent, the post goes out as today and the debug channel says why.
+  - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
+  - The file also has what the new code doesn't read itself: how much each player wrote, where the roleplay starts, and the transcript's id.
+    HP is `hp` and `maxHp` (§5 has `hp: { cur, max }`).
+  - **Test with Approval** (DEV only, decision 37): a third button on the message menu's last question. Like Close as Test, but the DMs get the
+    approval post, marked as a test, to try approving. It is not offered on live, where a DM could approve a test and give real exp.
+- *Part 3, the buttons (built):* a click on a post with `award.json` goes to `decideDuel` in `approval.js`; a post without one uses its Data
+  link as before (`cmd_EndDuel.js`).
+  - The old code still does the work (`approveDuel`, which now takes its data from outside): the daily cap in `dailyExp`, the reason typed in
+    the channel, the exp log post and the reaction. Players and DMs see the same as before.
+  - One click per post at a time, the file read fresh every time, and a decided post refuses the click. The DM is told privately.
+  - The file gets the status (approved or rejected), `decision` (button, who, when, reason, exp log post) and `reward.xp.applied`.
+  - **No resuming after a restart yet (decided 2026-12-14).** The file is saved as `approving` first (§9 calls it `applying`). A click that finds
+    it so is refused, and the DM is told to check the exp log and tell a Builder, because `dailyExp` can't tell whether the duel was already
+    counted. Resuming comes with the cap record (Duel 6).
+  - The Data link stays on the post until Duel 13. Nothing reads it once a post has a file.
+- *Done when:* every button gives the same result from a file as from a link; a post made before this piece still works; a restart between closing and
+  approving changes nothing.
 
 ### Duel 6 — A cap record for each duel
 
@@ -925,6 +953,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
   type on the old store shows the same numbers as today; one on the new record shows the ledger's; a reset gives back the full cap, and an award approved before it can still be
   undone with its RPP taken back exactly once.
 
+- **Carry on after a restart (§9).** Duel 5 refuses a click on an award left `approving`. With the cap record, a click carries the approval
+  on instead. An award left `approving` before this piece was counted in `dailyExp`, not the record, so it still needs checking by hand.
 - **Reset time in the exp log.** Shown as a Discord countdown, from the day the duel was closed (`time.nextReset(loggedAt)`). The shelf
   shows only the cap day there.
 
@@ -967,6 +997,14 @@ and a Moderator each can.
 On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
 
 - **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
+- **It replaces asking in the channel** (decision 39). Today a duel rejection posts "Please provide a reason for the decision:" in the DM channel
+  and waits for someone to type a message. Scenes already ask with a menu and a pop-up (`handleReject` in `funcsScene.js`), and duels get the
+  same, through the interaction, so only the DM who clicked sees it.
+  - **Built once, for every type,** in `ask.js` (§4): nothing in it is about duels. The texts name the type ("Why was this duel rejected?"),
+    and the menu's choices come from one list in `constants.js`.
+  - **Scenes switch to it** in Scene 2, and their own copy in `funcsScene.js` is removed with the old scene code (Scene 10).
+  - **The old preset buttons** (👑 ⏸️ 💀 🔀) also ask in the channel. They are replaced in Duel 10, where corrections ask for their reason
+    with a pop-up (Override) or the notes post. Until Duels 9 and 10, duels keep asking in the channel.
 - **Reopen** puts a rejected duel back to pending, with any corrections kept, and removes the rejection from the exp log.
 - *Done when:* each reject choice works; reject → reopen → approve works.
 
@@ -1202,6 +1240,7 @@ As Duel 5, with the data model in §5.
 - The Travel button stays, and is always clickable (decision 24).
 - Owned channels are still skipped when archived (§10).
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
+- Reject uses the shared reason menu from Duel 9 (decision 39), with the same choices as the scene menu today.
 - **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
 
 ### Scene 3 — Cap record and Undo
@@ -1536,6 +1575,7 @@ anyway, as its own commit; strike it out here when it lands.
 | `ledger.writeResult` repeats the overflow and ratio maths of `caps.split`: share it, still working from the stored contribution | Duel 24 |
 | `details.calcLines` writes `1000 ×` instead of using `RPP.PER_MULT` | Duel 24 |
 | `types/duel/parse.js` keeps the old code style while the old flow uses it: restyle it | Duel 18 (after Duel 13) |
+| **Tidier mults (wanted, 2026-12-14).** `mult` is stored exactly, so some have repeating digits in `award.json` (563 / 750 = 0.7506666…). Kept for now: rounding it changes the daily cap's sums, which could trim the last award of a day by a few exp or leave a sliver of the day unused (decision 21 keeps exact parity exp). The owner would still like a tidier file. A way to do it: round to 4 decimals and let the cap check treat anything within 0.0005 of the cap as reached. Mults are never shown to people (decision 29); where one is, it is rounded there | Duel 6 or later |
 
 **Looked at and left alone:** subfolders for `utilities/awards/` (much churn, little gain); speeding up the ledger's one-at-a-time
 writes (two entries can charge the same character, so the order matters); and a shared way for types to report a transcript
@@ -1656,6 +1696,14 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
     for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
+    **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5).
+38. **Levelling up mid-day — decided (2026-12-14).** The daily cap counts the share of a day used (mult), not exp. What a character has already used
+    stays the same share, and what is left is worth exp at the level of the next award. Example: level 5 (cap 500) earns 375, so 75% of the day is
+    used; at level 6 (cap 600) the rest is worth 150. Each award uses the level from when it was closed. Unlike today's `dailyExp`, the order of
+    approvals doesn't matter (Duel 6, Scene 3).
+39. **Reject reasons through a menu — decided (2026-12-14).** Duels stop asking for a reason in the channel. Reject gets the scenes'
+    choices (Explain with a pop-up, None, Silent, Cancel), asked privately through the interaction, built once in `ask.js` so that scenes and
+    tables use the same code (Duel 9, Scene 2). The presets' reason goes with the presets (Duel 10).
 
 ## 17. Risks
 

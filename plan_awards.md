@@ -35,9 +35,9 @@ publish → watch it live → next piece.
 | *Closing a duel* | | |
 | **Duel 2** | Concluding a duel from the message menu is private from start to finish | **Live on `main`** |
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
-| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | Built, waiting for review |
+| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | Tested in DEV, ready to merge. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
@@ -140,7 +140,13 @@ The DM approval post carries an `award.json` file made by the new code. The butt
 "Data" link. Players and DMs see the same amounts and the same buttons.
 
 - **Why:** everything after this needs the post to remember more than a link can hold.
-- **Safety:** if the new code refuses a duel or breaks, the post uses the old link as today, and the debug channel says why.
+- **Three parts,** reviewed one at a time and merged together:
+  1. Save an award in a post's file, and read it back. Nothing on the live bot uses it yet.
+  2. Closing a duel puts the file on the approval post, if the setting is on. Until part 3, the buttons still use the link.
+  3. The buttons read the file, and save the decision in it. One click per post at a time. An approval cut off by a restart is refused
+     afterwards, and a DM checks it by hand, until the cap record (Duel 6) can carry on safely.
+- **Safety:** if the new code refuses a duel, breaks, or gets another result than the old code, the post uses the old link as today, and the
+  debug channel says why.
   Posts made before this piece keep working.
 - **Way back:** a setting. Posts that already have a file keep working after it is turned off.
 - **Test in DEV:** approve and reject; each of 👑 ⏸️ 💀 🔀; a post made before the change; a restart between closing and
@@ -177,6 +183,9 @@ approval post, and in the exp log.
 #### Duel 9: Reject reasons and Reopen
 
 Rejecting asks how to explain it: a written reason, none, or no exp log post at all. A rejected duel can be put back up for approval.
+
+- **Replaces typing the reason in the channel** with the menu scenes use: privately, with a pop-up for the reason. It is built once for every
+  type, and scenes switch to it in Scene 2.
 
 - **Test in DEV:** each choice; reject → reopen → approve.
 
@@ -300,7 +309,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 37 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 39 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -308,8 +317,10 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
 - The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
 - Caps keep 7 days of history, for late approvals. (8)
+- A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
+- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
 - DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
 - Standard embeds only, no components v2. (22)
 
@@ -337,6 +348,8 @@ the old code goes.
 
 - **What happens to exp past the daily cap** (R3, 2, 12, 27). Paying it as RPP may be exploitable. Settled with gold, before Duel 22 is built.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
+- **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
+  cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
 
 ## The parts shelf
 
