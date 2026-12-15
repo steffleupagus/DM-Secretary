@@ -1095,13 +1095,14 @@ async function postApprovedExp(message, duelData, user)
 		]);
 
 	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.
-	//A duel approved after its day ended was counted on that day, so its reset is in the past. A line under it says why
-	const { reset, day } = duelData.winner.xp;
+	//A duel approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line under it saying why
+	const { reset } = duelData.winner.xp;
 	if (reset)
 	{
-		let value = `Resets <t:${reset}:f> (<t:${reset}:R>)`;
-		if (reset * 1000 <= Date.now())
-			value += `\n*Approved after this reset, so it counts on the cap of the day it was closed (${day}).*`;
+		const late = reset * 1000 <= Date.now();
+		let value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
+		if (late)
+			value += `\n*Approved after reset. Counted against the closing day's cap.*`;
 		logEmbed.addFields([{name:"Daily Cap", value}]);
 	}
 

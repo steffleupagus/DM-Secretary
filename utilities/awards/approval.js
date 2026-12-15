@@ -164,8 +164,8 @@ async function backdateDuel(interaction)
 /// @button: The DM's button
 /// @sides: [winner, loser] after the button, as approveDuel has them: { uid, char, level, xp: { xp, cap } }
 /// → both sides after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, xp.reset when the
-///   cap resets, in seconds for Discord's countdown, and xp.day the day it is counted on, such as "Dec 14". The reset is in the
-///   past when a duel is approved after its day has ended, so the exp log also names the day
+///   cap resets, in seconds for Discord's countdown. The reset is in the past when a duel is approved after its day has ended,
+///   and the exp log says so
 ///
 async function capSides(award, awardId, button, sides)
 {
@@ -177,18 +177,17 @@ async function capSides(award, awardId, button, sides)
 	const counted = await createLedger().charge({ awardId, type: 'duel', closedAt: award.loggedAt, entries });
 
 	const reset = Math.floor(time.nextReset(award.loggedAt) / 1000);
-	const day = dayName(time.dayKey(award.loggedAt));
 	return sides.map((side, i) =>
 	{
 		const { earned } = entries[i], { prevMult, appliedMult } = counted[i], limit = limitOf(side.level);
 		// Exp in whole numbers, scaled by how much of what they earned fitted under the cap
 		const xp = earned > 0 ? Math.round(side.xp.xp * appliedMult / earned) : 0;
-		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset, day } };
+		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset } };
 	});
 }
 
 ///
-/// A cap day ('YYYY-MM-DD') as players read it, such as "Dec 14". Written out as text rather than a Discord timestamp, which
+/// A cap day ('YYYY-MM-DD') as read in DEV's Day Back reply, such as "Dec 14". Written out as text rather than a Discord timestamp, which
 /// would show the date in each player's own time zone, and so the day before for some of them
 ///
 function dayName(key)

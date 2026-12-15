@@ -410,7 +410,7 @@ test('a second duel on one day gets only what is left of the cap', async (t) => 
 });
 
 /// A duel closed yesterday counts on yesterday's cap, however late it is approved. Today's duel still gets its full cap.
-/// Yesterday's cap has already reset, so its exp log shows that reset with a line under it naming the day
+/// Yesterday's cap has already reset, so its exp log shows that reset with a line under it saying why
 test('a duel approved a day late counts on the day it was closed', async (t) => {
 	const store = memoryStore();
 	const yesterday = (award) => { award.loggedAt -= 24 * 3600 * 1000; };
@@ -427,11 +427,8 @@ test('a duel approved a day late counts on the day it was closed', async (t) => 
 function lateCapField(loggedAt)
 {
 	const reset = Math.floor(time.nextReset(loggedAt) / 1000);
-	// The day it counted on, written as "Dec 14"
-	const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-	const [, month, day] = time.dayKey(loggedAt).split('-').map(Number);
-	return `Resets <t:${reset}:f> (<t:${reset}:R>)\n`
-		+ `*Approved after this reset, so it counts on the cap of the day it was closed (${MONTHS[month - 1]} ${day}).*`;
+	return `Reset <t:${reset}:f> (<t:${reset}:R>)\n`
+		+ `*Approved after reset. Counted against the closing day's cap.*`;
 }
 
 /// DEV's Day Back button moves a waiting duel back a day in its file, so approving it works as a late approval
