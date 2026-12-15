@@ -1575,6 +1575,7 @@ anyway, as its own commit; strike it out here when it lands.
 | `ledger.writeResult` repeats the overflow and ratio maths of `caps.split`: share it, still working from the stored contribution | Duel 24 |
 | `details.calcLines` writes `1000 ×` instead of using `RPP.PER_MULT` | Duel 24 |
 | `types/duel/parse.js` keeps the old code style while the old flow uses it: restyle it | Duel 18 (after Duel 13) |
+| **Tidier mults (wanted, 2026-12-14).** `mult` is stored exactly, so some have repeating digits in `award.json` (563 / 750 = 0.7506666…). Kept for now: rounding it changes the daily cap's sums, which could trim the last award of a day by a few exp or leave a sliver of the day unused (decision 21 keeps exact parity exp). The owner would still like a tidier file. A way to do it: round to 4 decimals and let the cap check treat anything within 0.0005 of the cap as reached. Mults are never shown to people (decision 29); where one is, it is rounded there | Duel 6 or later |
 
 **Looked at and left alone:** subfolders for `utilities/awards/` (much churn, little gain); speeding up the ledger's one-at-a-time
 writes (two entries can charge the same character, so the order matters); and a shared way for types to report a transcript

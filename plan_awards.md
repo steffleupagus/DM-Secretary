@@ -37,7 +37,7 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | All 3 parts built, waiting for review |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | Tested in DEV, ready to merge. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
@@ -348,6 +348,8 @@ the old code goes.
 
 - **What happens to exp past the daily cap** (R3, 2, 12, 27). Paying it as RPP may be exploitable. Settled with gold, before Duel 22 is built.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
+- **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
+  cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
 
 ## The parts shelf
 
