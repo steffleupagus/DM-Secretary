@@ -35,9 +35,9 @@ publish → watch it live → next piece.
 | *Closing a duel* | | |
 | **Duel 2** | Concluding a duel from the message menu is private from start to finish | **Live on `main`** |
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
-| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | Built, waiting for review |
+| **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | Parts 1 and 2 of 3 built, waiting for review |
 | **Duel 6** | The daily cap remembers what each duel used | |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
@@ -140,7 +140,12 @@ The DM approval post carries an `award.json` file made by the new code. The butt
 "Data" link. Players and DMs see the same amounts and the same buttons.
 
 - **Why:** everything after this needs the post to remember more than a link can hold.
-- **Safety:** if the new code refuses a duel or breaks, the post uses the old link as today, and the debug channel says why.
+- **Three parts,** reviewed one at a time and merged together:
+  1. Save an award in a post's file, and read it back. Nothing on the live bot uses it yet.
+  2. Closing a duel puts the file on the approval post, if the setting is on. Until part 3, the buttons still use the link.
+  3. The buttons read the file, and save the decision in it.
+- **Safety:** if the new code refuses a duel, breaks, or gets another result than the old code, the post uses the old link as today, and the
+  debug channel says why.
   Posts made before this piece keep working.
 - **Way back:** a setting. Posts that already have a file keep working after it is turned off.
 - **Test in DEV:** approve and reject; each of 👑 ⏸️ 💀 🔀; a post made before the change; a restart between closing and

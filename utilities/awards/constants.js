@@ -1,5 +1,6 @@
 ///
-/// Fixed values: the numbers the duel reward maths is based on, the progress texts, and the picture on every duel post.
+/// Fixed values: the numbers the duel reward maths is based on, an award's statuses, the progress texts, and the picture on
+/// every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -35,6 +36,9 @@ const PARITY =
 /// Each side's part of the duel's gold
 const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 
+/// Where an award is between being posted and being decided by a DM
+const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' };
+
 /// What the command's reply says while the bot is busy
 const STAGE =
 {
@@ -46,4 +50,4 @@ const STAGE =
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
-module.exports = { CAP, PARITY, SHARE, STAGE, THUMB };
+module.exports = { CAP, PARITY, SHARE, STAGE, STATUS, THUMB };

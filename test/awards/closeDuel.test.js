@@ -11,6 +11,7 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
 const { STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { checkAward } = require('../../utilities/awards/record.js');
 const log = require('../../data/tests/duelMessages.json');
 
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
@@ -32,26 +33,36 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///   closeAs     from the message menu: 'official', 'test', or null for no answer
 ///   rp          how much each player wrote
 ///   unknown     a character that has no level on record
+///   setting     config.FEATURES.AWARDS.DUEL: "on" puts an award file on the DMs' post
+///   newLevel    the level the new code finds for Alder, if it should differ from the live bot's. 0 means none on record
+///   noFiles     whether the DMs' channel refuses posts with a file
 ///   pins        the pinned messages. Avrae pins the initiative while a duel is going on
-/// → { reply, rp, mech, dm, followUps, progress, closed, isClosed }: the command's reply, the posts in each channel, what was
-///   sent through the command, what the reply said meanwhile, the finished duel, and whether it went through to the DMs
+/// → { reply, rp, mech, dm, debug, followUps, progress, closed, isClosed }: the command's reply, the posts in each channel,
+///   what was sent through the command, what the reply said meanwhile, the finished duel, and whether it went through to the DMs
 ///
 async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
-	rp = { posts: 10, length: 5000 }, unknown = null, pins = [] })
+	rp = { posts: 10, length: 5000 }, unknown = null, setting = 'off', newLevel = 5, noFiles = false, pins = [] })
 {
-	// Put the setting back afterwards: every test shares the config
-	const before = config.DEV;
+	// Put the settings back afterwards: every test shares the config
+	const before = config.DEV, settingBefore = config.FEATURES.AWARDS.DUEL;
 	config.DEV = dev;
-	t.after(() => { config.DEV = before; });
+	config.FEATURES.AWARDS.DUEL = setting;
+	t.after(() => { config.DEV = before; config.FEATURES.AWARDS.DUEL = settingBefore; });
 
 	// Channels that remember what was posted in them
-	const posts = { [RP]: [], [MECH]: [], [DM_PING]: [] };
+	const posts = { [RP]: [], [MECH]: [], [DM_PING]: [], [config.debug.duel]: [] };
 	const makeChannel = (id) => ({
 		id, isThread: () => false, messages: { fetchPins: async () => ({ items: pins, hasMore: false }) },
-		send: async (post) => { posts[id].push(post); return { url: 'https://example.com/post', edit: async () => {} }; },
+		send: async (post) =>
+		{
+			if (noFiles && id === DM_PING && post.files)
+				throw new Error('Missing Permissions');
+			posts[id].push(post);
+			return { id: `${id}-${posts[id].length}`, url: 'https://example.com/post', edit: async () => {} };
+		},
 	});
-	const channels = { [RP]: makeChannel(RP), [MECH]: makeChannel(MECH), [DM_PING]: makeChannel(DM_PING) };
-	const guild = { channels: { resolve: (id) => channels[id] } };
+	const channels = Object.fromEntries(Object.keys(posts).map(id => [id, makeChannel(id)]));
+	const guild = { channels: { resolve: (id) => channels[id] }, client: { channels: { fetch: async (id) => channels[id] } } };
 	Object.values(channels).forEach(channel => { channel.guild = guild; });
 
 	// The sample duel's messages, with the parts of a Discord message that the reader uses
@@ -61,14 +72,23 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		author: { id: author === 'avrae' ? config.bots.avrae : author },
 		channel: { id: MECH, guild: { id: log.guild } },
 	}));
+	// The new code finds the duel by its first message
+	channels[MECH].messages.fetch = async (id) => messages.find(message => message.id === id);
 	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
 	delete people[unknown];
 
 	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP, MECHANICS: MECH }));
-	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) => people[name] ?? null);
-	t.mock.method(MsgUtils, 'getRoleplayData', async () => ({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp' }));
+	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) =>
+	{
+		// The mechanics channel already has posts by the time the new code looks up the levels
+		if (name === 'Alder' && newLevel !== 5 && posts[MECH].length > 0)
+			return newLevel ? { user: ALDER, level: newLevel } : null;
+		return people[name] ?? null;
+	});
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => ({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp', startId: '9' }));
 	// From the menu it searches around the message, and otherwise back to the last scene break
 	t.mock.method(MsgUtils, 'findLastBreak', async () => ({ messages }));
+	t.mock.method(MsgUtils, 'findNextBreak', async () => ({ messages }));
 	t.mock.method(MsgUtils, 'findFenceposts', async () => ({ messages }));
 	t.mock.method(Prompt, 'promptUserButton', async () => ({ react: answer, user: { id: ALDER } }));
 
@@ -89,7 +109,7 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 			} }; },
 	};
 	const reply = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
-	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], followUps, progress, closed, isClosed: closed !== null };
+	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], debug: posts[config.debug.duel], followUps, progress, closed, isClosed: closed !== null };
 }
 
 /// Whether a list of posts has a scene break. That is what marks a duel as closed
@@ -177,6 +197,49 @@ test('aborting from the message menu can be a test too', async (t) => {
 test('/duel doesn\'t ask whether it is for real', async (t) => {
 	const { followUps } = await closeDuel(t, { dev: false });
 	assert.ok(!followUps.some(post => post.embeds[0].title === 'Close this duel for real?'));
+});
+
+// ── The award file on the DMs' post ─────────────────────────────────────
+
+/// With the setting on, the post carries the whole award: who fought, the result, the amounts, how much each wrote, and where
+/// everything is. The post itself is the same as before, with its Data link, and the debug channel stays quiet.
+test('with the setting on, the DMs\' post has the award file', async (t) => {
+	const { dm: [post], debug, closed, isClosed } = await closeDuel(t, { dev: false, setting: 'on' });
+	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
+	const award = checkAward(JSON.parse(post.files[0].attachment.toString()));
+
+	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', closed.logDate]);
+	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.win, p.reward.xp.calc, p.hp, p.maxHp]),
+		[['Alder', ALDER, true, 450, 47, 55], ['Corin Vale', CORIN, false, 150, 0, 47]]);
+	assert.deepEqual(award.participants[0].rp, { posts: 10, length: 5000 });
+	assert.deepEqual(award.sources, [{ channel: MECH, start: log.messages[0].id,
+		roleplay: { channel: RP, start: '9' }, transcript: `${MECH}-1` }]);
+
+	assert.ok(post.embeds[0].data.fields.some(field => field.name === 'Data'));
+	assert.deepEqual([debug.length, isClosed], [0, true]);
+});
+
+/// "off" and "shadow" leave the post as it was.
+test('without the setting, the DMs\' post has no file', async (t) => {
+	for (const setting of ['off', 'shadow'])
+		assert.ok(!('files' in (await closeDuel(t, { dev: false, setting })).dm[0]));
+});
+
+/// The duel must reach the DMs whatever goes wrong with the file. Tries a different result, a refusal, and a channel that
+/// takes no files: each time there is one post without a file, and one in the debug channel that says why.
+test('if the file can\'t be made or sent, the DMs get the post without it', async (t) => {
+	t.mock.method(console, 'error', () => {});	// Faults are logged too
+	const problems = [
+		[{ newLevel: 4 }, /Level: `5` live, `4` new/],
+		[{ newLevel: 0 }, /DUEL_PARTICIPANTS/],
+		[{ noFiles: true }, /Missing Permissions/],
+	];
+	for (const [problem, reason] of problems)
+	{
+		const { dm, debug, isClosed } = await closeDuel(t, { dev: false, setting: 'on', ...problem });
+		assert.deepEqual([dm.length, 'files' in dm[0], debug.length, isClosed], [1, false, 1, true]);
+		assert.ok(reason.test(JSON.stringify(debug[0].embeds)), JSON.stringify(debug[0].embeds));
+	}
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────

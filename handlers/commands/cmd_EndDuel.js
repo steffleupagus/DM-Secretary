@@ -34,7 +34,10 @@ async function execute(interaction, message=null) {
 
 ///
 /// Shadow mode: compare this duel with what the new award code makes of it (utilities/awards/shadow.js).
-/// To turn it off, set config.FEATURES.AWARDS.DUEL to "off" and restart.
+/// config.FEATURES.AWARDS.DUEL picks what the new code does. Restart after changing it:
+///   "off"      nothing
+///   "shadow"   this comparison
+///   "on"       the approval post gets an award file, made while the duel is closed (postApproval in funcsDuel.js)
 ///
 async function runShadow(client, closed) {
 	try {

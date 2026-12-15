@@ -5,6 +5,7 @@
 const util = require('util');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
+const { toFile } = require('./store.js');
 
 /// Most of an error to show. Discord allows 4096 characters in an embed's description.
 /// The rest is left spare for the code block around it, and the log is not cut to this length.
@@ -53,11 +54,4 @@ async function reportFault(error, { client, type, channel, step, award = null })
 	}
 }
 
-/// An award as a file to attach to a message. It is made in memory, so nothing is written to disk.
-/// Laid out over several lines, so that it can be read as it is.
-function toFile(award)
-{
-	return { name: 'award.json', attachment: Buffer.from(JSON.stringify(award, null, 2)) };
-}
-
-module.exports = { reportFault, toFile };
+module.exports = { reportFault };

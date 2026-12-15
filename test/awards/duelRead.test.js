@@ -65,9 +65,9 @@ const resultsOf = (award) => award.participants.map(p => [p.char, p.win]);
 /// result, the number of rounds, and the wolf left out. Then runs the duel maths on it, from messages to exp and gold.
 test('a finished duel becomes an award', async (t) => {
 	const award = await readDuel({ channel: setup(t), startId: START });
-	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.level, p.hp, p.win]), [
-		['Alder', ALDER, 5, 47, true],
-		['Corin Vale', CORIN, 6, 0, false],
+	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.level, p.hp, p.maxHp, p.win]), [
+		['Alder', ALDER, 5, 47, 55, true],
+		['Corin Vale', CORIN, 6, 0, 47, false],
 	]);
 	// Wolf has no level on record, so it isn't a character
 	assert.deepEqual(award.meta, { rounds: 2, leftOut: ['Wolf'] });

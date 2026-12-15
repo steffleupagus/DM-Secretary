@@ -176,7 +176,13 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	cleanedData.transcript = transcriptLink?.url
 	//The scene break that marks the duel as closed
 	mechChan.send("``` ```");
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters);	
+	//What the new code can't read from the duel itself, for the award file
+	const details = {
+		rp:{[cleanedData.winner.uid]:cleanedData.winner.rp, [cleanedData.loser.uid]:cleanedData.loser.rp},
+		roleplay:{channel:rpChan.id, start:rpData.startId},
+		transcript:transcriptLink?.id ?? null
+	}
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters, details);
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
@@ -783,9 +789,10 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 /// Send the finished duel to the DM channel for approval
 /// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
 /// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
+/// @details: For the award file, see postApproval
 /// → the sent message
 ///
-async function sendApprovalMessage(duelData, guild, characters)
+async function sendApprovalMessage(duelData, guild, characters, details)
 {
 	const date     = new Date(duelData.logDate)
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
@@ -818,8 +825,31 @@ async function sendApprovalMessage(duelData, guild, characters)
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	dmEmbed = await dmChan.send({content:`<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]})
-	return dmEmbed;
+	const post = {content:`<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
+	return await postApproval(dmChan, post, guild.client, duelData, details);
+}
+
+///
+/// Send the approval post, with the award file on it if config.FEATURES.AWARDS.DUEL is "on". Without the setting, or if the
+/// file can't be made, the post is sent as it is.
+/// @duelData: The finished duel
+/// @details: What the new code can't read from the duel itself: { rp, roleplay, transcript }
+/// → the sent message
+///
+async function postApproval(dmChan, post, client, duelData, details)
+{
+	if (config.FEATURES.AWARDS.DUEL === "on")
+	{
+		try {
+			//Loaded here, so that a problem in the new code can't stop the bot from closing duels
+			const { sendWithAward } = require(`./awards/approval.js`);
+			const sent = await sendWithAward(dmChan, post, {client, closed:duelData, details});
+			if (sent) return sent;
+		} catch (error) {
+			console.error("Award file failed:", error);
+		}
+	}
+	return await dmChan.send(post);
 }
 
 

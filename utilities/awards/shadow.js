@@ -1,12 +1,16 @@
 ///
-/// Shadow mode: after the live bot has closed a duel, work the same duel out with the new code and post how the two compare
-/// in the debug channel. It only watches. Players and DMs see nothing, and nothing is saved or paid.
+/// Works a duel out with the new code and compares it with the live bot's result. Used in two ways, picked by
+/// config.FEATURES.AWARDS.DUEL:
+///   "shadow"   after a duel is closed, post how the two compare in the debug channel. Players and DMs see nothing
+///   "on"       before the approval post is sent, make the award for its file. The debug channel only hears of problems
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const { THUMB } = require('./constants.js');
 const { Refusal } = require('./errors.js');
-const { reportFault, toFile } = require('./report.js');
+const { checkAward } = require('./record.js');
+const { reportFault } = require('./report.js');
+const { toFile } = require('./store.js');
 const { readDuel } = require('./types/duel/read.js');
 const { calculate } = require('./types/duel/calc.js');
 
@@ -18,13 +22,35 @@ const RESULT = {
 };
 
 ///
-/// Compare one duel. Never throws, because the live bot's result stands whatever happens here.
-/// Works in three steps: read the duel's messages, work out the exp and gold, then post the comparison. If one breaks,
-/// the error post says which step it was.
+/// Compare a duel that has been closed, and post the result.
 /// @client: The Discord client
 /// @closed: The duel as funcsDuel.js sent it to the DMs: { channel, id, link, winner, loser }
 ///
 async function shadowDuel(client, closed)
+{
+	await checkDuel(client, closed);
+}
+
+///
+/// Make the award for a duel that is about to be sent to the DMs.
+/// @client: The Discord client
+/// @closed: The duel as funcsDuel.js worked it out: { channel, id, logDate, winner, loser }
+/// @details: What the new code doesn't read itself: { rp, roleplay, transcript }, see addDetails
+/// → the award, or null if the new code refuses the duel, breaks, or gets another result than the live bot
+///
+async function awardDuel(client, closed, details)
+{
+	return await checkDuel(client, closed, details);
+}
+
+///
+/// Work a duel out and compare it. Never throws, because the live bot's result stands whatever happens here.
+/// Works in three steps: read the duel's messages, work out the exp and gold, then post the comparison. If one breaks,
+/// the error post says which step it was.
+/// @details: Only given when the award is for an approval post. Nothing is posted then if both results are the same
+/// → the award if both results are the same, otherwise null
+///
+async function checkDuel(client, closed, details = null)
 {
 	// Kept outside the try, so that an error post can say how far it got and attach the award if there is one
 	let award = null, step = 'read';
@@ -38,18 +64,42 @@ async function shadowDuel(client, closed)
 		step = 'score';
 		// Fill in each character's exp and gold
 		calculate(award);
+		if (details)
+			checkAward(addDetails(award, closed, details));
 		step = 'post';
 		// Compare the two, and post the result
-		await post(client, closed, { ...compare(old, award), award });
+		const result = compare(old, award);
+		if (!details || !result.same)
+			await post(client, closed, { ...result, award });
+		return result.same ? award : null;
 	}
 	catch (error)
 	{
 		// The live bot accepted this duel, so a refusal is a difference, not a fault
 		if (error instanceof Refusal)
-			return postRefusal(client, closed, error);
+			await postRefusal(client, closed, error);
 		// Anything else means that something broke
-		await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award });
+		else
+			await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award });
+		return null;
 	}
+}
+
+///
+/// Add what only the live bot knows, so that the award holds everything the approval post shows.
+///   closed.logDate       when the duel was closed. The daily limit goes by this day
+///   details.rp           how much each player wrote, by player id: { posts, length }
+///   details.roleplay     where the roleplay starts: { channel, start }, both ids
+///   details.transcript   the id of the transcript's first post, or null if there is none
+/// → the same award
+///
+function addDetails(award, closed, { rp, roleplay, transcript })
+{
+	award.loggedAt = closed.logDate;
+	Object.assign(award.sources[0], { roleplay, transcript });
+	for (const p of award.participants)
+		p.rp = rp[p.user] ?? null;
+	return award;
 }
 
 /// One side of the live bot's result, in the same terms as an award's participants. Its exp is before the daily limit, because
@@ -113,11 +163,13 @@ function compare(old, award)
 async function post(client, closed, { same, fields, award })
 {
 	const channel = await client.channels.fetch(config.debug.duel);
+	// There is no approval post to link to yet if this is about its file
+	const about = closed.link ? `[Approval post](${closed.link})` : 'The approval post gets no award file';
 	await channel.send({
 		embeds: [{
 			title: `Duel shadow: ${same ? 'no differences' : 'different'}`,
 			thumbnail: { url: THUMB.DUEL },
-			description: `<#${closed.channel}> · [Approval post](${closed.link})`,
+			description: `<#${closed.channel}> · ${about}`,
 			fields,
 		}],
 		files: same || !award ? [] : [toFile(award)],
@@ -134,4 +186,4 @@ async function postRefusal(client, closed, { code, message })
 	catch (error) { await reportFault(error, { client, type: 'duel', channel: closed.channel, step: 'post' }); }
 }
 
-module.exports = { shadowDuel, compare };
+module.exports = { shadowDuel, awardDuel, compare };

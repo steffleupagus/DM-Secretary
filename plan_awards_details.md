@@ -903,6 +903,23 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
 - The switch to the new exp comes with this piece, so it needs clean shadow results and the way back tried in DEV (§14.2).
 - A click goes to the new code if the post has an `award.json`, and to the old code if not, whatever the setting says (§14.2).
 - A click reads the file again every time, and only one click on a post is handled at once (§6, §9).
+- *Part 1, the file (built):* `store.js` (`toFile`, `hasAward`, `readAward`, `saveAward`) and `checkAward` in `record.js`. An award now has a
+  `version` (`schemaVersion` in §5) and a `status`: pending, approved or rejected.
+  - Reading always gets the post again first, so no retry for expired links is needed.
+  - An award is checked when it is read and before it is saved. Every mistake is listed at once.
+  - Not copied from the shelf: pointers (for buttons on other posts), leaving nulls out of the file, upgrading old versions, and the post's id in the
+    file. They come with the first piece that needs them.
+- *Part 2, closing (built):* with `config.FEATURES.AWARDS.DUEL` on `on`, the approval post carries the file (`approval.js`, and `awardDuel` in
+  `shadow.js`). DEV is set to `on`, and live stays on `shadow` until the owner switches it.
+  - The post is written as before, with its Data link. The file is only attached if its result is the same as the old code's, so the two can't disagree.
+  - If the new code refuses the duel, breaks, gets another result, or the file can't be sent, the post goes out as today and the debug channel says why.
+  - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
+  - The file also has what the new code doesn't read itself: how much each player wrote, where the roleplay starts, and the transcript's id.
+    HP is `hp` and `maxHp` (§5 has `hp: { cur, max }`).
+- *Part 3, the buttons:* approve, reject and 👑 ⏸️ 💀 🔀 work from the file. To settle there: §9 lets a click resume after a restart, but
+  `dailyExp` can't tell whether a duel was already counted, so resuming may have to wait for the cap record (Duel 6).
+- *Done when:* every button gives the same result from a file as from a link; a post made before this piece still works; a restart between closing and
+  approving changes nothing.
 
 ### Duel 6 — A cap record for each duel
 
