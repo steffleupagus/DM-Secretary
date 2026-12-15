@@ -30,7 +30,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///   answer      how the 👍 / 👎 question is answered
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
 ///   pick        what is picked then: a character's place in the list, 'cancel' or 'abort'
-///   closeAs     from the message menu: 'official', 'test', or null for no answer
+///   closeAs     from the message menu: 'official', 'test', 'testApproval', or null for no answer
 ///   rp          how much each player wrote
 ///   unknown     a character that has no level on record
 ///   setting     config.FEATURES.AWARDS.DUEL: "on" puts an award file on the DMs' post
@@ -174,6 +174,31 @@ test('a test close from the message menu posts nothing', async (t) => {
 		assert.ok(followUps.some(post => JSON.parse(JSON.stringify(post.embeds[0])).title === 'Duel Transcript'));
 		assert.equal(reply.embeds[0].data.title, 'Duel Test');
 		assert.ok(reply.embeds[0].data.fields[0].value.includes('`450`xp'));
+	}
+});
+
+/// In DEV, a test can still send the DMs their post, with the award file, to try approving. The duel's channels get nothing,
+/// and the transcript is private, so the DMs' post has no link to it.
+test('a test with approval in DEV only sends the DMs\' post', async (t) => {
+	const { rp, mech, dm: [post], followUps, isClosed } = await closeDuel(t,
+		{ dev: true, isPrivate: true, message: MESSAGE, closeAs: 'testApproval', setting: 'on' });
+	assert.deepEqual([rp.length, mech.length, isClosed], [0, 0, true]);
+	assert.ok(post.content.startsWith('🧪 Test close'));
+	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
+	assert.equal(JSON.parse(post.files[0].attachment.toString()).sources[0].transcript, null);
+	assert.ok(post.embeds[0].data.fields.some(field => field.name === 'Transcript' && field.value === 'None'));
+	assert.ok(followUps.some(post => JSON.parse(JSON.stringify(post.embeds[0])).title === 'Duel Transcript'));
+});
+
+/// The button is only offered in DEV. A real close still has no test text on the DMs' post.
+test('test with approval is only offered in DEV', async (t) => {
+	for (const dev of [false, true])
+	{
+		const { followUps, dm: [post] } = await closeDuel(t, { dev, isPrivate: true, message: MESSAGE });
+		const question = followUps.find(post => post.embeds[0].title === 'Close this duel for real?');
+		const ids = question.components[0].components.map(button => button.data.custom_id);
+		assert.equal(ids.includes('testApproval'), dev);
+		assert.ok(!post.content.includes('Test'));
 	}
 });
 

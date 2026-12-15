@@ -916,6 +916,8 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
   - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
   - The file also has what the new code doesn't read itself: how much each player wrote, where the roleplay starts, and the transcript's id.
     HP is `hp` and `maxHp` (§5 has `hp: { cur, max }`).
+  - **Test with Approval** (DEV only, decision 37): a third button on the message menu's last question. Like Close as Test, but the DMs get the
+    approval post, marked as a test, to try approving. It is not offered on live, where a DM could approve a test and give real exp.
 - *Part 3, the buttons:* approve, reject and 👑 ⏸️ 💀 🔀 work from the file. To settle there: §9 lets a click resume after a restart, but
   `dailyExp` can't tell whether a duel was already counted, so resuming may have to wait for the cap record (Duel 6).
 - *Done when:* every button gives the same result from a file as from a link; a post made before this piece still works; a restart between closing and
@@ -1673,6 +1675,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
     for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
+    **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5).
 
 ## 17. Risks
 

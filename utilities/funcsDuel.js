@@ -97,9 +97,11 @@ async function processDuel(interaction, message, onClosed=null)
 async function processLockedDuel({interaction, rpChan, mechChan, message, onClosed})
 {
 	const guild = interaction.guild
-	//A test posts nothing, so the same duel can be closed again. In DEV, /duel with the "private" option is always one.
-	//From the message menu, the moderator is asked at the end
+	//A test posts nothing in the duel's channels, so the same duel can be closed again. In DEV, /duel with the "private"
+	//option is always one. From the message menu, the moderator is asked at the end
 	let isTest = config.DEV && interaction.ephemeral === true && !message;
+	//A test with approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
+	let withApproval = false;
 
 	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
@@ -160,9 +162,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	{
 		const choice = await askOfficial(interaction);
 		if (!choice) return getCancelReply(NOT_OFFICIAL);
-		isTest = choice == "test";
+		isTest = choice != "official";
+		withApproval = choice == "testApproval";
 	}
-	if (isTest) return await showTestResult(interaction, duelData, cleanedData);
+	if (isTest && !withApproval) return await showTestResult(interaction, duelData, cleanedData);
 	await showProgress(interaction, STAGE.CLOSE);
 
 	cleanedData.channel = mechChan.id
@@ -172,26 +175,33 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
-	const transcriptLink = await sendTranscript(duelData, post => mechChan.send(post));
-	cleanedData.transcript = transcriptLink?.url
-	//The scene break that marks the duel as closed
-	mechChan.send("``` ```");
+	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
+	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
+	if (!isTest)
+	{
+		cleanedData.transcript = transcriptLink?.url
+		//The scene break that marks the duel as closed
+		mechChan.send("``` ```");
+	}
 	//What the new code can't read from the duel itself, for the award file
 	const details = {
 		rp:{[cleanedData.winner.uid]:cleanedData.winner.rp, [cleanedData.loser.uid]:cleanedData.loser.rp},
 		roleplay:{channel:rpChan.id, start:rpData.startId},
-		transcript:transcriptLink?.id ?? null
+		transcript:isTest ? null : transcriptLink?.id ?? null
 	}
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters, details);
+	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters, details, isTest);
 	await attachButtons(dmEmbed);
 
 	cleanedData.link = dmEmbed.url;
 	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
-	if (mechChan.isThread)
-		await rpChan.send({embeds:[playerEmbed]})
-	await resetDuelButton(rpChan)
+	if (!isTest)
+	{
+		if (mechChan.isThread)
+			await rpChan.send({embeds:[playerEmbed]})
+		await resetDuelButton(rpChan)
+	}
 
 	onClosed?.(cleanedData);
 	//The empty content clears what showProgress wrote
@@ -790,9 +800,10 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 /// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
 /// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
 /// @details: For the award file, see postApproval
+/// @isTest: True if the duel stays open (a test with approval). The post then says so
 /// → the sent message
 ///
-async function sendApprovalMessage(duelData, guild, characters, details)
+async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 {
 	const date     = new Date(duelData.logDate)
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
@@ -825,7 +836,7 @@ async function sendApprovalMessage(duelData, guild, characters, details)
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const post = {content:`<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
+	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
 	return await postApproval(dmChan, post, guild.client, duelData, details);
 }
 
