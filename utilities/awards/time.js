@@ -65,4 +65,4 @@ function age(key, now = Date.now())
 	return Math.round((utc(dayKey(now)) - utc(key)) / DAY_MS);
 }
 
-module.exports = { dayKey, nextReset, age, toServerClock, fromServerClock };
+module.exports = { DAY_MS, dayKey, nextReset, age, toServerClock, fromServerClock };

@@ -941,7 +941,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
 
 - **Three parts,** reviewed one at a time and merged together:
   1. *The record (built, tests pass on Replit):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
-     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedToday`
+     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedOnDay`
        and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
      - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
        `rppPaid` (comes with the first piece that pays RPP, Duel 23), no `revert` (Duel 7), no `preview` (Duel 15), no `prune` job (Scene 5).
@@ -973,6 +973,11 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records. It stays
        "reset all": there is no choice of one duel to forgive (§16.44).
      - Duels are shown as a total, not one by one. The list of sessions comes with Scene 3, for duels and scenes together.
+     - Staff and Moderators get a row of day buttons, "⏮️ Prev", "🔄 Today" and "⏭️ Next" (asked 2026-12-15, for testing and review),
+       and a line "📅 Showing the day that began <t:…:F>". They step through the days the record keeps (`LEDGER.DAYS`), read with
+       `ledger.usedOnDay`. Each button's id carries the day it goes to (`expcap.prev.2`), so the view keeps nothing. Past days show
+       only duels: scenes say "Not kept for past days" until Scene 3. There are no day buttons while the setting isn't `on`. Remove
+       and Reset always go back to today, the only day a reset frees.
      - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
      - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
        when scenes move to the record (Scene 3).
