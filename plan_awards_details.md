@@ -958,13 +958,15 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        `approval.js` turn one into the other. Files made in DEV before this have the server-clock time. (Tests pass on Replit.)
      - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
        once, so nothing is wrong but the file's status. Undo (Duel 7) will have to accept such a file.
-  3. *`/expcap` (built):* `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
+  3. *`/expcap` (built, tests pass on Replit, checked in DEV):* `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
      `Utils.getDate`, so a change of host can't move the reset (§16.42).
      - Duels are read from the record while `FEATURES.AWARDS.DUEL` is `on`, and from `dailyExp` otherwise. A post without a file approved
        while it is `on` still goes to `dailyExp`, so `/expcap` doesn't show it (the known effect of §16.31).
      - The record's share of the day is shown as exp at the character's level now (§16.38), with the cap's reset. No table line yet
        (decided 2026-12-14): it comes with Table 2, when tables have exp to show.
-     - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records.
+     - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records. It stays
+       "reset all": there is no choice of one duel to forgive (§16.44).
+     - Duels are shown as a total, not one by one. The list of sessions comes with Scene 3, for duels and scenes together.
      - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
      - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
        when scenes move to the record (Scene 3).
@@ -1284,6 +1286,15 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
 - **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
   players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
   exp log posts show it.
+- **`/expcap` lists each session (asked 2026-12-14).** Once duels and scenes are both on the cap record, `/expcap` lists each of
+  today's duels and scenes under its type, with the exp it used and a link to its exp log post. The total and the reset stay. Forgiven
+  and undone entries aren't listed (they don't count).
+  - **The link goes to the exp log post,** not the DM approval post (`awardId`), which most players can't open.
+  - **The record keeps the log post.** A contribution gets an optional `logPost` (the message link, or its channel and id), saved when
+    the award is charged and the exp log post goes out. Entries saved before this have none, and are listed without a link. Undo
+    (Duel 7) deletes the post, but its entry no longer counts by then, so a dead link isn't shown.
+  - *Done when:* two duels and a scene on one day are listed with working links; an entry without `logPost` shows without a link; a
+    reset or an undo takes the entry off the list.
 
 ### Scene 4 — RPP paid on approval
 
@@ -1791,6 +1802,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 
 43. **A reset message — decided (2026-12-14).** Once the daily reset job exists (Scene 5), it posts in a channel at each reset to tell
     players their daily caps have reset. Which channel, and whether it pings anyone, is settled when it is built.
+
+44. **Forgiving one session — decided (2026-12-14): no, the `/expcap` reset stays "reset all".** Choosing one duel to forgive was
+    considered once the record kept each duel apart. It was left out because Undo (Duel 7) already takes one wrongly counted session
+    off the cap, with its history, and the cap waiver (Duel 24, §16.23) gives one award exp past the cap. Forgiving an earlier session
+    also wouldn't give back exp that later sessions lost to the cap, so it would promise more than it does. See also 23.
 
 ## 17. Risks
 

@@ -38,7 +38,7 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | Building: all 3 parts built, Part 3 to test |
+| **Duel 6** | The daily cap remembers what each duel used | Built: tests pass, checked in DEV, to commit |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
@@ -271,7 +271,7 @@ Each gets its own steps and tests written here, as the duels have, just before i
 |---|---|
 | **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
 | **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
-| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC |
+| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC. `/expcap` lists each of the day's duels and scenes, with a link to its exp log post |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
@@ -310,7 +310,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 43 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 44 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -319,6 +319,8 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - The cap day is the day the session was closed. Days change at midnight on the bot's server clock, the one its duel footers show. (7, 8)
   From Duel 6 the new code uses a fixed UTC−6 for that, and from Scene 3 midnight UTC, for players around the world. (42)
 - The nightly reset job (Scene 5) posts a message telling players their caps have reset. (43)
+- Staff's `/expcap` reset frees the character's whole day. There is no choice of one session to forgive: Undo and the cap waiver cover
+  that. (44)
 - Caps keep 7 days of history, for late approvals. (8) Older days are cleared when a record is saved; the nightly clean-up comes
   with Scene 5. (40)
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
