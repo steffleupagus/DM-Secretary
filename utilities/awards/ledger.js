@@ -1,0 +1,143 @@
+///
+/// The daily cap record: how much of each day's cap a character's awards have used.
+///
+/// Approving an award adds a "contribution" for each character to that character's record, under the day the session was
+/// closed, however late it is approved. A contribution says how much of that day's cap the award used, as a part of the
+/// cap (1 is one full duel cap), so a level-up later in the day leaves the share already used as it was.
+///
+/// Usage is never stored as a total: it is added up from the contributions each time (usedOn), so it can't drift.
+/// Adding a contribution twice changes nothing the second time, so an approval cut off by a restart can be carried on.
+///
+const { CAP, LEDGER } = require('./constants.js');
+const time = require('./time.js');
+// Called through the file, so that tests can swap the database for one in memory
+const LedgerStore = require('./ledgerStore.js');
+
+/// Round away the tiny errors of adding fractions, so that 0.75 + 0.25 is exactly 1 and the cap is reached
+function tidy(mult)
+{
+	return Math.round(mult * 1e9) / 1e9;
+}
+
+/// How much of one type's cap a day's awards used. The only place usage is added up. Forgiven ones don't count
+function usedOn(day, type)
+{
+	const counted = (day?.awards ?? []).filter(c => c.ledger === type && !c.forgiven);
+	return tidy(counted.reduce((sum, c) => sum + c.appliedMult, 0));
+}
+
+/// A type's daily cap, as a part of the per-duel limit. Throws for a type without one, so a typo can't give a cap of 0
+function dayCap(type)
+{
+	const cap = CAP[String(type).toUpperCase()]?.DAY_MULT;
+	if (cap === undefined)
+		throw new TypeError(`No daily cap for ${type}`);
+	return cap;
+}
+
+/// Take days that are too old out of a record (not saved yet). `keep` is the day being written, which stays however old
+function prune(rec, now, keep)
+{
+	for (const key of Object.keys(rec.days))
+		if (key !== keep && time.age(key, now) >= LEDGER.DAYS)
+			delete rec.days[key];
+}
+
+///
+/// The cap record.
+///   store   where records are kept: the database, unless a test passes one in memory
+///   clock   the time now in ms, for tests that need a fixed one
+///
+function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {})
+{
+	///
+	/// Read a character's record, let `change` edit it, then save it. If another approval saved it in between, start again
+	/// with the new copy, so that neither is lost.
+	/// `change(rec)` returns what the caller gets back, and sets `save` to false if there is nothing to save
+	///
+	async function update(user, char, change)
+	{
+		for (let attempt = 0; attempt < LEDGER.RETRIES; attempt++)
+		{
+			const rec = await store.get(user, char);
+			const result = change(rec);
+			if (result.save === false || await store.put(rec))
+				return result;
+		}
+		throw new Error(`The cap record of ${char} kept changing while it was saved. Try again`);
+	}
+
+	///
+	/// Count an award against each character's cap, on the day it was closed.
+	/// Characters are done one after the other, and the same award can never be counted twice for a character: a second
+	/// call gets back what the first one counted.
+	/// @awardId: The award's DM approval post
+	/// @type: Whose cap it uses: 'duel'
+	/// @closedAt: When the session was closed (ms). Its day is the one that is used
+	/// @entries: [{ user, char, earned }]: what each character earned, as a part of the per-duel limit
+	/// → for each entry, in the same order: { prevMult, appliedMult }
+	///     prevMult      how much of that day's cap was already used before this award
+	///     appliedMult   how much of `earned` fitted under the cap. Scale the exp by appliedMult / earned
+	///
+	async function charge({ awardId, type, closedAt, entries })
+	{
+		const key = time.dayKey(closedAt);
+		const results = [];
+		for (const { user, char, earned } of entries)
+		{
+			const pid = `${user}:${char}`;
+			results.push(await update(user, char, (rec) =>
+			{
+				// Counted already, for example before a restart: give back the same as then
+				const old = rec.days[key]?.awards.find(c => c.awardId === awardId && c.pid === pid);
+				if (old)
+					return { save: false, prevMult: old.prevMult, appliedMult: old.appliedMult };
+
+				// Clear out old days on the way
+				prune(rec, clock(), key);
+				const day = rec.days[key] ??= { awards: [] };
+				// What fits in what is left of the day. Never less than nothing, even if the day is already over the cap
+				const prevMult = usedOn(day, type);
+				const appliedMult = tidy(Math.min(earned, Math.max(0, dayCap(type) - prevMult)));
+				day.awards.push({ awardId, pid, ledger: type, appliedMult, prevMult, forgiven: false, at: clock() });
+				return { prevMult, appliedMult };
+			}));
+		}
+		// Only the amounts go back to the caller
+		return results.map(({ prevMult, appliedMult }) => ({ prevMult, appliedMult }));
+	}
+
+	///
+	/// How much of one type's cap each of a player's characters has used today, as a part of the per-duel limit (for /expcap).
+	/// Read in one go, because /expcap shows every character at once
+	/// → { char: mult }. Characters with no record are left out
+	///
+	async function usedToday(user, type)
+	{
+		const key = time.dayKey(clock());
+		const used = {};
+		for (const rec of await store.forUser(user))
+			used[rec.char] = usedOn(rec.days[key], type);
+		return used;
+	}
+
+	///
+	/// Give a character their full cap back for today (Staff's Reset Daily Exp in /expcap). Today's contributions are kept,
+	/// only marked as forgiven, so that undoing one of those awards later still finds it
+	///
+	async function forgive(user, char)
+	{
+		const key = time.dayKey(clock());
+		await update(user, char, (rec) =>
+		{
+			const awards = rec.days[key]?.awards ?? [];
+			const open = awards.filter(c => !c.forgiven);
+			open.forEach(c => { c.forgiven = true; });
+			return { save: open.length > 0 };
+		});
+	}
+
+	return { charge, usedToday, forgive };
+}
+
+module.exports = { createLedger, usedOn };

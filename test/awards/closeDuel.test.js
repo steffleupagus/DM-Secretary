@@ -1,5 +1,5 @@
 /// Tests for closing a whole duel with the live code: what is posted where, for a normal run, a test run and a cancel. Then
-/// approving it, from the Data link or from the award file.
+/// approving it, from the Data link or from the award file, and the daily cap of a duel with a file.
 /// The sample duel is level 5 Alder beating level 6 Corin Vale. Discord, the level database and the answers are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,7 +14,10 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
 const { STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const { checkAward } = require('../../utilities/awards/record.js');
+const time = require('../../utilities/awards/time.js');
+const { memoryStore } = require('./memoryStore.js');
 const log = require('../../data/tests/duelMessages.json');
 
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
@@ -236,7 +239,7 @@ test('with the setting on, the DMs\' post has the award file', async (t) => {
 	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
 	const award = checkAward(JSON.parse(post.files[0].attachment.toString()));
 
-	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', closed.logDate]);
+	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', time.fromServerClock(closed.logDate)]);
 	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.win, p.reward.xp.calc, p.hp, p.maxHp]),
 		[['Alder', ALDER, true, 450, 47, 55], ['Corin Vale', CORIN, false, 150, 0, 47]]);
 	assert.deepEqual(award.participants[0].rp, { posts: 10, length: 5000 });
@@ -274,19 +277,33 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 
 ///
 /// Close the sample duel, then click a button on the DMs' post, the way Discord would send it to /duel.
-/// The daily cap is in the database, which is left out: each character gets everything they earned.
+/// The old daily cap is in the database, which is left out: from the Data link, each character gets everything they earned.
+/// Posts with a file use the cap record, kept in memory here.
 ///   setting   "on" gives the post an award file, so the click goes to the new code
 ///   button    the button's id
-///   status    if given, the award file says this instead of pending
+///   change    if given, changes the award file before the click, for example its status
 ///   clicks    how many clicks arrive at once
+///   then      a button clicked once more after those
 ///   fails     an error that the old approval code throws
-/// → { log, replies, file, debug, edits }: the exp log posts (and the question for a reason: here every channel is the same one), what each clicking DM was told, the award file afterwards,
-///   the debug channel's posts, and the edits to the DMs' post
+///   cutOff    the question for a reason fails the first time, as if the bot restarted while it was asked
+///   store     the cap record, to share it between duels. A new empty one if not given
+///   postId    the DMs' post. The cap record knows a duel by it, so two duels need two
+/// → { log, replies, file, debug, edits, store }: the exp log posts (and the question for a reason: here every channel is the
+///   same one), what each clicking DM was told, the award file afterwards, the debug channel's posts, the edits to the DMs'
+///   post, and the cap record
 ///
-async function approve(t, { setting = 'on', button = 'duel.approve', status = null, clicks = 1, fails = null } = {})
+async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
+	cutOff = false, store = memoryStore(), postId = '600000000000000001' } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
-	t.mock.method(Prompt, 'promptUserInput', async () => 'Too little RP');
+	t.mock.method(LedgerStore, 'mongoStore', () => store);
+	let asked = 0;
+	t.mock.method(Prompt, 'promptUserInput', async () =>
+	{
+		if (cutOff && asked++ === 0)
+			throw new Error('Restarted');
+		return 'Too little RP';
+	});
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	if (fails)
 		t.mock.method(DuelUtils, 'approveDuel', async () => { throw fails; });
@@ -294,15 +311,19 @@ async function approve(t, { setting = 'on', button = 'duel.approve', status = nu
 
 	// The DMs' post. Its file is kept as text, the way Discord keeps it, and each edit can replace it
 	let file = approval.files?.[0].attachment.toString() ?? null;
-	if (file && status)
-		file = JSON.stringify({ ...JSON.parse(file), status });
+	if (file && change)
+	{
+		const award = JSON.parse(file);
+		change(award);
+		file = JSON.stringify(award);
+	}
 	const log = [], edits = [];
 	const channel = {
 		send: async (post) => { log.push(post); return { id: '700000000000000001', channelId: '7', url: 'https://example.com/log', delete: async () => {} }; },
 		messages: { fetch: async () => ({ react: async () => {} }) },
 	};
 	const message = {
-		id: '600000000000000001', channelId: DM_PING, url: 'https://example.com/approval', channel,
+		id: postId, channelId: DM_PING, url: 'https://example.com/approval', channel,
 		guild: { channels: { resolve: () => channel } },
 		embeds: [{ fields: approval.embeds[0].data.fields, toJSON: () => approval.embeds[0].data }],
 		get attachments() { return file ? [{ name: 'award.json', url: 'file' }] : []; },
@@ -313,28 +334,103 @@ async function approve(t, { setting = 'on', button = 'duel.approve', status = nu
 
 	// Each DM's click, answered privately
 	const replies = [];
-	const click = () => command.button({
-		message, customId: button, user: { id: ALDER }, client: { channels: { fetch: async (id) => channels(id) } },
+	const click = (customId = button) => command.button({
+		message, customId, user: { id: ALDER }, client: { channels: { fetch: async (id) => channels(id) } },
 		deferReply: async () => {}, deleteReply: async () => {},
 		editReply: async (reply) => { replies.push(reply.embeds[0].description); },
 	});
 	// The debug channel, for faults
 	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : null;
-	await Promise.all(Array.from({ length: clicks }, click));
-	return { log, replies, file: file && JSON.parse(file), debug, edits };
+	await Promise.all(Array.from({ length: clicks }, () => click()));
+	if (then)
+		await click(then);
+	return { log, replies, file: file && JSON.parse(file), debug, edits, store };
 }
 
-/// Approving from the file must give the same exp log post as approving from the Data link. Tries every button.
+/// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
+/// differently: only the new one knows the day's total and when it resets, which it shows in a field of its own
+const withoutCap = (log) => JSON.parse(JSON.stringify(log, (key, value) =>
+{
+	if (key === 'fields')
+		return value.filter(field => field.name !== 'Daily Cap');
+	return key === 'value' && typeof value === 'string' ? value.replace('Gain: ', '').replace(/xp \[[^\n]*/, 'xp') : value;
+}));
+
+/// A field of the exp log post, by its name
+const logField = (log, name) => log.find(post => post.embeds).embeds[0].data.fields.find(field => field.name === name);
+
+/// The exp line of each character in the exp log post: winner first
+const expLines = (log) => log.find(post => post.embeds).embeds[0].data.fields.slice(0, 2).map(field => field.value);
+
+/// Approving from the file must give the same exp log post as approving from the Data link, apart from the cap part. Tries
+/// every button.
 test('every button gives the same exp log post from the file as from the link', async (t) => {
 	for (const button of ['duel.approve', 'duel.decline', 'duel.winOnly', 'duel.lossOnly', 'duel.draw', 'duel.reverse'])
 	{
 		const fromLink = await approve(t, { setting: 'off', button });
 		const fromFile = await approve(t, { button });
 		assert.equal(fromLink.file, null);
-		assert.deepEqual(JSON.parse(JSON.stringify(fromFile.log)), JSON.parse(JSON.stringify(fromLink.log)), button);
+		assert.deepEqual(withoutCap(fromFile.log), withoutCap(fromLink.log), button);
 		// One exp log post, after the question for a reason if the button asks for one
 		assert.equal(fromFile.log.filter(post => post.embeds).length, 1);
 	}
+});
+
+/// The DM Comment field is only there when the DM gave a reason. ✅ doesn't ask for one, 👑 does
+test('the exp log post only has a DM comment when there is one', async (t) => {
+	for (const setting of ['off', 'on'])
+	{
+		assert.equal(logField((await approve(t, { setting })).log, 'DM Comment'), undefined, setting);
+		const halved = await approve(t, { setting, button: 'duel.winOnly' });
+		assert.equal(logField(halved.log, 'DM Comment').value, 'Too little RP', setting);
+	}
+});
+
+// ── The daily cap ───────────────────────────────────────────────────────
+
+/// Alder earns 450 of their 500 cap in the first duel, so a second one that day gives only 50. Corin Vale's 150 of 600 fits
+/// both times. The exp log says how much of the day's cap is used, and once when it resets.
+test('a second duel on one day gets only what is left of the cap', async (t) => {
+	const store = memoryStore();
+	await approve(t, { store, postId: '600000000000000001' });
+	const second = await approve(t, { store, postId: '600000000000000002' });
+	assert.deepEqual(second.file.participants.map(p => p.reward.xp.applied), [50, 150]);
+
+	const [alder, corin] = expLines(second.log);
+	const reset = Math.floor(time.nextReset(second.file.loggedAt) / 1000);
+	assert.ok(alder.includes('Gain: `50`xp [Cap: ||`500` / `500`||]'), alder);
+	assert.equal(logField(second.log, 'Daily Cap').value, `Resets <t:${reset}:f> (<t:${reset}:R>)`);
+	assert.ok(corin.includes('Gain: `150`xp [Cap: ||`300` / `600`||]'), corin);
+});
+
+/// A duel closed yesterday counts on yesterday's cap, however late it is approved. Today's duel still gets its full cap
+test('a duel approved a day late counts on the day it was closed', async (t) => {
+	const store = memoryStore();
+	const yesterday = (award) => { award.loggedAt -= 24 * 3600 * 1000; };
+	const late = await approve(t, { store, change: yesterday, postId: '600000000000000001' });
+	const today = await approve(t, { store, postId: '600000000000000002' });
+	assert.deepEqual(today.file.participants.map(p => p.reward.xp.applied), [450, 150]);
+	assert.deepEqual(Object.keys(store.records.get(`${ALDER}:Alder`).days).sort(),
+		[time.dayKey(late.file.loggedAt), time.dayKey(today.file.loggedAt)]);
+});
+
+/// A rejected duel uses none of the cap
+test('a rejected duel uses none of the cap', async (t) => {
+	const { store } = await approve(t, { button: 'duel.decline' });
+	assert.equal(store.records.size, 0);
+});
+
+/// A restart while the bot waits for the reason leaves the duel marked. Any later click finishes it with the button clicked
+/// first, counts the cap only once, and tells the DM what it did.
+test('an approval cut off by a restart is finished by the next click', async (t) => {
+	const { log, replies, file, store } = await approve(t, { button: 'duel.winOnly', cutOff: true, then: 'duel.approve' });
+	assert.ok(replies[0].includes('Click any button again'), replies[0]);
+	assert.ok(replies[1].includes('`duel.winOnly`'), replies[1]);
+	assert.equal(log.filter(post => post.embeds).length, 1);
+	assert.equal(file.status, 'approved');
+	// 👑: only the winner gets exp
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 0]);
+	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
 });
 
 /// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is.
@@ -359,7 +455,7 @@ test('the decision is saved in the file', async (t) => {
 test('a duel is decided only once', async (t) => {
 	for (const status of ['approved', 'rejected'])
 	{
-		const { log, replies } = await approve(t, { status });
+		const { log, replies } = await approve(t, { change: (award) => { award.status = status; } });
 		assert.deepEqual([log.length, replies], [0, ['This duel has already been decided.']]);
 	}
 	const { log, replies } = await approve(t, { clicks: 2 });
@@ -367,20 +463,21 @@ test('a duel is decided only once', async (t) => {
 	assert.ok(replies[0].startsWith('Another click'));
 });
 
-/// If approving was cut off, it might have counted the exp already, so it is refused and a Builder has to look.
-test('a cut-off approval is refused', async (t) => {
-	const { log, replies } = await approve(t, { status: 'approving' });
+/// A duel marked before the cap record saved no button with it. It might have counted the exp in the old cap already, so it
+/// is refused and a Builder has to look.
+test('an approval cut off before the cap record is refused', async (t) => {
+	const { log, replies } = await approve(t, { change: (award) => { award.status = 'approving'; } });
 	assert.equal(log.length, 0);
 	assert.ok(replies[0].startsWith('Approving this duel was cut off'));
 });
 
-/// When something breaks after the duel was marked, the debug channel gets the details, the DM is told it can't be tried
-/// again, and so it is the next time too.
+/// When something breaks after the duel was marked, the debug channel gets the details, the duel stays marked, and the DM is
+/// told that another click finishes it.
 test('a fault leaves the duel marked, and says so', async (t) => {
 	const { log, replies, file, debug } = await approve(t, { fails: new Error('Missing Access') });
 	assert.equal(log.length, 0);
 	assert.equal(file.status, 'approving');
-	assert.ok(replies[0].includes('debug channel') && replies[0].includes('cut off'));
+	assert.ok(replies[0].includes('debug channel') && replies[0].includes('Click any button again'));
 	assert.ok(JSON.stringify(debug.at(-1).embeds).includes('Missing Access'));
 });
 

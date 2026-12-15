@@ -259,7 +259,9 @@ test('only the players and staff can pick the winner', async () => {
 test('answers to a question are never taken for a DM\'s approval', async (t) => {
 	const approved = [];
 	t.mock.method(DuelUtils, 'approveDuel', async (message, user, id) => { approved.push(id); });
-	const click = (customId) => command.button({ customId, deferReply: async () => {}, deleteReply: async () => {} });
+	// The approval post has no award file, so a DM's click goes to the old approval code
+	const message = { attachments: [] };
+	const click = (customId) => command.button({ customId, message, deferReply: async () => {}, deleteReply: async () => {} });
 
 	await click('👍');
 	await click('👎');

@@ -191,7 +191,7 @@ utilities/awards/
   entry.js          reading one entry: placeFor (charged, pending or free), earnedMult, owed (pure; views, ledger and payouts use it)
   store.js          award.json attachment CRUD + pointer helpers
   issues.js         add/group/render issue codes (catalog in constants ISSUE)
-  time.js           dayKey(ts) / nextReset(ts) at the host's local midnight (all timestamps ms)
+  time.js           dayKey(ts) / nextReset(ts) at midnight on the server clock (all timestamps ms, §16.7)
   rules/
     caps.js         unitCap(type, level), split(earnedMult, usedToday, dayMultCap) → {appliedMult, overflowMult, ratio, rpp}
     exp.js          expFromMult(type, level, mult), multFromExp(...)
@@ -443,9 +443,10 @@ full, permanent record of what was earned and paid.
   they are on. Exact, with no guessing. It refuses (`LEDGER_PAID`) while `rppPaid` is set, because the marker would
   be lost: always `payout.reverse` first.
 - `preview(award)`: the same maths, read-only, for the `PREVIEW` stage and the Calcs view.
-- **Daily reset:** at `time.nextReset()` (the host's local midnight, §16.7) a job removes `days` entries older than
+- **Daily reset:** at `time.nextReset()` (midnight on the server clock, §16.7) a job removes `days` entries older than
   `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
   entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
+  **The job comes with Scene 5 (§16.40).** Until then, old days are only cleared when a record is saved.
   - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
     fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
     there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
@@ -472,7 +473,7 @@ full, permanent record of what was earned and paid.
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
 - Cutover can happen at any time. The ledger starts empty, so on the switch-on day a character can use that type's cap a
-  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at the host's local midnight, as today.
+  second time (§16.31). The pipeline never reads `dailyExp`. The reset stays at midnight on the server clock, as today (§16.7).
 
 ## 8. Reward rules (pure, unit tested)
 
@@ -755,7 +756,7 @@ const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   /
 const LEDGER = { PENDING: -1, RETRIES: 5 };                                   // pending appliedMult; write retries (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
-const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at host-local midnight (§16.7)
+const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
 const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
                                         CHOICE_DEADLINE: (ms) => … } };
@@ -934,9 +935,41 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
 
 ### Duel 6 — A cap record for each duel
 
-On the shelf: 1c, 1d and 2a-2 (see "Finished on the shelf").
+On the shelf: 1c and 1d (see "Finished on the shelf").
 
 The record is §7 and the cap maths is §8.1 and §8.2.
+
+- **Three parts,** reviewed one at a time and merged together:
+  1. *The record (built, tests pass on Replit):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
+     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedToday`
+       and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
+     - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
+       `rppPaid` (comes with the first piece that pays RPP, Duel 23), no `revert` (Duel 7), no `preview` (Duel 15), no `prune` job (Scene 5).
+       The cap split is in `ledger.js` rather than `rules/caps.js`, and the 7 days are `LEDGER.DAYS` rather than `TIME.LEDGER_DAYS`.
+     - Sums of mults are rounded to 9 places (`tidy`), so that shares like 563 / 750 add up to exactly the cap. Rounding the mults in
+       `award.json` themselves is still a tidy-up for later.
+  2. *Approving (built, tests pass on Replit; two duels on one day checked in DEV):* approving a duel with a file counts it in the record instead of `dailyExp` (`capSides` in `approval.js`, passed to
+     `approveDuel`), carries on after a restart, and shows the reset in the exp log. Posts without a file still use `dailyExp`.
+     - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
+       that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
+     - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
+     - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+     - `award.json` keeps `loggedAt` as the real time. The old code's `logDate` is on the server clock (§16.7), so `shadow.js` and
+       `approval.js` turn one into the other. Files made in DEV before this have the server-clock time. (Tests pass on Replit.)
+     - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
+       once, so nothing is wrong but the file's status. Undo (Duel 7) will have to accept such a file.
+  3. *`/expcap` (built, tests pass on Replit, checked in DEV):* `/expcap` and its Staff reset read the record for duels. `time.js` gets a fixed `TIME.OFFSET` of UTC−6 instead of
+     `Utils.getDate`, so a change of host can't move the reset (§16.42).
+     - Duels are read from the record while `FEATURES.AWARDS.DUEL` is `on`, and from `dailyExp` otherwise. A post without a file approved
+       while it is `on` still goes to `dailyExp`, so `/expcap` doesn't show it (the known effect of §16.31).
+     - The record's share of the day is shown as exp at the character's level now (§16.38), with the cap's reset. No table line yet
+       (decided 2026-12-14): it comes with Table 2, when tables have exp to show.
+     - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records. It stays
+       "reset all": there is no choice of one duel to forgive (§16.44).
+     - Duels are shown as a total, not one by one. The list of sessions comes with Scene 3, for duels and scenes together.
+     - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
+     - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
+       when scenes move to the record (Scene 3).
 
 - **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is
   moved to the new record it would no longer see that type's new awards.
@@ -944,7 +977,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
     today. A contribution still counts on its close day, so yesterday's award approved
     today doesn't show up under today.
   - **Display.** Still exp, as players know it: `used × unitCap(type, level)` out of `DAY_MULT × unitCap(type, level)`,
-    with the reset from `time.nextReset()`. Tables get a row too. NPC entries (`char: null`) aren't shown.
+    with the reset from `time.nextReset()`. Tables get a row with Table 2, not before (decided 2026-12-14). NPC entries
+    (`char: null`) aren't shown.
   - **Staff "Reset Daily Exp" button.** It must not delete contributions: undo needs them, and they hold the `rppPaid`
     marker that stops a double payment. A new `ledger.forgive(user, char)` marks today's as `forgiven: true`, `usedOn`
     skips those. The old `dailyExp` records are still deleted too.
@@ -955,6 +989,8 @@ The record is §7 and the cap maths is §8.1 and §8.2.
 
 - **Carry on after a restart (§9).** Duel 5 refuses a click on an award left `approving`. With the cap record, a click carries the approval
   on instead. An award left `approving` before this piece was counted in `dailyExp`, not the record, so it still needs checking by hand.
+- **No nightly clean-up yet (§16.40).** Old days are cleared from a character's record whenever it is saved. A character who stops
+  duelling keeps a few small old days until the job comes with Scene 5. Nothing reads them, because usage is looked up by day.
 - **Reset time in the exp log.** Shown as a Discord countdown, from the day the duel was closed (`time.nextReset(loggedAt)`). The shelf
   shows only the cap day there.
 
@@ -1247,6 +1283,19 @@ As Duel 5, with the data model in §5.
 
 As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21).
 
+- **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
+  players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
+  exp log posts show it.
+- **`/expcap` lists each session (asked 2026-12-14).** Once duels and scenes are both on the cap record, `/expcap` lists each of
+  today's duels and scenes under its type, with the exp it used and a link to its exp log post. The total and the reset stay. Forgiven
+  and undone entries aren't listed (they don't count).
+  - **The link goes to the exp log post,** not the DM approval post (`awardId`), which most players can't open.
+  - **The record keeps the log post.** A contribution gets an optional `logPost` (the message link, or its channel and id), saved when
+    the award is charged and the exp log post goes out. Entries saved before this have none, and are listed without a link. Undo
+    (Duel 7) deletes the post, but its entry no longer counts by then, so a dead link isn't shown.
+  - *Done when:* two duels and a scene on one day are listed with working links; an entry without `logPost` shows without a link; a
+    reset or an undo takes the entry off the list.
+
 ### Scene 4 — RPP paid on approval
 
 On the shelf: 1d and 2a-2 (see "Finished on the shelf").
@@ -1256,9 +1305,19 @@ added only if Duel 23 is decided that way. If Duel 23 hasn't been built, the pay
 
 ### Scene 5 — NPC and Level 20 choices
 
-On the shelf: 1c and 1d (see "Finished on the shelf").
+On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
 The rules are §8.3 and decisions 13, 15 and 18.
+
+- **Nightly clean-up (moved here from Duel 6, §16.40).** `resetJob.js`, started by `handlers/timers/awardReset.js`: at the cap's
+  midnight (`time.nextReset`, midnight UTC by then, §16.42), and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and
+  deletes records left empty (§7). It never removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before
+  the day goes. *Done when:* the job prunes at the next midnight and at start-up, keeps days with pending entries, and starting it twice
+  leaves one timer.
+- **Reset message (wanted, 2026-12-14, §16.43).** At each midnight the job also posts a short message in a channel to tell players that the
+  daily caps have reset, with the time of the next reset as a Discord countdown. Only at midnight, not at start-up, and once per reset,
+  even if the bot restarts around midnight. The channel is a new setting in both configs; DEV posts in a debug channel. *To settle with
+  the owner when built:* which channel, and whether it pings a role.
 
 - **Assign action.** The generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
@@ -1373,6 +1432,7 @@ With everything duels and scenes already have: cap record, Undo, RPP, choices, e
 - **Wire table triggers.** `cmd_Table.closeTable` (Close/Rewards) and the `threadUpdate` table archive path (reusing Scene 9's `triggers.js`) call
   `Awards.close('table', …)` when `TABLE` is `on`. *Done when:* closing and archiving a DEV table both post a DM
   approval.
+- **A table line in `/expcap`** (moved here from Duel 6, 2026-12-14), read from the cap record like duels, with the table cap.
 
 ### Table 3 — Gold and loot
 
@@ -1426,6 +1486,23 @@ Only a plan to review. Nothing in it is carried out.
 
   *Files:* `plan_componentsV2.md` only. *Depends on:* all earlier stages. *Done when:* the owner has reviewed the plan
   and their decisions are recorded in it, with nothing implemented.
+
+### Finish 6 — A smaller award file
+
+Every save of an award uploads its whole `award.json` to Discord again, and every click downloads it (§6). The smaller the file, the less of
+the bot host's data quota the feature uses (§16.41).
+
+- **Leave out what isn't needed.** Go through every field in §5 and drop what nothing reads, what can be worked out again from other fields
+  (such as amounts the rules give back the same), and empty values (nulls, empty lists, `false` defaults), which the reader fills back in.
+- **Short keys.** One place (`store.js`) turns the long names the code uses into short ones when saving, and back when reading, so the rest of
+  the code keeps its readable names.
+- **No indentation.** `toFile` lays the file out over several lines today, so that it can be read as it is. Drop that, and give Builders
+  another way to read a file, such as the Inspect view (Duel 15).
+- **Older files keep working.** A new `version`, and a reader that upgrades files saved before it. Posts can wait months for Undo, so the old
+  layout stays readable.
+- **Tidier mults** (see the tidy-ups below) fit with this piece if they haven't been done by then.
+- *Done when:* every award type's file reads back exactly as it was saved, files saved before it still work, and a typical duel, scene and
+  table file are measured before and after.
 
 ### Finished on the shelf
 
@@ -1484,8 +1561,8 @@ and the golden tests are only on the shelf. The full approve and undo run on a r
   gives the same ledger totals, payouts and final `award.json` (apart from history and log post ids); a double click does nothing;
   a restart between clicks still works; an award left in `applying` resumes on the next click without paying
   twice; an action that doesn't fit the status is refused; reject → reopen → approve works and leaves no reject post.
-- **2a-2 (for Duels 6 and 23) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
-  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). Needed by Duels 6 and 23 and Scene 6. *Done when:* the payer is
+- **2a-2 (for Duel 23, Scenes 5 and 6) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
+  local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). The payer is needed by Duel 23, the job by Scenes 5 and 6 (§16.40). *Done when:* the payer is
   tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
 - **2b (for Duels 8, 10 and 15) — Annotation actions.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
   `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
@@ -1610,8 +1687,12 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12).
 6. **Old pending DM messages — decided.** DMs clear the queue (approve or reject everything pending) before each
    type is switched on (Duel 5, Scene 2). **Revised 2026-12-13:** only before the old code is removed (Duel 13, Scene 10). No legacy reader or converter is built.
-7. **Day boundary — decided.** The host's local midnight, as today (`TIME.ZONE = 'local'`). `time.js` is the only
-   place that computes it.
+7. **Day boundary — decided.** Midnight on the bot's server clock, as today. `time.js` is the only place that computes it.
+   **Corrected (2026-12-14, Duel 6):** this said "the host's local midnight", but the old cap doesn't use that. `Utils.getDate()` moves
+   every duel time onto a server clock first (the "Logged at (server time)" footers), and the old cap's day follows that clock. The new
+   code keeps real times and works the day out on the same clock (`time.dayKey`, `time.nextReset`), so both caps change day together.
+   That clock is UTC−6 when the host doesn't change its clocks, which Replit doesn't, so it is Central Standard Time all year, not New
+   York time as `getDate`'s comment says. Changing that is the owner's call, and would change the old cap's day too.
 8. **Ledger — decided.** New `rewardLedger` collection with **one record per character**, updated by each award
    (§7). **The cap day is the day the session is closed**, not the day it is approved. To allow for late approvals,
    the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
@@ -1704,6 +1785,28 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 39. **Reject reasons through a menu — decided (2026-12-14).** Duels stop asking for a reason in the channel. Reject gets the scenes'
     choices (Explain with a pop-up, None, Silent, Cancel), asked privately through the interaction, built once in `ask.js` so that scenes and
     tables use the same code (Duel 9, Scene 2). The presets' reason goes with the presets (Duel 10).
+
+40. **Nightly clean-up — decided (2026-12-14): moved from Duel 6 to Scene 5.** Duels have no pending NPC or Level 20 entries, which
+    the job is really for. Duel 6 clears old days whenever it saves a character's record, so caps are right without it; the only
+    cost is a few small old days left on characters who stop duelling (Duel 6, Scene 5, §7).
+
+41. **A small award file — decided (2026-12-14).** `award.json` is sent to Discord on every save and fetched on every click, which counts
+    against the bot host's data quota. In the end it is made as small as it can be: nothing that isn't needed, short keys, no indentation,
+    and older files still readable (Finish 6). Until then, a piece adds to the file only what something reads.
+
+42. **A fixed reset, then UTC — decided (2026-12-14).** The new code's day stops depending on the host's clock: `time.js` uses a fixed
+    `TIME.OFFSET` of UTC−6 (Duel 6, part 3), the same midnight the old cap uses on Replit today. Players are around the world, so the reset
+    moves to midnight UTC (`TIME.OFFSET` 0), but only once scenes are on the cap record too (Scene 3), so that duels and scenes keep
+    resetting together. The day of that switch is 6 hours shorter, and nothing is counted twice. The old cap (`dailyExp`) keeps reading
+    the host through `Utils.getDate` until it is removed (Finish 2). This narrows 7.
+
+43. **A reset message — decided (2026-12-14).** Once the daily reset job exists (Scene 5), it posts in a channel at each reset to tell
+    players their daily caps have reset. Which channel, and whether it pings anyone, is settled when it is built.
+
+44. **Forgiving one session — decided (2026-12-14): no, the `/expcap` reset stays "reset all".** Choosing one duel to forgive was
+    considered once the record kept each duel apart. It was left out because Undo (Duel 7) already takes one wrongly counted session
+    off the cap, with its history, and the cap waiver (Duel 24, §16.23) gives one award exp past the cap. Forgiving an earlier session
+    also wouldn't give back exp that later sessions lost to the cap, so it would promise more than it does. See also 23.
 
 ## 17. Risks
 

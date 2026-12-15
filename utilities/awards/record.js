@@ -21,7 +21,7 @@ function createAward({ type, sources = [] })
 		version: VERSION,
 		type,
 		status: STATUS.PENDING,		// Waiting for a DM
-		loggedAt: Date.now(),		// When it was worked out (ms)
+		loggedAt: Date.now(),		// When the session was closed (ms, the real time). The daily cap goes by its day
 		sources,
 		meta: {},					// Extras that only some types have (duels: the number of rounds, and who was left out)
 		participants: [],			// From createParticipant

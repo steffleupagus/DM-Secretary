@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-14 · **Live on `main`:** Duel 1 · **Now:** watching Duel 1 · **Next:** Duel 2
+**Updated:** 2026-12-14 · **Live on `main`:** Duels 1-5 · **Now:** Duel 6 · **Next:** Duel 7
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -37,8 +37,8 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | Tested in DEV, ready to merge. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
+| **Duel 6** | The daily cap remembers what each duel used | Built: tests pass, checked in DEV, to commit |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
@@ -62,7 +62,7 @@ publish → watch it live → next piece.
 | **Scenes 1-10** | Scenes move to the new code, with NPC and Level 20 choices | |
 | **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
-| **Finish 1-5** | Old settings and the old cap store are removed | |
+| **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
 Order chosen by the owner on 2026-12-14: finish what duels already do, then group duels, then new rewards. Related features are built one
 after the other, so none waits half finished.
@@ -271,9 +271,9 @@ Each gets its own steps and tests written here, as the duels have, just before i
 |---|---|
 | **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
 | **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
-| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap |
+| **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC. `/expcap` lists each of the day's duels and scenes, with a link to its exp log post |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
-| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it |
+| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
 | **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
@@ -291,7 +291,7 @@ and the first piece posts to the debug channel only.
 | Piece | What it does |
 |---|---|
 | **Table 1: In the debug channel** | Works out exp for a closed table, using each player's `!vsheet` character. The table DM earns like a player |
-| **Table 2: Live** | Closing or archiving a table posts it for approval, with everything duels and scenes already have |
+| **Table 2: Live** | Closing or archiving a table posts it for approval, with everything duels and scenes already have. `/expcap` gets a table line |
 | **Table 3: Gold and loot** | Waiting for the owner's values (see [Still open](#still-open)) |
 | **Table 4: Remove the old table code** | Only deletions |
 
@@ -304,22 +304,30 @@ and the first piece posts to the debug channel only.
 | **Finish 3** | Adds an admin check that the cap record matches the approved awards |
 | **Finish 4** | Writes a guide to adding a new award type, such as quests |
 | **Finish 5** | Writes a plan for Discord's newer message style (components v2), to review only |
+| **Finish 6** | Makes `award.json` as small as it can be: no data that isn't needed, and short keys, so the bot sends less to Discord and uses less of its host's quota |
 
 Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are for DEV only and don't go to `main`.
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 39 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 44 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
 - `award.json` on the DM approval post is the only full copy of an award. The post's text is never read back. (R1, 10)
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
-- The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
-- Caps keep 7 days of history, for late approvals. (8)
+- The cap day is the day the session was closed. Days change at midnight on the bot's server clock, the one its duel footers show. (7, 8)
+  From Duel 6 the new code uses a fixed UTC−6 for that, and from Scene 3 midnight UTC, for players around the world. (42)
+- The nightly reset job (Scene 5) posts a message telling players their caps have reset. (43)
+- Staff's `/expcap` reset frees the character's whole day. There is no choice of one session to forgive: Undo and the cap waiver cover
+  that. (44)
+- Caps keep 7 days of history, for late approvals. (8) Older days are cleared when a record is saved; the nightly clean-up comes
+  with Scene 5. (40)
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
+- `award.json` is to be made as small as possible in the end, with short keys and nothing that isn't needed, because every save sends it to
+  Discord again (Finish 6). Until then, pieces don't add data that nothing reads. (41)
 - A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
 - DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
 - Standard embeds only, no components v2. (22)
@@ -347,6 +355,7 @@ the old code goes.
 ### Still open
 
 - **What happens to exp past the daily cap** (R3, 2, 12, 27). Paying it as RPP may be exploitable. Settled with gold, before Duel 22 is built.
+- **The reset message** (43): which channel it posts in, and whether it pings a role. Needed for Scene 5.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
@@ -365,7 +374,7 @@ the old code goes.
 | Duel 3 | `prompts.js` | 61 |
 | Duel 4 | `confirm.js` | 51 |
 | Duel 5 | `store.js`, `record.js` | 529 |
-| Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js`, `resetJob.js` | 614 |
+| Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js` | 557 |
 | Duel 7 | `approval.js` | 342 |
 | Duel 8 | `notes.js` | 122 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
@@ -373,6 +382,6 @@ the old code goes.
 | Duel 15 | `details.js` | 133 |
 | Duel 22 | `render.js` | 332 |
 | Duel 23 | `payout.js` | 128 |
-| Scene 5 | `rules/reassign.js` | 103 |
+| Scene 5 | `rules/reassign.js`, `resetJob.js` | 160 |
 
 The shelf also has notes on every function in `utilities/awards/docs/`.

@@ -1,6 +1,6 @@
 ///
-/// Fixed values: the numbers the duel reward maths is based on, an award's statuses, the progress texts, and the picture on
-/// every duel post.
+/// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
+/// the progress texts, and the picture on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -15,7 +15,27 @@ const CAP =
 		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
 		/// Gold limit. The live bot awards no gold yet, so there is nothing to keep this in step with.
 		GP:		[0,    0,    0,    4,    8,   16,   24,   32,   40,   48,   56,   72,   88,  104,  120,  136,  152,  184,  216,  248,  280],
+		/// How much a character can earn from duels in one day, as a part of the limit above: 1 is one full limit
+		DAY_MULT: 1,
 	},
+};
+
+/// The daily cap record (ledger.js)
+const LEDGER =
+{
+	/// How often a save is tried again when another approval changed the same record at the same moment
+	RETRIES: 5,
+	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved.
+	/// A duel can be approved this late and still be counted against the day it was closed
+	DAYS: 7,
+};
+
+/// Days for the daily cap (time.js)
+const TIME =
+{
+	/// The cap's clock, from UTC: a day ends at midnight on it. UTC−6 is the old cap's midnight on Replit. It becomes 0, midnight
+	/// UTC, once scenes are on the cap record too, so that both reset together
+	OFFSET: -6 * 60 * 60 * 1000,
 };
 
 /// Exp for each side of a duel, by the LOSER's level: [winner, loser] (expUtils.getDuelExp)
@@ -50,4 +70,4 @@ const STAGE =
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
-module.exports = { CAP, PARITY, SHARE, STAGE, STATUS, THUMB };
+module.exports = { CAP, LEDGER, PARITY, SHARE, STAGE, STATUS, THUMB, TIME };
