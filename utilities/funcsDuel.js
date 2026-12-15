@@ -1080,7 +1080,9 @@ async function postApprovedExp(message, duelData, user)
 	if (DEBUG)
 		pingChan = message.channel;
 
-	const pings = `<@${duelData.winner.uid}> <@${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
+	//DEV breaks the pings on purpose, so that testing never pings anyone
+	const ping = DEBUG ? "~" : "@";
+	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
 	pingChan.send({content:pings,embeds:[logEmbed]}).then(async (msg)=>
 	{
 		let embed = EmbedBuilder.from(message.embeds[0].toJSON());

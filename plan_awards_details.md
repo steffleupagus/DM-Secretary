@@ -426,6 +426,7 @@ full, permanent record of what was earned and paid.
 - **Simultaneous approvals.** Each award has its own lock, so two awards can write one character's record at once.
   A write succeeds only if `rev` is unchanged since the read; otherwise it re-reads and tries again
   (`LEDGER.RETRIES`, then `LEDGER_BUSY`).
+- **Levelling up mid-day (§16.38):** usage is mult, so what is left is worth exp at the new level from the next award on.
 - **Who is charged:** every participant with a character and a level, *except* pending entries: NPC and (scene/
   table) Level 20 entries with no choice yet (§8.3). A pending entry is charged when the choice is made, on the
   award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
@@ -1676,6 +1677,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
     for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
     **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5).
+38. **Levelling up mid-day — decided (2026-12-14).** The daily cap counts the share of a day used (mult), not exp. What a character has already used
+    stays the same share, and what is left is worth exp at the level of the next award. Example: level 5 (cap 500) earns 375, so 75% of the day is
+    used; at level 6 (cap 600) the rest is worth 150. Each award uses the level from when it was closed. Unlike today's `dailyExp`, the order of
+    approvals doesn't matter (Duel 6, Scene 3).
 
 ## 17. Risks
 

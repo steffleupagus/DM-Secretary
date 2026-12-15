@@ -305,7 +305,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 37 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 38 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -313,6 +313,7 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
 - The cap day is the day the session was closed. Days change at the host's local midnight. (7, 8)
 - Caps keep 7 days of history, for late approvals. (8)
+- A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
 - DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)

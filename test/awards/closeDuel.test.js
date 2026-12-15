@@ -267,6 +267,33 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 	}
 });
 
+// ── Approving ───────────────────────────────────────────────────────────
+
+/// The reward post pings both players on live. DEV breaks the pings on purpose, as on the DMs' post.
+test('the reward post only pings players on live', async (t) => {
+	const ExpUtils = require('../../utilities/expUtils.js');
+	// The daily limit is in the database, which is left out here
+	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
+	const { dm: [approval] } = await closeDuel(t, { dev: LOADED_IN_DEV });
+
+	const sent = [], edits = [];
+	// The approval goes on after the post is sent: it updates the DMs' post and reacts to the duel's first message
+	const channel = {
+		send: async (post) => { sent.push(post); return { url: 'https://example.com/log' }; },
+		messages: { fetch: async () => ({ react: async () => {} }) },
+	};
+	const message = {
+		embeds: [{ fields: approval.embeds[0].data.fields, toJSON: () => approval.embeds[0].data }], channel, edit: async (change) => { edits.push(change); },
+		guild: { channels: { resolve: () => channel } },
+	};
+	await DuelUtils.approveDuel(message, { id: ALDER }, 'duel.approve');
+	const ping = LOADED_IN_DEV ? '~' : '@';
+	assert.ok(sent[0].content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), sent[0].content);
+	// Wait for the rest of the approval, so that nothing is still running when the test ends
+	await new Promise(resolve => setTimeout(resolve, 10));
+	assert.equal(edits.length, 1);
+});
+
 // ── Canceling ───────────────────────────────────────────────────────────
 
 /// 👎 answers with an embed and posts nothing. The duel can then be closed after all, so it isn't left locked.
