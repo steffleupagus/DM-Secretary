@@ -13,7 +13,7 @@ const command = require('../../handlers/commands/cmd_EndDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { LAYOUT, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const { checkAward } = require('../../utilities/awards/record.js');
 const time = require('../../utilities/awards/time.js');
@@ -334,12 +334,12 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	};
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 
-	// Each DM's click, answered privately
+	// Each DM's click, answered privately. Only the answer's words are kept, without the spacer that ends every duel embed
 	const replies = [];
 	const click = (customId = button) => command.button({
 		message, customId, user: { id: ALDER }, client: { channels: { fetch: async (id) => channels(id) } },
 		deferReply: async () => {}, deleteReply: async () => {},
-		editReply: async (reply) => { replies.push(reply.embeds[0].description); },
+		editReply: async (reply) => { replies.push(reply.embeds[0].description.replace(`\n${LAYOUT.SPACER}`, '')); },
 	});
 	// The debug channel, for faults
 	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : null;

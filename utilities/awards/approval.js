@@ -7,7 +7,7 @@
 ///
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
-const { CAP, STATUS, THUMB } = require('./constants.js');
+const { CAP, LAYOUT, STATUS, THUMB } = require('./constants.js');
 const { createLedger } = require('./ledger.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
@@ -239,7 +239,7 @@ function saveDecision(award, { duelData, logPost })
 /// Tell the DM who clicked why nothing happened, or what happened instead
 async function tell(interaction, text)
 {
-	await interaction.editReply({ embeds: [{ description: text, thumbnail: { url: THUMB.DUEL } }] });
+	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }] });
 }
 
 module.exports = { sendWithAward, decideDuel, backdateDuel };
