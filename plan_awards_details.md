@@ -1453,6 +1453,23 @@ Only a plan to review. Nothing in it is carried out.
   *Files:* `plan_componentsV2.md` only. *Depends on:* all earlier stages. *Done when:* the owner has reviewed the plan
   and their decisions are recorded in it, with nothing implemented.
 
+### Finish 6 — A smaller award file
+
+Every save of an award uploads its whole `award.json` to Discord again, and every click downloads it (§6). The smaller the file, the less of
+the bot host's data quota the feature uses (§16.41).
+
+- **Leave out what isn't needed.** Go through every field in §5 and drop what nothing reads, what can be worked out again from other fields
+  (such as amounts the rules give back the same), and empty values (nulls, empty lists, `false` defaults), which the reader fills back in.
+- **Short keys.** One place (`store.js`) turns the long names the code uses into short ones when saving, and back when reading, so the rest of
+  the code keeps its readable names.
+- **No indentation.** `toFile` lays the file out over several lines today, so that it can be read as it is. Drop that, and give Builders
+  another way to read a file, such as the Inspect view (Duel 15).
+- **Older files keep working.** A new `version`, and a reader that upgrades files saved before it. Posts can wait months for Undo, so the old
+  layout stays readable.
+- **Tidier mults** (see the tidy-ups below) fit with this piece if they haven't been done by then.
+- *Done when:* every award type's file reads back exactly as it was saved, files saved before it still work, and a typical duel, scene and
+  table file are measured before and after.
+
 ### Finished on the shelf
 
 The old stages that were already built on `_dev_approvalUtils`, with the piece that will use each. They say what the code there does and
@@ -1734,6 +1751,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 40. **Nightly clean-up — decided (2026-12-14): moved from Duel 6 to Scene 5.** Duels have no pending NPC or Level 20 entries, which
     the job is really for. Duel 6 clears old days whenever it saves a character's record, so caps are right without it; the only
     cost is a few small old days left on characters who stop duelling (Duel 6, Scene 5, §7).
+
+41. **A small award file — decided (2026-12-14).** `award.json` is sent to Discord on every save and fetched on every click, which counts
+    against the bot host's data quota. In the end it is made as small as it can be: nothing that isn't needed, short keys, no indentation,
+    and older files still readable (Finish 6). Until then, a piece adds to the file only what something reads.
 
 ## 17. Risks
 

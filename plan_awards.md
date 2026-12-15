@@ -62,7 +62,7 @@ publish → watch it live → next piece.
 | **Scenes 1-10** | Scenes move to the new code, with NPC and Level 20 choices | |
 | **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
-| **Finish 1-5** | Old settings and the old cap store are removed | |
+| **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
 Order chosen by the owner on 2026-12-14: finish what duels already do, then group duels, then new rewards. Related features are built one
 after the other, so none waits half finished.
@@ -304,12 +304,13 @@ and the first piece posts to the debug channel only.
 | **Finish 3** | Adds an admin check that the cap record matches the approved awards |
 | **Finish 4** | Writes a guide to adding a new award type, such as quests |
 | **Finish 5** | Writes a plan for Discord's newer message style (components v2), to review only |
+| **Finish 6** | Makes `award.json` as small as it can be: no data that isn't needed, and short keys, so the bot sends less to Discord and uses less of its host's quota |
 
 Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are for DEV only and don't go to `main`.
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 40 are in full in §16 of
+Settled with the owner between 2026-12-10 and 14. This is the short version. All 41 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -321,6 +322,8 @@ Settled with the owner between 2026-12-10 and 14. This is the short version. All
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
 - Rejected awards can be reopened. (17)
+- `award.json` is to be made as small as possible in the end, with short keys and nothing that isn't needed, because every save sends it to
+  Discord again (Finish 6). Until then, pieces don't add data that nothing reads. (41)
 - A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
 - DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
 - Standard embeds only, no components v2. (22)
