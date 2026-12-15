@@ -140,8 +140,10 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 			//Past days are only kept for types in the new cap record
 			const kept = ago === 0 || fromRecord(type)
 			type = `${typeEmoji[type]} \`${type}\``
+			//A lock beside the amount once the day's cap is reached
+			const lock = xp && xp.cap > 0 && xp.exp >= xp.cap ? " 🔒" : ""
 			if (xp)
-				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]\n`+
+				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]${lock}\n`+
 					 `  -#  - \`Reset\`: <t:${xp.reset}:F> (<t:${xp.reset}:R>)`
 			else if (!kept)
 				xp = `- ${type} - \`Not kept for past days\``

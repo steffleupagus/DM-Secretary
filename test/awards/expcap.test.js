@@ -90,6 +90,14 @@ test('duels come from the cap record', async (t) => {
 	assert.ok(duel.includes('[`450` / `500`]') && duel.includes(`<t:${reset}:R>`), duel);
 });
 
+/// A type whose cap is reached gets a lock beside its amount, and only then
+test('a reached cap shows a lock', async (t) => {
+	const full = await expcap(t, { store: await recordWith(1) });
+	assert.ok(full.duel.includes('[`500` / `500`] 🔒'), full.duel);
+	const part = await expcap(t, { store: await recordWith(0.9) });
+	assert.ok(!part.duel.includes('🔒'), part.duel);
+});
+
 /// A duel in the old cap doesn't count while the setting is on, and does while it isn't. Scenes always come from the old cap
 test('the old cap is read for scenes, and for duels only with the setting off', async (t) => {
 	const reset = new Date(Date.now() + 3600 * 1000);

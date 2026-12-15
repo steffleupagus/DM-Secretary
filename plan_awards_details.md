@@ -978,6 +978,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        `ledger.usedOnDay`. Each button's id carries the day it goes to (`expcap.prev.2`), so the view keeps nothing. Past days show
        only duels: scenes say "Not kept for past days" until Scene 3. There are no day buttons while the setting isn't `on`. Remove
        and Reset always go back to today, the only day a reset frees.
+     - A line whose cap is reached gets a 🔒 beside its amount (asked 2026-12-15), for every type and on past days too.
      - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
      - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
        when scenes move to the record (Scene 3).
