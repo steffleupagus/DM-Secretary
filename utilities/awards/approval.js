@@ -1,26 +1,31 @@
 ///
 /// The DM approval post of a duel, with its award in a file. Used when config.FEATURES.AWARDS.DUEL is "on":
 ///   sending    funcsDuel.js sends the post with the file on it
-///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Posts without one use the old code
+///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Its daily cap is counted in the new cap record
+///              (ledger.js). Posts without a file use the old code, and the old cap (dailyExp)
 ///
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, STATUS, THUMB } = require('./constants.js');
+const { createLedger } = require('./ledger.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
 const { toFile, readAward, saveAward } = require('./store.js');
+const time = require('./time.js');
 
 /// The button that rejects a duel. Every other one approves it, with its own amounts
 const REJECT = 'duel.decline';
 
-/// What the clicking DM is told when the click can't go through. Only they see it
+/// What the clicking DM is told when the click can't go through, or went another way than they clicked. Only they see it
 const REFUSAL =
 {
 	BUSY: 'Another click on this duel is being handled. Try again in a moment.',
 	DECIDED: 'This duel has already been decided.',
-	CUT_OFF: 'Approving this duel was cut off, perhaps by a restart. Part of it may have happened already, so it can\'t simply be '
-		+ 'tried again. Check the exp log and tell a Builder.',
+	CUT_OFF: 'Approving this duel was cut off, perhaps by a restart, before the bot could carry it on. Part of it may have '
+		+ 'happened already, so it can\'t simply be tried again. Check the exp log and tell a Builder.',
 	FAILED: 'Something went wrong, and the debug channel has the details.',
+	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
+	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
 };
 
 ///
@@ -51,11 +56,13 @@ async function sendWithAward(channel, post, { client, closed, details })
 }
 
 ///
-/// Approve or reject a duel from the award file on its post. The old code still does the work: the daily cap, the reason, the
-/// exp log post and the ✅ reaction. This adds what the file needs: one click at a time, the file read fresh, and the decision saved.
-/// Works in four steps: check that the duel is still waiting, mark it as being approved, approve it, then save the result.
-/// If it is cut off between the second and the last step, the duel stays marked, and later clicks are refused (REFUSAL.CUT_OFF),
-/// because the daily cap can't tell whether it was already counted. Carrying on safely comes with the cap record (Duel 6).
+/// Approve or reject a duel from the award file on its post. The old code still asks for the reason, and makes the exp log post
+/// and the ✅ reaction. This adds what the file needs: one click at a time, the file read fresh, the daily cap from the cap
+/// record, and the decision saved.
+/// Works in four steps: check that the duel is still waiting, mark it as being decided with this button, decide it, then save the
+/// result. If it is cut off before the last step, for example by a restart, the next click carries it on with the same button.
+/// That is safe because the cap record counts a duel only once. A duel marked by the bot before the cap record (it saved no
+/// button) is refused instead (REFUSAL.CUT_OFF), because the old cap can't tell whether it was already counted.
 /// @interaction: The click, already answered privately (deferReply)
 ///
 async function decideDuel(interaction)
@@ -70,33 +77,75 @@ async function decideDuel(interaction)
 	try
 	{
 		award = await readAward(message);
-		if (award.status === STATUS.APPROVING)
+		// Cut off before: carry on with the button clicked then, if it was saved
+		if (award.status === STATUS.APPROVING && !award.decision?.button)
 			return await tell(interaction, REFUSAL.CUT_OFF);
-		if (award.status !== STATUS.PENDING)
+		if (award.status !== STATUS.PENDING && award.status !== STATUS.APPROVING)
 			return await tell(interaction, REFUSAL.DECIDED);
 
 		// Saved before anything happens, so that a restart can't leave a half-approved duel looking untouched
-		award.status = STATUS.APPROVING;
-		await saveAward(message, award, {});
+		if (award.status === STATUS.PENDING)
+		{
+			award.status = STATUS.APPROVING;
+			award.decision = { button: interaction.customId, by: interaction.user.id, at: Date.now() };
+			await saveAward(message, award, {});
+		}
 
-		const result = await DuelUtils.approveDuel(message, interaction.user, interaction.customId, toLiveData(award));
+		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
+		const { button } = award.decision;
+		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
+			(winner, loser) => capSides(award, message.id, button, [winner, loser]));
 		if (!result)
 			throw new Error('The daily cap could not be updated');
 
-		saveDecision(award, interaction, result);
+		saveDecision(award, result);
 		await saveAward(message, award, {});
-		await interaction.deleteReply();
+		// Only say something if this click went another way than it asked for
+		if (button !== interaction.customId)
+			await tell(interaction, REFUSAL.CARRIED_ON(button));
+		else
+			await interaction.deleteReply();
 	}
 	catch (error)
 	{
 		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, step: 'approve', award });
-		// If it got as far as marking the duel, say that it can't be tried again
-		await tell(interaction, award?.status === STATUS.APPROVING ? `${REFUSAL.FAILED}\n${REFUSAL.CUT_OFF}` : REFUSAL.FAILED);
+		// If it got as far as marking the duel, say that another click finishes it
+		await tell(interaction, award?.status === STATUS.APPROVING ? `${REFUSAL.FAILED}\n${REFUSAL.AGAIN}` : REFUSAL.FAILED);
 	}
 	finally
 	{
 		Mutex.unlock(message.id);
 	}
+}
+
+///
+/// The daily cap for both sides of a duel, from the cap record. Each is counted on the day the duel was closed, and only once
+/// however often this runs for the same post.
+/// A rejected duel uses none of the cap, so a duel that is rejected and later reopened is counted when it is approved.
+/// @award: The award, for the day it was closed
+/// @awardId: Its DM approval post, which the record keeps it under
+/// @button: The DM's button
+/// @sides: [winner, loser] after the button, as approveDuel has them: { uid, char, level, xp: { xp, cap } }
+/// → both sides after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, and xp.reset when the
+///   cap resets, in seconds for Discord's countdown
+///
+async function capSides(award, awardId, button, sides)
+{
+	if (button === REJECT)
+		return sides;
+	// The cap record counts in parts of the per-duel limit. Levels 0-2 have a limit of 0, and earn nothing
+	const limitOf = (level) => CAP.DUEL.EXP[level] ?? 0;
+	const entries = sides.map(s => ({ user: s.uid, char: s.char, earned: limitOf(s.level) > 0 ? s.xp.xp / limitOf(s.level) : 0 }));
+	const counted = await createLedger().charge({ awardId, type: 'duel', closedAt: award.loggedAt, entries });
+
+	const reset = Math.floor(time.nextReset(award.loggedAt) / 1000);
+	return sides.map((side, i) =>
+	{
+		const { earned } = entries[i], { prevMult, appliedMult } = counted[i], limit = limitOf(side.level);
+		// Exp in whole numbers, scaled by how much of what they earned fitted under the cap
+		const xp = earned > 0 ? Math.round(side.xp.xp * appliedMult / earned) : 0;
+		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset } };
+	});
 }
 
 ///
@@ -118,18 +167,16 @@ function toLiveData(award)
 ///
 /// Write the decision on the award.
 ///   status                 approved, or rejected for ❌
-///   decision               which button, who, when, the reason (null without one), and where the exp log post is
+///   decision               adds the reason (null without one) and where the exp log post is. Which button, who and when were
+///                          saved when the duel was marked, from the first click
 ///   reward.xp.applied      each character's exp after the button and the daily cap
 /// @result: What the old approval code returned: { duelData, logPost }
 ///
-function saveDecision(award, interaction, { duelData, logPost })
+function saveDecision(award, { duelData, logPost })
 {
-	const button = interaction.customId;
-	award.status = button === REJECT ? STATUS.REJECTED : STATUS.APPROVED;
-	award.decision = {
-		button, by: interaction.user.id, at: Date.now(), reason: duelData.comment ?? null,
-		log: { channel: logPost.channelId, id: logPost.id },
-	};
+	award.status = award.decision.button === REJECT ? STATUS.REJECTED : STATUS.APPROVED;
+	award.decision.reason = duelData.comment ?? null;
+	award.decision.log = { channel: logPost.channelId, id: logPost.id };
 	// 🔀 swaps the winner and the loser, so each character is found by name
 	for (const p of award.participants)
 	{
@@ -138,7 +185,7 @@ function saveDecision(award, interaction, { duelData, logPost })
 	}
 }
 
-/// Tell the DM who clicked why nothing happened
+/// Tell the DM who clicked why nothing happened, or what happened instead
 async function tell(interaction, text)
 {
 	await interaction.editReply({ embeds: [{ description: text, thumbnail: { url: THUMB.DUEL } }] });

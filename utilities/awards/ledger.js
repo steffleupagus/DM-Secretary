@@ -10,7 +10,8 @@
 ///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
-const { mongoStore } = require('./ledgerStore.js');
+// Called through the file, so that tests can swap the database for one in memory
+const LedgerStore = require('./ledgerStore.js');
 
 /// Round away the tiny errors of adding fractions, so that 0.75 + 0.25 is exactly 1 and the cap is reached
 function tidy(mult)
@@ -47,7 +48,7 @@ function prune(rec, now, keep)
 ///   store   where records are kept: the database, unless a test passes one in memory
 ///   clock   the time now in ms, for tests that need a fixed one
 ///
-function createLedger({ store = mongoStore(), clock = Date.now } = {})
+function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {})
 {
 	///
 	/// Read a character's record, let `change` edit it, then save it. If another approval saved it in between, start again

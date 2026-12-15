@@ -940,7 +940,7 @@ On the shelf: 1c and 1d (see "Finished on the shelf").
 The record is §7 and the cap maths is §8.1 and §8.2.
 
 - **Three parts,** reviewed one at a time and merged together:
-  1. *The record (built):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
+  1. *The record (built, tests pass on Replit):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
      - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedToday`
        and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
      - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
@@ -948,7 +948,13 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        The cap split is in `ledger.js` rather than `rules/caps.js`, and the 7 days are `LEDGER.DAYS` rather than `TIME.LEDGER_DAYS`.
      - Sums of mults are rounded to 9 places (`tidy`), so that shares like 563 / 750 add up to exactly the cap. Rounding the mults in
        `award.json` themselves is still a tidy-up for later.
-  2. Approving a duel with a file counts it in the record instead of `dailyExp`, carries on after a restart, and shows the reset in the exp log.
+  2. *Approving (built):* approving a duel with a file counts it in the record instead of `dailyExp` (`capSides` in `approval.js`, passed to
+     `approveDuel`), carries on after a restart, and shows the reset in the exp log. Posts without a file still use `dailyExp`.
+     - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
+       that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
+     - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
+     - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
+       once, so nothing is wrong but the file's status. Undo (Duel 7) will have to accept such a file.
   3. `/expcap` and its Staff reset read the record for duels.
 
 - **`/expcap` on the ledger.** `/expcap` reads `dailyExp` directly, so once a type is

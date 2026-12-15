@@ -906,6 +906,9 @@ function getExpField(record, includeXP = true, includeRP = false)
 			ret += `[Cap: ||\`${xp.total}\` / \`${xp.cap}\`||]`
 		else
 			ret += `[of \`${xp.cap}\` cap]`
+		//Only the new cap record gives the reset (in seconds, for Discord's countdown)
+		if (xp.reset)
+			ret += ` · Cap resets <t:${xp.reset}:R>`
 	}
 	else
 	{
@@ -989,9 +992,11 @@ function getWinLossRatio(subCommand)
 /// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse
 /// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file
 ///             (utilities/awards/approval.js)
+/// @capSides: Posts with an award file pass this, to use the new cap record instead of dailyExp. It gets the winner and the
+///             loser after the button, and gives back both after the cap: [winner, loser]
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage))
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null)
 {
 	const channel = duelLogMessage.channel;
 	const date = duelData.logDate;
@@ -1014,9 +1019,10 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 		[duelData.winner,duelData.loser]=[duelData.loser,duelData.winner]
 	}
 	
-	//Update the daily total in the DB
-	const winner = await ExpUtils.updateDailyExp(duelData.winner, cmd, date);
-	const loser  = await ExpUtils.updateDailyExp(duelData.loser, cmd, date);	
+	//Update the daily total: in the new cap record if one was given, otherwise in dailyExp
+	const [winner, loser] = capSides
+		? await capSides(duelData.winner, duelData.loser)
+		: [await ExpUtils.updateDailyExp(duelData.winner, cmd, date), await ExpUtils.updateDailyExp(duelData.loser, cmd, date)];
 	if (winner == null || loser == null)
 		return null;
 	duelData.winner = winner;
