@@ -38,7 +38,7 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | Built: tests pass, checked in DEV, to commit |
+| **Duel 6** | The daily cap remembers what each duel used | Merged, not deployed: a fix for late approvals' reset time to test |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |

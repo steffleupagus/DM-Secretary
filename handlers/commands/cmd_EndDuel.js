@@ -76,6 +76,15 @@ async function button(interaction) {
 		await interaction.deleteReply();
 		return;
 	}
+	else if ("duel.backdate" == subCommand) {
+		// DEV only: move the duel back a day in its award file, to try a late approval. Ignored on the live bot
+		if (!config.DEV)
+			return;
+		await interaction.deferReply({flags:MessageFlags.Ephemeral});
+		const { backdateDuel } = require(`../../utilities/awards/approval.js`);
+		await backdateDuel(interaction);
+		return;
+	}
 
 	// A post with an award file is decided from the file (Duel 5). Only the DM who clicked sees the answer
 	if (hasAwardFile(interaction.message)) {

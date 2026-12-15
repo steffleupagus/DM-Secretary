@@ -3,6 +3,7 @@
 ///   sending    funcsDuel.js sends the post with the file on it
 ///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Its daily cap is counted in the new cap record
 ///              (ledger.js). Posts without a file use the old code, and the old cap (dailyExp)
+///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
 ///
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
@@ -10,7 +11,7 @@ const { CAP, STATUS, THUMB } = require('./constants.js');
 const { createLedger } = require('./ledger.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
-const { toFile, readAward, saveAward } = require('./store.js');
+const { toFile, hasAward, readAward, saveAward } = require('./store.js');
 const time = require('./time.js');
 
 /// The button that rejects a duel. Every other one approves it, with its own amounts
@@ -119,6 +120,42 @@ async function decideDuel(interaction)
 }
 
 ///
+/// DEV only (cmd_EndDuel.js checks): move a waiting duel's close time in its award file back one day, so that it counts on the
+/// day before. Approving it then works as a late approval does, without waiting for the reset. Each click goes back another day.
+/// The post's footer still shows when the duel was really closed.
+/// @interaction: The click on the post's Day Back button, already answered privately (deferReply)
+///
+async function backdateDuel(interaction)
+{
+	const { message } = interaction;
+	if (!hasAward(message))
+		return await tell(interaction, 'This post has no award file, so it has no close time to move.');
+	// The same lock as approving, so that this can't change the file while a DM approves it
+	if (Mutex.test(message.id))
+		return await tell(interaction, REFUSAL.BUSY);
+	Mutex.lock(message.id);
+	try
+	{
+		const award = await readAward(message);
+		// Once a DM has clicked, the day it counts on may already be in the cap record
+		if (award.status !== STATUS.PENDING)
+			return await tell(interaction, REFUSAL.DECIDED);
+		award.loggedAt -= 24 * 60 * 60 * 1000;
+		await saveAward(message, award, {});
+		await tell(interaction, `Moved back a day: this duel now counts on ${dayName(time.dayKey(award.loggedAt))}.`);
+	}
+	catch (error)
+	{
+		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, step: 'backdate' });
+		await tell(interaction, REFUSAL.FAILED);
+	}
+	finally
+	{
+		Mutex.unlock(message.id);
+	}
+}
+
+///
 /// The daily cap for both sides of a duel, from the cap record. Each is counted on the day the duel was closed, and only once
 /// however often this runs for the same post.
 /// A rejected duel uses none of the cap, so a duel that is rejected and later reopened is counted when it is approved.
@@ -126,8 +163,9 @@ async function decideDuel(interaction)
 /// @awardId: Its DM approval post, which the record keeps it under
 /// @button: The DM's button
 /// @sides: [winner, loser] after the button, as approveDuel has them: { uid, char, level, xp: { xp, cap } }
-/// → both sides after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, and xp.reset when the
-///   cap resets, in seconds for Discord's countdown
+/// → both sides after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, xp.reset when the
+///   cap resets, in seconds for Discord's countdown, and xp.day the day it is counted on, such as "Dec 14". The reset is in the
+///   past when a duel is approved after its day has ended, so the exp log also names the day
 ///
 async function capSides(award, awardId, button, sides)
 {
@@ -139,13 +177,25 @@ async function capSides(award, awardId, button, sides)
 	const counted = await createLedger().charge({ awardId, type: 'duel', closedAt: award.loggedAt, entries });
 
 	const reset = Math.floor(time.nextReset(award.loggedAt) / 1000);
+	const day = dayName(time.dayKey(award.loggedAt));
 	return sides.map((side, i) =>
 	{
 		const { earned } = entries[i], { prevMult, appliedMult } = counted[i], limit = limitOf(side.level);
 		// Exp in whole numbers, scaled by how much of what they earned fitted under the cap
 		const xp = earned > 0 ? Math.round(side.xp.xp * appliedMult / earned) : 0;
-		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset } };
+		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset, day } };
 	});
+}
+
+///
+/// A cap day ('YYYY-MM-DD') as players read it, such as "Dec 14". Written out as text rather than a Discord timestamp, which
+/// would show the date in each player's own time zone, and so the day before for some of them
+///
+function dayName(key)
+{
+	const [y, m, d] = key.split('-').map(Number);
+	// Read in UTC, where Date.UTC puts the day, so the host's time zone can't change it
+	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 ///
@@ -192,4 +242,4 @@ async function tell(interaction, text)
 	await interaction.editReply({ embeds: [{ description: text, thumbnail: { url: THUMB.DUEL } }] });
 }
 
-module.exports = { sendWithAward, decideDuel };
+module.exports = { sendWithAward, decideDuel, backdateDuel };

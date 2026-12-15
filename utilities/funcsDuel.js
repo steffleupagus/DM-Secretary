@@ -928,11 +928,15 @@ async function attachButtons(embed)
 
 function getApprovalButtons()
 {
-	const row = Prompt.createButtonRow([
+	const buttons = [
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
-		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},	
+		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 //		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
-	])
+	]
+	//DEV only: moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel in awards/approval.js)
+	if (DEBUG)
+		buttons.push({style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"})
+	const row = Prompt.createButtonRow(buttons)
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
 		{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},		
@@ -1088,10 +1092,16 @@ async function postApprovedExp(message, duelData, user)
 			 value: loss + lossNote},
 		]);
 
-	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it
-	const reset = duelData.winner.xp.reset;
+	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.
+	//A duel approved after its day ended was counted on that day, so its reset is in the past. A line under it says why
+	const { reset, day } = duelData.winner.xp;
 	if (reset)
-		logEmbed.addFields([{name:"Daily Cap", value:`Resets <t:${reset}:f> (<t:${reset}:R>)`}]);
+	{
+		let value = `Resets <t:${reset}:f> (<t:${reset}:R>)`;
+		if (reset * 1000 <= Date.now())
+			value += `\n*Approved after this reset, so it counts on the cap of the day it was closed (${day}).*`;
+		logEmbed.addFields([{name:"Daily Cap", value}]);
+	}
 
 	//Only shown when the DM gave a reason
 	if (duelData.comment)

@@ -288,12 +288,14 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   cutOff    the question for a reason fails the first time, as if the bot restarted while it was asked
 ///   store     the cap record, to share it between duels. A new empty one if not given
 ///   postId    the DMs' post. The cap record knows a duel by it, so two duels need two
+///   first     buttons clicked one at a time before the others, such as DEV's Day Back
+///   dev       whether the bot runs in DEV while the buttons are clicked. The mode the tests run in if not given
 /// → { log, replies, file, debug, edits, store }: the exp log posts (and the question for a reason: here every channel is the
 ///   same one), what each clicking DM was told, the award file afterwards, the debug channel's posts, the edits to the DMs'
 ///   post, and the cap record
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
-	cutOff = false, store = memoryStore(), postId = '600000000000000001' } = {})
+	cutOff = false, store = memoryStore(), postId = '600000000000000001', first = [], dev = LOADED_IN_DEV } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -341,6 +343,10 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	});
 	// The debug channel, for faults
 	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : null;
+	// closeDuel puts config.DEV back after the test
+	config.DEV = dev;
+	for (const customId of first)
+		await click(customId);
 	await Promise.all(Array.from({ length: clicks }, () => click()));
 	if (then)
 		await click(then);
@@ -403,7 +409,8 @@ test('a second duel on one day gets only what is left of the cap', async (t) => 
 	assert.ok(corin.includes('Gain: `150`xp [Cap: ||`300` / `600`||]'), corin);
 });
 
-/// A duel closed yesterday counts on yesterday's cap, however late it is approved. Today's duel still gets its full cap
+/// A duel closed yesterday counts on yesterday's cap, however late it is approved. Today's duel still gets its full cap.
+/// Yesterday's cap has already reset, so its exp log shows that reset with a line under it naming the day
 test('a duel approved a day late counts on the day it was closed', async (t) => {
 	const store = memoryStore();
 	const yesterday = (award) => { award.loggedAt -= 24 * 3600 * 1000; };
@@ -412,6 +419,41 @@ test('a duel approved a day late counts on the day it was closed', async (t) => 
 	assert.deepEqual(today.file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual(Object.keys(store.records.get(`${ALDER}:Alder`).days).sort(),
 		[time.dayKey(late.file.loggedAt), time.dayKey(today.file.loggedAt)]);
+
+	assert.equal(logField(late.log, 'Daily Cap').value, lateCapField(late.file.loggedAt));
+});
+
+/// The Daily Cap field of a duel approved after its day ended: that day's reset, and why it is in the past
+function lateCapField(loggedAt)
+{
+	const reset = Math.floor(time.nextReset(loggedAt) / 1000);
+	// The day it counted on, written as "Dec 14"
+	const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+	const [, month, day] = time.dayKey(loggedAt).split('-').map(Number);
+	return `Resets <t:${reset}:f> (<t:${reset}:R>)\n`
+		+ `*Approved after this reset, so it counts on the cap of the day it was closed (${MONTHS[month - 1]} ${day}).*`;
+}
+
+/// DEV's Day Back button moves a waiting duel back a day in its file, so approving it works as a late approval
+test('Day Back moves a waiting duel back a day in DEV', async (t) => {
+	const { file, log, replies } = await approve(t, { first: ['duel.backdate'], dev: true });
+	assert.equal(time.age(time.dayKey(file.loggedAt)), 1);
+	assert.match(replies[0], /^Moved back a day: this duel now counts on /);
+	assert.equal(logField(log, 'Daily Cap').value, lateCapField(file.loggedAt));
+});
+
+/// The live bot ignores the button, and has no such button on its posts
+test('Day Back does nothing on the live bot', async (t) => {
+	const { file, replies } = await approve(t, { first: ['duel.backdate'], dev: false });
+	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
+	assert.equal(replies.length, 0);
+});
+
+/// A duel a DM has already clicked may be in the cap record on its day, so it can't be moved
+test('Day Back refuses a decided duel', async (t) => {
+	const { file, replies } = await approve(t, { then: 'duel.backdate', dev: true });
+	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
+	assert.equal(replies.at(-1), 'This duel has already been decided.');
 });
 
 /// A rejected duel uses none of the cap

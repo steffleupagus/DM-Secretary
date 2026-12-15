@@ -954,6 +954,12 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
      - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+       A duel approved after its day has ended still shows that day's reset, now in the past, with a line under it: "Approved after this
+       reset, so it counts on the cap of the day it was closed (Dec 14)." (found in DEV after the merge, decided 2026-12-15). The day is
+       plain text, so every time zone reads the same day.
+     - For trying that in DEV: DEV's approval posts have a "⏪ Day Back (DEV)" button (`duel.backdate`, `backdateDuel` in `approval.js`).
+       It moves a waiting duel's close time in its file back a day; each click goes back another. It refuses a duel a DM has clicked.
+       The live bot doesn't show the button and ignores the click.
      - `award.json` keeps `loggedAt` as the real time. The old code's `logDate` is on the server clock (§16.7), so `shadow.js` and
        `approval.js` turn one into the other. Files made in DEV before this have the server-clock time. (Tests pass on Replit.)
      - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
