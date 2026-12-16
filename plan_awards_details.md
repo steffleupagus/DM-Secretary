@@ -1014,16 +1014,16 @@ On the shelf: 2a-1 (see "Finished on the shelf").
 Undo and the steps every action follows are in §9. Resuming after a restart is "Write-ahead" in §7.
 
 - **Three parts,** reviewed one at a time and merged together, built on `duel_interaction` (the owner's choice, 2026-12-15):
-  1. *Taking a duel out of the cap record (built, not run yet):* `release` in `ledger.js`. It removes only that duel's own
+  1. *Taking a duel out of the cap record (built, tests pass on Replit):* `release` in `ledger.js`. It removes only that duel's own
      contributions, on the day it was closed; a second call removes nothing. A forgiven one is removed too. An emptied day is dropped.
      Nothing on the live bot uses it yet. Simpler than the shelf's `revert`: no `rppPaid` check (no RPP yet), no `LEDGER.WINDOW` issue.
-  2. *The Undo button (built, not run yet):* approving a duel with a file puts an ↩️ Undo button on the post (`duel.undo`), and saves
+  2. *The Undo button (built, tests pass on Replit):* approving a duel with a file puts an ↩️ Undo button on the post (`duel.undo`), and saves
      the approved file in the same edit (`finishDecision` in `approval.js`, passed to `approveDuel` as `finish`), so the post and its
      file can't disagree. That also closes the case Duel 6 left (file still `approving`, no buttons). Rejected duels get no button:
      Reopen is Duel 9. Posts without a file are edited as before.
      - The old `undoApproval` never touches a post with a file.
      - Still open, as before: if the bot stops between the exp log post and the post's edit, the next click posts the exp log again.
-  3. *Undoing (built, not run yet):* `undoDuel` in `approval.js`. The click frees the cap (`release`), deletes the exp log post and
+  3. *Undoing (built, tests pass on Replit; in DEV, undoing a character's only duel of the day put `/expcap` back to 0):* `undoDuel` in `approval.js`. The click frees the cap (`release`), deletes the exp log post and
      the bot's reaction on the initiative post, and in one last edit puts the approval post back as it was before approval, with its
      buttons and a `pending` file (no `decision`, no `reward.xp.applied`).
      - **No `undoing` mark (decided 2026-12-15).** Until the last edit the file still says approved and keeps its Undo button. Every

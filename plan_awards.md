@@ -39,7 +39,7 @@ publish → watch it live → next piece.
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
-| **Duel 7** | DMs can undo an approved duel | |
+| **Duel 7** | DMs can undo an approved duel | **Built** on `duel_interaction`, tests pass, DEV checks under way |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
 | **Duel 9** | DMs choose how a rejection is explained, and can reopen it | |
@@ -169,7 +169,7 @@ approved duel's share. Players see the same cap.
 
 An approved duel gets an Undo button. It gives back the cap, deletes the exp log post and puts the approval buttons back.
 
-- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built).
+- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built). Tests pass on Replit (2026-12-15).
   Built on `duel_interaction`.
 - **No "being undone" mark yet (decided 2026-12-15).** Every step of Undo can be done twice without harm, so a click after a restart
   just starts again. The mark comes with Scene 5, when other actions start working on approved awards.

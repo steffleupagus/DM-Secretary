@@ -901,7 +901,11 @@ async function closeScene(duelData, characters)
 	return playerEmbed;
 }
 
-function getExpField(record, includeXP = true, includeRP = false)
+///
+/// The player's ping and exp line for a post
+/// @ownLine: Puts the "- Gain" part on a line of its own under the ping (used by the exp reward post)
+///
+function getExpField(record, includeXP = true, includeRP = false, ownLine = false)
 {
 	const uid    = record.uid;
 	const name   = record.char;
@@ -912,6 +916,8 @@ function getExpField(record, includeXP = true, includeRP = false)
 
 	if (includeXP)
 	{
+		if (ownLine)
+			ret += `\n`;
 		ret += `- ${gain}\`${xp.xp}\`xp `;
 		if (xp.total)
 			ret += `[Cap: ||\`${xp.total}\` / \`${xp.cap}\`||]`
@@ -1093,9 +1099,9 @@ async function postApprovedExp(message, duelData, user, finish = null)
 	const winRatio  = duelData.winner.ratio;
 	const lossRatio = duelData.loser.ratio;
 	
-	const win       = getExpField(duelData.winner)
+	const win       = getExpField(duelData.winner, true, false, true)
 	const winNote   = (winRatio==1)?"":`\n*Exp reduced to ${winRatio * 100}% pre-cap*`
-	const loss      = getExpField(duelData.loser)
+	const loss      = getExpField(duelData.loser, true, false, true)
 	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
 
 	const {emoji, reply} = decisionLabel(duelData.subCommand);
@@ -1132,14 +1138,17 @@ async function postApprovedExp(message, duelData, user, finish = null)
 	//Only shown when the DM gave a reason
 	if (duelData.comment)
 		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
-	
+
+	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
+	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)
 		pingChan = message.channel;
 
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
+	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}>`
 	const msg = await pingChan.send({content:pings,embeds:[logEmbed]})
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
