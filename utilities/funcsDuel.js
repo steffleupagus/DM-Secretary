@@ -1014,9 +1014,14 @@ function getWinLossRatio(subCommand)
 ///             loser after the button, and gives back both after the cap: [winner, loser]
 /// @finish: Posts with an award file pass this, to make the approval post's last edit themselves, with the decision saved in
 ///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
+/// @progress: Posts with an award file pass this, so that an approval cut off by a restart can carry on (awards/approval.js):
+///             log     the exp log post sent before, which is used instead of sending another, or null
+///             reason  the reason that post shows, used instead of asking again
+///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null, finish = null)
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null, finish = null,
+	progress = null)
 {
 	const channel = duelLogMessage.channel;
 	const date = duelData.logDate;
@@ -1052,14 +1057,17 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
 	
-	if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
+	//An exp log post sent before a restart already shows its reason, so that one is used instead of asking again
+	if (progress?.log)
+		duelData.comment = progress.reason;
+	else if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
 	{
 		const prompt = await channel.send("Please provide a reason for the decision:")
 		duelData.comment = await Prompt.promptUserInput(channel, prompt, [user.id])
 		await prompt.delete();
 	}
 	
-	const logPost = await postApprovedExp(duelLogMessage, duelData, user, finish);
+	const logPost = await postApprovedExp(duelLogMessage, duelData, user, finish, progress);
 	return { duelData, logPost };
 }
 
@@ -1086,9 +1094,10 @@ function decisionLabel(subCommand)
 ///
 /// Post the approved exp to the log channel, and mark the approval post as decided
 /// @finish: Makes the approval post's edit instead, if given (see approveDuel)
+/// @progress: Reuses an exp log post sent before a restart, and notes a new one, if given (see approveDuel)
 /// → the exp log post
 ///
-async function postApprovedExp(message, duelData, user, finish = null)
+async function postApprovedExp(message, duelData, user, finish = null, progress = null)
 {
 	const guild 	= message.guild;
 	const channel	= await guild?.channels.resolve(duelData.channel);	
@@ -1149,7 +1158,13 @@ async function postApprovedExp(message, duelData, user, finish = null)
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}>`
-	const msg = await pingChan.send({content:pings,embeds:[logEmbed]})
+	//An exp log post sent before a restart is used again, so the players aren't pinged twice
+	let msg = progress?.log;
+	if (!msg)
+	{
+		msg = await pingChan.send({content:pings,embeds:[logEmbed]})
+		await progress?.note({ log: { channel: msg.channelId, id: msg.id }, reason: duelData.comment });
+	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
 	let link = `<@${user.id}> [Link](${msg.url})`

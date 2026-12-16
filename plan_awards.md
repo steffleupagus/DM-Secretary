@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-15 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 · **Next:** Duel 8
+**Updated:** 2026-12-16 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 · **Next:** Duel 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -39,7 +39,7 @@ publish → watch it live → next piece.
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
-| **Duel 7** | DMs can undo an approved duel | **Built** on `duel_interaction`, tests pass, DEV checks under way |
+| **Duel 7** | DMs can undo an approved duel | Parts 1-3 **built** on `duel_interaction`, tests pass, DEV checks under way. Part 4 built, tests to run |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
 | **Duel 9** | DMs choose how a rejection is explained, and can reopen it | |
@@ -169,13 +169,15 @@ approved duel's share. Players see the same cap.
 
 An approved duel gets an Undo button. It gives back the cap, deletes the exp log post and puts the approval buttons back.
 
-- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built). Tests pass on Replit (2026-12-15).
-  Built on `duel_interaction`.
+- **Four parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built). Tests pass on Replit (2026-12-15).
+  4. an approval keeps its progress in a small Mongo record (`rewardStatus`) instead of the file, so the file is edited once and a restart
+  never posts the exp log twice (added and built 2026-12-16; tests to run on Replit). Built on `duel_interaction`.
 - **No "being undone" mark yet (decided 2026-12-15).** Every step of Undo can be done twice without harm, so a click after a restart
   just starts again. The mark comes with Scene 5, when other actions start working on approved awards.
 
 - **Test in DEV:** approve → undo → approve gives the same amounts; double clicks do nothing extra; a restart in the middle
-  can be finished by clicking again.
+  can be finished by clicking again. For part 4: a restart while the bot waits for the reason (the next click asks again), and
+  one after the exp log post (the next click reuses it and its reason), are each finished with one exp log post.
 
 ### What DMs can change
 
@@ -316,11 +318,13 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 14. This is the short version. All 44 are in full in §16 of
+Settled with the owner between 2026-12-10 and 16. This is the short version. All 45 are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
 - `award.json` on the DM approval post is the only full copy of an award. The post's text is never read back. (R1, 10)
+- While an approve, reject or undo runs, its progress is kept in a small Mongo record (`rewardStatus`), not in the file. The file is
+  edited once, at the end, and the record is then deleted. A click after a restart carries on from the record. (45)
 - The daily cap limits exp, gold and loot together. (2, 12) Paying what doesn't fit as RPP is open again, see below.
 - The cap day is the day the session was closed. Days change at midnight on the bot's server clock, the one its duel footers show. (7, 8)
   From Duel 6 the new code uses a fixed UTC−6 for that, and from Scene 3 midnight UTC, for players around the world. (42)

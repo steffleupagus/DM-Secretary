@@ -17,8 +17,9 @@ const Prompt = require('../../utilities/promptUtils.js');
 const { LAYOUT, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const { checkAward } = require('../../utilities/awards/record.js');
+const StatusStore = require('../../utilities/awards/statusStore.js');
 const time = require('../../utilities/awards/time.js');
-const { memoryStore } = require('./memoryStore.js');
+const { memoryStore, memoryStatus } = require('./memoryStore.js');
 const log = require('../../data/tests/duelMessages.json');
 
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
@@ -292,16 +293,20 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   first     buttons clicked one at a time before the others, such as DEV's Day Back
 ///   dev       whether the bot runs in DEV while the buttons are clicked. The mode the tests run in if not given
 ///   undoCutOff  Undo fails the first time it takes the reaction off, as if the bot restarted in the middle
-/// → { log, replies, file, debug, edits, store, deleted, reactions, embed }: the exp log posts (and the question for a reason:
-///   here every channel is the same one), what each clicking DM was told, the award file afterwards, the debug channel's posts,
-///   the edits to the DMs' post, the cap record, the ids of deleted posts, the bot's reactions on the initiative post, and the
-///   DMs' post's text afterwards
+///   finishCutOff  the post's last edit fails the first time, as if the bot restarted right after the exp log post
+///   status    the records of approvals in progress, kept in memory. A new empty one if not given
+/// → { log, replies, file, debug, edits, store, status, deleted, reactions, embed }: the exp log posts (and the question for a
+///   reason: here every channel is the same one), what each clicking DM was told, the award file afterwards, the debug
+///   channel's posts, the edits to the DMs' post, the cap record, the approvals in progress, the ids of deleted posts, the bot's
+///   reactions on the initiative post, and the DMs' post's text afterwards
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
-	cutOff = false, store = memoryStore(), postId = '600000000000000001', first = [], dev = LOADED_IN_DEV, undoCutOff = false } = {})
+	cutOff = false, store = memoryStore(), postId = '600000000000000001', first = [], dev = LOADED_IN_DEV, undoCutOff = false,
+	finishCutOff = false, status = memoryStatus() } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
+	t.mock.method(StatusStore, 'mongoStatus', () => status);
 	let asked = 0;
 	t.mock.method(Prompt, 'promptUserInput', async () =>
 	{
@@ -323,11 +328,12 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		file = JSON.stringify(award);
 	}
 	const log = [], edits = [], deleted = [], reactions = new Set();
-	// Every exp log post gets the same id. Once deleted, Discord no longer finds it
+	// Every exp log post gets the same id, and every question for a reason another. Once deleted, Discord no longer finds them
 	const logPost = {
 		id: LOG_ID, channelId: '7', url: `https://discord.com/channels/1/7/${LOG_ID}`,
 		delete: async () => { deleted.push(LOG_ID); },
 	};
+	const promptPost = { id: PROMPT_ID, channelId: '7', delete: async () => { deleted.push(PROMPT_ID); } };
 	// The initiative post, which the bot reacts to. With undoCutOff, taking the reaction off fails once, as if the bot restarted
 	let cutOffUndo = undoCutOff;
 	const initiative = {
@@ -343,18 +349,21 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		} },
 	};
 	const channel = {
-		send: async (post) => { log.push(post); return logPost; },
+		// The question for a reason is plain text; the exp log post has an embed
+		send: async (post) => { log.push(post); return typeof post === 'string' ? promptPost : logPost; },
 		messages: { fetch: async (id) =>
 		{
-			if (id !== LOG_ID)
+			const found = { [LOG_ID]: logPost, [PROMPT_ID]: promptPost }[id];
+			if (!found)
 				return initiative;
 			if (deleted.includes(id))
 				throw Object.assign(new Error('Unknown Message'), { code: RESTJSONErrorCodes.UnknownMessage });
-			return logPost;
+			return found;
 		} },
 	};
-	// The DMs' post shows the text of its latest edit
+	// The DMs' post shows the text of its latest edit. With finishCutOff, the first edit with a file fails
 	let embed = approval.embeds[0].data;
+	let cutOffFinish = finishCutOff;
 	const message = {
 		id: postId, channelId: DM_PING, url: 'https://example.com/approval', channel,
 		guild: { channels: { resolve: () => channel } },
@@ -363,6 +372,11 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		fetch: async () => message,
 		edit: async (change) =>
 		{
+			if (cutOffFinish && change.files)
+			{
+				cutOffFinish = false;
+				throw new Error('Restarted');
+			}
 			edits.push(change);
 			if (change.embeds)
 				embed = JSON.parse(JSON.stringify(change.embeds[0]));
@@ -388,11 +402,12 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	await Promise.all(Array.from({ length: clicks }, () => click()));
 	if (then)
 		await click(then);
-	return { log, replies, file: file && JSON.parse(file), debug, edits, store, deleted, reactions, embed };
+	return { log, replies, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed };
 }
 
-/// The id every exp log post gets in approve(), and the bot's own user id
+/// The id every exp log post gets in approve(), the id of every question for a reason, and the bot's own user id
 const LOG_ID = '700000000000000001';
+const PROMPT_ID = '700000000000000002';
 const BOT = '900000000000000001';
 
 /// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
@@ -501,17 +516,65 @@ test('a rejected duel uses none of the cap', async (t) => {
 	assert.equal(store.records.size, 0);
 });
 
-/// A restart while the bot waits for the reason leaves the duel marked. Any later click finishes it with the button clicked
-/// first, counts the cap only once, and tells the DM what it did.
+/// A restart while the bot waits for the reason leaves the approval's record. Any later click finishes it with the button clicked
+/// first, asks for the reason again, counts the cap only once, and tells the DM what it did. The record is gone afterwards.
+/// The first question is left in the channel, as before this record: asking in the channel goes with Duels 9 and 10
 test('an approval cut off by a restart is finished by the next click', async (t) => {
-	const { log, replies, file, store } = await approve(t, { button: 'duel.winOnly', cutOff: true, then: 'duel.approve' });
+	const { log, replies, file, store, status } = await approve(t, { button: 'duel.winOnly', cutOff: true, then: 'duel.approve' });
 	assert.ok(replies[0].includes('Click any button again'), replies[0]);
 	assert.ok(replies[1].includes('`duel.winOnly`'), replies[1]);
 	assert.equal(log.filter(post => post.embeds).length, 1);
+	assert.equal(log.filter(post => typeof post === 'string').length, 2);
 	assert.equal(file.status, 'approved');
 	// 👑: only the winner gets exp
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 0]);
 	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
+	assert.equal(status.records.size, 0);
+});
+
+/// A restart after the exp log post went out, before the post's last edit: the next click uses that exp log post instead of
+/// sending another, so the players aren't pinged twice, and uses the reason it shows instead of asking again
+test('a restart after the exp log post doesn\'t post it twice', async (t) => {
+	const { log, replies, file, status, edits } = await approve(t, { button: 'duel.winOnly', finishCutOff: true, then: 'duel.winOnly' });
+	assert.ok(replies[0].includes('Click any button again'), replies[0]);
+	assert.equal(log.filter(post => post.embeds).length, 1);
+	// One question for a reason, from the first click
+	assert.equal(log.filter(post => typeof post === 'string').length, 1);
+	assert.equal(file.status, 'approved');
+	assert.equal(file.decision.reason, 'Too little RP');
+	assert.deepEqual(file.decision.log, { channel: '7', id: LOG_ID });
+	// The file was edited once: the edit cut off never happened
+	assert.equal(edits.length, 1);
+	assert.equal(status.records.size, 0);
+});
+
+/// A restart right after the post's last edit leaves a record on a decided duel. The next click finishes it (the reaction is
+/// there) and deletes the record, then says the duel is decided
+test('a record left on a decided duel is cleared by the next click', async (t) => {
+	const { log, replies, file, status, reactions } = await approve(t, { status: memoryStatus({ removeFails: 1 }), first: ['duel.approve'] });
+	assert.ok(replies[0].includes('Click any button again'), replies[0]);
+	assert.equal(replies[1], 'This duel has already been decided.');
+	assert.equal(log.filter(post => post.embeds).length, 1);
+	assert.equal(file.status, 'approved');
+	assert.deepEqual([...reactions], ['✅']);
+	assert.equal(status.records.size, 0);
+});
+
+/// Undo deletes a record left over from approving, so approving again starts afresh: its own button and no old reason
+test('undo clears a leftover record, so approving again starts afresh', async (t) => {
+	const { file, status } = await approve(t, { status: memoryStatus({ removeFails: 1 }), first: ['duel.winOnly', 'duel.undo'] });
+	assert.equal(file.status, 'approved');
+	assert.equal(file.decision.button, 'duel.approve');
+	assert.equal(file.decision.reason, null);
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
+	assert.equal(status.records.size, 0);
+});
+
+/// A duel being approved still has a waiting file, but its day may already be in the cap record, so Day Back refuses it
+test('Day Back refuses a duel being approved', async (t) => {
+	const { file, replies } = await approve(t, { button: 'duel.winOnly', cutOff: true, first: ['duel.winOnly', 'duel.backdate'], dev: true });
+	assert.equal(replies[1], 'This duel has already been decided.');
+	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
 });
 
 /// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is.
@@ -536,8 +599,8 @@ test('the decision is saved in the file', async (t) => {
 /// has only the Undo button. A rejected one has no button, and so has a post without a file, as before
 test('an approved duel gets the Undo button, in the same edit as its file', async (t) => {
 	const approved = await approve(t);
-	// Two edits: marked as being decided, then decided
-	assert.equal(approved.edits.length, 2);
+	// One edit: decided. What happened in between is in the approval's record, not the file
+	assert.equal(approved.edits.length, 1);
 	const last = approved.edits.at(-1);
 	assert.ok(last.embeds && last.files, 'the text and the file in one edit');
 	assert.equal(JSON.parse(last.files[0].attachment.toString()).status, 'approved');
@@ -561,20 +624,13 @@ test('a duel is decided only once', async (t) => {
 	assert.ok(replies[0].startsWith('Another click'));
 });
 
-/// A duel marked before the cap record saved no button with it. It might have counted the exp in the old cap already, so it
-/// is refused and a Builder has to look.
-test('an approval cut off before the cap record is refused', async (t) => {
-	const { log, replies } = await approve(t, { change: (award) => { award.status = 'approving'; } });
+/// When something breaks after the approval's record was started, the debug channel gets the details, the record stays, the
+/// file is still waiting, and the DM is told that another click finishes it.
+test('a fault keeps the approval\'s record, and says so', async (t) => {
+	const { log, replies, file, debug, status } = await approve(t, { fails: new Error('Missing Access') });
 	assert.equal(log.length, 0);
-	assert.ok(replies[0].startsWith('Approving this duel was cut off'));
-});
-
-/// When something breaks after the duel was marked, the debug channel gets the details, the duel stays marked, and the DM is
-/// told that another click finishes it.
-test('a fault leaves the duel marked, and says so', async (t) => {
-	const { log, replies, file, debug } = await approve(t, { fails: new Error('Missing Access') });
-	assert.equal(log.length, 0);
-	assert.equal(file.status, 'approving');
+	assert.equal(file.status, 'pending');
+	assert.equal(status.records.get('600000000000000001').action, 'approve');
 	assert.ok(replies[0].includes('debug channel') && replies[0].includes('Click any button again'));
 	assert.ok(JSON.stringify(debug.at(-1).embeds).includes('Missing Access'));
 });
@@ -642,8 +698,8 @@ test('a duel is undone only once', async (t) => {
 test('an undo cut off by a restart is finished by the next click', async (t) => {
 	const { replies, file, deleted, reactions, store, debug, edits } = await approve(t,
 		{ first: ['duel.approve'], button: 'duel.undo', undoCutOff: true, then: 'duel.undo' });
-	// Two edits to approve, none by the Undo that was cut off, and one by the Undo that finished
-	assert.equal(edits.length, 3);
+	// One edit to approve, none by the Undo that was cut off, and one by the Undo that finished
+	assert.equal(edits.length, 2);
 	assert.ok(replies[0].includes('Click Undo again'), replies[0]);
 	assert.ok(JSON.stringify(debug.at(-1).embeds).includes('Restarted'));
 	assert.equal(file.status, 'pending');
@@ -668,7 +724,7 @@ test('undo refuses a duel that isn\'t approved', async (t) => {
 		assert.deepEqual(replies, ['This duel isn\'t approved, so there is nothing to undo.'], first.join());
 		assert.equal(file.status, first.length ? 'rejected' : 'pending');
 		// Nothing more was edited than the decision itself
-		assert.equal(edits.length, first.length ? 2 : 0);
+		assert.equal(edits.length, first.length ? 1 : 0);
 	}
 });
 
