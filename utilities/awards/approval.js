@@ -2,31 +2,46 @@
 /// The DM approval post of a duel, with its award in a file. Used when config.FEATURES.AWARDS.DUEL is "on":
 ///   sending    funcsDuel.js sends the post with the file on it
 ///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Its daily cap is counted in the new cap record
-///              (ledger.js). Posts without a file use the old code, and the old cap (dailyExp)
+///              (ledger.js), and its progress kept in a rewardStatus record (statusStore.js) until the file is saved.
+///              Posts without a file use the old code, and the old cap (dailyExp)
+///   undoing    the Undo button on an approved duel's post takes the approval back, and the duel waits for a DM again
 ///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
 ///
+const { ButtonStyle, ComponentType, EmbedBuilder, RESTJSONErrorCodes } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, LAYOUT, STATUS, THUMB } = require('./constants.js');
 const { createLedger } = require('./ledger.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
+// Called through the file, so that tests can swap the database for one in memory
+const StatusStore = require('./statusStore.js');
 const { toFile, hasAward, readAward, saveAward } = require('./store.js');
 const time = require('./time.js');
 
 /// The button that rejects a duel. Every other one approves it, with its own amounts
 const REJECT = 'duel.decline';
 
+/// What every duel button's id starts with. A rewardStatus record keeps only the rest, the action: 'approve', 'decline', 'winOnly'…
+const PREFIX = 'duel.';
+
+/// The row of buttons an approved duel's post gets: Undo, to take the approval back
+const UNDO_ROW =
+{
+	type: ComponentType.ActionRow,
+	components: [{ type: ComponentType.Button, style: ButtonStyle.Primary, emoji: { name: '↩️' }, label: 'Undo', custom_id: 'duel.undo' }],
+};
+
 /// What the clicking DM is told when the click can't go through, or went another way than they clicked. Only they see it
 const REFUSAL =
 {
 	BUSY: 'Another click on this duel is being handled. Try again in a moment.',
 	DECIDED: 'This duel has already been decided.',
-	CUT_OFF: 'Approving this duel was cut off, perhaps by a restart, before the bot could carry it on. Part of it may have '
-		+ 'happened already, so it can\'t simply be tried again. Check the exp log and tell a Builder.',
 	FAILED: 'Something went wrong, and the debug channel has the details.',
 	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
+	NOT_APPROVED: 'This duel isn\'t approved, so there is nothing to undo.',
+	UNDO_AGAIN: 'Click Undo again to finish undoing it.',
 };
 
 ///
@@ -59,48 +74,58 @@ async function sendWithAward(channel, post, { client, closed, details })
 ///
 /// Approve or reject a duel from the award file on its post. The old code still asks for the reason, and makes the exp log post
 /// and the ✅ reaction. This adds what the file needs: one click at a time, the file read fresh, the daily cap from the cap
-/// record, and the decision saved.
-/// Works in four steps: check that the duel is still waiting, mark it as being decided with this button, decide it, then save the
-/// result. If it is cut off before the last step, for example by a restart, the next click carries it on with the same button.
-/// That is safe because the cap record counts a duel only once. A duel marked by the bot before the cap record (it saved no
-/// button) is refused instead (REFUSAL.CUT_OFF), because the old cap can't tell whether it was already counted.
+/// record, and the decision saved, with an Undo button on an approved duel.
+/// Works in four steps: check that the duel is still waiting, start a rewardStatus record with this button's action, decide it,
+/// then save the result in the post's last edit (finishDecision) and delete the record. The file is edited only that once. Once
+/// the exp log post is sent, the record notes it and the reason it shows, so if it is cut off, for example by a restart, the next
+/// click carries it on with the same button and doesn't post twice. Cut off before that, it asks for the reason again.
+/// That is safe because the cap record counts a duel only once.
 /// @interaction: The click, already answered privately (deferReply)
 ///
 async function decideDuel(interaction)
 {
-	const { message } = interaction;
+	const { message, client } = interaction;
 	// One click on a post at a time. Two quick clicks would otherwise count the exp twice
 	if (Mutex.test(message.id))
 		return await tell(interaction, REFUSAL.BUSY);
 	Mutex.lock(message.id);
-	// Kept outside the try, so that an error report can attach it
-	let award = null;
+	const status = StatusStore.mongoStatus();
+	// Kept outside the try, so that an error report can attach the award, and the DM can be told whether a record was started
+	let award = null, record = null;
 	try
 	{
 		award = await readAward(message);
-		// Cut off before: carry on with the button clicked then, if it was saved
-		if (award.status === STATUS.APPROVING && !award.decision?.button)
-			return await tell(interaction, REFUSAL.CUT_OFF);
-		if (award.status !== STATUS.PENDING && award.status !== STATUS.APPROVING)
-			return await tell(interaction, REFUSAL.DECIDED);
-
-		// Saved before anything happens, so that a restart can't leave a half-approved duel looking untouched
-		if (award.status === STATUS.PENDING)
+		record = await status.get(message.id);
+		// Decided already. A record left over means the bot stopped after the last edit, so what came after it is finished first
+		if (award.status !== STATUS.PENDING)
 		{
-			award.status = STATUS.APPROVING;
-			award.decision = { button: interaction.customId, by: interaction.user.id, at: Date.now() };
-			await saveAward(message, award, {});
+			if (record)
+				await finishLeftover(client, award, record, status);
+			return await tell(interaction, REFUSAL.DECIDED);
+		}
+		// Started before anything happens, so that a restart can't leave a half-approved duel looking untouched
+		if (!record)
+		{
+			const action = interaction.customId.slice(PREFIX.length);
+			record = await status.start({ awardId: message.id, action, by: interaction.user.id, at: Date.now() });
 		}
 
+		// The exp log post sent before a restart, if it is still there, with the reason it shows
+		const log = record.log ? await fetchMessage(client, record.log) : null;
+		const progress = { log, reason: record.reason ?? null, note: (fields) => status.note(message.id, fields) };
+
 		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
-		const { button } = award.decision;
+		const button = PREFIX + record.action;
 		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
-			(winner, loser) => capSides(award, message.id, button, [winner, loser]));
+			(winner, loser) => capSides(award, message.id, button, [winner, loser]),
+			(view, duelData, logPost) => finishDecision(message, award, { button, by: record.by, at: record.at }, view,
+				{ duelData, logPost }),
+			progress);
 		if (!result)
 			throw new Error('The daily cap could not be updated');
+		// The file says it all now, reaction included
+		await status.remove(message.id);
 
-		saveDecision(award, result);
-		await saveAward(message, award, {});
 		// Only say something if this click went another way than it asked for
 		if (button !== interaction.customId)
 			await tell(interaction, REFUSAL.CARRIED_ON(button));
@@ -109,14 +134,133 @@ async function decideDuel(interaction)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, step: 'approve', award });
-		// If it got as far as marking the duel, say that another click finishes it
-		await tell(interaction, award?.status === STATUS.APPROVING ? `${REFUSAL.FAILED}\n${REFUSAL.AGAIN}` : REFUSAL.FAILED);
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: 'approve', award });
+		// If it got as far as starting a record, say that another click finishes it
+		await tell(interaction, record ? `${REFUSAL.FAILED}\n${REFUSAL.AGAIN}` : REFUSAL.FAILED);
 	}
 	finally
 	{
 		Mutex.unlock(message.id);
 	}
+}
+
+///
+/// Undo an approved duel from the award file on its post: give back the daily cap it used, delete its exp log post and the bot's
+/// reaction on the initiative post, then put the approval post back as it was before approval, with its buttons, so that it can
+/// be approved again.
+/// Works in two steps: take everything back, then put the post back in one edit with the file saying it is waiting again. Until
+/// that edit the file still says approved and the Undo button stays on the post. Each step does nothing the second time, so if a
+/// restart cuts it off, the next click on Undo starts again from the top and finishes it.
+/// @interaction: The click on Undo, already answered privately (deferReply)
+///
+async function undoDuel(interaction)
+{
+	const { message, client } = interaction;
+	// The same lock as approving, so that an Undo and an Approve can't run at once
+	if (Mutex.test(message.id))
+		return await tell(interaction, REFUSAL.BUSY);
+	Mutex.lock(message.id);
+	// Kept outside the try, so that an error report can attach it
+	let award = null;
+	try
+	{
+		award = await readAward(message);
+		if (award.status !== STATUS.APPROVED)
+			return await tell(interaction, REFUSAL.NOT_APPROVED);
+		// A record left over from approving, if the bot stopped after its last edit. Approving again must start afresh, not
+		// carry on with this one's action, exp log post and reason. The reaction it may not have added is taken off below anyway
+		await StatusStore.mongoStatus().remove(message.id);
+
+		// Give back the cap, under the same post the approval counted it under
+		const entries = award.participants.map(p => ({ user: p.user, char: p.char }));
+		await createLedger().release({ awardId: message.id, type: 'duel', closedAt: award.loggedAt, entries });
+		// Take back what the approval posted
+		const { log, button } = award.decision;
+		await deleteMessage(client, log);
+		const [{ channel, start }] = award.sources;
+		await removeReaction(client, { channel, id: start }, DuelUtils.decisionLabel(button).emoji);
+
+		// Waiting for a DM again: no decision, and no exp given yet. Worked out before the decision is cleared, which it needs
+		const view = pendingView(message, award);
+		award.status = STATUS.PENDING;
+		delete award.decision;
+		for (const p of award.participants)
+			delete p.reward.xp.applied;
+		await saveAward(message, award, view);
+		await interaction.deleteReply();
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: 'undo', award });
+		// If it stopped while the duel was still approved, part of it may be undone already, and another click finishes it
+		await tell(interaction, award?.status === STATUS.APPROVED ? `${REFUSAL.FAILED}\n${REFUSAL.UNDO_AGAIN}` : REFUSAL.FAILED);
+	}
+	finally
+	{
+		Mutex.unlock(message.id);
+	}
+}
+
+///
+/// Finish an approval that the bot stopped right after its last edit: the file is decided, but the record is still there. Only
+/// the reaction on the initiative post may be missing (Discord ignores one the bot has already added); then the record goes.
+/// @award: The decided award, as read from the file. @record: Its record, for the action
+///
+async function finishLeftover(client, award, record, status)
+{
+	const [{ channel, start }] = award.sources;
+	const initiative = await fetchMessage(client, { channel, id: start });
+	await initiative?.react(DuelUtils.decisionLabel(PREFIX + record.action).emoji);
+	await status.remove(record.awardId);
+}
+
+///
+/// The approval post as it was before the duel was approved: the same text without the decision's field, the footer that says
+/// what the buttons do, and the buttons back. The decision's field is the one that links to the exp log post, which is how it is
+/// found
+/// @message: The DM approval post
+/// @award: The award, still with its decision
+/// → { embeds, components }
+///
+function pendingView(message, award)
+{
+	const embed = EmbedBuilder.from(message.embeds[0]);
+	const fields = (embed.data.fields ?? []).filter(field => !field.value.includes(award.decision.log.id));
+	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
+}
+
+///
+/// A message the bot needs again, or null if it is gone: deleted, or its channel deleted. Anything else is a real fault
+/// @where: { channel, id }, both ids
+///
+async function fetchMessage(client, { channel, id })
+{
+	try
+	{
+		const found = await client.channels.fetch(channel);
+		return await found.messages.fetch(id);
+	}
+	catch (error)
+	{
+		if (error?.code === RESTJSONErrorCodes.UnknownMessage || error?.code === RESTJSONErrorCodes.UnknownChannel)
+			return null;
+		throw error;
+	}
+}
+
+/// Delete a message, unless it is gone already, for example by an Undo cut off after it deleted it
+async function deleteMessage(client, where)
+{
+	const found = await fetchMessage(client, where);
+	await found?.delete();
+}
+
+/// Take the bot's own reaction off a message. Nothing happens if it isn't there, or if the message is gone
+async function removeReaction(client, where, emoji)
+{
+	const found = await fetchMessage(client, where);
+	await found?.reactions.resolve(emoji)?.users.remove(client.user.id);
 }
 
 ///
@@ -137,8 +281,9 @@ async function backdateDuel(interaction)
 	try
 	{
 		const award = await readAward(message);
-		// Once a DM has clicked, the day it counts on may already be in the cap record
-		if (award.status !== STATUS.PENDING)
+		// Once a DM has clicked, the day it counts on may already be in the cap record. A duel being approved still has a
+		// waiting file, but has a record
+		if (award.status !== STATUS.PENDING || await StatusStore.mongoStatus().get(message.id))
 			return await tell(interaction, REFUSAL.DECIDED);
 		award.loggedAt -= 24 * 60 * 60 * 1000;
 		await saveAward(message, award, {});
@@ -215,18 +360,36 @@ function toLiveData(award)
 }
 
 ///
+/// The approval post's last edit when a duel is decided: its new text, with the decision saved in its file in the same edit, so
+/// the two can't disagree. An approved duel gets the Undo button. A rejected one gets no button.
+/// The decision is written on a copy, so that if the edit fails, the award in memory still says it is waiting
+/// @message: The DM approval post
+/// @award: The award as read, still waiting
+/// @click: The first click, from the rewardStatus record: { button, by, at }
+/// @view: The post's new text from the old code: { embeds, components }
+/// @result: What the old approval code has by then: { duelData, logPost }
+///
+async function finishDecision(message, award, click, view, result)
+{
+	const decided = structuredClone(award);
+	saveDecision(decided, click, result);
+	const components = decided.status === STATUS.APPROVED ? [UNDO_ROW] : [];
+	return await saveAward(message, decided, { ...view, components });
+}
+
+///
 /// Write the decision on the award.
 ///   status                 approved, or rejected for ❌
-///   decision               adds the reason (null without one) and where the exp log post is. Which button, who and when were
-///                          saved when the duel was marked, from the first click
+///   decision               which button, who and when, from the first click (the record); the reason (null without one); and
+///                          where the exp log post is
 ///   reward.xp.applied      each character's exp after the button and the daily cap
+/// @click: The first click, from the rewardStatus record: { button, by, at }
 /// @result: What the old approval code returned: { duelData, logPost }
 ///
-function saveDecision(award, { duelData, logPost })
+function saveDecision(award, { button, by, at }, { duelData, logPost })
 {
-	award.status = award.decision.button === REJECT ? STATUS.REJECTED : STATUS.APPROVED;
-	award.decision.reason = duelData.comment ?? null;
-	award.decision.log = { channel: logPost.channelId, id: logPost.id };
+	award.status = button === REJECT ? STATUS.REJECTED : STATUS.APPROVED;
+	award.decision = { button, by, at, reason: duelData.comment ?? null, log: { channel: logPost.channelId, id: logPost.id } };
 	// 🔀 swaps the winner and the loser, so each character is found by name
 	for (const p of award.participants)
 	{
@@ -241,4 +404,4 @@ async function tell(interaction, text)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }] });
 }
 
-module.exports = { sendWithAward, decideDuel, backdateDuel };
+module.exports = { sendWithAward, decideDuel, undoDuel, backdateDuel };

@@ -7,6 +7,7 @@
 ///
 /// Usage is never stored as a total: it is added up from the contributions each time (usedOn), so it can't drift.
 /// Adding a contribution twice changes nothing the second time, so an approval cut off by a restart can be carried on.
+/// Undoing an award takes its contributions out again (release), which frees the cap it used.
 ///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
@@ -108,6 +109,41 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	}
 
 	///
+	/// Take an award back out of each character's cap (Undo), so that the cap it used is free again. Only this award's own
+	/// contributions are removed: duels approved after it keep the share they got.
+	/// Taking out one that isn't there changes nothing, so an Undo cut off by a restart can be carried on. A forgiven one is
+	/// taken out too: it no longer counted, so that frees nothing more.
+	/// @awardId, @type, @closedAt: As for charge. The day it was closed is the one it is taken from
+	/// @entries: [{ user, char }]
+	/// → for each entry, in the same order: true if it was taken out, false if it wasn't there. A day older than the record
+	///   keeps (LEDGER.DAYS) was cleared already, so its awards are no longer there to take out
+	///
+	async function release({ awardId, type, closedAt, entries })
+	{
+		const key = time.dayKey(closedAt);
+		const results = [];
+		for (const { user, char } of entries)
+		{
+			const pid = `${user}:${char}`;
+			results.push(await update(user, char, (rec) =>
+			{
+				const day = rec.days[key];
+				const kept = (day?.awards ?? []).filter(c => !(c.awardId === awardId && c.pid === pid && c.ledger === type));
+				// Not there: already taken out, never counted, or its day was cleared
+				if (!day || kept.length === day.awards.length)
+					return { save: false, removed: false };
+				// An emptied day is dropped, so the record doesn't keep days with nothing in them
+				if (kept.length)
+					day.awards = kept;
+				else
+					delete rec.days[key];
+				return { removed: true };
+			}));
+		}
+		return results.map(r => r.removed);
+	}
+
+	///
 	/// How much of one type's cap each of a player's characters used on a day, as a part of the per-duel limit (for /expcap).
 	/// Read in one go, because /expcap shows every character at once
 	/// @key: The day, as time.dayKey gives it. Today if not given. Staff can look at the days the record still keeps
@@ -137,7 +173,7 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 		});
 	}
 
-	return { charge, usedOnDay, forgive };
+	return { charge, release, usedOnDay, forgive };
 }
 
 module.exports = { createLedger, usedOn };

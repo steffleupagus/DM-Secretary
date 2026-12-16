@@ -29,4 +29,40 @@ function memoryStore({ busy = 0 } = {})
 	};
 }
 
-module.exports = { memoryStore };
+///
+/// A stand-in for the database of approvals in progress (rewardStatus), for tests: it keeps records in memory and works like
+/// statusStore.js.
+/// `removeFails` makes that many deletes fail first, as if the bot restarted right after the post's last edit.
+/// → the store, with `records` to look inside: award id → record
+///
+function memoryStatus({ removeFails = 0 } = {})
+{
+	const records = new Map();
+	return {
+		records,
+		async get(awardId)
+		{
+			return records.has(awardId) ? structuredClone(records.get(awardId)) : null;
+		},
+		async start({ awardId, action, by, at })
+		{
+			if (records.has(awardId))
+				throw new Error(`${awardId} already has a record`);
+			records.set(awardId, { awardId, action, by, at });
+			return { awardId, action, by, at };
+		},
+		async note(awardId, fields)
+		{
+			if (records.has(awardId))
+				Object.assign(records.get(awardId), structuredClone(fields));
+		},
+		async remove(awardId)
+		{
+			if (removeFails-- > 0)
+				throw new Error('Restarted');
+			records.delete(awardId);
+		},
+	};
+}
+
+module.exports = { memoryStore, memoryStatus };

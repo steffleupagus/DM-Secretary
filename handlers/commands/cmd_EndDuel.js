@@ -71,6 +71,13 @@ async function button(interaction) {
 		return;
 	}
 	else if ("duel.undo" == subCommand) {
+		// A post with an award file is undone from the file (Duel 7). Only the DM who clicked sees the answer
+		if (hasAwardFile(interaction.message)) {
+			await interaction.deferReply({flags:MessageFlags.Ephemeral});
+			const { undoDuel } = require(`../../utilities/awards/approval.js`);
+			await undoDuel(interaction);
+			return;
+		}
 		await interaction.deferReply();
 		await DuelUtils.undoApproval(interaction.message, interaction.client)
 		await interaction.deleteReply();

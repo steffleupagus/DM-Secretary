@@ -806,8 +806,6 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 ///
 async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 {
-	const date     = new Date(duelData.logDate)
-	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
 	const win 	   = `${getExpField(duelData.winner, true, true)}\n${describeHP(characters[winner.char])}`
@@ -833,13 +831,24 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 			{name: "Transcript", value: transcript, inline: true},
 			{name: "Data",value:"[Data]("+(JSONURL+encoded)+")",inline: true}
 		])
-		.setFooter({text:`Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`});
+		.setFooter({text:approvalFooter(duelData.logDate)});
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
 	return await postApproval(dmChan, post, guild.client, duelData, details);
+}
+
+///
+/// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
+/// Also used by Undo, which puts a post back as it was (awards/approval.js)
+/// @logDate: When the duel was closed, on the server clock
+///
+function approvalFooter(logDate)
+{
+	const fullDate = Utils.formatDate(new Date(logDate), "DD MMMM YYYY [ hh:mmpm ]")
+	return `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`
 }
 
 ///
@@ -892,7 +901,11 @@ async function closeScene(duelData, characters)
 	return playerEmbed;
 }
 
-function getExpField(record, includeXP = true, includeRP = false)
+///
+/// The player's ping and exp line for a post
+/// @ownLine: Puts the "- Gain" part on a line of its own under the ping (used by the exp reward post)
+///
+function getExpField(record, includeXP = true, includeRP = false, ownLine = false)
 {
 	const uid    = record.uid;
 	const name   = record.char;
@@ -903,6 +916,8 @@ function getExpField(record, includeXP = true, includeRP = false)
 
 	if (includeXP)
 	{
+		if (ownLine)
+			ret += `\n`;
 		ret += `- ${gain}\`${xp.xp}\`xp `;
 		if (xp.total)
 			ret += `[Cap: ||\`${xp.total}\` / \`${xp.cap}\`||]`
@@ -997,9 +1012,16 @@ function getWinLossRatio(subCommand)
 ///             (utilities/awards/approval.js)
 /// @capSides: Posts with an award file pass this, to use the new cap record instead of dailyExp. It gets the winner and the
 ///             loser after the button, and gives back both after the cap: [winner, loser]
+/// @finish: Posts with an award file pass this, to make the approval post's last edit themselves, with the decision saved in
+///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
+/// @progress: Posts with an award file pass this, so that an approval cut off by a restart can carry on (awards/approval.js):
+///             log     the exp log post sent before, which is used instead of sending another, or null
+///             reason  the reason that post shows, used instead of asking again
+///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null)
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null, finish = null,
+	progress = null)
 {
 	const channel = duelLogMessage.channel;
 	const date = duelData.logDate;
@@ -1035,22 +1057,47 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
 	
-	if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
+	//An exp log post sent before a restart already shows its reason, so that one is used instead of asking again
+	if (progress?.log)
+		duelData.comment = progress.reason;
+	else if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
 	{
 		const prompt = await channel.send("Please provide a reason for the decision:")
 		duelData.comment = await Prompt.promptUserInput(channel, prompt, [user.id])
 		await prompt.delete();
 	}
 	
-	const logPost = await postApprovedExp(duelLogMessage, duelData, user);
+	const logPost = await postApprovedExp(duelLogMessage, duelData, user, finish, progress);
 	return { duelData, logPost };
 }
 
 ///
+/// How a DM's decision is shown: its emoji, which is also the bot's reaction on the initiative post, and its words.
+/// Also used by Undo, to take that reaction off again (awards/approval.js)
+/// @subCommand: The button
+/// → { emoji, reply }
+///
+function decisionLabel(subCommand)
+{
+	switch(subCommand)
+	{
+		case "duel.approve":  return {emoji:"✅", reply:"Duel Approved"};
+		case "duel.winOnly":  return {emoji:"👑", reply:"Duel Semi-Approved"};
+		case "duel.lossOnly": return {emoji:"💀", reply:"Duel Semi-Approved"};
+		case "duel.reverse":  return {emoji:"🔀", reply:"Duel Reversed"};
+		case "duel.draw":     return {emoji:"⚖️", reply:"Draw Declared"};
+		case "duel.decline":  return {emoji:"❌", reply:"Duel Rejected"};
+	}
+	return {emoji:undefined, reply:undefined};
+}
+
+///
 /// Post the approved exp to the log channel, and mark the approval post as decided
+/// @finish: Makes the approval post's edit instead, if given (see approveDuel)
+/// @progress: Reuses an exp log post sent before a restart, and notes a new one, if given (see approveDuel)
 /// → the exp log post
 ///
-async function postApprovedExp(message, duelData, user)
+async function postApprovedExp(message, duelData, user, finish = null, progress = null)
 {
 	const guild 	= message.guild;
 	const channel	= await guild?.channels.resolve(duelData.channel);	
@@ -1061,21 +1108,12 @@ async function postApprovedExp(message, duelData, user)
 	const winRatio  = duelData.winner.ratio;
 	const lossRatio = duelData.loser.ratio;
 	
-	const win       = getExpField(duelData.winner)
+	const win       = getExpField(duelData.winner, true, false, true)
 	const winNote   = (winRatio==1)?"":`\n*Exp reduced to ${winRatio * 100}% pre-cap*`
-	const loss      = getExpField(duelData.loser)
+	const loss      = getExpField(duelData.loser, true, false, true)
 	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
 
-	let emoji,reply;
-	switch(duelData.subCommand)
-	{			
-		case "duel.approve": emoji = "✅"; reply = "Duel Approved"; break;
-		case "duel.winOnly": emoji = "👑"; reply = "Duel Semi-Approved"; break;
-		case "duel.lossOnly": emoji = "💀"; reply = "Duel Semi-Approved"; break;
-		case "duel.reverse": emoji = "🔀"; reply = "Duel Reversed"; break;				
-		case "duel.draw": emoji = "⚖️"; reply = "Draw Declared"; break;    
-		case "duel.decline": emoji = "❌"; reply = "Duel Rejected"; break
-	}
+	const {emoji, reply} = decisionLabel(duelData.subCommand);
 
 	// /////
 	// const unbClient = new unbapi.Client(process.env.UBTOKEN);
@@ -1109,15 +1147,24 @@ async function postApprovedExp(message, duelData, user)
 	//Only shown when the DM gave a reason
 	if (duelData.comment)
 		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
-	
+
+	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
+	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)
 		pingChan = message.channel;
 
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}> - _Log in <#${config.chan.xpSpam}>_`
-	const msg = await pingChan.send({content:pings,embeds:[logEmbed]})
+	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}>`
+	//An exp log post sent before a restart is used again, so the players aren't pinged twice
+	let msg = progress?.log;
+	if (!msg)
+	{
+		msg = await pingChan.send({content:pings,embeds:[logEmbed]})
+		await progress?.note({ log: { channel: msg.channelId, id: msg.id }, reason: duelData.comment });
+	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
 	let link = `<@${user.id}> [Link](${msg.url})`
@@ -1128,7 +1175,12 @@ async function postApprovedExp(message, duelData, user)
 //			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
 		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
 	])
-	await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+	//Posts with an award file save the decision in this same edit, and choose their own buttons (awards/approval.js)
+	const view = {embeds:[embed], components:[]};
+	if (finish)
+		await finish(view, duelData, msg);
+	else
+		await message.edit(view);
 
 	//Add a react to the original initiative post when approved by a DM
 	const initMsg = await channel?.messages.fetch(duelData.id);
@@ -1217,8 +1269,11 @@ function generateTranscriptFromData(duelData)
 module.exports = {
 	processDuel,
 	getDuelData,			// For awards/types/duel/read.js
-	approveDuel,	
+	approveDuel,
 	undoApproval,
+	approvalFooter,			// For Undo in awards/approval.js, which puts the approval post back as it was
+	getApprovalButtons,		// The same
+	decisionLabel,			// The same
 	resetDuelButton,
 	generateTranscript,
 	generateTranscriptFromLog
