@@ -8,7 +8,7 @@
 const { ButtonStyle, MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { STAGE, THUMB } = require('./constants.js');
+const { LAYOUT, STAGE, THUMB } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
@@ -95,7 +95,7 @@ async function askWinner(interaction, players, characters)
 	const { message, users } = await ask(interaction, players, {
 		title: 'Who won the duel?',
 		thumbnail: { url: THUMB.DUEL },
-		description: 'The HP left doesn\'t show it, so please pick the winner.',
+		description: `The HP left doesn't show it, so please pick the winner.\n${LAYOUT.SPACER}`,
 		fields,
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [menu]);
@@ -151,7 +151,8 @@ async function askOfficial(interaction)
 		title: 'Close this duel for real?',
 		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
 			+ '**As a test:** shows the result and transcript only to you. The duel stays open.'
-			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : ''),
+			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : '')
+			+ `\n${LAYOUT.SPACER}`,
 		thumbnail: { url: THUMB.DUEL },
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [buttons]);

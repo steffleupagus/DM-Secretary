@@ -32,7 +32,7 @@ const duel = (awardId, earned, closedAt = at('2026-12-14', 9)) =>
 	({ awardId, type: 'duel', closedAt, entries: [{ user: '1', char: 'Alder', earned }] });
 
 /// How much of today's duel cap Alder has used
-const alderToday = async (ledger) => (await ledger.usedToday('1', 'duel')).Alder ?? 0;
+const alderToday = async (ledger) => (await ledger.usedOnDay('1', 'duel')).Alder ?? 0;
 
 // ── Counting against the cap ────────────────────────────────────────────
 

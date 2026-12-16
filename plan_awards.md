@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-14 · **Live on `main`:** Duels 1-5 · **Now:** Duel 6 · **Next:** Duel 7
+**Updated:** 2026-12-15 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 · **Next:** Duel 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -38,7 +38,7 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
-| **Duel 6** | The daily cap remembers what each duel used | Built: tests pass, checked in DEV, to commit |
+| **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | **Duel 7** | DMs can undo an approved duel | |
 | *What DMs can change* | | |
 | **Duel 8** | DMs can add, change and remove notes | |
@@ -159,7 +159,8 @@ Today the bot keeps one running total per character, so it can't tell which duel
 approved duel's share. Players see the same cap.
 
 - **Exp log:** shows when that day's cap resets, as a countdown.
-- **Includes:** `/expcap` and its Staff reset read the new record for duels. Scenes keep using the old one.
+- **Includes:** `/expcap` and its Staff reset read the new record for duels. Scenes keep using the old one. Staff and Moderators
+  can step back through the days the record keeps.
 - **Changes:** usage counts on the day the duel was **closed**, however late it is approved.
 - **Known effect:** nothing is carried over, so on the day this goes live a character could use the duel cap twice.
 - **Test in DEV:** two duels on one day that go over the cap; one approved a day late; `/expcap` before and after; a reset.

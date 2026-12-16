@@ -45,11 +45,16 @@ async function getChars(user) {
 	return chars;
 }
 
-async function getExpData(user, chars = null) {
+///
+/// Each character's exp against the daily caps.
+/// @ago: How many days back to look (Staff's day buttons). 0 is today. Only the new cap record keeps past days, so on those
+///       the old cap (dailyExp) isn't read
+///
+async function getExpData(user, chars = null, ago = 0) {
 	const currentDate = new Date();
 
 	if (!chars) chars = await getChars(user)
-	const daily = await Daily.find({user, reset:{$gt:currentDate}})
+	const daily = ago === 0 ? await Daily.find({user, reset:{$gt:currentDate}}) : []
 
 	//Consolidate it into a single data structure
 	const data = {};
@@ -65,25 +70,33 @@ async function getExpData(user, chars = null) {
 	})
 
 	// Duels approved with an award file are counted in the new cap record instead of dailyExp, so they are read there
-	if (config.FEATURES.AWARDS.DUEL === "on")
-		await addDuelsFromRecord(user, data)
+	if (fromRecord("duel"))
+		await addDuelsFromRecord(user, data, ago)
 
 	return data;
 }
 
+/// Whether a type's daily cap is kept in the new cap record, which also keeps past days. The others are in dailyExp
+function fromRecord(type) {
+	return type === "duel" && config.FEATURES.AWARDS.DUEL === "on"
+}
+
 ///
-/// Put each character's duel exp for today from the new cap record (utilities/awards/ledger.js) in place of dailyExp's.
+/// Put each character's duel exp for a day from the new cap record (utilities/awards/ledger.js) in place of dailyExp's.
 /// The record keeps the share of the day's cap used, so it is shown as exp at the character's level now
+/// @ago: How many days back. 0 is today
 ///
-async function addDuelsFromRecord(user, data) {
+async function addDuelsFromRecord(user, data, ago = 0) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
 	const { createLedger } = require(`../../utilities/awards/ledger.js`)
 	const { CAP } = require(`../../utilities/awards/constants.js`)
 	const time = require(`../../utilities/awards/time.js`)
 
-	const used = await createLedger().usedToday(user, "duel")
+	// A time on that day. The cap's clock has a fixed offset, so every day is exactly one DAY_MS long
+	const onDay = Date.now() - ago * time.DAY_MS
+	const used = await createLedger().usedOnDay(user, "duel", time.dayKey(onDay))
 	// In seconds, for Discord's countdown
-	const reset = Math.floor(time.nextReset() / 1000)
+	const reset = Math.floor(time.nextReset(onDay) / 1000)
 	Object.values(data).forEach(char => {
 		const limit = CAP.DUEL.EXP[char.level] ?? 0
 		const mult = used[char.name] ?? 0
@@ -103,11 +116,16 @@ async function forgiveDuels(user, char) {
 	await createLedger().forgive(user, char)
 }
 
-async function updateEmbed(interaction, user, staff = false, subcmd = null)
+///
+/// Show the view.
+/// @subcmd: "delete" or "reset" adds the menu to pick a character for it
+/// @ago: Which day to show, in days back (Staff's day buttons). 0 is today
+///
+async function updateEmbed(interaction, user, staff = false, subcmd = null, ago = 0)
 {
 	// Get character / level and daily exp data
 	const chars = await getChars(user)
-	const expData = await getExpData(user, chars)
+	const expData = await getExpData(user, chars, ago)
 
 	//Generate fields and select options from data
 	const fields = []
@@ -119,12 +137,18 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null)
 		const types = Object.keys(typeEmoji);
 		types.forEach(type => {
 			let xp = expData[char.name].xp[type]
+			//Past days are only kept for types in the new cap record
+			const kept = ago === 0 || fromRecord(type)
 			type = `${typeEmoji[type]} \`${type}\``
+			//A lock beside the amount once the day's cap is reached
+			const lock = xp && xp.cap > 0 && xp.exp >= xp.cap ? " 🔒" : ""
 			if (xp)
-				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]\n`+
+				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]${lock}\n`+
 					 `  -#  - \`Reset\`: <t:${xp.reset}:F> (<t:${xp.reset}:R>)`
+			else if (!kept)
+				xp = `- ${type} - \`Not kept for past days\``
 			else
-				xp = `- ${type} - \`No Exp Today\``
+				xp = `- ${type} - \`No Exp ${ago === 0 ? "Today" : "That Day"}\``
 
 			field.value.push(xp)
 		})
@@ -152,7 +176,39 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null)
 
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
 									.setFooter({text:user})
+
+	//Staff can step through the days the new cap record keeps, and see which day is shown. Nothing is kept with it off
+	if (staff && fromRecord("duel"))
+	{
+		const day = dayView(ago, prefix)
+		embed.setDescription(day.description)
+		components.push(day.row)
+	}
 	await interaction.editReply({embeds:[embed], components})
+}
+
+///
+/// Staff's day buttons, and the line saying which day is shown. Each button's id carries the day it goes to, so the view
+/// keeps nothing itself. Only days the new cap record still keeps (LEDGER.DAYS) can be reached
+/// @ago: The day shown, in days back. 0 is today
+/// → { description, row }
+///
+function dayView(ago, prefix) {
+	// Loaded here, so that a problem in the new code can't stop /expcap from loading
+	const { LEDGER } = require(`../../utilities/awards/constants.js`)
+	const time = require(`../../utilities/awards/time.js`)
+
+	// When the day began, in seconds for Discord: its reset, one day earlier
+	const onDay = Date.now() - ago * time.DAY_MS
+	const start = Math.floor((time.nextReset(onDay) - time.DAY_MS) / 1000)
+	const oldest = LEDGER.DAYS - 1
+	const row = Prompt.createButtonRow([
+		{style:ButtonStyle.Secondary, emoji:"⏮️", label:"Prev", custom_id:`${prefix}prev.${ago + 1}`, disabled:ago >= oldest},
+		{style:ButtonStyle.Primary, emoji:"🔄", label:"Today", custom_id:`${prefix}today`, disabled:ago === 0},
+		//Its id differs from Today's even when both go to today, because Discord needs each id on a post to be different
+		{style:ButtonStyle.Secondary, emoji:"⏭️", label:"Next", custom_id:`${prefix}next.${Math.max(ago - 1, 0)}`, disabled:ago === 0},
+	])
+	return { description:`📅 Showing the day that began <t:${start}:F>`, row }
 }
 
 async function handleInteraction(interaction) {
@@ -175,6 +231,18 @@ async function handleInteraction(interaction) {
 		throw new Error("Interaction routed to incorrect command")
 
 	const command = customId.replace(prefix,"");
+
+	//Staff's day buttons: "today", or "prev.N" / "next.N" with the number of days back to show
+	const [step, days] = command.split(".")
+	if (["today", "prev", "next"].includes(step))
+	{
+		// Only Staff are shown the buttons, so anyone else just gets today
+		const { LEDGER } = require(`../../utilities/awards/constants.js`)
+		const ago = staff ? Math.min(Math.max(Number(days) || 0, 0), LEDGER.DAYS - 1) : 0
+		await updateEmbed(interaction, user, staff, null, ago)
+		return
+	}
+
 	switch(command)
 	{
 		case `deletechar`:
@@ -212,5 +280,5 @@ module.exports =
 	button: handleInteraction,
 	select: handleInteraction,
 
-	build:config.PRODUCTION
+	build:config.PRODUCTION || config.DEV
 };

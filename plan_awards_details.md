@@ -939,9 +939,10 @@ On the shelf: 1c and 1d (see "Finished on the shelf").
 
 The record is §7 and the cap maths is §8.1 and §8.2.
 
-- **Three parts,** reviewed one at a time and merged together:
+- **Built and merged into `main` (2026-12-15).** All tests pass on Replit with both configs, and DEV checks passed. Three parts,
+  reviewed one at a time and merged together:
   1. *The record (built, tests pass on Replit):* `database/rewardLedgerSchema.js`, `ledgerStore.js`, `ledger.js` and `time.js`. Nothing on the live bot uses it yet.
-     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedToday`
+     - `charge` counts an award against each character's cap on its close day; counting it again gives back the first result. `usedOnDay`
        and `forgive` are for `/expcap`. Old days are cleared when a record is saved.
      - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
        `rppPaid` (comes with the first piece that pays RPP, Duel 23), no `revert` (Duel 7), no `preview` (Duel 15), no `prune` job (Scene 5).
@@ -954,6 +955,12 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
      - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+       A duel approved after its day has ended still shows that day's reset, now in the past, with a line under it: "Approved after this
+       reset, so it counts on the cap of the day it was closed (Dec 14)." (found in DEV after the merge, decided 2026-12-15). The day is
+       plain text, so every time zone reads the same day.
+     - For trying that in DEV: DEV's approval posts have a "⏪ Day Back (DEV)" button (`duel.backdate`, `backdateDuel` in `approval.js`).
+       It moves a waiting duel's close time in its file back a day; each click goes back another. It refuses a duel a DM has clicked.
+       The live bot doesn't show the button and ignores the click.
      - `award.json` keeps `loggedAt` as the real time. The old code's `logDate` is on the server clock (§16.7), so `shadow.js` and
        `approval.js` turn one into the other. Files made in DEV before this have the server-clock time. (Tests pass on Replit.)
      - If the bot stops after the exp log post went out, the post has no buttons left, and its file stays `approving`. The cap was counted
@@ -967,6 +974,12 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records. It stays
        "reset all": there is no choice of one duel to forgive (§16.44).
      - Duels are shown as a total, not one by one. The list of sessions comes with Scene 3, for duels and scenes together.
+     - Staff and Moderators get a row of day buttons, "⏮️ Prev", "🔄 Today" and "⏭️ Next" (asked 2026-12-15, for testing and review),
+       and a line "📅 Showing the day that began <t:…:F>". They step through the days the record keeps (`LEDGER.DAYS`), read with
+       `ledger.usedOnDay`. Each button's id carries the day it goes to (`expcap.prev.2`), so the view keeps nothing. Past days show
+       only duels: scenes say "Not kept for past days" until Scene 3. There are no day buttons while the setting isn't `on`. Remove
+       and Reset always go back to today, the only day a reset frees.
+     - A line whose cap is reached gets a 🔒 beside its amount (asked 2026-12-15), for every type and on past days too.
      - `Utils.getDate` is only used now to turn the old code's times into real ones and back. The old cap still reads the host's clock.
      - Not changed: `/expcap` shows the old cap's reset 6 hours early on Replit (midnight UTC instead of UTC−6), as it did before. It goes
        when scenes move to the record (Scene 3).

@@ -1,6 +1,6 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, and the picture on every duel post.
+/// the progress texts, and the picture and spacer on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -70,4 +70,12 @@ const STAGE =
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
-module.exports = { CAP, LEDGER, PARITY, SHARE, STAGE, STATUS, THUMB, TIME };
+/// How embeds are laid out
+const LAYOUT =
+{
+	/// A blank line of inline code, put last in an embed's description so that every duel embed is as wide as the widest.
+	/// Discord drops runs of plain spaces in embed text, but keeps them inside inline code. 69 fills a desktop embed
+	SPACER: `\`${' '.repeat(69)}\``,
+};
+
+module.exports = { CAP, LAYOUT, LEDGER, PARITY, SHARE, STAGE, STATUS, THUMB, TIME };

@@ -11,7 +11,7 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
-const { STAGE, THUMB } = require(`./awards/constants.js`);
+const { LAYOUT, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
@@ -245,7 +245,7 @@ async function showTestResult(interaction, duelData, {winner, loser})
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Test")
 		.setThumbnail(THUMB.DUEL)
-		.setDescription("This is what the duel would earn, before the daily cap.")
+		.setDescription(`This is what the duel would earn, before the daily cap.\n${LAYOUT.SPACER}`)
 		.addFields([
 			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
 			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
@@ -270,11 +270,12 @@ async function abortDuel({rpChan, mechChan, isTest, user})
 		await mechChan.send("``` ```");
 		await resetDuelButton(rpChan);
 	}
+	const text = isTest ? "This was a test: nothing was posted, and the duel is still open."
+						: `Ended without a winner by <@${user}>.\nNo exp is awarded.`;
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Aborted")
 		.setThumbnail(THUMB.DUEL)
-		.setDescription(isTest ? "This was a test: nothing was posted, and the duel is still open."
-							   : `Ended without a winner by <@${user}>.\nNo exp is awarded.`);
+		.setDescription(`${text}\n${LAYOUT.SPACER}`);
 	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
 }
@@ -288,7 +289,7 @@ function getCancelReply(reason)
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Canceled")
 		.setThumbnail(THUMB.DUEL)
-		.setDescription(reason)
+		.setDescription(`${reason}\n${LAYOUT.SPACER}`)
 		.setFooter({text:"Nothing was logged. Run the command again to close this duel."});
 	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
@@ -747,7 +748,7 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 	const players = [winner.uid,loser.uid];
 	const inst = REFRESH_INSTRUCTIONS;
 	const title = "Confirmation";
-	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, WRONG_WINNER_INSTRUCTIONS].join('\n');
+	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, WRONG_WINNER_INSTRUCTIONS, LAYOUT.SPACER].join('\n');
 	const footer = CONFIRM_FOOTER;
 	const win = `${winner.char} (Level ${winner.level})`;
 	const loss = `${loser.char} (Level ${loser.level})`;
@@ -824,6 +825,7 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 	var dmEmbed = new EmbedBuilder() 
 		.setTitle(DUELTITLE)
 		.setThumbnail(THUMB.DUEL)
+		.setDescription(LAYOUT.SPACER)
 		.addFields([
 			{name: `👑 Win: ${winner.char} (Level ${winner.level})`, value:win},
 			{name: `💀 Loss: ${loser.char} (Level ${loser.level})`, value:loss},
@@ -879,7 +881,7 @@ async function closeScene(duelData, characters)
 	const playerEmbed = new EmbedBuilder()
 		.setTitle(DUELTITLE)
 		.setThumbnail(THUMB.DUEL)
-		.setDescription(`***Please wait** for a [@Helper](${duelData.link}) to verify this before you add your exp.\nIf anything looks incorrect, please notify a <@&${config.role.Helper}> immediately*`)
+		.setDescription(`***Please wait** for a [@Helper](${duelData.link}) to verify this before you add your exp.\nIf anything looks incorrect, please notify a <@&${config.role.Helper}> immediately*\n${LAYOUT.SPACER}`)
 		.addFields([
 			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`, value:win},
 			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`, value:loss},
@@ -928,11 +930,15 @@ async function attachButtons(embed)
 
 function getApprovalButtons()
 {
-	const row = Prompt.createButtonRow([
+	const buttons = [
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
-		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},	
+		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 //		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
-	])
+	]
+	//DEV only: moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel in awards/approval.js)
+	if (DEBUG)
+		buttons.push({style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"})
+	const row = Prompt.createButtonRow(buttons)
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
 		{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},		
@@ -1080,7 +1086,7 @@ async function postApprovedExp(message, duelData, user)
 	
 	let logEmbed = new EmbedBuilder().setTitle(`${DUELXPTITLE} - ${shortDate}`)
 		.setThumbnail(THUMB.DUEL)
-		.setDescription(`${emoji} ${reply}`)
+		.setDescription(`${emoji} ${reply}\n${LAYOUT.SPACER}`)
 		.addFields([
 			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`,
 			 value: win + winNote},
@@ -1088,10 +1094,17 @@ async function postApprovedExp(message, duelData, user)
 			 value: loss + lossNote},
 		]);
 
-	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it
-	const reset = duelData.winner.xp.reset;
+	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.
+	//A duel approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line under it saying why
+	const { reset } = duelData.winner.xp;
 	if (reset)
-		logEmbed.addFields([{name:"Daily Cap", value:`Resets <t:${reset}:f> (<t:${reset}:R>)`}]);
+	{
+		const late = reset * 1000 <= Date.now();
+		let value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
+		if (late)
+			value += `\n*Approved after reset. Counted against the closing day's cap.*`;
+		logEmbed.addFields([{name:"Daily Cap", value}]);
+	}
 
 	//Only shown when the DM gave a reason
 	if (duelData.comment)
@@ -1165,7 +1178,7 @@ async function generateTranscript(channel, message)
 	{
 		const embed = new EmbedBuilder().setTitle("Error: No Duel Data Found")
 					.setThumbnail(THUMB.DUEL)
-					.setDescription("Must be done in a mechanics channel")
+					.setDescription(`Must be done in a mechanics channel\n${LAYOUT.SPACER}`)
 		return [embed]	
 	}
 	return generateTranscriptFromData(duelData)
@@ -1178,7 +1191,9 @@ function generateTranscriptFromData(duelData)
 	//Options given here go on every page
 	let embed = new Embed({thumbnail:{url:THUMB.DUEL}})
 		embed.setTitle("Duel Transcript")
-//	embed.setDescription("")
+	//Only the first page gets the spacer. The paginator counts what is set here against Discord's size limit, but not the
+	//options above, so a spacer among them could push a full page over the limit
+		embed.setDescription(LAYOUT.SPACER)
 	for (let round=0; round <= duelData.rounds; ++round)
 	{
 		let events = duelData.events.filter(event => (event.round == round));

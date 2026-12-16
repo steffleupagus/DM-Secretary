@@ -15,6 +15,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const time = require('../../utilities/awards/time.js');
+const { LEDGER } = require('../../utilities/awards/constants.js');
 const { memoryStore } = require('./memoryStore.js');
 
 const ALDER = '100000000000000001';
@@ -25,9 +26,12 @@ const ALDER = '100000000000000001';
 ///   daily     the old cap's records (dailyExp)
 ///   store     the cap record
 ///   resetId   if given, Staff then click Reset Daily Exp on this character instead
-/// → { duel, scene, resets }: the line of each type, and who the old cap's reset was for
+///   click     if given, this button is clicked on the view instead, such as a day button
+///   staff     whether the one using it is Staff
+/// → { duel, scene, resets, description, dayRow }: the line of each type, who the old cap's reset was for, the line saying which
+///   day is shown, and the day buttons as { id: disabled }. The last two are null when they aren't shown
 ///
-async function expcap(t, { setting = 'on', daily = [], store = memoryStore(), resetId = null } = {})
+async function expcap(t, { setting = 'on', daily = [], store = memoryStore(), resetId = null, click = null, staff = true } = {})
 {
 	// Put the setting back afterwards: every test shares the config
 	const before = config.FEATURES.AWARDS.DUEL;
@@ -39,29 +43,42 @@ async function expcap(t, { setting = 'on', daily = [], store = memoryStore(), re
 	const resets = [];
 	t.mock.method(ExpUtils, 'resetDailyExp', async (char) => { resets.push(char); });
 
-	let embed = null;
+	let embed = null, components = [];
 	const interaction = {
-		user: { id: ALDER }, member: { roles: { cache: new Map([[config.role.Staff, {}]]) } },
+		user: { id: ALDER }, member: { roles: { cache: new Map(staff ? [[config.role.Staff, {}]] : []) } },
 		options: { getUser: () => null },
 		deferReply: async () => {}, deferUpdate: async () => {},
-		editReply: async (reply) => { embed = reply.embeds[0]; },
+		editReply: async (reply) => { embed = reply.embeds[0]; components = reply.components; },
 	};
+	t.mock.method(console, 'log', () => {});	// Each click is logged
+	const message = { embeds: [{ footer: { text: ALDER } }] };
 	if (resetId)
-		await command.button({ ...interaction, customId: resetId, values: ['Alder'], message: { embeds: [{ footer: { text: ALDER } }] } });
+		await command.button({ ...interaction, customId: resetId, values: ['Alder'], message });
+	else if (click)
+		await command.button({ ...interaction, customId: click, message });
 	else
 		await command.execute(interaction);
 
 	// The character's field has one line for each type, each with its reset below it
 	const lines = embed.data.fields[0].value.split('\n- ');
 	const find = (type) => lines.find(line => line.includes(`\`${type}\``));
-	return { duel: find('duel'), scene: find('scene'), resets };
+	// The day buttons are the row with Today on it
+	const rows = components.map(row => JSON.parse(JSON.stringify(row)).components);
+	const days = rows.find(row => row.some(button => button.custom_id.endsWith('.today')));
+	const dayRow = days ? Object.fromEntries(days.map(button => [button.custom_id, button.disabled ?? false])) : null;
+	return { duel: find('duel'), scene: find('scene'), resets, description: embed.data.description ?? null, dayRow };
 }
 
-/// A cap record in which Alder's duels today used `mult` of the day's cap
-async function recordWith(mult)
+/// The id of one of /expcap's buttons
+const id = (name) => `${command.data.name}.${name}`;
+
+/// When the day `ago` days back began, in seconds, as /expcap shows it
+const dayStart = (ago) => Math.floor((time.nextReset(Date.now() - ago * time.DAY_MS) - time.DAY_MS) / 1000);
+
+/// A cap record in which Alder's duels used `mult` of the day's cap, today or `ago` days back
+async function recordWith(mult, ago = 0, store = memoryStore())
 {
-	const store = memoryStore();
-	await createLedger({ store }).charge({ awardId: 'A', type: 'duel', closedAt: Date.now(),
+	await createLedger({ store }).charge({ awardId: `A${ago}`, type: 'duel', closedAt: Date.now() - ago * time.DAY_MS,
 		entries: [{ user: ALDER, char: 'Alder', earned: mult }] });
 	return store;
 }
@@ -71,6 +88,14 @@ test('duels come from the cap record', async (t) => {
 	const { duel } = await expcap(t, { store: await recordWith(0.9) });
 	const reset = Math.floor(time.nextReset() / 1000);
 	assert.ok(duel.includes('[`450` / `500`]') && duel.includes(`<t:${reset}:R>`), duel);
+});
+
+/// A type whose cap is reached gets a lock beside its amount, and only then
+test('a reached cap shows a lock', async (t) => {
+	const full = await expcap(t, { store: await recordWith(1) });
+	assert.ok(full.duel.includes('[`500` / `500`] 🔒'), full.duel);
+	const part = await expcap(t, { store: await recordWith(0.9) });
+	assert.ok(!part.duel.includes('🔒'), part.duel);
 });
 
 /// A duel in the old cap doesn't count while the setting is on, and does while it isn't. Scenes always come from the old cap
@@ -93,4 +118,52 @@ test('a reset gives the duel cap back and keeps the record', async (t) => {
 	assert.deepEqual(resets, [{ user: ALDER, name: 'Alder' }]);
 	const [entry] = store.records.get(`${ALDER}:Alder`).days[time.dayKey()].awards;
 	assert.equal(entry.forgiven, true);
+});
+
+// ── Staff's day buttons ─────────────────────────────────────────────────
+
+/// Staff see which day is shown, and the day buttons. Today can't go forward, but can go back
+test('Staff see today with the day buttons', async (t) => {
+	const { description, dayRow } = await expcap(t);
+	assert.equal(description, `📅 Showing the day that began <t:${dayStart(0)}:F>`);
+	assert.deepEqual(dayRow, { [id('prev.1')]: false, [id('today')]: true, [id('next.0')]: true });
+});
+
+/// Prev shows yesterday from the cap record. Scenes aren't in the record, so they have no past days
+test('Prev shows the day before from the cap record', async (t) => {
+	const store = await recordWith(0.5, 1, await recordWith(0.9));
+	const { duel, scene, description, dayRow } = await expcap(t, { store, click: id('prev.1') });
+	assert.ok(duel.includes('[`250` / `500`]'), duel);
+	assert.ok(scene.includes('Not kept for past days'), scene);
+	assert.equal(description, `📅 Showing the day that began <t:${dayStart(1)}:F>`);
+	assert.deepEqual(dayRow, { [id('prev.2')]: false, [id('today')]: false, [id('next.0')]: false });
+});
+
+/// A past day without duels says so, rather than "today"
+test('a past day without duels', async (t) => {
+	const { duel } = await expcap(t, { click: id('prev.3') });
+	assert.ok(duel.includes('No Exp That Day'), duel);
+});
+
+/// The record keeps LEDGER.DAYS days, so Prev stops at the oldest
+test('Prev stops at the oldest day the record keeps', async (t) => {
+	const oldest = LEDGER.DAYS - 1;
+	const { description, dayRow } = await expcap(t, { click: id(`prev.${oldest}`) });
+	assert.equal(description, `📅 Showing the day that began <t:${dayStart(oldest)}:F>`);
+	assert.equal(dayRow[id(`prev.${oldest + 1}`)], true);
+});
+
+/// Others don't get the buttons, and a day button's id sent anyway shows today
+test('only Staff can look at past days', async (t) => {
+	const store = await recordWith(0.5, 1, await recordWith(0.9));
+	const { duel, description, dayRow } = await expcap(t, { store, click: id('prev.1'), staff: false });
+	assert.ok(duel.includes('[`450` / `500`]'), duel);
+	assert.equal(description, null);
+	assert.equal(dayRow, null);
+});
+
+/// With the setting off nothing is in the record, so there are no past days to step through
+test('no day buttons with the setting off', async (t) => {
+	const { dayRow } = await expcap(t, { setting: 'off' });
+	assert.equal(dayRow, null);
 });
