@@ -1013,6 +1013,17 @@ On the shelf: 2a-1 (see "Finished on the shelf").
 
 Undo and the steps every action follows are in §9. Resuming after a restart is "Write-ahead" in §7.
 
+- **Three parts,** reviewed one at a time and merged together, built on `duel_interaction` (the owner's choice, 2026-12-15):
+  1. *Taking a duel out of the cap record (built, not run yet):* `release` in `ledger.js`. It removes only that duel's own
+     contributions, on the day it was closed; a second call removes nothing. A forgiven one is removed too. An emptied day is dropped.
+     Nothing on the live bot uses it yet. Simpler than the shelf's `revert`: no `rppPaid` check (no RPP yet), no `LEDGER.WINDOW` issue.
+  2. *The Undo button:* approving a duel with a file puts an ↩️ Undo button on the post, and saves the approved file in the same edit,
+     so the post and its file can't disagree. That also closes the case Duel 6 left (exp log posted, file still `approving`, no buttons).
+     Rejected duels get no button: Reopen is Duel 9.
+  3. *Undoing:* the click marks the file `undoing` first, then frees the cap, deletes the exp log post and the bot's reaction on the
+     initiative post, and in one last edit puts the approval post back as it was before approval, with its buttons and a `pending` file.
+     A click on a duel left `undoing` carries on. Posts without a file keep the old `duel.undo` code, which no post shows.
+
 - *Done when:* approve → undo → approve gives the same amounts and cap; a double click does nothing extra; a restart in the middle is
   finished by clicking again; undoing one duel leaves the day's other duels as they were.
 

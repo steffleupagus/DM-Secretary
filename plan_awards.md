@@ -169,6 +169,9 @@ approved duel's share. Players see the same cap.
 
 An approved duel gets an Undo button. It gives back the cap, deletes the exp log post and puts the approval buttons back.
 
+- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post; 3. the Undo click.
+  Built on `duel_interaction`.
+
 - **Test in DEV:** approve → undo → approve gives the same amounts; double clicks do nothing extra; a restart in the middle
   can be finished by clicking again.
 
