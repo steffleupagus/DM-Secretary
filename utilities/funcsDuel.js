@@ -806,8 +806,6 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 ///
 async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 {
-	const date     = new Date(duelData.logDate)
-	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")	
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
 	const win 	   = `${getExpField(duelData.winner, true, true)}\n${describeHP(characters[winner.char])}`
@@ -833,13 +831,24 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 			{name: "Transcript", value: transcript, inline: true},
 			{name: "Data",value:"[Data]("+(JSONURL+encoded)+")",inline: true}
 		])
-		.setFooter({text:`Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`});
+		.setFooter({text:approvalFooter(duelData.logDate)});
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
 	return await postApproval(dmChan, post, guild.client, duelData, details);
+}
+
+///
+/// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
+/// Also used by Undo, which puts a post back as it was (awards/approval.js)
+/// @logDate: When the duel was closed, on the server clock
+///
+function approvalFooter(logDate)
+{
+	const fullDate = Utils.formatDate(new Date(logDate), "DD MMMM YYYY [ hh:mmpm ]")
+	return `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`
 }
 
 ///
@@ -1049,6 +1058,26 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 }
 
 ///
+/// How a DM's decision is shown: its emoji, which is also the bot's reaction on the initiative post, and its words.
+/// Also used by Undo, to take that reaction off again (awards/approval.js)
+/// @subCommand: The button
+/// → { emoji, reply }
+///
+function decisionLabel(subCommand)
+{
+	switch(subCommand)
+	{
+		case "duel.approve":  return {emoji:"✅", reply:"Duel Approved"};
+		case "duel.winOnly":  return {emoji:"👑", reply:"Duel Semi-Approved"};
+		case "duel.lossOnly": return {emoji:"💀", reply:"Duel Semi-Approved"};
+		case "duel.reverse":  return {emoji:"🔀", reply:"Duel Reversed"};
+		case "duel.draw":     return {emoji:"⚖️", reply:"Draw Declared"};
+		case "duel.decline":  return {emoji:"❌", reply:"Duel Rejected"};
+	}
+	return {emoji:undefined, reply:undefined};
+}
+
+///
 /// Post the approved exp to the log channel, and mark the approval post as decided
 /// @finish: Makes the approval post's edit instead, if given (see approveDuel)
 /// → the exp log post
@@ -1069,16 +1098,7 @@ async function postApprovedExp(message, duelData, user, finish = null)
 	const loss      = getExpField(duelData.loser)
 	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
 
-	let emoji,reply;
-	switch(duelData.subCommand)
-	{			
-		case "duel.approve": emoji = "✅"; reply = "Duel Approved"; break;
-		case "duel.winOnly": emoji = "👑"; reply = "Duel Semi-Approved"; break;
-		case "duel.lossOnly": emoji = "💀"; reply = "Duel Semi-Approved"; break;
-		case "duel.reverse": emoji = "🔀"; reply = "Duel Reversed"; break;				
-		case "duel.draw": emoji = "⚖️"; reply = "Draw Declared"; break;    
-		case "duel.decline": emoji = "❌"; reply = "Duel Rejected"; break
-	}
+	const {emoji, reply} = decisionLabel(duelData.subCommand);
 
 	// /////
 	// const unbClient = new unbapi.Client(process.env.UBTOKEN);
@@ -1225,8 +1245,11 @@ function generateTranscriptFromData(duelData)
 module.exports = {
 	processDuel,
 	getDuelData,			// For awards/types/duel/read.js
-	approveDuel,	
+	approveDuel,
 	undoApproval,
+	approvalFooter,			// For Undo in awards/approval.js, which puts the approval post back as it was
+	getApprovalButtons,		// The same
+	decisionLabel,			// The same
 	resetDuelButton,
 	generateTranscript,
 	generateTranscriptFromLog

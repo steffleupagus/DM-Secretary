@@ -71,10 +71,11 @@ async function button(interaction) {
 		return;
 	}
 	else if ("duel.undo" == subCommand) {
-		// A post with an award file is undone from the file. Undoing it that way is still being built (Duel 7), so the click
-		// is only answered, and the old code below never touches such a post
+		// A post with an award file is undone from the file (Duel 7). Only the DM who clicked sees the answer
 		if (hasAwardFile(interaction.message)) {
-			await interaction.reply({content:"Undo isn't ready yet.", flags:MessageFlags.Ephemeral});
+			await interaction.deferReply({flags:MessageFlags.Ephemeral});
+			const { undoDuel } = require(`../../utilities/awards/approval.js`);
+			await undoDuel(interaction);
 			return;
 		}
 		await interaction.deferReply();

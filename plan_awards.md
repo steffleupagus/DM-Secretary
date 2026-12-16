@@ -169,8 +169,10 @@ approved duel's share. Players see the same cap.
 
 An approved duel gets an Undo button. It gives back the cap, deletes the exp log post and puts the approval buttons back.
 
-- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click.
+- **Three parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built).
   Built on `duel_interaction`.
+- **No "being undone" mark yet (decided 2026-12-15).** Every step of Undo can be done twice without harm, so a click after a restart
+  just starts again. The mark comes with Scene 5, when other actions start working on approved awards.
 
 - **Test in DEV:** approve → undo → approve gives the same amounts; double clicks do nothing extra; a restart in the middle
   can be finished by clicking again.
@@ -277,7 +279,7 @@ Each gets its own steps and tests written here, as the duels have, just before i
 | **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
 | **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC. `/expcap` lists each of the day's duels and scenes, with a link to its exp log post |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
-| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset |
+| **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset. Undo marks an award as being undone first, so that a choice or the job can't act on a half-undone one (review with the owner whether that is truly needed before building it) |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
 | **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |

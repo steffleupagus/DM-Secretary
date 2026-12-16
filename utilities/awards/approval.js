@@ -3,9 +3,10 @@
 ///   sending    funcsDuel.js sends the post with the file on it
 ///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Its daily cap is counted in the new cap record
 ///              (ledger.js). Posts without a file use the old code, and the old cap (dailyExp)
+///   undoing    the Undo button on an approved duel's post takes the approval back, and the duel waits for a DM again
 ///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
 ///
-const { ButtonStyle, ComponentType } = require('discord.js');
+const { ButtonStyle, ComponentType, EmbedBuilder, RESTJSONErrorCodes } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, LAYOUT, STATUS, THUMB } = require('./constants.js');
@@ -35,6 +36,8 @@ const REFUSAL =
 	FAILED: 'Something went wrong, and the debug channel has the details.',
 	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
+	NOT_APPROVED: 'This duel isn\'t approved, so there is nothing to undo.',
+	UNDO_AGAIN: 'Click Undo again to finish undoing it.',
 };
 
 ///
@@ -125,6 +128,109 @@ async function decideDuel(interaction)
 	{
 		Mutex.unlock(message.id);
 	}
+}
+
+///
+/// Undo an approved duel from the award file on its post: give back the daily cap it used, delete its exp log post and the bot's
+/// reaction on the initiative post, then put the approval post back as it was before approval, with its buttons, so that it can
+/// be approved again.
+/// Works in two steps: take everything back, then put the post back in one edit with the file saying it is waiting again. Until
+/// that edit the file still says approved and the Undo button stays on the post. Each step does nothing the second time, so if a
+/// restart cuts it off, the next click on Undo starts again from the top and finishes it.
+/// @interaction: The click on Undo, already answered privately (deferReply)
+///
+async function undoDuel(interaction)
+{
+	const { message, client } = interaction;
+	// The same lock as approving, so that an Undo and an Approve can't run at once
+	if (Mutex.test(message.id))
+		return await tell(interaction, REFUSAL.BUSY);
+	Mutex.lock(message.id);
+	// Kept outside the try, so that an error report can attach it
+	let award = null;
+	try
+	{
+		award = await readAward(message);
+		if (award.status !== STATUS.APPROVED)
+			return await tell(interaction, REFUSAL.NOT_APPROVED);
+
+		// Give back the cap, under the same post the approval counted it under
+		const entries = award.participants.map(p => ({ user: p.user, char: p.char }));
+		await createLedger().release({ awardId: message.id, type: 'duel', closedAt: award.loggedAt, entries });
+		// Take back what the approval posted
+		const { log, button } = award.decision;
+		await deleteMessage(client, log);
+		const [{ channel, start }] = award.sources;
+		await removeReaction(client, { channel, id: start }, DuelUtils.decisionLabel(button).emoji);
+
+		// Waiting for a DM again: no decision, and no exp given yet. Worked out before the decision is cleared, which it needs
+		const view = pendingView(message, award);
+		award.status = STATUS.PENDING;
+		delete award.decision;
+		for (const p of award.participants)
+			delete p.reward.xp.applied;
+		await saveAward(message, award, view);
+		await interaction.deleteReply();
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: 'undo', award });
+		// If it stopped while the duel was still approved, part of it may be undone already, and another click finishes it
+		await tell(interaction, award?.status === STATUS.APPROVED ? `${REFUSAL.FAILED}\n${REFUSAL.UNDO_AGAIN}` : REFUSAL.FAILED);
+	}
+	finally
+	{
+		Mutex.unlock(message.id);
+	}
+}
+
+///
+/// The approval post as it was before the duel was approved: the same text without the decision's field, the footer that says
+/// what the buttons do, and the buttons back. The decision's field is the one that links to the exp log post, which is how it is
+/// found
+/// @message: The DM approval post
+/// @award: The award, still with its decision
+/// → { embeds, components }
+///
+function pendingView(message, award)
+{
+	const embed = EmbedBuilder.from(message.embeds[0]);
+	const fields = (embed.data.fields ?? []).filter(field => !field.value.includes(award.decision.log.id));
+	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
+}
+
+///
+/// A message the bot needs again, or null if it is gone: deleted, or its channel deleted. Anything else is a real fault
+/// @where: { channel, id }, both ids
+///
+async function fetchMessage(client, { channel, id })
+{
+	try
+	{
+		const found = await client.channels.fetch(channel);
+		return await found.messages.fetch(id);
+	}
+	catch (error)
+	{
+		if (error?.code === RESTJSONErrorCodes.UnknownMessage || error?.code === RESTJSONErrorCodes.UnknownChannel)
+			return null;
+		throw error;
+	}
+}
+
+/// Delete a message, unless it is gone already, for example by an Undo cut off after it deleted it
+async function deleteMessage(client, where)
+{
+	const found = await fetchMessage(client, where);
+	await found?.delete();
+}
+
+/// Take the bot's own reaction off a message. Nothing happens if it isn't there, or if the message is gone
+async function removeReaction(client, where, emoji)
+{
+	const found = await fetchMessage(client, where);
+	await found?.reactions.resolve(emoji)?.users.remove(client.user.id);
 }
 
 ///
@@ -266,4 +372,4 @@ async function tell(interaction, text)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }] });
 }
 
-module.exports = { sendWithAward, decideDuel, backdateDuel };
+module.exports = { sendWithAward, decideDuel, undoDuel, backdateDuel };

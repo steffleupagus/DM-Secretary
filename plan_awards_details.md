@@ -468,7 +468,7 @@ full, permanent record of what was earned and paid.
   retry would pay again.
 - **Write-ahead:** approve first saves `award.json` with `status:'applying'`, undo with `status:'reverting'`, before
   any side effect. If an action finds the award in one of those states (a crash mid-action), it resumes the same
-  action; every step is idempotent, so resuming is safe.
+  action; every step is idempotent, so resuming is safe. Undo's mark comes with Scene 5; until then Undo has none (Duel 7).
 - **Gold and loot** (`gp`, `lp`) are *logged* kinds: the bot does not pay them. Players record them with
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
@@ -627,7 +627,7 @@ Every action:
 2. Runs `store.read` and checks `status` (`applying` / `reverting` → resume that action, §7).
 3. Acts on the in-memory award. While it runs, the lock refuses other clicks.
 4. For approve and undo: `store.write` with `status:'applying'` / `'reverting'` (write-ahead), leaving only that action's own
-   button, still enabled so it can resume after a restart.
+   button, still enabled so it can resume after a restart. Undo's write-ahead comes with Scene 5: until then it has none (Duel 7).
 5. Applies side effects in the order ledger → payout → posts, each idempotent.
 6. Runs `store.write` with the final state.
 7. On error, runs `report()` and tells the DM privately. Without a write-ahead nothing was saved, so the message is
@@ -1021,11 +1021,19 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
      the approved file in the same edit (`finishDecision` in `approval.js`, passed to `approveDuel` as `finish`), so the post and its
      file can't disagree. That also closes the case Duel 6 left (file still `approving`, no buttons). Rejected duels get no button:
      Reopen is Duel 9. Posts without a file are edited as before.
-     - Until part 3, Undo on a post with a file only answers "Undo isn't ready yet". The old `undoApproval` never touches such a post.
+     - The old `undoApproval` never touches a post with a file.
      - Still open, as before: if the bot stops between the exp log post and the post's edit, the next click posts the exp log again.
-  3. *Undoing:* the click marks the file `undoing` first, then frees the cap, deletes the exp log post and the bot's reaction on the
-     initiative post, and in one last edit puts the approval post back as it was before approval, with its buttons and a `pending` file.
-     A click on a duel left `undoing` carries on. Posts without a file keep the old `duel.undo` code, which no post shows.
+  3. *Undoing (built, not run yet):* `undoDuel` in `approval.js`. The click frees the cap (`release`), deletes the exp log post and
+     the bot's reaction on the initiative post, and in one last edit puts the approval post back as it was before approval, with its
+     buttons and a `pending` file (no `decision`, no `reward.xp.applied`).
+     - **No `undoing` mark (decided 2026-12-15).** Until the last edit the file still says approved and keeps its Undo button. Every
+       step does nothing the second time, and a post that is already gone is fine, so a click after a restart starts again from the top
+       and finishes it. Nothing reads the status in between: Approve and Day Back refuse an approved duel anyway. The mark comes back
+       with Scene 5, the first piece that acts on an approved award without undoing it.
+     - Only approved duels can be undone. Any DM who can approve can undo, without an "are you sure?" question.
+     - The decision's field on the post is found by its link to the exp log post, the one place the post's text is read. The footer and
+       buttons come from `funcsDuel.js` (`approvalFooter`, `getApprovalButtons`, and `decisionLabel` for the reaction's emoji).
+     - Posts without a file keep the old `duel.undo` code, which no post shows.
 
 - *Done when:* approve → undo → approve gives the same amounts and cap; a double click does nothing extra; a restart in the middle is
   finished by clicking again; undoing one duel leaves the day's other duels as they were.
@@ -1356,6 +1364,15 @@ The rules are §8.3 and decisions 13, 15 and 18.
   player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
   works from the RP and ignores it today); `edits.recalculate` (run by override and reopen) keeps an assigned entry's
   amounts at the target's level (today it would put them back to the entry's own); undo reverses it all.
+- **Undo marks the award first (moved here from Duel 7, decided 2026-12-15).** Up to this piece Undo needs no mark: nothing else acts
+  on an approved award. From here a player's assign on the exp log post, and the nightly job (Scene 6), charge the cap and pay RPP on
+  approved awards. An Undo cut off halfway, with the cap already freed but the log post still there, would let them charge and pay
+  again. So Undo first saves the award as being undone (`reverting` in §5; §7 "Write-ahead", §9 step 4), keeping only the Undo button;
+  a later Undo click carries on, and assign and the job refuse such an award. *Done when:* an Undo cut off after freeing the cap leaves
+  the award marked; an assign and the job refuse it; the next Undo click finishes it.
+  - **Review first (asked 2026-12-15).** Before building the mark, check with the owner whether it is truly needed. For example, Undo
+    could delete the exp log post (where assign is clicked) before freeing the cap, or assign and the job could check the cap record
+    themselves. If something simpler covers the half-undone case, use that instead.
 
 ### Scene 6 — The choice deadline
 
