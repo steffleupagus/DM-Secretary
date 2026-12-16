@@ -518,7 +518,7 @@ test('a rejected duel uses none of the cap', async (t) => {
 
 /// A restart while the bot waits for the reason leaves the approval's record. Any later click finishes it with the button clicked
 /// first, asks for the reason again, counts the cap only once, and tells the DM what it did. The record is gone afterwards.
-/// The first question is left in the channel, as before this record: asking in the channel goes with Duels 9 and 10
+/// The first question is left in the channel, as before this record: asking in the channel goes with Duels 8 and 10
 test('an approval cut off by a restart is finished by the next click', async (t) => {
 	const { log, replies, file, store, status } = await approve(t, { button: 'duel.winOnly', cutOff: true, then: 'duel.approve' });
 	assert.ok(replies[0].includes('Click any button again'), replies[0]);

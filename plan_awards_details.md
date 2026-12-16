@@ -155,7 +155,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Time shown in each reader's own time zone | Duel 14 |
 | Approve, Reject | Live today |
 | Approve greyed out when there is nothing to award | Duel 14 |
-| Comment: add, change or empty one note | Duel 8 |
+| Comment: add, change or empty one note | Duel 9 |
 | Calcs: show or hide the maths on the post | Duel 15, as a private view instead |
 | Edit → Outcome | Duel 10 |
 | Edit → Teams | Duel 21 |
@@ -169,7 +169,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Who decided, when, and a link to the exp log | Live today; kept |
 | Undo: gives back the cap, deletes the log post, removes the reaction | Duel 7 |
 | Reaction on the initiative post | Live today; kept |
-| Exp log: notes, how to record the reward, links | A note is live today. More notes: Duel 8. The rest: Duel 22 |
+| Exp log: notes, how to record the reward, links | A note is live today. More notes: Duel 9. The rest: Duel 22 |
 | Exp log: pings only players who got something | Duel 22 |
 | Exp log: when the daily cap resets | Duel 6 |
 
@@ -504,7 +504,7 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
 - **Each step notes what the next click couldn't find again:** each log post once sent, with the reason it shows. The cap
   (`ledger.apply`, once per award and participant) and payouts (`rppPaid`) keep their own markers. The reason question asked
   in the channel isn't noted: a restart while it waits leaves it there, as before, and the next click asks again. Asking in the
-  channel goes with Duels 9 and 10.
+  channel goes with Duels 8 and 10.
 - **Why the log post has to be noted:** the record is deleted only after the post's last edit, which comes after the log post.
   A restart in between leaves the log post out and the file still waiting, and the record is the only place that knows the log
   post was sent.
@@ -691,7 +691,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
-| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one, or an existing one to change or remove: your own, or for a Builder or Moderator removing anyone's (Duel 8, §16.32) |
+| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one, or an existing one to change or remove: your own, or for a Builder or Moderator removing anyone's (Duel 9, §16.32) |
 | `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, Duel 11, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
@@ -803,7 +803,7 @@ const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
 const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
 const LEDGER = { PENDING: -1, RETRIES: 5 };                                   // pending appliedMult; write retries (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
-const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14 };
+const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14, NOTE: 850 };   // NOTE: reject reasons and notes (Duel 8)
 const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
 const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
@@ -1069,7 +1069,7 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
   2. *The Undo button (built, tests pass on Replit):* approving a duel with a file puts an ↩️ Undo button on the post (`duel.undo`), and saves
      the approved file in the same edit (`finishDecision` in `approval.js`, passed to `approveDuel` as `finish`), so the post and its
      file can't disagree. That also closes the case Duel 6 left (file still `approving`, no buttons). Rejected duels get no button:
-     Reopen is Duel 9. Posts without a file are edited as before.
+     Reopen is Duel 8. Posts without a file are edited as before.
      - The old `undoApproval` never touches a post with a file.
      - Still open, as before: if the bot stops between the exp log post and the post's edit, the next click posts the exp log again.
        Part 4 fixes it.
@@ -1084,13 +1084,13 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
      - The decision's field on the post is found by its link to the exp log post, the one place the post's text is read. The footer and
        buttons come from `funcsDuel.js` (`approvalFooter`, `getApprovalButtons`, and `decisionLabel` for the reaction's emoji).
      - Posts without a file keep the old `duel.undo` code, which no post shows.
-  4. *An approval's progress in Mongo (built 2026-12-16, tests not run yet, §7.1, §16.45):* `database/rewardStatusSchema.js` and
+  4. *An approval's progress in Mongo (built 2026-12-16, tests pass on Replit, DEV checks passed, §7.1, §16.45):* `database/rewardStatusSchema.js` and
      `statusStore.js`, used by `decideDuel`. Approving or rejecting a duel with a file writes a `rewardStatus` record first, in place
      of saving the file as `approving`, so the file is edited once, at the end.
      - The record keeps the first click's action (the button's id after `duel.`), who and when; and the exp log post once it is sent,
        with the reason it shows. `approveDuel` gets a `progress` argument to note and reuse them: on a resume, an exp log post already
        sent is used, with its reason, instead of sending another and asking again.
-     - The reason question in the channel isn't noted (owner's choice, 2026-12-16): Duels 9 and 10 remove it. A restart while it
+     - The reason question in the channel isn't noted (owner's choice, 2026-12-16): Duels 8 and 10 remove it. A restart while it
        waits leaves it in the channel, as today, and the next click asks again.
      - After the last edit: the reaction, then the record is deleted. A click that finds a record while the file is already decided
        adds the reaction if it is missing, deletes the record, and is then refused as decided.
@@ -1110,7 +1110,39 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
   restart after the exp log post is finished by the next click without a second log post or ping; a leftover record on a decided post
   is cleared; the post's file never says `approving`.
 
-### Duel 8 — Notes: add, change and remove
+### Duel 8 — Reject reasons and Reopen
+
+On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
+
+Built before Notes (owner's choice, 2026-12-16), so that a rejected duel gets its way back (Reopen) right after approved ones got Undo.
+Nothing in it needs notes: the reject reason isn't a note.
+
+- **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
+- **It replaces asking in the channel** (decision 39). Today a duel rejection posts "Please provide a reason for the decision:" in the DM channel
+  and waits for someone to type a message. Scenes already ask with a menu and a pop-up (`handleReject` in `funcsScene.js`), and duels get the
+  same, through the interaction, so only the DM who clicked sees it.
+  - **Built once, for every type,** in `ask.js` (§4): nothing in it is about duels. The texts name the type ("Why was this duel rejected?"),
+    and the menu's choices come from one list in `constants.js`. `ask.js` is first made here; Duel 9 adds the note pop-up to it.
+  - **Scenes switch to it** in Scene 2, and their own copy in `funcsScene.js` is removed with the old scene code (Scene 10).
+  - **The old preset buttons** (👑 ⏸️ 💀 🔀) also ask in the channel. They are replaced in Duel 10, where corrections ask for their reason
+    with a pop-up (Override) or the notes post. Until Duels 8 and 10, duels keep asking in the channel.
+- **Reopen** puts a rejected duel back to pending, with any corrections kept, and removes the rejection from the exp log.
+- **Groundwork for Notes (owner's request, 2026-12-16).** An exception to "nothing for a later piece": where the reject reason and notes
+  share a part, Duel 8 builds it in the shape Duel 9 needs, as long as nothing on the live bot shows or does anything new because of it.
+  - **The reason is saved as a comment.** `comments: [{ user, text, at, reject: true }]` in `award.json` (§5), added to `record.js`,
+    instead of `decision.reason`. A note is the same entry without `reject`, so Duel 9 only adds entries. Reopen removes the `reject` one.
+    The presets' reasons (👑 ⏸️ 💀 🔀) stay in `decision.reason` until Duel 10 removes the presets.
+  - **One text pop-up in `ask.js`,** for any type and any use: title, label and length passed in. Explain uses it; Note will too.
+    The length is `LIMIT.NOTE` (850, §9) in `constants.js`, for both.
+  - **A pop-up can be the first answer to a click.** Discord allows a pop-up only as the first answer, but `cmd_EndDuel.js` answers every
+    approval click privately first. Duel 8 lets an action say it opens with a pop-up and skip that, in a way any button can use; Note
+    will use it as is.
+  - **Not built until Duel 9:** the Note button, the notes post (`notes.js`), the change and remove menu, the role checks, `history`,
+    and showing notes in the exp log.
+- *Done when:* each reject choice works; reject → reopen → approve works; a rejected duel's file has its reason as one `reject` comment,
+  and Reopen leaves none.
+
+### Duel 9 — Notes: add, change and remove
 
 On the shelf: 2b (see "Finished on the shelf") for adding. Changing and removing are new.
 
@@ -1135,27 +1167,11 @@ The rules are in §9 and decision 32.
 approval is right on every post; a changed note too; removing the only note removes the notes post; a DM can't remove another DM's note, while a Builder
 and a Moderator each can.
 
-### Duel 9 — Reject reasons and Reopen
-
-On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
-
-- **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
-- **It replaces asking in the channel** (decision 39). Today a duel rejection posts "Please provide a reason for the decision:" in the DM channel
-  and waits for someone to type a message. Scenes already ask with a menu and a pop-up (`handleReject` in `funcsScene.js`), and duels get the
-  same, through the interaction, so only the DM who clicked sees it.
-  - **Built once, for every type,** in `ask.js` (§4): nothing in it is about duels. The texts name the type ("Why was this duel rejected?"),
-    and the menu's choices come from one list in `constants.js`.
-  - **Scenes switch to it** in Scene 2, and their own copy in `funcsScene.js` is removed with the old scene code (Scene 10).
-  - **The old preset buttons** (👑 ⏸️ 💀 🔀) also ask in the channel. They are replaced in Duel 10, where corrections ask for their reason
-    with a pop-up (Override) or the notes post. Until Duels 9 and 10, duels keep asking in the channel.
-- **Reopen** puts a rejected duel back to pending, with any corrections kept, and removes the rejection from the exp log.
-- *Done when:* each reject choice works; reject → reopen → approve works.
-
 ### Duel 10 — Corrections
 
 On the shelf: 2b (see "Finished on the shelf").
 
-After Duel 8, because every correction's reason goes in the notes post.
+After Duel 9, because every correction's reason goes in the notes post.
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
 
@@ -1383,7 +1399,7 @@ As Duel 5, with the data model in §5.
 - The Travel button stays, and is always clickable (decision 24).
 - Owned channels are still skipped when archived (§10).
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
-- Reject uses the shared reason menu from Duel 9 (decision 39), with the same choices as the scene menu today.
+- Reject uses the shared reason menu from Duel 8 (decision 39), with the same choices as the scene menu today.
 - **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
 
 ### Scene 3 — Cap record and Undo
@@ -1669,7 +1685,7 @@ and the golden tests are only on the shelf. The full approve and undo run on a r
   stepping), `confirm.js`, `report.js`, `types/index.js`, `types/_echo.js`, and a DEV-only test command
   (`/awardecho`). `prompts.js` moved to Scene 1 with the scene code it depends on. *Done when:* `_echo` runs end to end in DEV with `dryRun` and posts a readable
   trace.
-- **2a-1 (for Duels 5, 7 and 9) — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
+- **2a-1 (for Duels 5, 7 and 8) — Lifecycle core.** `approval.js` with `approve`, `reject` (reason menu), `reopen` (§16.17), `undo`; `index.js`
   with `handleComponent(type, interaction)` routing (pointers included); the buttons (`render.dmComponents`);
   full error reports in debug, and nothing there when an action works (§16.10). Payouts still use the dry-run payer. A dry run outside DEV gets no
   buttons. Old pending messages are cleared by DMs before
@@ -1680,7 +1696,7 @@ and the golden tests are only on the shelf. The full approve and undo run on a r
 - **2a-2 (for Duel 23, Scenes 5 and 6) — Real payouts + daily reset job.** The unb-api payer in `payout.js` (DEV keeps the dry run) and the
   local-midnight prune job (`resetJob.js`, started by `handlers/timers/awardReset.js`, also run at start-up). The payer is needed by Duel 23, the job by Scenes 5 and 6 (§16.40). *Done when:* the payer is
   tested against a stubbed client, DEV can never reach the real one, and the job prunes at the next local midnight.
-- **2b (for Duels 8, 10 and 15) — Annotation actions.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
+- **2b (for Duels 9, 10 and 15) — Annotation actions.** `note`, `override` (mult or one kind), `calcs`, `inspect`, with diffs in
   `history`. *Done when:* a mult override recalculates every kind, a kind override changes only that kind,
   both show as "Manual override", and both are undone cleanly.
 
@@ -1814,6 +1830,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
    the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
 9. **Duel order — decided.** 1v1 first, teams later (Duels 18-21). **Revised 2026-12-14:** gold comes after everything duels do today and after group duels (Duel 22),
    and features that belong together are built one after the other, so that none waits half finished (Duels 2-4, 5-7, 8-13, 14-17, 18-21, 22-24).
+   **Revised 2026-12-16:** Reject reasons and Reopen come before Notes, so a rejected duel gets Reopen right after Undo. They swapped
+   numbers: Reject reasons and Reopen is now Duel 8, Notes Duel 9.
 10. **Backup — decided (revised 2026-12-11): none.** `award.json` stays only on the DM message. The debug
     channel gets a report, with the award attached, only when something goes wrong (§6).
 11. **Table gold and loot values — OPEN (deferred).** The per-level `CAP.TABLE.GP` and `CAP.TABLE.LP` tables.
@@ -1860,7 +1878,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     from `assign` (§8.3), which is the player's choice of where an NPC or Level 20 award goes.
 26. **Un-merge and the false starts' edits — decided (2026-12-12).** Merged characters can be split again (Scene 7). Ported from the
     false starts: adding and leaving out participants, recalculating after Raw (Duel 12), changing and deleting notes, clearing
-    all overrides (Duels 8 and 11), the team editor and several winning teams (Duel 21). Not ported: Draw and the presets (§16.16), the edit
+    all overrides (Duels 9 and 11), the team editor and several winning teams (Duel 21). Not ported: Draw and the presets (§16.16), the edit
     menu's daily reset (Duel 6 and Duel 24 cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
 27. **Order and merging — decided (2026-12-12).** Duels, then scenes, then tables, each finished and live before the next
     starts, so the live bot doesn't carry unused code. The cap waiver (Duel 24)
@@ -1877,7 +1895,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     approved; if the rules give other amounts by then, Calcs says so.
 31. **Old cap usage — decided (2026-12-13): not carried over.** When a type is switched on, the ledger starts empty instead of
     from `dailyExp`. A character can use that type's cap twice on that one day, which is fine. It replaces the seeding planned before.
-32. **Removing notes — decided (2026-12-13).** A DM can remove their own notes; a Builder or Moderator can remove any (Duel 8). This narrows
+32. **Removing notes — decided (2026-12-13).** A DM can remove their own notes; a Builder or Moderator can remove any (Duel 9). This narrows
     26, under which the plan let any DM change or delete any note.
 33. **Reversing overrides — decided (2026-12-13).** The Override menu gets "Reverse a change", which puts back what the amount was before
     (Duel 11). Who may is the same as for notes (32): your own, or anyone's for a Builder or Moderator.
@@ -1900,7 +1918,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     approvals doesn't matter (Duel 6, Scene 3).
 39. **Reject reasons through a menu — decided (2026-12-14).** Duels stop asking for a reason in the channel. Reject gets the scenes'
     choices (Explain with a pop-up, None, Silent, Cancel), asked privately through the interaction, built once in `ask.js` so that scenes and
-    tables use the same code (Duel 9, Scene 2). The presets' reason goes with the presets (Duel 10).
+    tables use the same code (Duel 8, Scene 2). The presets' reason goes with the presets (Duel 10).
 
 40. **Nightly clean-up — decided (2026-12-14): moved from Duel 6 to Scene 5.** Duels have no pending NPC or Level 20 entries, which
     the job is really for. Duel 6 clears old days whenever it saves a character's record, so caps are right without it; the only
@@ -1963,7 +1981,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 | D2a · D2b, D2c · D2d | Duel 6 · Duel 10 · Duel 5 |
 | D3a | Duel 13 |
 | D4a · D4b · D4c · D4d | Duel 18 · Duel 19 · Duel 20 · Duel 21 |
-| D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duel 12 · Duels 8 and 11 · Duel 24 |
+| D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duel 12 · Duels 9 and 11 · Duel 24 |
 | S0a, S0b, S1a, S1b | Scene 1 |
 | S2a · S2b · S2c · S2d | Scene 5 · Scene 6 · Duel 16 and Scene 2 · Scene 7 |
 | S2e, S2f · S2g · S2h | Scene 8 · Scene 9 · Scene 2 |

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-16 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 · **Next:** Duel 8
+**Updated:** 2026-12-16 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 (built and checked, to merge) · **Next:** Duel 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -39,10 +39,10 @@ publish → watch it live → next piece.
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
-| **Duel 7** | DMs can undo an approved duel | Parts 1-3 **built** on `duel_interaction`, tests pass, DEV checks under way. Part 4 built, tests to run |
+| **Duel 7** | DMs can undo an approved duel | **Built** on `duel_interaction` (four parts), tests pass, DEV checks passed. To review and merge |
 | *What DMs can change* | | |
-| **Duel 8** | DMs can add, change and remove notes | |
-| **Duel 9** | DMs choose how a rejection is explained, and can reopen it | |
+| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | |
+| **Duel 9** | DMs can add, change and remove notes | |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -65,12 +65,13 @@ publish → watch it live → next piece.
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
 Order chosen by the owner on 2026-12-14: finish what duels already do, then group duels, then new rewards. Related features are built one
-after the other, so none waits half finished.
+after the other, so none waits half finished. On 2026-12-16 Reject reasons and Reopen moved before Notes, so a rejected duel gets its way back
+right after Undo; the two swapped numbers (now Duels 8 and 9).
 
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
 - Duels 5, 6, 7 in order. Undoing needs to know what a duel used.
-- Duel 8 before 10: the reason for a correction goes in the notes post. Duel 10 before 11 and 12.
+- Duel 9 before 10: the reason for a correction goes in the notes post. Duel 10 before 11 and 12.
 - Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
@@ -171,7 +172,7 @@ An approved duel gets an Undo button. It gives back the cap, deletes the exp log
 
 - **Four parts:** 1. the cap record can take a duel back out (built); 2. approving puts the Undo button on the post (built); 3. the Undo click (built). Tests pass on Replit (2026-12-15).
   4. an approval keeps its progress in a small Mongo record (`rewardStatus`) instead of the file, so the file is edited once and a restart
-  never posts the exp log twice (added and built 2026-12-16; tests to run on Replit). Built on `duel_interaction`.
+  never posts the exp log twice (added and built 2026-12-16; tests pass on Replit, DEV checks passed). Built on `duel_interaction`.
 - **No "being undone" mark yet (decided 2026-12-15).** Every step of Undo can be done twice without harm, so a click after a restart
   just starts again. The mark comes with Scene 5, when other actions start working on approved awards.
 
@@ -181,21 +182,25 @@ An approved duel gets an Undo button. It gives back the cap, deletes the exp log
 
 ### What DMs can change
 
-#### Duel 8: Notes
-
-DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
-approval post, and in the exp log.
-
-- **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
-
-#### Duel 9: Reject reasons and Reopen
+#### Duel 8: Reject reasons and Reopen
 
 Rejecting asks how to explain it: a written reason, none, or no exp log post at all. A rejected duel can be put back up for approval.
 
 - **Replaces typing the reason in the channel** with the menu scenes use: privately, with a pop-up for the reason. It is built once for every
   type, and scenes switch to it in Scene 2.
+- **Before Notes (owner's choice, 2026-12-16),** so that a rejected duel gets its way back (Reopen) right after approved ones got Undo.
+- **Groundwork for Notes (owner's request, 2026-12-16):** the parts the reason and notes share are built in the shape notes need, with
+  nothing new on the live bot: the reason saved as a comment in the file, one text pop-up for both, and a way for any button to open with
+  a pop-up. The Note button and the notes post stay in Duel 9.
 
 - **Test in DEV:** each choice; reject → reopen → approve.
+
+#### Duel 9: Notes
+
+DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
+approval post, and in the exp log.
+
+- **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
 
 #### Duel 10: Corrections
 
@@ -386,7 +391,7 @@ the old code goes.
 | Duel 5 | `store.js`, `record.js` | 529 |
 | Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js` | 557 |
 | Duel 7 | `approval.js` | 342 |
-| Duel 8 | `notes.js` | 122 |
+| Duel 9 | `notes.js` | 122 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
 | Duel 14 | `issues.js` | 115 |
 | Duel 15 | `details.js` | 133 |
