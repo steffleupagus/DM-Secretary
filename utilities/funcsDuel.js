@@ -997,9 +997,11 @@ function getWinLossRatio(subCommand)
 ///             (utilities/awards/approval.js)
 /// @capSides: Posts with an award file pass this, to use the new cap record instead of dailyExp. It gets the winner and the
 ///             loser after the button, and gives back both after the cap: [winner, loser]
+/// @finish: Posts with an award file pass this, to make the approval post's last edit themselves, with the decision saved in
+///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
 ///
-async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null)
+async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null, finish = null)
 {
 	const channel = duelLogMessage.channel;
 	const date = duelData.logDate;
@@ -1042,15 +1044,16 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 		await prompt.delete();
 	}
 	
-	const logPost = await postApprovedExp(duelLogMessage, duelData, user);
+	const logPost = await postApprovedExp(duelLogMessage, duelData, user, finish);
 	return { duelData, logPost };
 }
 
 ///
 /// Post the approved exp to the log channel, and mark the approval post as decided
+/// @finish: Makes the approval post's edit instead, if given (see approveDuel)
 /// → the exp log post
 ///
-async function postApprovedExp(message, duelData, user)
+async function postApprovedExp(message, duelData, user, finish = null)
 {
 	const guild 	= message.guild;
 	const channel	= await guild?.channels.resolve(duelData.channel);	
@@ -1128,7 +1131,12 @@ async function postApprovedExp(message, duelData, user)
 //			{style:ButtonStyle.Primary, emoji:"↩️", label:"Undo", custom_id:"duel.undo"},	
 		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
 	])
-	await message.edit({embeds:[embed], components:[]})	//,components:[row]});
+	//Posts with an award file save the decision in this same edit, and choose their own buttons (awards/approval.js)
+	const view = {embeds:[embed], components:[]};
+	if (finish)
+		await finish(view, duelData, msg);
+	else
+		await message.edit(view);
 
 	//Add a react to the original initiative post when approved by a DM
 	const initMsg = await channel?.messages.fetch(duelData.id);

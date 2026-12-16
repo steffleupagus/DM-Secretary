@@ -71,6 +71,12 @@ async function button(interaction) {
 		return;
 	}
 	else if ("duel.undo" == subCommand) {
+		// A post with an award file is undone from the file. Undoing it that way is still being built (Duel 7), so the click
+		// is only answered, and the old code below never touches such a post
+		if (hasAwardFile(interaction.message)) {
+			await interaction.reply({content:"Undo isn't ready yet.", flags:MessageFlags.Ephemeral});
+			return;
+		}
 		await interaction.deferReply();
 		await DuelUtils.undoApproval(interaction.message, interaction.client)
 		await interaction.deleteReply();

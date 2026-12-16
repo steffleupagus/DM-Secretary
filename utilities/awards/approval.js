@@ -5,6 +5,7 @@
 ///              (ledger.js). Posts without a file use the old code, and the old cap (dailyExp)
 ///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
 ///
+const { ButtonStyle, ComponentType } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, LAYOUT, STATUS, THUMB } = require('./constants.js');
@@ -16,6 +17,13 @@ const time = require('./time.js');
 
 /// The button that rejects a duel. Every other one approves it, with its own amounts
 const REJECT = 'duel.decline';
+
+/// The row of buttons an approved duel's post gets: Undo, to take the approval back
+const UNDO_ROW =
+{
+	type: ComponentType.ActionRow,
+	components: [{ type: ComponentType.Button, style: ButtonStyle.Primary, emoji: { name: '↩️' }, label: 'Undo', custom_id: 'duel.undo' }],
+};
 
 /// What the clicking DM is told when the click can't go through, or went another way than they clicked. Only they see it
 const REFUSAL =
@@ -59,9 +67,10 @@ async function sendWithAward(channel, post, { client, closed, details })
 ///
 /// Approve or reject a duel from the award file on its post. The old code still asks for the reason, and makes the exp log post
 /// and the ✅ reaction. This adds what the file needs: one click at a time, the file read fresh, the daily cap from the cap
-/// record, and the decision saved.
+/// record, and the decision saved, with an Undo button on an approved duel.
 /// Works in four steps: check that the duel is still waiting, mark it as being decided with this button, decide it, then save the
-/// result. If it is cut off before the last step, for example by a restart, the next click carries it on with the same button.
+/// result in the post's last edit (finishDecision). If it is cut off before that, for example by a restart, the next click carries
+/// it on with the same button.
 /// That is safe because the cap record counts a duel only once. A duel marked by the bot before the cap record (it saved no
 /// button) is refused instead (REFUSAL.CUT_OFF), because the old cap can't tell whether it was already counted.
 /// @interaction: The click, already answered privately (deferReply)
@@ -95,12 +104,11 @@ async function decideDuel(interaction)
 		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
 		const { button } = award.decision;
 		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
-			(winner, loser) => capSides(award, message.id, button, [winner, loser]));
+			(winner, loser) => capSides(award, message.id, button, [winner, loser]),
+			(view, duelData, logPost) => finishDecision(message, award, view, { duelData, logPost }));
 		if (!result)
 			throw new Error('The daily cap could not be updated');
 
-		saveDecision(award, result);
-		await saveAward(message, award, {});
 		// Only say something if this click went another way than it asked for
 		if (button !== interaction.customId)
 			await tell(interaction, REFUSAL.CARRIED_ON(button));
@@ -212,6 +220,23 @@ function toLiveData(award)
 		throw new Error('The award has no winner and loser');
 	const [{ channel, start }] = award.sources;
 	return { winner: side(winner), loser: side(loser), command: 'duel', logDate: time.toServerClock(award.loggedAt), channel, id: start };
+}
+
+///
+/// The approval post's last edit when a duel is decided: its new text, with the decision saved in its file in the same edit, so
+/// the two can't disagree. An approved duel gets the Undo button. A rejected one gets no button.
+/// The decision is written on a copy, so that if the edit fails, the award in memory still says it is being decided
+/// @message: The DM approval post
+/// @award: The award as read, still being decided
+/// @view: The post's new text from the old code: { embeds, components }
+/// @result: What the old approval code has by then: { duelData, logPost }
+///
+async function finishDecision(message, award, view, result)
+{
+	const decided = structuredClone(award);
+	saveDecision(decided, result);
+	const components = decided.status === STATUS.APPROVED ? [UNDO_ROW] : [];
+	return await saveAward(message, decided, { ...view, components });
 }
 
 ///

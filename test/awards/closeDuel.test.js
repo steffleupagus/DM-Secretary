@@ -490,6 +490,23 @@ test('the decision is saved in the file', async (t) => {
 	assert.deepEqual(reversed.file.participants.map(p => p.reward.xp.applied), [150, 450]);
 });
 
+/// The decision is saved in the same edit that changes the post's text, so the two can't disagree. An approved duel's post then
+/// has only the Undo button. A rejected one has no button, and so has a post without a file, as before
+test('an approved duel gets the Undo button, in the same edit as its file', async (t) => {
+	const approved = await approve(t);
+	// Two edits: marked as being decided, then decided
+	assert.equal(approved.edits.length, 2);
+	const last = approved.edits.at(-1);
+	assert.ok(last.embeds && last.files, 'the text and the file in one edit');
+	assert.equal(JSON.parse(last.files[0].attachment.toString()).status, 'approved');
+	assert.deepEqual(last.components.map(row => row.components.map(button => button.custom_id)), [['duel.undo']]);
+
+	const rejected = await approve(t, { button: 'duel.decline' });
+	assert.deepEqual(rejected.edits.at(-1).components, []);
+	const fromLink = await approve(t, { setting: 'off' });
+	assert.deepEqual(fromLink.edits.map(edit => edit.components), [[]]);
+});
+
 /// A duel can only be decided once: a click on a decided one, or two clicks at once, give one exp log post.
 test('a duel is decided only once', async (t) => {
 	for (const status of ['approved', 'rejected'])
