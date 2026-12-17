@@ -1155,7 +1155,7 @@ Nothing in it needs notes: the reject reason isn't a note.
      by `checkAward`; `decision` keeps no reason for a rejection. The presets still ask in the channel. Posts without a file are
      unchanged. `silent` is kept as a field of its own (owner, 2026-12-16): before the exp log post is sent, None and Silent
      records would otherwise look the same.
-  3. *Reopen (built):* a rejected duel's post gets a ↩️ Reopen button (`duel.reopen`, in the same edit as its file). The click
+  3. *Reopen (built, committed):* a rejected duel's post gets a ↩️ Reopen button (`duel.reopen`, in the same edit as its file). The click
      deletes the rejection's exp log post (if any), takes the ❌ off the initiative post, removes the `reject` comment (and
      `comments` with it when nothing is left), and puts the post back as before, with its buttons and a `pending` file. Like Undo
      it has no record: each step does nothing the second time, and it deletes a record left over from rejecting. Nothing is worked
@@ -1164,8 +1164,11 @@ Nothing in it needs notes: the reject reason isn't a note.
        is found by its link to the exp log post, or for a silent rejection by its name ("❌ Duel Rejected").
      - The message helpers both need (`fetchMessage`, `deleteMessage`, `removeReaction`, `tell`, and the BUSY and FAILED texts)
        moved to `posts.js`. `approval.js` is back to 321 lines.
-  4. *A button can open with a pop-up:* `cmd_EndDuel.js` sends clicks on a post with a file through one list of actions, where an
-     action can say it opens with a pop-up and isn't answered privately first. No action says so until Note (Duel 9).
+  4. *A button can open with a pop-up (built):* `cmd_EndDuel.js` sends clicks on a post with a file through one list of actions
+     (`fileActions`: decide, undo, reopen, Day Back), where an action can say it opens with a pop-up (`popup`) and isn't answered
+     privately first, or is DEV only (`dev`). Any button not in the list decides. No action says `popup` until Note (Duel 9), which
+     adds itself to the list. Posts without a file keep the old Undo and decision code; a Reopen or Day Back click on one (never
+     shown there) now does nothing.
 - *Done when:* each reject choice works; reject → reopen → approve works; a rejected duel's file has its reason as one `reject` comment,
   and Reopen leaves none.
 

@@ -3,7 +3,7 @@
 /// The sample duel is level 5 Alder beating level 6 Corin Vale. Discord, the level database and the answers are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { RESTJSONErrorCodes } = require('discord.js');
+const { MessageFlags, RESTJSONErrorCodes } = require('discord.js');
 
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
@@ -883,6 +883,69 @@ test('a Reopen cut off by a restart is finished by the next click', async (t) =>
 	assert.ok(replies[0].includes('Click Reopen again'), replies[0]);
 	assert.equal(file.status, 'pending');
 	assert.deepEqual([deleted, reactions.size], [[LOG_ID], 0]);
+});
+
+// ── Which action a click runs ───────────────────────────────────────────
+
+///
+/// Click a button on a stand-in post, and say how the click was answered first and what ran. The post's own actions are
+/// swapped for stand-ins that only note their name, and put back afterwards, so nothing is read or posted.
+///   customId   the button
+///   withFile   whether the post has an award file
+///   extra      actions to add for this click
+///
+async function route(t, customId, { withFile = true, extra = {} } = {})
+{
+	const ran = [], deferred = [];
+	const saved = { ...command.fileActions };
+	for (const name of Object.keys(saved))
+		command.fileActions[name] = { ...saved[name], run: () => () => { ran.push(name); } };
+	Object.assign(command.fileActions, extra);
+	t.mock.method(DuelUtils, 'approveDuel', async () => { ran.push('approveDuel'); });
+	t.mock.method(DuelUtils, 'undoApproval', async () => { ran.push('undoApproval'); });
+	try
+	{
+		await command.button({
+			customId, message: { attachments: withFile ? [{ name: 'award.json' }] : [] },
+			deferReply: async (options) => { deferred.push(options ?? {}); }, deleteReply: async () => {},
+		});
+	}
+	finally
+	{
+		for (const name of Object.keys(command.fileActions))
+			delete command.fileActions[name];
+		Object.assign(command.fileActions, saved);
+	}
+	return { ran, deferred };
+}
+
+/// On a post with a file, each button runs its own action, and any other button decides. Each is answered privately first
+test('each button on a post with a file runs its own action, answered privately', async (t) => {
+	const cases = { 'duel.undo': 'duel.undo', 'duel.reopen': 'duel.reopen', 'duel.approve': 'decide', 'duel.decline': 'decide' };
+	for (const [customId, action] of Object.entries(cases))
+	{
+		const { ran, deferred } = await route(t, customId);
+		assert.deepEqual(ran, [action], customId);
+		assert.deepEqual(deferred, [{ flags: MessageFlags.Ephemeral }], customId);
+	}
+});
+
+/// An action that opens with a pop-up gets the click unanswered, so it can show the pop-up first
+test('an action that opens with a pop-up isn\'t answered first', async (t) => {
+	let given = null;
+	const extra = { 'duel.popup': { popup: true, run: () => (interaction) => { given = interaction; } } };
+	const { deferred } = await route(t, 'duel.popup', { extra });
+	assert.equal(given?.customId, 'duel.popup');
+	assert.equal(deferred.length, 0);
+});
+
+/// Posts without a file keep the old code for Undo and the decision buttons. Reopen and Day Back are never on them, so a click
+/// does nothing
+test('a post without a file uses the old code, and ignores Reopen and Day Back', async (t) => {
+	assert.deepEqual((await route(t, 'duel.undo', { withFile: false })).ran, ['undoApproval']);
+	assert.deepEqual((await route(t, 'duel.approve', { withFile: false })).ran, ['approveDuel']);
+	for (const customId of ['duel.reopen', 'duel.backdate'])
+		assert.deepEqual(await route(t, customId, { withFile: false }), { ran: [], deferred: [] }, customId);
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────
