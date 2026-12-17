@@ -643,7 +643,7 @@ test('the decision is saved in the file', async (t) => {
 });
 
 /// The decision is saved in the same edit that changes the post's text, so the two can't disagree. An approved duel's post then
-/// has only the Undo button. A rejected one has no button, and so has a post without a file, as before
+/// has only the Undo button, and a rejected one only Reopen. A post without a file has no button, as before
 test('an approved duel gets the Undo button, in the same edit as its file', async (t) => {
 	const approved = await approve(t);
 	// One edit: decided. What happened in between is in the approval's record, not the file
@@ -654,7 +654,7 @@ test('an approved duel gets the Undo button, in the same edit as its file', asyn
 	assert.deepEqual(last.components.map(row => row.components.map(button => button.custom_id)), [['duel.undo']]);
 
 	const rejected = await approve(t, { button: 'duel.decline' });
-	assert.deepEqual(rejected.edits.at(-1).components, []);
+	assert.deepEqual(rejected.edits.at(-1).components.map(row => row.components.map(button => button.custom_id)), [['duel.reopen']]);
 	const fromLink = await approve(t, { setting: 'off' });
 	assert.deepEqual(fromLink.edits.map(edit => edit.components), [[]]);
 });
@@ -818,7 +818,7 @@ test('undoing one duel leaves the day\'s other duels alone', async (t) => {
 	assert.deepEqual(day.awards.map(c => c.awardId), ['600000000000000001']);
 });
 
-/// Only an approved duel can be undone: not one still waiting, and not a rejected one, which Reopen will cover
+/// Only an approved duel can be undone: not one still waiting, and not a rejected one, which Reopen covers
 test('undo refuses a duel that isn\'t approved', async (t) => {
 	for (const first of [[], ['duel.decline']])
 	{
@@ -828,6 +828,61 @@ test('undo refuses a duel that isn\'t approved', async (t) => {
 		// Nothing more was edited than the decision itself
 		assert.equal(edits.length, first.length ? 1 : 0);
 	}
+});
+
+// ── Reopen ──────────────────────────────────────────────────────────────
+
+/// Reopen takes back everything the rejection did: the exp log post, the ❌ on the initiative post and the reason in the file.
+/// The DMs' post is as it was before, with its buttons, and its file is waiting again
+test('Reopen puts a rejected duel back up for approval', async (t) => {
+	const { replies, file, deleted, reactions, embed, edits } = await approve(t, { first: ['duel.decline'], button: 'duel.reopen' });
+	assert.deepEqual(replies, []);
+	assert.equal(file.status, 'pending');
+	assert.deepEqual([file.decision, file.comments], [undefined, undefined]);
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [undefined, undefined]);
+	assert.deepEqual([deleted, reactions.size], [[LOG_ID], 0]);
+	// The rejection's field is gone, and the footer and buttons are a waiting post's
+	assert.ok(!embed.fields.some(field => field.name === '❌ Duel Rejected'));
+	assert.ok(embed.footer.text.includes('✅ Approve | ❌ Reject'), embed.footer.text);
+	assert.deepEqual(buttonIds(edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons() }));
+});
+
+/// A reopened duel is approved as if it had never been rejected: full amounts, its own button, and no old reason
+test('reject, reopen, approve gives the full amounts', async (t) => {
+	const { file, reactions, store } = await approve(t, { first: ['duel.decline', 'duel.reopen'] });
+	assert.equal(file.status, 'approved');
+	assert.equal(file.decision.button, 'duel.approve');
+	assert.equal(file.comments, undefined);
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
+	assert.deepEqual([...reactions], ['✅']);
+	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
+});
+
+/// A silent rejection has no exp log post to delete. Its field, which has no link, is found by its name and taken off
+test('a silent rejection can be reopened', async (t) => {
+	const { file, deleted, embed } = await approve(t, { rejectAs: 'silent', first: ['duel.decline'], button: 'duel.reopen' });
+	assert.equal(file.status, 'pending');
+	assert.deepEqual(deleted, []);
+	assert.ok(!embed.fields.some(field => field.name === '❌ Duel Rejected'));
+});
+
+/// Only a rejected duel can be reopened: not one still waiting, and not an approved one, which Undo covers
+test('Reopen refuses a duel that isn\'t rejected', async (t) => {
+	for (const first of [[], ['duel.approve']])
+	{
+		const { replies, file } = await approve(t, { first, button: 'duel.reopen' });
+		assert.deepEqual(replies, ['This duel isn\'t rejected, so there is nothing to reopen.'], first.join());
+		assert.equal(file.status, first.length ? 'approved' : 'pending');
+	}
+});
+
+/// Like Undo, a Reopen cut off by a restart leaves the post rejected, and the next click finishes it
+test('a Reopen cut off by a restart is finished by the next click', async (t) => {
+	const { replies, file, deleted, reactions } = await approve(t,
+		{ first: ['duel.decline'], button: 'duel.reopen', undoCutOff: true, then: 'duel.reopen' });
+	assert.ok(replies[0].includes('Click Reopen again'), replies[0]);
+	assert.equal(file.status, 'pending');
+	assert.deepEqual([deleted, reactions.size], [[LOG_ID], 0]);
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────

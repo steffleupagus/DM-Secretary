@@ -74,13 +74,21 @@ async function button(interaction) {
 		// A post with an award file is undone from the file (Duel 7). Only the DM who clicked sees the answer
 		if (hasAwardFile(interaction.message)) {
 			await interaction.deferReply({flags:MessageFlags.Ephemeral});
-			const { undoDuel } = require(`../../utilities/awards/approval.js`);
+			const { undoDuel } = require(`../../utilities/awards/undo.js`);
 			await undoDuel(interaction);
 			return;
 		}
 		await interaction.deferReply();
 		await DuelUtils.undoApproval(interaction.message, interaction.client)
 		await interaction.deleteReply();
+		return;
+	}
+	else if ("duel.reopen" == subCommand) {
+		// Puts a rejected duel back up for approval (Duel 8). Only posts with an award file have this button, and only the DM
+		// who clicked sees the answer
+		await interaction.deferReply({flags:MessageFlags.Ephemeral});
+		const { reopenDuel } = require(`../../utilities/awards/undo.js`);
+		await reopenDuel(interaction);
 		return;
 	}
 	else if ("duel.backdate" == subCommand) {

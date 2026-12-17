@@ -842,7 +842,7 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 
 ///
 /// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
-/// Also used by Undo, which puts a post back as it was (awards/approval.js)
+/// Also used by Undo and Reopen, which put a post back as it was (awards/undo.js)
 /// @logDate: When the duel was closed, on the server clock
 ///
 function approvalFooter(logDate)
@@ -1077,7 +1077,7 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 
 ///
 /// How a DM's decision is shown: its emoji, which is also the bot's reaction on the initiative post, and its words.
-/// Also used by Undo, to take that reaction off again (awards/approval.js)
+/// Also used by Undo and Reopen, to take that reaction off again (awards/undo.js)
 /// @subCommand: The button
 /// → { emoji, reply }
 ///
@@ -1277,7 +1277,7 @@ module.exports = {
 	getDuelData,			// For awards/types/duel/read.js
 	approveDuel,
 	undoApproval,
-	approvalFooter,			// For Undo in awards/approval.js, which puts the approval post back as it was
+	approvalFooter,			// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
 	getApprovalButtons,		// The same
 	decisionLabel,			// The same
 	resetDuelButton,
