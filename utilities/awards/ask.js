@@ -3,7 +3,7 @@
 /// about duels, so scenes and tables can ask the same way. Nothing is locked, saved or posted here: each question only gives back
 /// the answer, or null when there is none (cancelled, closed, or no answer in time).
 ///   askRejection   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
-///   askText        a pop-up with one box, for a rejection's reason and, from Duel 9, a note
+///   askText        a pop-up with one box, for a rejection's reason or a note (notes.js)
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
 const { ASK, LAYOUT, LIMIT, REJECT } = require('./constants.js');

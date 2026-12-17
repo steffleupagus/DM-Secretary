@@ -126,8 +126,9 @@ function dropRejection(award)
 
 ///
 /// The approval post as it was before the duel was decided: the same text without the decision's field, the footer that says
-/// what the buttons do, and the buttons back. The decision's field is the one that links to the exp log post. A silent rejection
-/// has no exp log post, so its field is found by its name instead, such as "❌ Duel Rejected"
+/// what the buttons do, and the buttons back, Note included. Notes stay, with their count field. The decision's field is the one
+/// that links to the exp log post. A silent rejection has no exp log post, so its field is found by its name instead, such as
+/// "❌ Duel Rejected"
 /// @message: The DM approval post
 /// @award: The award, still with its decision
 /// → { embeds, components }
@@ -140,7 +141,7 @@ function pendingView(message, award)
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
 	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
-	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons(true) };
 }
 
 module.exports = { undoDuel, reopenDuel };

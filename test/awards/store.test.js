@@ -102,6 +102,9 @@ test('an award with something wrong in it is neither read nor saved', async (t) 
 		'reward.xp': award => { award.participants[1].reward.xp.calc = NaN; },
 		'reward.gp': award => { award.participants[0].reward.gp.calc = -5; },
 		participants: award => { delete award.participants; },
+		comment: award => { award.comments = [{ user: '1', text: 5, at: 0 }]; },
+		// The notes post must say where it is
+		messages: award => { award.messages = { notes: { channel: '20' } }; },
 	};
 	for (const [field, spoil] of Object.entries(mistakes))
 	{

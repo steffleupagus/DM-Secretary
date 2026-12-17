@@ -11,7 +11,7 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
-const { LAYOUT, STAGE, THUMB } = require(`./awards/constants.js`);
+const { LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
@@ -939,17 +939,30 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 ///
 async function attachButtons(embed)
 {
-	const rows = getApprovalButtons();
+	//Only a post with an award file gets the Note button. Loaded here, so that a problem in the new code can't stop the post's buttons
+	let withNote = false;
+	try {
+		withNote = require(`./awards/store.js`).hasAward(embed);
+	} catch (error) {
+		console.error("Could not check for an award file:", error);
+	}
+	const rows = getApprovalButtons(withNote);
 	await embed.edit({ components:rows })
 }
 
-function getApprovalButtons()
+///
+/// The buttons of an approval post that is waiting for a DM. Also used by Undo and Reopen (awards/undo.js)
+/// @withNote: Adds the Note button (awards/notes.js), for a post with an award file
+///
+function getApprovalButtons(withNote = false)
 {
 	const buttons = [
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 //		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
 	]
+	if (withNote)
+		buttons.push(NOTE.BUTTON)
 	//DEV only: moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel in awards/approval.js)
 	if (DEBUG)
 		buttons.push({style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"})
@@ -1020,6 +1033,7 @@ function getWinLossRatio(subCommand)
 ///                     of asking in the channel. undefined while not known; null for none
 ///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
+///             showNotes  adds the DMs' notes to a new exp log post: showNotes(embed) (awards/notes.js)
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post (null if none was sent).
 ///   null if the cap failed
 ///
@@ -1155,6 +1169,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 
 	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
 	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+	//DMs' notes, above that field, for posts with an award file (awards/notes.js)
+	logEmbed = progress?.showNotes?.(logEmbed) ?? logEmbed;
 
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)

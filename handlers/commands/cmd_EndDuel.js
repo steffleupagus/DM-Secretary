@@ -100,7 +100,7 @@ async function button(interaction) {
 ///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
 ///           from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
-///           The action must then answer the click itself. None does yet; Note will (Duel 9)
+///           The action must then answer the click itself, as Note does
 ///   dev     DEV only: the live bot ignores the click
 /// Every other action is answered privately first, so only the DM who clicked sees what it says
 ///
@@ -108,6 +108,7 @@ const fileActions = {
 	"decide":        { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve or reject (Duel 5, 8)
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
+	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).addNote, popup: true },	// add a note (Duel 9)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
 };

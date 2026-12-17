@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-17 · **Live on `main`:** Duels 1-5, and Duels 6 and 7 merged, to deploy · **Now:** Duel 8 (parts 1 to 3 of 4 committed, part 4 built, to review) · **Next:** Duel 9
+**Updated:** 2026-12-17 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (part 1 of 2 built, to review) · **Next:** Duel 10
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -41,8 +41,8 @@ publish → watch it live → next piece.
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
-| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Being built** on `duel_interaction` (four parts): parts 1 to 3 committed, part 4 built, to review |
-| **Duel 9** | DMs can add, change and remove notes | |
+| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
+| **Duel 9** | DMs can add, change and remove notes | **Being built** on `duel_interaction` (two parts): part 1, adding, built, to review |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -201,6 +201,10 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 
 DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
 approval post, and in the exp log.
+
+- **Two parts,** on `duel_interaction`: 1. adding a note (`notes.js`, built); 2. changing and removing, with the role checks.
+- **Room for notes (owner, 2026-12-17):** all of a duel's notes must fit in its one exp log post. A note that wouldn't is refused,
+  and the DM gets their text back to copy.
 
 - **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
 

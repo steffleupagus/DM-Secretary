@@ -5,14 +5,15 @@
 ///              (ledger.js), and its progress kept in a rewardStatus record (statusStore.js) until the file is saved.
 ///              Posts without a file use the old code, and the old cap (dailyExp)
 ///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
-/// Undo and Reopen, which take a decision back, are in undo.js.
+/// Undo and Reopen, which take a decision back, are in undo.js, and the Note button in notes.js.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
-const { CAP, STATUS } = require('./constants.js');
+const { CAP, NOTE, STATUS } = require('./constants.js');
 const { askRejection } = require('./ask.js');
 const { createLedger } = require('./ledger.js');
+const { placeNotes } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
@@ -27,16 +28,16 @@ const REJECT = 'duel.decline';
 /// What every duel button's id starts with. A rewardStatus record keeps only the rest, the action: 'approve', 'decline', 'winOnly'…
 const PREFIX = 'duel.';
 
-/// The one button a decided duel's post gets, to take the decision back (undo.js): Undo for an approved duel, Reopen for a
-/// rejected one
+/// The buttons a decided duel's post gets: one to take the decision back (undo.js), Undo for an approved duel and Reopen for a
+/// rejected one, and Note (notes.js)
 const UNDO_ROW = buttonRow('Undo', 'duel.undo');
 const REOPEN_ROW = buttonRow('Reopen', 'duel.reopen');
 
-/// A row with one ↩️ button
+/// A row with one ↩️ button, and the Note button
 function buttonRow(label, custom_id)
 {
 	return { type: ComponentType.ActionRow,
-			 components: [{ type: ComponentType.Button, style: ButtonStyle.Primary, emoji: { name: '↩️' }, label, custom_id }] };
+			 components: [{ type: ComponentType.Button, style: ButtonStyle.Primary, emoji: { name: '↩️' }, label, custom_id }, NOTE.BUTTON] };
 }
 
 /// What the clicking DM is told when the click can't go through, or went another way than they clicked. Only they see it
@@ -122,9 +123,10 @@ async function decideDuel(interaction)
 		}
 
 		// The exp log post sent before a restart, if it is still there. The reason, once known: shown by that post, or answered in
-		// the reject menu. undefined until then, so that a preset button still asks for it
+		// the reject menu. undefined until then, so that a preset button still asks for it. A new exp log post shows the notes
 		const log = record.log ? await fetchMessage(client, record.log) : null;
-		const progress = { log, reason: record.reason, silent: record.silent === true, note: (fields) => status.note(message.id, fields) };
+		const progress = { log, reason: record.reason, silent: record.silent === true, note: (fields) => status.note(message.id, fields),
+						   showNotes: (embed) => placeNotes(embed, award) };
 
 		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
 		const button = PREFIX + record.action;
@@ -288,7 +290,7 @@ async function finishDecision(message, award, click, view, result)
 ///   status                 approved, or rejected for ❌
 ///   decision               which button, who and when, from the first click (the record); where the exp log post is (null for
 ///                          a silent rejection, which has none); and for the other buttons the reason (null without one)
-///   comments               a rejection's reason, if it has one: { user, text, at, reject: true }. A note (Duel 9) is the same
+///   comments               a rejection's reason, if it has one: { user, text, at, reject: true }. A note (notes.js) is the same
 ///                          without `reject`, and Reopen takes the rejection's off again
 ///   reward.xp.applied      each character's exp after the button and the daily cap
 /// @click: The first click, from the rewardStatus record: { button, by, at }

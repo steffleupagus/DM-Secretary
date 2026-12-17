@@ -76,13 +76,19 @@ function checkAward(award)
 		for (const kind of ['xp', 'gp'])
 			expect(isAmount(p.reward?.[kind]?.calc), `${p.char}: reward.${kind}`, p.reward?.[kind]?.calc);
 	}
-	// What DMs wrote: { user, text, at, reject? }. A rejection's reason is the one with `reject: true` (approval.js); Duel 9 adds
-	// notes. Missing until the first one, so older files have none
+	// What DMs wrote: { user, text, at, reject? }. A rejection's reason is the one with `reject: true` (approval.js); the others
+	// are notes (notes.js). Missing until the first one, so older files have none
 	if (award.comments !== undefined)
 	{
 		expect(Array.isArray(award.comments), 'comments', award.comments);
 		for (const c of Array.isArray(award.comments) ? award.comments : [])
 			expect(c?.user && typeof c.text === 'string' && isAmount(c.at) && [true, undefined].includes(c.reject), 'a comment', c);
+	}
+	// The award's posts besides the approval post: { notes: { channel, id } }, the notes post (notes.js). Missing until the first note
+	if (award.messages !== undefined)
+	{
+		const notes = award.messages?.notes;
+		expect(notes === undefined || (notes?.channel && notes?.id), 'messages', award.messages);
 	}
 
 	if (problems.length > 0)
