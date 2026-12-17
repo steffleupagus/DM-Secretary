@@ -1,0 +1,136 @@
+/// Tests for the questions DMs are asked before an award button acts (utilities/awards/ask.js). No Discord: the click, the menu
+/// choice and the pop-up are stand-ins that answer as told and keep what the bot sent.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { TextInputStyle } = require('discord.js');
+const { askRejection, askText } = require('../../utilities/awards/ask.js');
+const { LIMIT } = require('../../utilities/awards/constants.js');
+
+///
+/// A click on Reject, already answered privately, and what the DM does next.
+///   pick     the menu option the DM picks: 'explain', 'none', 'silent' or 'cancel'. null: no answer in time
+///   text     what they type in the pop-up. null: they close it
+///   by       who picks the option, to check that nobody else's choice counts
+/// → { click, edits, modals, choice, submits }: edits are the click's reply as it was changed, modals the pop-ups shown (as
+///   Discord gets them), choice the menu choice, submits the pop-ups' answers
+///
+function makeReject({ pick = 'none', text = 'Not enough roleplay', by = '7' } = {})
+{
+	const edits = [], modals = [], submits = [];
+	// The pop-up's answer: it says which pop-up it belongs to, and keeps whether the bot answered it
+	const makeSubmit = (customId) => ({ customId, answered: false, fields: { getTextInputValue: (id) => (id === 'text' ? text : null) },
+										async deferUpdate() { this.answered = true; } });
+	const choice =
+	{
+		id: '900', user: { id: by }, values: [pick], answered: false,
+		async deferUpdate() { this.answered = true; },
+		async showModal(modal) { modals.push(modal.toJSON()); },
+		// Times out, as Discord's does, when the pop-up is closed
+		async awaitModalSubmit({ filter })
+		{
+			const submit = makeSubmit(modals.at(-1).custom_id);
+			if (text === null || !filter(submit))
+				throw new Error('time');
+			submits.push(submit);
+			return submit;
+		},
+	};
+	// The reply the menu is shown in. It times out when nobody picks, or only someone else does
+	const reply =
+	{
+		async awaitMessageComponent({ filter })
+		{
+			if (pick === null || !filter(choice))
+				throw new Error('time');
+			return choice;
+		},
+	};
+	const click = { id: '800', user: { id: '7' }, async editReply(payload) { edits.push(payload); return reply; } };
+	return { click, edits, modals, choice, submits };
+}
+
+/// The menu's options as Discord gets them, from the first change to the reply
+const optionsOf = (edits) => edits[0].components[0].toJSON().components[0].options;
+
+/// Each option gives its own answer: a typed reason, no reason, or nothing posted at all
+test('each way of rejecting gives its answer', async () => {
+	assert.deepEqual(await askRejection(makeReject({ pick: 'explain' }).click, 'duel'), { reason: 'Not enough roleplay', silent: false });
+	assert.deepEqual(await askRejection(makeReject({ pick: 'none' }).click, 'duel'), { reason: null, silent: false });
+	assert.deepEqual(await askRejection(makeReject({ pick: 'silent' }).click, 'duel'), { reason: null, silent: true });
+});
+
+/// Cancel, no answer, and a closed pop-up all mean the award isn't rejected
+test('cancelling, not answering or closing the pop-up gives no answer', async () => {
+	assert.equal(await askRejection(makeReject({ pick: 'cancel' }).click, 'duel'), null);
+	assert.equal(await askRejection(makeReject({ pick: null }).click, 'duel'), null);
+	assert.equal(await askRejection(makeReject({ pick: 'explain', text: null }).click, 'duel'), null);
+});
+
+/// The reply is private, but only the DM who clicked may answer anyway
+test('someone else\'s choice doesn\'t count', async () => {
+	assert.equal(await askRejection(makeReject({ by: '8' }).click, 'duel'), null);
+});
+
+/// The menu goes once it is answered, or not, so that it can't be picked again
+test('the menu is taken off the reply afterwards', async () => {
+	for (const pick of ['explain', 'none', 'silent', 'cancel', null])
+	{
+		const { click, edits } = makeReject({ pick });
+		await askRejection(click, 'duel');
+		assert.deepEqual(edits.at(-1), { components: [] }, `after ${pick}`);
+	}
+});
+
+/// The words name the award's type, so scenes and tables can use the same question
+test('the question offers the four choices, in the type\'s words', async () => {
+	const { click, edits } = makeReject();
+	await askRejection(click, 'scene');
+	assert.match(edits[0].embeds[0].description, /this scene's rejection/);
+	assert.deepEqual(optionsOf(edits).map(o => o.value), ['explain', 'none', 'silent', 'cancel']);
+	assert.match(optionsOf(edits).find(o => o.value === 'silent').description, /scene without posting/);
+});
+
+/// Every choice is answered, so Discord doesn't show the DM an error. The pop-up answers Explain, and is answered itself
+test('the choice and the pop-up are both answered', async () => {
+	const none = makeReject({ pick: 'none' });
+	await askRejection(none.click, 'duel');
+	assert.equal(none.choice.answered, true);
+
+	const explain = makeReject({ pick: 'explain' });
+	await askRejection(explain.click, 'duel');
+	assert.equal(explain.choice.answered, false, 'the pop-up is the answer to Explain');
+	assert.equal(explain.submits[0].answered, true);
+});
+
+/// The reason's pop-up: one required box with room for a few lines, as long as a note can be, and named for the type
+test('the reason\'s pop-up asks for up to a note\'s length', async () => {
+	const { click, modals } = makeReject({ pick: 'explain' });
+	await askRejection(click, 'duel');
+	const [{ title, components: [{ components: [box] }] }] = modals;
+	assert.equal(title, 'Rejection reason');
+	assert.deepEqual([box.label, box.style, box.required, box.min_length, box.max_length],
+		['Why was this duel rejected?', TextInputStyle.Paragraph, true, 1, LIMIT.NOTE]);
+	assert.equal(LIMIT.NOTE, 850);
+});
+
+/// askText on its own, as Duel 9's note will use it: it takes a title, label, length and starting text, and leaves the pop-up's
+/// answer to the caller
+test('a text pop-up can be shaped by its caller, who answers it', async () => {
+	const { choice, modals } = makeReject({ text: 'Fixed the typo' });
+	const answer = await askText(choice, { title: 'Change your note', label: 'Note', max: 300, value: 'Fixd the typo' });
+	assert.equal(answer.text, 'Fixed the typo');
+	assert.equal(answer.interaction.answered, false);
+	const [box] = modals[0].components[0].components;
+	assert.deepEqual([modals[0].title, box.label, box.max_length, box.value], ['Change your note', 'Note', 300, 'Fixd the typo']);
+});
+
+/// Each pop-up's id comes from the click it answers, so a pop-up left open from an earlier click can't answer for a new one
+test('a pop-up only takes its own answer', async () => {
+	const first = makeReject(), second = makeReject();
+	second.choice.id = '901';
+	await askText(first.choice, { title: 'T', label: 'L' });
+	await askText(second.choice, { title: 'T', label: 'L' });
+	assert.notEqual(first.modals[0].custom_id, second.modals[0].custom_id);
+	assert.ok(!first.modals[0].custom_id.includes('.'), 'no command may take it');
+});

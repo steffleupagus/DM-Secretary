@@ -1,6 +1,6 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, and the picture and spacer on every duel post.
+/// the progress texts, what DMs are asked when deciding an award, and the picture and spacer on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -68,6 +68,32 @@ const STAGE =
 	CLOSE: 'Closing the duel…',
 };
 
+/// The longest text a DM can type in a pop-up (ask.js): a rejection's reason, and from Duel 9 a note. An embed field holds 1024
+/// characters, and the writer and the date go in front of it
+const LIMIT = { NOTE: 850 };
+
+/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
+/// then a pop-up must take less than that together. The pop-up gets longer, for typing
+const ASK = { MENU: 4 * 60 * 1000, TEXT: 10 * 60 * 1000 };
+
+/// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
+/// words work for scenes and tables. Each option's value is what the menu answers
+const REJECT =
+{
+	QUESTION: (type) => `How should this ${type}'s rejection be explained?`,
+	PLACEHOLDER: 'Reason for rejection',
+	/// The pop-up for typing the reason: its title and the label above the box
+	TITLE: 'Rejection reason',
+	LABEL: (type) => `Why was this ${type} rejected?`,
+	OPTIONS:
+	[
+		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players (opens a pop-up)' },
+		{ value: 'none', label: 'None', description: (type) => `Reject the ${type} without a reason` },
+		{ value: 'silent', label: 'Silent', description: (type) => `Reject the ${type} without posting to the exp log` },
+		{ value: 'cancel', label: '❌ Cancel', description: (type) => `Leave the ${type} waiting` },
+	],
+};
+
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
@@ -79,4 +105,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { CAP, LAYOUT, LEDGER, PARITY, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CAP, LAYOUT, LEDGER, LIMIT, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
