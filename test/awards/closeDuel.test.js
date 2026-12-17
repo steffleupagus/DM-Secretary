@@ -310,10 +310,11 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
 	t.mock.method(StatusStore, 'mongoStatus', () => status);
-	let asked = 0;
+	// How many times the question for a reason has been asked in the channel
+	let questions = 0;
 	t.mock.method(Prompt, 'promptUserInput', async () =>
 	{
-		if (cutOff && asked++ === 0)
+		if (cutOff && questions++ === 0)
 			throw new Error('Restarted');
 		return 'Too little RP';
 	});
