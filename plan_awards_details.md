@@ -493,7 +493,9 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
                                   // until Duel 10 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
   by, at /* ms */,                // who clicked first, and when
   log?: { channel, id },          // the exp log post, once sent, so a resume reuses it instead of sending another
-  reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same
+  reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same. A
+                                  // rejection has it from the start, as the DM answered the reject menu (Duel 8)
+  silent?,                        // a rejection that sends no exp log post (Duel 8)
 }
 // log and reason are missing until the post is sent. Added when a piece needs them: `type` (Scene 2), and `log` as a list
 // (one log post per player, Scene 13)
@@ -1141,14 +1143,17 @@ Nothing in it needs notes: the reject reason isn't a note.
   - **Not built until Duel 9:** the Note button, the notes post (`notes.js`), the change and remove menu, the role checks, `history`,
     and showing notes in the exp log.
 - **Four parts,** reviewed one at a time and merged together:
-  1. *The questions (built):* `ask.js` with `askRejection` (the private menu: Explain, None, Silent, Cancel; Explain opens the pop-up)
+  1. *The questions (built, committed):* `ask.js` with `askRejection` (the private menu: Explain, None, Silent, Cancel; Explain opens the pop-up)
      and `askText` (one text box; title, label, length and starting text passed in; the pop-up's own answer is left to the caller, so
      Note can reply privately). The texts and choices are `REJECT` in `constants.js`, with `LIMIT.NOTE` and how long a DM has to
      answer (`ASK`: 4 minutes for the menu, 10 for the pop-up, under Discord's 15 for a click). Nothing on the live bot uses it yet.
-  2. *Reject asks with them:* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves nothing
-     behind, and the record keeps the answer (`reason`, and `silent`, a new field), so a resume doesn't ask again. `approveDuel` uses it
-     instead of asking in the channel. Silent sends no exp log post, and the post's decision field then has no link. The reason is
-     saved as one `comments` entry with `reject: true`; `decision` keeps no reason for a rejection. The presets still ask in the channel.
+  2. *Reject asks with them (built):* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves
+     nothing behind, and the record keeps the answer (`reason`, and `silent`, a new field), so a resume doesn't ask again. `approveDuel`
+     uses a known reason (`progress.reason`, `undefined` while unknown) instead of asking in the channel. Silent sends no exp log post,
+     and the post's decision field then has no link (`decision.log` is null); the ❌ on the initiative post stays. The reason is
+     saved as one `comments` entry with `reject: true`, added to the file only then (older files have no `comments`), and checked
+     by `checkAward`; `decision` keeps no reason for a rejection. The presets still ask in the channel. Posts without a file are
+     unchanged. `approval.js` is 430 lines until part 3 moves Undo and Reopen out.
   3. *Reopen:* a rejected duel's post gets a Reopen button (`duel.reopen`). The click deletes the rejection's exp log post (if any),
      takes the ❌ off the initiative post, removes the `reject` comment, and puts the post back as before, with its buttons and a
      `pending` file. Like Undo it has no record: each step does nothing the second time. Nothing is worked out again, because no

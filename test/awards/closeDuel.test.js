@@ -288,6 +288,9 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   then      a button clicked once more after those
 ///   fails     an error that the old approval code throws
 ///   cutOff    the question for a reason fails the first time, as if the bot restarted while it was asked
+///   rejectAs  what the DM picks in Reject's private menu: 'explain' (and types "Too little RP"), 'none', 'silent', 'cancel',
+///             or null for no answer
+///   logCutOff  sending the exp log post fails the first time, as if the bot restarted just before it
 ///   store     the cap record, to share it between duels. A new empty one if not given
 ///   postId    the DMs' post. The cap record knows a duel by it, so two duels need two
 ///   first     buttons clicked one at a time before the others, such as DEV's Day Back
@@ -295,14 +298,14 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   undoCutOff  Undo fails the first time it takes the reaction off, as if the bot restarted in the middle
 ///   finishCutOff  the post's last edit fails the first time, as if the bot restarted right after the exp log post
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
-/// → { log, replies, file, debug, edits, store, status, deleted, reactions, embed }: the exp log posts (and the question for a
-///   reason: here every channel is the same one), what each clicking DM was told, the award file afterwards, the debug
-///   channel's posts, the edits to the DMs' post, the cap record, the approvals in progress, the ids of deleted posts, the bot's
-///   reactions on the initiative post, and the DMs' post's text afterwards
+/// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed }: the exp log posts (and the question
+///   for a reason: here every channel is the same one), what each clicking DM was told, the private menus they were shown, the
+///   award file afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals in progress, the
+///   ids of deleted posts, the bot's reactions on the initiative post, and the DMs' post's text afterwards
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
-	cutOff = false, store = memoryStore(), postId = '600000000000000001', first = [], dev = LOADED_IN_DEV, undoCutOff = false,
-	finishCutOff = false, status = memoryStatus() } = {})
+	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
+	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus() } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -348,9 +351,20 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 			return reactions.has(emoji) ? { users: { remove: async () => { reactions.delete(emoji); } } } : null;
 		} },
 	};
+	// With logCutOff, the first exp log post fails to send
+	let cutOffLog = logCutOff;
 	const channel = {
 		// The question for a reason is plain text; the exp log post has an embed
-		send: async (post) => { log.push(post); return typeof post === 'string' ? promptPost : logPost; },
+		send: async (post) =>
+		{
+			if (cutOffLog && typeof post !== 'string')
+			{
+				cutOffLog = false;
+				throw new Error('Restarted');
+			}
+			log.push(post);
+			return typeof post === 'string' ? promptPost : logPost;
+		},
 		messages: { fetch: async (id) =>
 		{
 			const found = { [LOG_ID]: logPost, [PROMPT_ID]: promptPost }[id];
@@ -386,12 +400,36 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	};
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 
-	// Each DM's click, answered privately. Only the answer's words are kept, without the spacer that ends every duel embed
-	const replies = [];
+	// Reject's private menu, answered as rejectAs says. Explain's pop-up is sent with "Too little RP", the same reason as the
+	// question in the channel
+	const menu = {
+		awaitMessageComponent: async () =>
+		{
+			if (!rejectAs)
+				throw new Error('time');
+			const choice = { id: '801', user: { id: ALDER }, values: [rejectAs], deferUpdate: async () => {},
+				showModal: async (modal) => { choice.modalId = modal.toJSON().custom_id; },
+				awaitModalSubmit: async () => ({ customId: choice.modalId, deferUpdate: async () => {},
+												 fields: { getTextInputValue: () => 'Too little RP' } }) };
+			return choice;
+		},
+	};
+	// Each DM's click, answered privately. A reply with a menu is kept in `asked`; of the others, only the words are kept,
+	// without the spacer that ends every duel embed. Taking the menu off afterwards changes no words, so it isn't kept
+	const replies = [], asked = [];
 	const click = (customId = button) => command.button({
-		message, customId, user: { id: ALDER }, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
+		message, customId, id: '800', user: { id: ALDER }, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
 		deferReply: async () => {}, deleteReply: async () => {},
-		editReply: async (reply) => { replies.push(reply.embeds[0].description.replace(`\n${LAYOUT.SPACER}`, '')); },
+		editReply: async (reply) =>
+		{
+			if (reply.components?.length)
+			{
+				asked.push(reply);
+				return menu;
+			}
+			if (reply.embeds)
+				replies.push(reply.embeds[0].description.replace(`\n${LAYOUT.SPACER}`, ''));
+		},
 	});
 	// The debug channel, for faults. Every other channel is the same one
 	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : channel;
@@ -402,7 +440,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	await Promise.all(Array.from({ length: clicks }, () => click()));
 	if (then)
 		await click(then);
-	return { log, replies, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed };
+	return { log, replies, asked, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed };
 }
 
 /// The id every exp log post gets in approve(), the id of every question for a reason, and the bot's own user id
@@ -426,16 +464,21 @@ const logField = (log, name) => log.find(post => post.embeds).embeds[0].data.fie
 const expLines = (log) => log.find(post => post.embeds).embeds[0].data.fields.slice(0, 2).map(field => field.value);
 
 /// Approving from the file must give the same exp log post as approving from the Data link, apart from the cap part. Tries
-/// every button.
+/// every button. Rejecting from the file asks in a private menu instead of the channel, with the same reason
 test('every button gives the same exp log post from the file as from the link', async (t) => {
+	const logPosts = (log) => log.filter(post => post.embeds);
+	const questions = (log) => log.filter(post => typeof post === 'string');
 	for (const button of ['duel.approve', 'duel.decline', 'duel.winOnly', 'duel.lossOnly', 'duel.draw', 'duel.reverse'])
 	{
 		const fromLink = await approve(t, { setting: 'off', button });
 		const fromFile = await approve(t, { button });
 		assert.equal(fromLink.file, null);
-		assert.deepEqual(withoutCap(fromFile.log), withoutCap(fromLink.log), button);
-		// One exp log post, after the question for a reason if the button asks for one
-		assert.equal(fromFile.log.filter(post => post.embeds).length, 1);
+		assert.deepEqual(withoutCap(logPosts(fromFile.log)), withoutCap(logPosts(fromLink.log)), button);
+		assert.equal(logPosts(fromFile.log).length, 1);
+		// The same question for a reason in the channel, except Reject's, which the file asks privately
+		const rejecting = button === 'duel.decline';
+		assert.equal(questions(fromFile.log).length, rejecting ? 0 : questions(fromLink.log).length, button);
+		assert.equal(fromFile.asked.length, rejecting ? 1 : 0, button);
 	}
 });
 
@@ -577,17 +620,21 @@ test('Day Back refuses a duel being approved', async (t) => {
 	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
 });
 
-/// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is.
+/// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is. A
+/// rejection's reason is a comment marked `reject` instead, the shape Duel 9's notes have
 test('the decision is saved in the file', async (t) => {
 	const approved = await approve(t);
 	assert.equal(approved.file.status, 'approved');
 	assert.deepEqual(approved.file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual({ ...approved.file.decision, at: 0 },
 		{ button: 'duel.approve', by: ALDER, at: 0, reason: null, log: { channel: '7', id: '700000000000000001' } });
+	assert.equal(approved.file.comments, undefined);
 
 	const rejected = await approve(t, { button: 'duel.decline' });
 	assert.equal(rejected.file.status, 'rejected');
-	assert.equal(rejected.file.decision.reason, 'Too little RP');
+	const { at } = rejected.file.decision;
+	assert.deepEqual(rejected.file.decision, { button: 'duel.decline', by: ALDER, at, log: { channel: '7', id: LOG_ID } });
+	assert.deepEqual(rejected.file.comments, [{ user: ALDER, text: 'Too little RP', at, reject: true }]);
 	assert.deepEqual(rejected.file.participants.map(p => p.reward.xp.applied), [0, 0]);
 
 	// 🔀 gives the loser's side to Alder, who is found by name
@@ -640,6 +687,61 @@ test('the reward post only pings players on live', async (t) => {
 	const { log: [post] } = await approve(t, { setting: 'off' });
 	const ping = LOADED_IN_DEV ? '~' : '@';
 	assert.ok(post.content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), post.content);
+});
+
+// ── Rejecting ───────────────────────────────────────────────────────────
+
+/// Reject asks the DM who clicked, in their private reply, and nothing in the channel. Explain's reason is in the exp log post
+test('Reject asks privately, and the reason is shown in the exp log', async (t) => {
+	const { log, asked, file } = await approve(t, { button: 'duel.decline' });
+	assert.equal(asked.length, 1);
+	assert.match(asked[0].embeds[0].description, /this duel's rejection/);
+	assert.equal(log.filter(post => typeof post === 'string').length, 0);
+	assert.equal(logField(log, 'DM Comment').value, 'Too little RP');
+	assert.equal(file.status, 'rejected');
+});
+
+/// None tells the players the duel was rejected, without a reason, and the file keeps no comment
+test('None rejects without a reason', async (t) => {
+	const { log, file } = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
+	assert.equal(log.filter(post => post.embeds).length, 1);
+	assert.equal(logField(log, 'DM Comment'), undefined);
+	assert.equal(file.status, 'rejected');
+	assert.equal(file.comments, undefined);
+});
+
+/// Silent sends nothing to the exp log. The DMs' post still says who rejected it, without a link, and the record is gone
+test('Silent rejects without an exp log post', async (t) => {
+	const { log, file, embed, reactions, status } = await approve(t, { button: 'duel.decline', rejectAs: 'silent' });
+	assert.equal(log.length, 0);
+	assert.equal(file.status, 'rejected');
+	assert.equal(file.decision.log, null);
+	assert.deepEqual(embed.fields.at(-1), { name: '❌ Duel Rejected', value: `<@${ALDER}>` });
+	assert.deepEqual([...reactions], ['❌']);
+	assert.equal(status.records.size, 0);
+});
+
+/// Cancel, or no answer, changes nothing: the duel waits as before, with no record left that a later click would carry on
+test('cancelling a rejection leaves the duel waiting', async (t) => {
+	for (const rejectAs of ['cancel', null])
+	{
+		const { log, replies, file, edits, status } = await approve(t, { button: 'duel.decline', rejectAs });
+		assert.deepEqual(replies, ['Nothing was rejected: the duel is still waiting for a DM.'], String(rejectAs));
+		assert.deepEqual([file.status, edits.length, log.length, status.records.size], ['pending', 0, 0, 0]);
+	}
+});
+
+/// The record keeps the DM's answer, so a rejection cut off before its exp log post is finished by the next click, whichever
+/// button it is, without asking again
+test('a rejection cut off by a restart isn\'t asked again', async (t) => {
+	const { log, replies, asked, file, status } = await approve(t, { button: 'duel.decline', logCutOff: true, then: 'duel.approve' });
+	assert.ok(replies[0].includes('Click any button again'), replies[0]);
+	assert.ok(replies[1].includes('`duel.decline`'), replies[1]);
+	assert.equal(asked.length, 1);
+	assert.equal(logField(log, 'DM Comment').value, 'Too little RP');
+	assert.equal(file.status, 'rejected');
+	assert.equal(file.comments.length, 1);
+	assert.equal(status.records.size, 0);
 });
 
 // ── Undo ────────────────────────────────────────────────────────────────
