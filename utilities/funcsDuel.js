@@ -842,7 +842,7 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 
 ///
 /// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
-/// Also used by Undo, which puts a post back as it was (awards/approval.js)
+/// Also used by Undo and Reopen, which put a post back as it was (awards/undo.js)
 /// @logDate: When the duel was closed, on the server clock
 ///
 function approvalFooter(logDate)
@@ -1016,9 +1016,12 @@ function getWinLossRatio(subCommand)
 ///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
 /// @progress: Posts with an award file pass this, so that an approval cut off by a restart can carry on (awards/approval.js):
 ///             log     the exp log post sent before, which is used instead of sending another, or null
-///             reason  the reason that post shows, used instead of asking again
+///             reason  the reason, once known: the one that post shows, or the one the DM gave in Reject's menu. Used instead
+///                     of asking in the channel. undefined while not known; null for none
+///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
-/// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post. null if the cap failed
+/// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post (null if none was sent).
+///   null if the cap failed
 ///
 async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieveDuelData(duelLogMessage), capSides = null, finish = null,
 	progress = null)
@@ -1057,8 +1060,9 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
 	
-	//An exp log post sent before a restart already shows its reason, so that one is used instead of asking again
-	if (progress?.log)
+	//The reason is known already when an exp log post sent before a restart shows it, or when the DM answered Reject's menu
+	//(awards/approval.js). It is then used instead of asking in the channel. null means none
+	if (progress && progress.reason !== undefined)
 		duelData.comment = progress.reason;
 	else if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
 	{
@@ -1073,7 +1077,7 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 
 ///
 /// How a DM's decision is shown: its emoji, which is also the bot's reaction on the initiative post, and its words.
-/// Also used by Undo, to take that reaction off again (awards/approval.js)
+/// Also used by Undo and Reopen, to take that reaction off again (awards/undo.js)
 /// @subCommand: The button
 /// → { emoji, reply }
 ///
@@ -1094,8 +1098,9 @@ function decisionLabel(subCommand)
 ///
 /// Post the approved exp to the log channel, and mark the approval post as decided
 /// @finish: Makes the approval post's edit instead, if given (see approveDuel)
-/// @progress: Reuses an exp log post sent before a restart, and notes a new one, if given (see approveDuel)
-/// → the exp log post
+/// @progress: Reuses an exp log post sent before a restart, and notes a new one, if given. Sends none for a silent rejection
+///             (see approveDuel)
+/// → the exp log post, or null if none was sent
 ///
 async function postApprovedExp(message, duelData, user, finish = null, progress = null)
 {
@@ -1158,16 +1163,17 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}>`
-	//An exp log post sent before a restart is used again, so the players aren't pinged twice
-	let msg = progress?.log;
-	if (!msg)
+	//An exp log post sent before a restart is used again, so the players aren't pinged twice. A silent rejection sends none
+	let msg = progress?.log ?? null;
+	if (!msg && !progress?.silent)
 	{
 		msg = await pingChan.send({content:pings,embeds:[logEmbed]})
 		await progress?.note({ log: { channel: msg.channelId, id: msg.id }, reason: duelData.comment });
 	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-	let link = `<@${user.id}> [Link](${msg.url})`
+	//Without an exp log post, the field only says who decided
+	let link = msg ? `<@${user.id}> [Link](${msg.url})` : `<@${user.id}>`
 	
 	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
 	embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
@@ -1271,7 +1277,7 @@ module.exports = {
 	getDuelData,			// For awards/types/duel/read.js
 	approveDuel,
 	undoApproval,
-	approvalFooter,			// For Undo in awards/approval.js, which puts the approval post back as it was
+	approvalFooter,			// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
 	getApprovalButtons,		// The same
 	decisionLabel,			// The same
 	resetDuelButton,

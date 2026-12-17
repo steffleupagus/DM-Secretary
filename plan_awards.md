@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-16 · **Live on `main`:** Duels 1-5, and Duel 6 merged, to deploy · **Now:** Duel 7 (built and checked, to merge) · **Next:** Duel 8
+**Updated:** 2026-12-17 · **Live on `main`:** Duels 1-5, and Duels 6 and 7 merged, to deploy · **Now:** Duel 8 (parts 1 to 3 of 4 committed, part 4 built, to review) · **Next:** Duel 9
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -39,9 +39,9 @@ publish → watch it live → next piece.
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
-| **Duel 7** | DMs can undo an approved duel | **Built** on `duel_interaction` (four parts), tests pass, DEV checks passed. To review and merge |
+| **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
-| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | |
+| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Being built** on `duel_interaction` (four parts): parts 1 to 3 committed, part 4 built, to review |
 | **Duel 9** | DMs can add, change and remove notes | |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
@@ -192,6 +192,8 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 - **Groundwork for Notes (owner's request, 2026-12-16):** the parts the reason and notes share are built in the shape notes need, with
   nothing new on the live bot: the reason saved as a comment in the file, one text pop-up for both, and a way for any button to open with
   a pop-up. The Note button and the notes post stay in Duel 9.
+- **Four parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the menu and the pop-up (`ask.js`, built);
+  2. Reject asks with them, and saves the reason as a comment (built); 3. Reopen (built); 4. a button can open with a pop-up (built).
 
 - **Test in DEV:** each choice; reject → reopen → approve.
 

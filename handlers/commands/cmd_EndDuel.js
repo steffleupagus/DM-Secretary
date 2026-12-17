@@ -70,42 +70,59 @@ async function button(interaction) {
 		await interaction.editReply({embeds:[...transcript]});
 		return;
 	}
-	else if ("duel.undo" == subCommand) {
-		// A post with an award file is undone from the file (Duel 7). Only the DM who clicked sees the answer
-		if (hasAwardFile(interaction.message)) {
-			await interaction.deferReply({flags:MessageFlags.Ephemeral});
-			const { undoDuel } = require(`../../utilities/awards/approval.js`);
-			await undoDuel(interaction);
-			return;
-		}
+	// A post with an award file is handled from the file, by the action its button names
+	if (hasAwardFile(interaction.message)) {
+		await runFileAction(interaction, fileActions[subCommand] ?? fileActions.decide);
+		return;
+	}
+
+	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen and Day Back are
+	// only on posts with a file, so a click on one here does nothing
+	if ("duel.undo" == subCommand) {
 		await interaction.deferReply();
 		await DuelUtils.undoApproval(interaction.message, interaction.client)
 		await interaction.deleteReply();
 		return;
 	}
-	else if ("duel.backdate" == subCommand) {
-		// DEV only: move the duel back a day in its award file, to try a late approval. Ignored on the live bot
-		if (!config.DEV)
-			return;
-		await interaction.deferReply({flags:MessageFlags.Ephemeral});
-		const { backdateDuel } = require(`../../utilities/awards/approval.js`);
-		await backdateDuel(interaction);
+	if (fileActions[subCommand])
 		return;
-	}
-
-	// A post with an award file is decided from the file (Duel 5). Only the DM who clicked sees the answer
-	if (hasAwardFile(interaction.message)) {
-		await interaction.deferReply({flags:MessageFlags.Ephemeral});
-		const { decideDuel } = require(`../../utilities/awards/approval.js`);
-		await decideDuel(interaction);
-		return;
-	}
 
 	await interaction.deferReply();
 	const confirmResult = await DuelUtils.approveDuel(interaction.message,
 													  interaction.user,
 													  subCommand)
 	await interaction.deleteReply();
+}
+
+///
+/// What each button on a post with an award file does, by its customId. `decide` is for every other button: approving with
+/// its amounts, or rejecting. Each action:
+///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
+///           from loading
+///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
+///           The action must then answer the click itself. None does yet; Note will (Duel 9)
+///   dev     DEV only: the live bot ignores the click
+/// Every other action is answered privately first, so only the DM who clicked sees what it says
+///
+const fileActions = {
+	"decide":        { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve or reject (Duel 5, 8)
+	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
+	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
+	// Move the duel back a day in its file, to try a late approval
+	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
+};
+
+///
+/// Run one of the actions above for a click on a post with an award file.
+///
+async function runFileAction(interaction, action) {
+	// A DEV-only button does nothing on the live bot
+	if (action.dev && !config.DEV)
+		return;
+	// Answer privately first, unless the action opens with a pop-up
+	if (!action.popup)
+		await interaction.deferReply({flags:MessageFlags.Ephemeral});
+	await action.run()(interaction);
 }
 
 ///
@@ -138,6 +155,8 @@ module.exports = {
 	data: data,
 	execute: execute,
 	button: button,
+	// Exported for the tests, which add a pop-up action of their own
+	fileActions: fileActions,
 
 	build:config.PRODUCTION || config.DEV
 };

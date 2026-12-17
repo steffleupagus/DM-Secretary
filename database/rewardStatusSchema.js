@@ -24,7 +24,9 @@ const schema = new mongoose.Schema({
 	by: reqString,										// Who clicked it
 	at: { type: Number, required: true },				// When (ms)
 	log: { type: place, default: undefined },			// The exp log post, once it was sent
-	reason: { type: String, default: undefined },		// The reason that post shows, saved with it. null for none
+	reason: { type: String, default: undefined },		// The reason that post shows, saved with it, or for a rejection from the
+														// start, as the DM answered. null for none
+	silent: { type: Boolean, default: undefined },		// A rejection that posts nothing to the exp log
 });
 // One record per post, so a post can never have two approvals in progress
 schema.index({ awardId: 1 }, { unique: true });

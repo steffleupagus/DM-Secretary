@@ -44,12 +44,14 @@ function memoryStatus({ removeFails = 0 } = {})
 		{
 			return records.has(awardId) ? structuredClone(records.get(awardId)) : null;
 		},
-		async start({ awardId, action, by, at })
+		async start({ awardId, action, by, at, reason, silent })
 		{
 			if (records.has(awardId))
 				throw new Error(`${awardId} already has a record`);
-			records.set(awardId, { awardId, action, by, at });
-			return { awardId, action, by, at };
+			// As the database keeps it: what wasn't given stays missing
+			const fields = Object.fromEntries(Object.entries({ awardId, action, by, at, reason, silent }).filter(([, v]) => v !== undefined));
+			records.set(awardId, structuredClone(fields));
+			return fields;
 		},
 		async note(awardId, fields)
 		{
