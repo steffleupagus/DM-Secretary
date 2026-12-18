@@ -18,10 +18,11 @@ const MAX_LENGTH = 3500;
 /// @client: The Discord client
 /// @type: The kind of session ('duel'), which picks the channel from config.debug
 /// @channel: The id of the channel the session was in
+/// @post: Optionally, the link to the post whose button was clicked, so that it can be opened from the report
 /// @step: What was being done at the time, like 'read' or 'post'
 /// @award: Optionally, the award as far as it got. It is attached to the post
 ///
-async function reportFault(error, { client, type, channel, step, award = null })
+async function reportFault(error, { client, type, channel, post = null, step, award = null })
 {
 	// inspect also shows what is nested inside the error: discord.js often puts the real reason there
 	const details = util.inspect(error, { depth: 5 });
@@ -39,6 +40,8 @@ async function reportFault(error, { client, type, channel, step, award = null })
 				// Where it happened, and how far it got
 				fields: [
 					{ name: 'Channel', value: `<#${channel}>`, inline: true },
+					// Only a button has a post to link to
+					...(post ? [{ name: 'Post', value: post, inline: true }] : []),
 					{ name: 'Step', value: step, inline: true },
 				],
 			}],

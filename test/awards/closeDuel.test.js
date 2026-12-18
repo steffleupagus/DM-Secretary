@@ -717,8 +717,8 @@ test('a duel is decided only once', async (t) => {
 	assert.ok(replies[0].startsWith('Another click'));
 });
 
-/// When something breaks after the approval's record was started, the debug channel gets the details, the record stays, the
-/// file is still waiting, and the DM is told that another click finishes it.
+/// When something breaks after the approval's record was started, the debug channel gets the details and a link to the post, the
+/// record stays, the file is still waiting, and the DM is told that another click finishes it.
 test('a fault keeps the approval\'s record, and says so', async (t) => {
 	const { log, replies, file, debug, status } = await approve(t, { fails: new Error('Missing Access') });
 	assert.equal(log.length, 0);
@@ -726,6 +726,8 @@ test('a fault keeps the approval\'s record, and says so', async (t) => {
 	assert.equal(status.records.get('600000000000000001').action, 'approve');
 	assert.ok(replies[0].includes('debug channel') && replies[0].includes('Click any button again'));
 	assert.ok(JSON.stringify(debug.at(-1).embeds).includes('Missing Access'));
+	// The report links to the post whose button broke
+	assert.equal(debug.at(-1).embeds[0].fields.find(field => field.name === 'Post').value, 'https://example.com/approval');
 });
 
 /// The reward post pings both players on live. DEV breaks the pings on purpose, as on the DMs' post.

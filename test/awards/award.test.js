@@ -101,6 +101,15 @@ test('a long error, or one with a code block in it, still fits and stays readabl
 	assert.deepEqual(client.sent[0].files, []);
 });
 
+/// A fault on a button gives the link to the post the button is on. Checks that the report shows it, so that the post can be
+/// opened from the debug channel.
+test('a fault on a button links to its post', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const client = makeClient(), link = 'https://discord.com/channels/1/20/300';
+	await reportFault(new Error('Broken'), { client, type: 'duel', channel: '20', post: link, step: 'approve' });
+	assert.deepEqual(client.sent[0].embeds[0].fields.map(f => f.value), ['<#20>', link, 'approve']);
+});
+
 /// A problem with reporting must not cause a second problem. Tries it with the debug channel missing and then with
 /// Discord failing: neither may throw, and everything must still reach the log.
 test('reporting never throws, even when the debug channel is gone', async (t) => {

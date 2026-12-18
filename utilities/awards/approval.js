@@ -148,7 +148,7 @@ async function decideDuel(interaction)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: 'approve', award });
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'approve', award });
 		// If it got as far as starting a record, say that another click finishes it
 		await tell(interaction, record ? `${REFUSAL.FAILED}\n${REFUSAL.AGAIN}` : REFUSAL.FAILED);
 	}
@@ -199,7 +199,7 @@ async function backdateDuel(interaction)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, step: 'backdate' });
+		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, post: message.url, step: 'backdate' });
 		await tell(interaction, REFUSAL.FAILED);
 	}
 	finally

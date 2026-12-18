@@ -110,7 +110,7 @@ async function saveNote(click, answer, text, seenAt)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: 'note', award });
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'note', award });
 		// Once saved, the note is in the file and on the approval post, so there is nothing to copy
 		await (saved ? tell(answer, REFUSAL.FAILED) : refuse(REFUSAL.FAILED));
 	}

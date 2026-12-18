@@ -101,7 +101,7 @@ async function takeBack(interaction, kind)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: kind, award });
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: kind, award });
 		// If it stopped while the duel was still decided, part of it may be taken back already, and another click finishes it
 		await tell(interaction, award?.status === from ? `${REFUSAL.FAILED}\n${AGAIN}` : REFUSAL.FAILED);
 	}

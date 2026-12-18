@@ -394,7 +394,7 @@ const pointer = { encode: (m) => `${m.channelId}-${m.id}`, resolve: async (clien
   page). Earlier pages are view-only and recorded in `messages.pages` so `write` can re-render them.
 - The xpLog posts are views. They carry pointers back to the DM message, not their own copy of the data.
 - Concurrency: a per-message mutex around read → modify → write (single bot process).
-- Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`.
+- Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`, and links to the DM post if a button on it broke.
 - **No copies (§16.10):** `award.json` lives only on the DM message, and an action that works posts nothing to debug.
   Only error reports attach the award, because the failed state may never be saved.
 
@@ -1180,7 +1180,8 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
 - **Why one note.** Several notes, each changed or removed only by its writer (or removed by a Builder or Moderator), needed a
   notes post, a menu, role checks, a history of old text and a limit on all notes together. The owner chose one note instead:
   decision 47 replaces decision 32 for notes, and decision 46.
-- **Built on `duel_interaction`:** part 1 (several notes, adding only) was committed, then reworked to one note. A second part
+- **Built on `duel_interaction`:** part 1 (several notes, adding only) was committed, then reworked to one note (tests pass on
+  Replit, 2026-12-18). A second part
   for changing and removing several notes was built and dropped before review; it is not on the branch.
 - **How it works:**
   - The 📝 Note button (`NOTE.BUTTON` in `constants.js`, `duel.note`) is on every post with a file, in every status: next to
