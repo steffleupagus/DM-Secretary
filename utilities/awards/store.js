@@ -22,14 +22,31 @@ function hasAward(message)
 
 ///
 /// Read the award from its post.
-/// Works in three steps: get the post again, download its file, then check what is in it.
+/// Works in three steps: get the post again, download its file (download), then check what is in it.
 /// @message: The DM approval post
 /// → the award. Throws an error if there is no file, or if it can't be downloaded or used
 ///
 async function readAward(message)
 {
 	// Always ask Discord for the post again. Links to files stop working after a while, and someone may have changed the award
-	const post = await message.fetch(true);
+	return await download(await message.fetch(true));
+}
+
+///
+/// Read the award from the post as a click brought it, without asking Discord for the post again: one download instead of two,
+/// for when an answer is needed within Discord's 3 seconds. The post may be a moment out of date, so this is only for what to
+/// show. Anything that changes the award reads it again with readAward, under the lock.
+/// @message: The DM approval post, as the click brought it
+/// → the award. Throws an error if there is no file, or if it can't be downloaded or used
+///
+async function peekAward(message)
+{
+	return await download(message);
+}
+
+/// Download the award file from a post, and check what is in it. → the award
+async function download(post)
+{
 	const file = post.attachments.find(attachment => attachment.name === FILE);
 	if (!file)
 		throw new Error(`There is no ${FILE} on ${post.url}`);
@@ -54,4 +71,4 @@ async function saveAward(message, award, view)
 	return await message.edit({ ...view, attachments: [], files: [toFile(award)] });
 }
 
-module.exports = { toFile, hasAward, readAward, saveAward };
+module.exports = { toFile, hasAward, readAward, peekAward, saveAward };

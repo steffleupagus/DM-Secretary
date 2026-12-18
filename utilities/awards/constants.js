@@ -69,16 +69,9 @@ const STAGE =
 	CLOSE: 'Closing the duel…',
 };
 
-/// How much DMs can write about an award (ask.js, notes.js)
-const LIMIT =
-{
-	/// The longest text a DM can type in a pop-up: a rejection's reason, or a note. An embed field holds 1024 characters, and the
-	/// writer and the date go in front of a note
-	NOTE: 850,
-	/// The most all of an award's notes may take up together, as shown: the exp log post is one message, with room for 6000
-	/// characters, and its other fields can take up to about 1700. A note that would go past this is refused
-	NOTES: 4000,
-};
+/// The longest text a DM can type in a pop-up (ask.js): a rejection's reason, or the note. An embed field holds 1024 characters,
+/// and the writer and the date go in front of the note
+const LIMIT = { NOTE: 850 };
 
 /// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
 /// then a pop-up must take less than that together. The pop-up gets longer, for typing
@@ -102,16 +95,16 @@ const REJECT =
 	],
 };
 
-/// The Note button, its pop-up, and how notes are shown (notes.js). `type` is the award's kind, such as 'duel'
+/// The Note button, its pop-up, and the field that shows the note (notes.js)
 const NOTE =
 {
 	/// On every approval post with an award file, whatever its status. In Discord's own shape, so any code can add it to a row
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '📝' }, label: 'Note', custom_id: 'duel.note' },
-	/// The pop-up: its title, and the label above the box (45 characters at most)
-	TITLE: 'Add a note',
-	LABEL: (type) => `A note on this ${type}, for DMs and players`,
-	/// The name of the fields that show notes: on the approval post (how many), in the notes post and in the exp log post
-	FIELD: '📝 Notes',
+	/// The pop-up: its title, and the label above the box (45 characters at most each)
+	TITLE: 'Note',
+	LABEL: 'For DMs and players. Empty removes it',
+	/// The name of the field that shows the note, on the approval post and in the exp log post
+	FIELD: '📝 Note',
 };
 
 /// The small picture in the corner of an embed

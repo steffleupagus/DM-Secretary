@@ -108,7 +108,7 @@ const fileActions = {
 	"decide":        { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve or reject (Duel 5, 8)
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
-	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).addNote, popup: true },	// add a note (Duel 9)
+	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).noteClick, popup: true },	// add, edit or remove the note (Duel 9)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
 };

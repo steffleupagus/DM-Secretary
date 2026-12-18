@@ -64,14 +64,15 @@ async function askRejection(interaction, type)
 /// @title, @label: The pop-up's title, and the words above the box. Discord allows 45 characters for each
 /// @max: The most characters the DM can type
 /// @value: Text the box starts with, for changing what was written before
+/// @required: Whether the box must have something in it. The note's may be sent empty, to remove it
 /// → { interaction, text }: the pop-up's answer, not yet answered itself, and what was typed. null if the DM closed it, or
 ///   didn't send it in time
 ///
-async function askText(from, { title, label, max = LIMIT.NOTE, value = null })
+async function askText(from, { title, label, max = LIMIT.NOTE, value = null, required = true })
 {
 	// The id is new for each click, so an older pop-up left open can't answer for this one. No dot: no command takes it
 	const customId = `awardText-${from.id}`;
-	const box = Prompt.createTextInput({ customId: 'text', label, style: TextInputStyle.Paragraph, required: true, min: 1, max, value });
+	const box = Prompt.createTextInput({ customId: 'text', label, style: TextInputStyle.Paragraph, required, min: required ? 1 : 0, max, value });
 	await from.showModal(new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(box));
 
 	// Discord sends nothing when a pop-up is closed, so that ends up here when the time runs out

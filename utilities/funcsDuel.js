@@ -1033,7 +1033,7 @@ function getWinLossRatio(subCommand)
 ///                     of asking in the channel. undefined while not known; null for none
 ///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
-///             showNotes  adds the DMs' notes to a new exp log post: showNotes(embed) (awards/notes.js)
+///             showNote  adds the DMs' note to a new exp log post: showNote(embed) (awards/notes.js)
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post (null if none was sent).
 ///   null if the cap failed
 ///
@@ -1169,8 +1169,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 
 	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
 	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-	//DMs' notes, above that field, for posts with an award file (awards/notes.js)
-	logEmbed = progress?.showNotes?.(logEmbed) ?? logEmbed;
+	//The DMs' note, above that field, for posts with an award file (awards/notes.js)
+	logEmbed = progress?.showNote?.(logEmbed) ?? logEmbed;
 
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
 	if (DEBUG)

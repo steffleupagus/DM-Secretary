@@ -13,7 +13,7 @@ const DuelUtils = require('../funcsDuel.js');
 const { CAP, NOTE, STATUS } = require('./constants.js');
 const { askRejection } = require('./ask.js');
 const { createLedger } = require('./ledger.js');
-const { placeNotes } = require('./notes.js');
+const { placeNote } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
@@ -123,10 +123,10 @@ async function decideDuel(interaction)
 		}
 
 		// The exp log post sent before a restart, if it is still there. The reason, once known: shown by that post, or answered in
-		// the reject menu. undefined until then, so that a preset button still asks for it. A new exp log post shows the notes
+		// the reject menu. undefined until then, so that a preset button still asks for it. A new exp log post shows the note
 		const log = record.log ? await fetchMessage(client, record.log) : null;
 		const progress = { log, reason: record.reason, silent: record.silent === true, note: (fields) => status.note(message.id, fields),
-						   showNotes: (embed) => placeNotes(embed, award) };
+						   showNote: (embed) => placeNote(embed, award) };
 
 		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
 		const button = PREFIX + record.action;
@@ -290,7 +290,7 @@ async function finishDecision(message, award, click, view, result)
 ///   status                 approved, or rejected for ❌
 ///   decision               which button, who and when, from the first click (the record); where the exp log post is (null for
 ///                          a silent rejection, which has none); and for the other buttons the reason (null without one)
-///   comments               a rejection's reason, if it has one: { user, text, at, reject: true }. A note (notes.js) is the same
+///   comments               a rejection's reason, if it has one: { user, text, at, reject: true }. The note (notes.js) is the same
 ///                          without `reject`, and Reopen takes the rejection's off again
 ///   reward.xp.applied      each character's exp after the button and the daily cap
 /// @click: The first click, from the rewardStatus record: { button, by, at }

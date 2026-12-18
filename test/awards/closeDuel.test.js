@@ -300,16 +300,19 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   undoCutOff  Undo fails the first time it takes the reaction off, as if the bot restarted in the middle
 ///   finishCutOff  the post's last edit fails the first time, as if the bot restarted right after the exp log post
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
-///   noteAs    what a DM types in Note's pop-up, or null to close it
-/// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, notes, logEdits }: the exp log posts
+///   noteAs    what a DM sends in Note's pop-up, or null to close it
+///   as        who makes the clicks that come at once: Alder's player if not given
+///   meanwhile  changes the file while Note's pop-up is open, as another DM saving theirs would
+/// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: the exp log posts
 ///   (and the question for a reason: here every channel is the same one), what each clicking DM was told, the private menus they
 ///   were shown, the award file afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals
 ///   in progress, the ids of deleted posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the
-///   notes post as sent and then as each edit left it, and the edits to the exp log post
+///   edits to the exp log post, and the text each Note pop-up started with (null for an empty box)
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
-	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus(), noteAs = 'Good fight' } = {})
+	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
+	meanwhile = null } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -335,7 +338,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		change(award);
 		file = JSON.stringify(award);
 	}
-	const log = [], edits = [], deleted = [], reactions = new Set(), notes = [], logEdits = [];
+	const log = [], edits = [], deleted = [], reactions = new Set(), logEdits = [], popups = [];
 	// Every exp log post gets the same id, and every question for a reason another. Once deleted, Discord no longer finds them.
 	// The exp log post shows what it was sent with, and keeps its edits apart
 	const logPost = {
@@ -343,11 +346,6 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		get embeds() { return log.findLast(post => post.embeds).embeds; },
 		edit: async (change) => { logEdits.push(change); },
 		delete: async () => { deleted.push(LOG_ID); },
-	};
-	// The notes post, a reply to the DMs' post. `notes` has what it was sent with, then each edit
-	const notesPost = {
-		id: NOTES_ID, channelId: DM_PING, url: `https://discord.com/channels/1/${DM_PING}/${NOTES_ID}`,
-		edit: async (change) => { notes.push(change); return notesPost; },
 	};
 	const promptPost = { id: PROMPT_ID, channelId: '7', delete: async () => { deleted.push(PROMPT_ID); } };
 	// The initiative post, which the bot reacts to. With undoCutOff, taking the reaction off fails once, as if the bot restarted
@@ -380,7 +378,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		},
 		messages: { fetch: async (id) =>
 		{
-			const found = { [LOG_ID]: logPost, [PROMPT_ID]: promptPost, [NOTES_ID]: notesPost }[id];
+			const found = { [LOG_ID]: logPost, [PROMPT_ID]: promptPost }[id];
 			if (!found)
 				return initiative;
 			if (deleted.includes(id))
@@ -397,7 +395,6 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		get embeds() { return [{ fields: embed.fields, toJSON: () => embed }]; },
 		get attachments() { return file ? [{ name: 'award.json', url: 'file' }] : []; },
 		fetch: async () => message,
-		reply: async (post) => { notes.push(post); return notesPost; },
 		edit: async (change) =>
 		{
 			if (cutOffFinish && change.files)
@@ -441,18 +438,38 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		if (reply.embeds)
 			replies.push(reply.embeds[0].description.replace(`\n${LAYOUT.SPACER}`, ''));
 	};
-	// Note's pop-up opens on the click itself, and is sent with noteAs. Its answer is what replies privately then
-	const click = (customId = button) =>
+	///
+	/// One DM's click on a button. Note's pop-up opens on the click itself: what it started with is kept in `popups`, and it is
+	/// sent with `text`, or closed if that is null. Its answer is what replies privately then. A reply straight to the click
+	/// (when the note can't be read) is kept in `replies` too.
+	///   by     who clicks
+	///   text   what they send in Note's pop-up
+	///   change changes the file while the pop-up is open (meanwhile, above)
+	///
+	const click = (customId = button, { by = ALDER, text = noteAs, change: changing = null } = {}) =>
 	{
+		const user = { id: by };
 		const interaction = {
-			message, customId, id: '800', user: { id: ALDER }, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
-			deferReply: async () => {}, deleteReply: async () => {}, editReply,
-			showModal: async (modal) => { interaction.modalId = modal.toJSON().custom_id; },
+			message, customId, id: '800', user, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
+			deferReply: async () => {}, deleteReply: async () => {}, editReply, reply: editReply,
+			showModal: async (modal) =>
+			{
+				const json = modal.toJSON();
+				interaction.modalId = json.custom_id;
+				popups.push(json.components[0].components[0].value ?? null);
+			},
 			awaitModalSubmit: async () =>
 			{
-				if (noteAs === null)
+				if (text === null)
 					throw new Error('time');
-				return { customId: interaction.modalId, user: { id: ALDER }, fields: { getTextInputValue: () => noteAs },
+				// Another DM saves theirs while this one is typing
+				if (changing)
+				{
+					const award = JSON.parse(file);
+					changing(award);
+					file = JSON.stringify(award);
+				}
+				return { customId: interaction.modalId, user, fields: { getTextInputValue: () => text },
 						 deferReply: async () => {}, deleteReply: async () => {}, editReply };
 			},
 		};
@@ -462,20 +479,19 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	const channels = (id) => id === config.debug.duel ? { send: async (post) => { debug.push(post); } } : channel;
 	// closeDuel puts config.DEV back after the test
 	config.DEV = dev;
-	for (const customId of first)
-		await click(customId);
-	await Promise.all(Array.from({ length: clicks }, () => click()));
+	// A first click is a button's id, or { button, by, text } for one by someone else or with other text
+	for (const one of first)
+		await (typeof one === 'string' ? click(one) : click(one.button, one));
+	await Promise.all(Array.from({ length: clicks }, () => click(button, { by: as, change: meanwhile })));
 	if (then)
 		await click(then);
-	return { log, replies, asked, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed, notes,
-			 logEdits };
+	return { log, replies, asked, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed, logEdits,
+			 popups };
 }
 
-/// The id every exp log post gets in approve(), the id of every question for a reason, the notes post's id, and the bot's own
-/// user id
+/// The id every exp log post gets in approve(), the id of every question for a reason, and the bot's own user id
 const LOG_ID = '700000000000000001';
 const PROMPT_ID = '700000000000000002';
-const NOTES_ID = '700000000000000003';
 const BOT = '900000000000000001';
 
 /// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
@@ -917,8 +933,8 @@ test('a Reopen cut off by a restart is finished by the next click', async (t) =>
 
 // ── Notes ───────────────────────────────────────────────────────────────
 
-/// The notes in an embed, as their fields' text
-const noteText = (embed) => (embed.fields ?? embed.data?.fields ?? []).filter(field => field.name === '📝 Notes').map(field => field.value);
+/// The note in an embed, as its field's text: [] without one
+const noteText = (embed) => (embed.fields ?? embed.data?.fields ?? []).filter(field => field.name === '📝 Note').map(field => field.value);
 
 /// A waiting post gets the Note button only if it has an award file: the old code can't save a note
 test('a waiting post with a file has the Note button', async (t) => {
@@ -927,40 +943,51 @@ test('a waiting post with a file has the Note button', async (t) => {
 	assert.ok(!(await ids('off')).includes('duel.note'));
 });
 
-/// A note is saved in the file with who wrote it and when, sent as a reply under the DMs' post, and counted on that post with a
-/// link to the reply. The pop-up's answer is all the DM sees
-test('a note is saved, shown in a notes post, and counted on the DMs\' post', async (t) => {
-	const { file, notes, embed, replies, edits } = await approve(t, { button: 'duel.note' });
+/// The note is saved in the file with who wrote it and when, and shown on the DMs' post right after the Data link, in the same
+/// edit. The pop-up starts empty, and its answer is all the DM sees
+test('the note is saved and shown on the DMs\' post', async (t) => {
+	const { file, embed, replies, edits, popups } = await approve(t, { button: 'duel.note' });
 	assert.deepEqual(file.comments.map(c => [c.user, c.text, Number.isFinite(c.at)]), [[ALDER, 'Good fight', true]]);
-	assert.deepEqual(file.messages, { notes: { channel: DM_PING, id: NOTES_ID } });
 	assert.equal(file.status, 'pending');
-	assert.equal(notes.length, 1);
-	assert.match(noteText(notes[0].embeds[0])[0], new RegExp(`^<@${ALDER}> <t:\\d+:d>\nGood fight$`));
-	assert.ok(notes[0].embeds[0].description.includes('https://example.com/approval'));
-	// The count goes right after the Data link, and the buttons stay as they were
+	assert.deepEqual(popups, [null]);
 	const names = embed.fields.map(field => field.name);
-	assert.equal(names.indexOf('📝 Notes'), names.indexOf('Data') + 1);
-	assert.ok(noteText(embed)[0].startsWith('`1` · [Read]'), noteText(embed)[0]);
-	assert.ok(noteText(embed)[0].includes(NOTES_ID));
+	assert.equal(names.indexOf('📝 Note'), names.indexOf('Data') + 1);
+	assert.match(noteText(embed)[0], new RegExp(`^<@${ALDER}> <t:\\d+:d>\nGood fight$`));
+	// One edit, with the file, and the buttons stay as they were
+	assert.equal(edits.length, 1);
+	assert.ok(edits[0].files);
 	assert.equal(edits[0].components, undefined);
 	assert.deepEqual(replies, []);
 });
 
-/// A second note edits the notes post instead of sending another, and the count goes up
-test('a second note is added to the same notes post', async (t) => {
-	const { file, notes, embed } = await approve(t, { first: ['duel.note'], button: 'duel.note' });
-	assert.equal(file.comments.length, 2);
-	assert.equal(notes.length, 2, 'sent once, then edited once');
-	assert.equal(noteText(notes[1].embeds[0])[0].split('Good fight').length, 3, 'both notes in one field');
-	assert.ok(noteText(embed)[0].startsWith('`2`'));
+/// Any DM can edit the note, whoever wrote it. The pop-up starts with it as it is, and what is sent replaces it
+test('any DM can edit the note', async (t) => {
+	const { file, embed, popups } = await approve(t, { first: [{ button: 'duel.note', text: 'Good fight' }], button: 'duel.note', as: CORIN,
+		noteAs: 'Better fight' });
+	assert.deepEqual(popups, [null, 'Good fight']);
+	assert.deepEqual(file.comments.map(c => [c.user, c.text]), [[CORIN, 'Better fight']]);
+	assert.equal(noteText(embed).length, 1);
+	assert.ok(noteText(embed)[0].endsWith('Better fight'));
+});
+
+/// Sending the pop-up empty, or with only spaces, removes the note from the file, the DMs' post and the exp log post
+test('an empty note removes it', async (t) => {
+	const waiting = await approve(t, { first: [{ button: 'duel.note', text: 'Good fight' }], button: 'duel.note', noteAs: '' });
+	assert.equal(waiting.file.comments, undefined);
+	assert.deepEqual(noteText(waiting.embed), []);
+
+	const approved = await approve(t, { first: [{ button: 'duel.note', text: 'Good fight' }, 'duel.approve'], button: 'duel.note',
+		noteAs: '   ' });
+	assert.equal(approved.file.comments, undefined);
+	assert.deepEqual(noteText(approved.logEdits.at(-1).embeds[0]), []);
 });
 
 /// A note written before approval is in the exp log post, above the field that says how to log the rewards
 test('a note written before approval is shown in the exp log post', async (t) => {
 	const { log, file } = await approve(t, { first: ['duel.note'] });
 	const names = log.find(post => post.embeds).embeds[0].data.fields.map(field => field.name);
-	assert.deepEqual(names.slice(-2), ['📝 Notes', 'Log Your Rewards']);
-	assert.ok(logField(log, '📝 Notes').value.endsWith('Good fight'));
+	assert.deepEqual(names.slice(-2), ['📝 Note', 'Log Your Rewards']);
+	assert.ok(logField(log, '📝 Note').value.endsWith('Good fight'));
 	assert.equal(file.status, 'approved');
 });
 
@@ -971,37 +998,36 @@ test('a note written after a decision is added to the exp log post', async (t) =
 		const { log, logEdits, file } = await approve(t, { first, button: 'duel.note' });
 		assert.equal(logEdits.length, 1, first[0]);
 		const fields = logEdits[0].embeds[0].data.fields;
-		assert.ok(fields.find(field => field.name === '📝 Notes').value.endsWith('Good fight'));
+		assert.ok(fields.find(field => field.name === '📝 Note').value.endsWith('Good fight'));
 		assert.equal(fields.length, log.find(post => post.embeds).embeds[0].data.fields.length + 1);
 		assert.equal(file.status, first[0] === 'duel.approve' ? 'approved' : 'rejected');
 	}
 });
 
-/// A rejection's reason isn't a note: it isn't counted or shown with the notes, and Reopen takes it off while the notes stay
-test('notes stay through Reopen, and a rejection\'s reason isn\'t one', async (t) => {
+/// A rejection's reason isn't the note: it doesn't show as one, and Reopen takes it off while the note stays
+test('the note stays through Reopen, and a rejection\'s reason isn\'t it', async (t) => {
 	const rejected = await approve(t, { first: ['duel.decline'], button: 'duel.note' });
-	assert.ok(noteText(rejected.embed)[0].startsWith('`1`'));
-	assert.ok(!noteText(rejected.notes.at(-1).embeds[0]).join().includes('Too little RP'));
-	assert.ok(!noteText(rejected.logEdits[0].embeds[0]).join().includes('Too little RP'));
+	assert.equal(noteText(rejected.embed).length, 1);
+	assert.ok(!noteText(rejected.embed)[0].includes('Too little RP'));
+	assert.ok(!noteText(rejected.logEdits[0].embeds[0])[0].includes('Too little RP'));
 
 	const reopened = await approve(t, { first: ['duel.decline', 'duel.note'], button: 'duel.reopen' });
 	assert.deepEqual(reopened.file.comments.map(c => c.text), ['Good fight']);
-	assert.ok(noteText(reopened.embed)[0].startsWith('`1`'));
+	assert.ok(noteText(reopened.embed)[0].endsWith('Good fight'));
 	assert.equal(reopened.file.status, 'pending');
 });
 
-/// All notes together have to fit in one exp log post. One that wouldn't is refused, and the DM gets their text back to copy
-test('a note that doesn\'t fit is refused, with its text to copy', async (t) => {
-	const long = 'x'.repeat(850);
-	const { file, replies, notes } = await approve(t, { noteAs: long, first: Array(4).fill('duel.note'), button: 'duel.note' });
-	assert.equal(file.comments.length, 4);
-	assert.equal(notes.length, 4);
-	assert.equal(replies.length, 1);
-	assert.ok(replies[0].startsWith('This duel has no room for another note'), replies[0]);
-	assert.ok(replies[0].includes(long));
+/// If someone else saved the note while the pop-up was open, this one isn't saved over it unseen. The DM gets their text back
+test('a note changed by someone else meanwhile isn\'t overwritten', async (t) => {
+	const meanwhile = (award) => { award.comments = [{ user: CORIN, text: 'Theirs', at: award.comments[0].at + 1 }]; };
+	const { file, replies } = await approve(t, { first: [{ button: 'duel.note', text: 'Good fight' }], button: 'duel.note',
+		noteAs: 'Mine', meanwhile });
+	assert.ok(replies[0].startsWith('Someone else changed the note'), replies[0]);
+	assert.ok(replies[0].includes('Mine'));
+	assert.deepEqual(file.comments.map(c => c.text), ['Theirs']);
 });
 
-/// While a decision is cut off part way, a note is refused: finishing the decision wouldn't show it in the exp log post
+/// While a decision is cut off part way, the note is refused: finishing the decision wouldn't show it in the exp log post
 test('a note waits for a decision cut off by a restart', async (t) => {
 	const { file, replies } = await approve(t, { logCutOff: true, first: ['duel.approve'], button: 'duel.note' });
 	assert.ok(replies[1].startsWith('This duel was cut off while being decided'), replies[1]);
@@ -1009,10 +1035,19 @@ test('a note waits for a decision cut off by a restart', async (t) => {
 	assert.equal(file.comments, undefined);
 });
 
+/// If the note can't be read when Note is clicked, the DM is told privately and gets no pop-up: an empty box would look like a
+/// removal. Here the file has a status no award can have, so reading it fails
+test('a note that can\'t be read opens no pop-up', async (t) => {
+	const { replies, popups, edits } = await approve(t, { button: 'duel.note', change: award => { award.status = 'lost'; } });
+	assert.deepEqual(popups, []);
+	assert.ok(replies[0].startsWith('The note couldn\'t be read'), replies[0]);
+	assert.equal(edits.length, 0);
+});
+
 /// Closing the pop-up, or not sending it in time, changes nothing
-test('closing the note\'s pop-up adds nothing', async (t) => {
-	const { file, notes, edits, replies } = await approve(t, { noteAs: null, button: 'duel.note' });
-	assert.deepEqual([file.comments, notes.length, edits.length, replies.length], [undefined, 0, 0, 0]);
+test('closing the note\'s pop-up changes nothing', async (t) => {
+	const { file, edits, replies } = await approve(t, { noteAs: null, button: 'duel.note' });
+	assert.deepEqual([file.comments, edits.length, replies.length], [undefined, 0, 0]);
 });
 
 // ── Which action a click runs ───────────────────────────────────────────

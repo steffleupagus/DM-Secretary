@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-17 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (part 1 of 2 built, to review) · **Next:** Duel 10
+**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, built, to review) · **Next:** Duel 10
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -42,7 +42,7 @@ publish → watch it live → next piece.
 | **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
-| **Duel 9** | DMs can add, change and remove notes | **Being built** on `duel_interaction` (two parts): part 1, adding, built, to review |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note (built, to review) |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -71,7 +71,7 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
 - Duels 5, 6, 7 in order. Undoing needs to know what a duel used.
-- Duel 9 before 10: the reason for a correction goes in the notes post. Duel 10 before 11 and 12.
+- Duel 10 before 11 and 12. (Duel 9 came before 10 so a correction's reason could go in the notes post; with one note there is no notes post, and Duel 10 decides where its reasons go.)
 - Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
@@ -199,14 +199,14 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 
 #### Duel 9: Notes
 
-DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
-approval post, and in the exp log.
+A duel has one note, for DMs and players. Any DM who can click its buttons can add it or edit it, whoever wrote it, and sending it empty
+removes it. It shows on the approval post and in the exp log.
 
-- **Two parts,** on `duel_interaction`: 1. adding a note (`notes.js`, built); 2. changing and removing, with the role checks.
-- **Room for notes (owner, 2026-12-17):** all of a duel's notes must fit in its one exp log post. A note that wouldn't is refused,
-  and the DM gets their text back to copy.
+- **One note (owner, 2026-12-18, decision 47):** chosen because many notes were getting too complicated. This replaces the notes post,
+  the menu, removing only your own notes (decision 32), the history of old text, and the limit on all notes together (decision 46).
+- Part 1 (several notes, adding only) was committed, then reworked to one note on the same branch.
 
-- **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
+- **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; reject → reopen keeps it.
 
 #### Duel 10: Corrections
 
@@ -350,7 +350,7 @@ Settled with the owner between 2026-12-10 and 16. This is the short version. All
 - `award.json` is to be made as small as possible in the end, with short keys and nothing that isn't needed, because every save sends it to
   Discord again (Finish 6). Until then, pieces don't add data that nothing reads. (41)
 - A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
-- DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
+- A duel has one note, which any DM can add, edit or remove. (47) DMs reverse their own changes; Builders and Moderators can reverse anyone's. (33)
 - Standard embeds only, no components v2. (22)
 
 **Duels**
@@ -397,7 +397,7 @@ the old code goes.
 | Duel 5 | `store.js`, `record.js` | 529 |
 | Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js` | 557 |
 | Duel 7 | `approval.js` | 342 |
-| Duel 9 | `notes.js` | 122 |
+| Duel 9 | `notes.js` | 155 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
 | Duel 14 | `issues.js` | 115 |
 | Duel 15 | `details.js` | 133 |
