@@ -1,12 +1,12 @@
 ///
 /// The note: one per award, for DMs and players. Whoever can click the award's buttons can add it, edit it or remove it, whoever
 /// wrote it. cmd_EndDuel.js sends a click on the 📝 Note button here. Every approval post with an award file has one, whatever its
-/// status.
-///   noteClick   the Note button: a pop-up with the note as it is. What is sent replaces it, and an empty box removes it
-///   placeNote   puts the note in an exp log post: when approval.js sends it, and when the note changes after that
-/// The note is the one entry in the award's comments without `reject`: { user, text, at }, from whoever saved it last. It shows as
-/// a field on the approval post and in the exp log post, if there is one. A rejection's reason is a comment too, with
-/// `reject: true`, but it isn't the note: it shows only with the rejection.
+/// status. A rejection's reason is the note too: Reject's Explain (approval.js) writes it.
+///   noteClick         the Note button: a pop-up with the note as it is. What is sent replaces it, and an empty box removes it
+///   noteOf, setNote   read and replace the note in an award
+///   placeNote         puts the note in an embed: the approval post's, or the exp log post's
+/// The note is the one entry in the award's comments: { user, text, at }, from whoever saved it last. It shows as a field on the
+/// approval post and in the exp log post, if there is one.
 ///
 const { EmbedBuilder, MessageFlags } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
@@ -93,12 +93,8 @@ async function saveNote(click, answer, text, seenAt)
 		if ((noteOf(award)?.at ?? null) !== seenAt)
 			return await refuse(REFUSAL.CHANGED);
 
-		// The old note goes, and the new one takes its place, unless the box was empty. Without any comment left, the list goes too
-		award.comments = (award.comments ?? []).filter(c => c.reject);
-		if (text)
-			award.comments.push({ user: user.id, text, at: Date.now() });
-		if (award.comments.length === 0)
-			delete award.comments;
+		// The new note takes the old one's place. An empty box leaves none
+		setNote(award, text ? { user: user.id, text, at: Date.now() } : null);
 		await saveAward(message, award, { embeds: [placeNote(message.embeds[0], award, 'Data')] });
 		saved = true;
 
@@ -120,10 +116,20 @@ async function saveNote(click, answer, text, seenAt)
 	}
 }
 
-/// The award's note, or undefined without one. A rejection's reason isn't it
+/// The award's note, or undefined without one
 function noteOf(award)
 {
-	return (award.comments ?? []).find(c => !c.reject);
+	return award.comments?.[0];
+}
+
+/// Replace the award's note with another, { user, text, at }, or with none (null). Without one the list goes too, as in a file
+/// that never had a note
+function setNote(award, note)
+{
+	if (note)
+		award.comments = [note];
+	else
+		delete award.comments;
 }
 
 ///
@@ -152,4 +158,4 @@ function placeNote(embed, award, after = null)
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { noteClick, placeNote };
+module.exports = { noteClick, noteOf, setNote, placeNote };

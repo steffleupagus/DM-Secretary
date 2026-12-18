@@ -307,7 +307,7 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   (and the question for a reason: here every channel is the same one), what each clicking DM was told, the private menus they
 ///   were shown, the award file afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals
 ///   in progress, the ids of deleted posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the
-///   edits to the exp log post, and the text each Note pop-up started with (null for an empty box)
+///   edits to the exp log post, and the text each pop-up for the note, Note's or Explain's, started with (null for an empty box)
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
@@ -419,7 +419,12 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 			if (!rejectAs)
 				throw new Error('time');
 			const choice = { id: '801', user: { id: ALDER }, values: [rejectAs], deferUpdate: async () => {},
-				showModal: async (modal) => { choice.modalId = modal.toJSON().custom_id; },
+				showModal: async (modal) =>
+				{
+					const json = modal.toJSON();
+					choice.modalId = json.custom_id;
+					popups.push(json.components[0].components[0].value ?? null);
+				},
 				awaitModalSubmit: async () => ({ customId: choice.modalId, deferUpdate: async () => {},
 												 fields: { getTextInputValue: () => 'Too little RP' } }) };
 			return choice;
@@ -495,11 +500,12 @@ const PROMPT_ID = '700000000000000002';
 const BOT = '900000000000000001';
 
 /// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
-/// differently: only the new one knows the day's total and when it resets, which it shows in a field of its own
-const withoutCap = (log) => JSON.parse(JSON.stringify(log, (key, value) =>
+/// differently: only the new one knows the day's total and when it resets, which it shows in a field of its own.
+/// `without` names more fields to leave out
+const withoutCap = (log, without = []) => JSON.parse(JSON.stringify(log, (key, value) =>
 {
 	if (key === 'fields')
-		return value.filter(field => field.name !== 'Daily Cap');
+		return value.filter(field => !['Daily Cap', ...without].includes(field.name));
 	return key === 'value' && typeof value === 'string' ? value.replace('Gain: ', '').replace(/xp \[[^\n]*/, 'xp') : value;
 }));
 
@@ -510,7 +516,8 @@ const logField = (log, name) => log.find(post => post.embeds).embeds[0].data.fie
 const expLines = (log) => log.find(post => post.embeds).embeds[0].data.fields.slice(0, 2).map(field => field.value);
 
 /// Approving from the file must give the same exp log post as approving from the Data link, apart from the cap part. Tries
-/// every button. Rejecting from the file asks in a private menu instead of the channel, with the same reason
+/// every button. Rejecting from the file asks in a private menu instead of the channel, and shows the reason as the note instead
+/// of a DM comment
 test('every button gives the same exp log post from the file as from the link', async (t) => {
 	const logPosts = (log) => log.filter(post => post.embeds);
 	const questions = (log) => log.filter(post => typeof post === 'string');
@@ -519,10 +526,11 @@ test('every button gives the same exp log post from the file as from the link', 
 		const fromLink = await approve(t, { setting: 'off', button });
 		const fromFile = await approve(t, { button });
 		assert.equal(fromLink.file, null);
-		assert.deepEqual(withoutCap(logPosts(fromFile.log)), withoutCap(logPosts(fromLink.log)), button);
+		const rejecting = button === 'duel.decline';
+		const without = rejecting ? ['DM Comment', '📝 Note'] : [];
+		assert.deepEqual(withoutCap(logPosts(fromFile.log), without), withoutCap(logPosts(fromLink.log), without), button);
 		assert.equal(logPosts(fromFile.log).length, 1);
 		// The same question for a reason in the channel, except Reject's, which the file asks privately
-		const rejecting = button === 'duel.decline';
 		assert.equal(questions(fromFile.log).length, rejecting ? 0 : questions(fromLink.log).length, button);
 		assert.equal(fromFile.asked.length, rejecting ? 1 : 0, button);
 	}
@@ -667,7 +675,7 @@ test('Day Back refuses a duel being approved', async (t) => {
 });
 
 /// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is. A
-/// rejection's reason is a comment marked `reject` instead, the shape notes have
+/// rejection's reason is the note instead
 test('the decision is saved in the file', async (t) => {
 	const approved = await approve(t);
 	assert.equal(approved.file.status, 'approved');
@@ -680,7 +688,7 @@ test('the decision is saved in the file', async (t) => {
 	assert.equal(rejected.file.status, 'rejected');
 	const { at } = rejected.file.decision;
 	assert.deepEqual(rejected.file.decision, { button: 'duel.decline', by: ALDER, at, log: { channel: '7', id: LOG_ID } });
-	assert.deepEqual(rejected.file.comments, [{ user: ALDER, text: 'Too little RP', at, reject: true }]);
+	assert.deepEqual(rejected.file.comments, [{ user: ALDER, text: 'Too little RP', at }]);
 	assert.deepEqual(rejected.file.participants.map(p => p.reward.xp.applied), [0, 0]);
 
 	// 🔀 gives the loser's side to Alder, who is found by name
@@ -739,21 +747,50 @@ test('the reward post only pings players on live', async (t) => {
 
 // ── Rejecting ───────────────────────────────────────────────────────────
 
-/// Reject asks the DM who clicked, in their private reply, and nothing in the channel. Explain's reason is in the exp log post
-test('Reject asks privately, and the reason is shown in the exp log', async (t) => {
-	const { log, asked, file } = await approve(t, { button: 'duel.decline' });
+/// Reject asks the DM who clicked, in their private reply, and nothing in the channel. Explain's reason becomes the note, shown in
+/// the exp log post and on the DMs' post, and nowhere else. The decision's field stays last on the DMs' post
+test('Reject asks privately, and the reason becomes the note', async (t) => {
+	const { log, asked, file, embed } = await approve(t, { button: 'duel.decline' });
 	assert.equal(asked.length, 1);
 	assert.match(asked[0].embeds[0].description, /this duel's rejection/);
 	assert.equal(log.filter(post => typeof post === 'string').length, 0);
-	assert.equal(logField(log, 'DM Comment').value, 'Too little RP');
+	assert.ok(logField(log, '📝 Note').value.endsWith('Too little RP'));
+	assert.equal(logField(log, 'DM Comment'), undefined);
+	assert.equal(noteText(embed).length, 1);
+	assert.ok(noteText(embed)[0].endsWith('Too little RP'));
+	assert.equal(embed.fields.at(-1).name, '❌ Duel Rejected');
 	assert.equal(file.status, 'rejected');
 });
 
-/// None tells the players the duel was rejected, without a reason, and the file keeps no comment
+/// Explain's pop-up starts with the note as it is, and what is sent replaces it, also on the DMs' post
+test('Explain edits the note that is there', async (t) => {
+	const { log, file, embed, popups } = await approve(t, { first: ['duel.note'], button: 'duel.decline' });
+	assert.deepEqual(popups, [null, 'Good fight']);
+	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
+	assert.equal(noteText(embed).length, 1);
+	assert.ok(noteText(embed)[0].endsWith('Too little RP'));
+	assert.ok(logField(log, '📝 Note').value.endsWith('Too little RP'));
+});
+
+/// None and Silent add no reason, so a note written before stays. None's exp log post shows it
+test('None and Silent leave the note as it is', async (t) => {
+	for (const rejectAs of ['none', 'silent'])
+	{
+		const { log, file, embed } = await approve(t, { first: ['duel.note'], button: 'duel.decline', rejectAs });
+		assert.equal(file.status, 'rejected');
+		assert.deepEqual(file.comments.map(c => c.text), ['Good fight'], rejectAs);
+		assert.ok(noteText(embed)[0].endsWith('Good fight'), rejectAs);
+		if (rejectAs === 'none')
+			assert.ok(logField(log, '📝 Note').value.endsWith('Good fight'));
+	}
+});
+
+/// None tells the players the duel was rejected, without a reason, and the file gets no note
 test('None rejects without a reason', async (t) => {
 	const { log, file } = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
 	assert.equal(log.filter(post => post.embeds).length, 1);
 	assert.equal(logField(log, 'DM Comment'), undefined);
+	assert.equal(logField(log, '📝 Note'), undefined);
 	assert.equal(file.status, 'rejected');
 	assert.equal(file.comments, undefined);
 });
@@ -786,10 +823,20 @@ test('a rejection cut off by a restart isn\'t asked again', async (t) => {
 	assert.ok(replies[0].includes('Click any button again'), replies[0]);
 	assert.ok(replies[1].includes('`duel.decline`'), replies[1]);
 	assert.equal(asked.length, 1);
-	assert.equal(logField(log, 'DM Comment').value, 'Too little RP');
+	assert.ok(logField(log, '📝 Note').value.endsWith('Too little RP'));
 	assert.equal(file.status, 'rejected');
 	assert.equal(file.comments.length, 1);
 	assert.equal(status.records.size, 0);
+});
+
+/// Cut off after its exp log post instead, the record still has the reason, so the file gets the note that post shows
+test('a rejection cut off after its exp log post keeps its reason', async (t) => {
+	const { log, asked, file, embed } = await approve(t, { button: 'duel.decline', finishCutOff: true, then: 'duel.decline' });
+	assert.equal(log.filter(post => post.embeds).length, 1);
+	assert.equal(asked.length, 1);
+	assert.equal(file.status, 'rejected');
+	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
+	assert.ok(noteText(embed)[0].endsWith('Too little RP'));
 });
 
 // ── Undo ────────────────────────────────────────────────────────────────
@@ -880,13 +927,15 @@ test('undo refuses a duel that isn\'t approved', async (t) => {
 
 // ── Reopen ──────────────────────────────────────────────────────────────
 
-/// Reopen takes back everything the rejection did: the exp log post, the ❌ on the initiative post and the reason in the file.
-/// The DMs' post is as it was before, with its buttons, and its file is waiting again
+/// Reopen takes back what the rejection did: the exp log post and the ❌ on the initiative post. The reason stays, as the note. The
+/// DMs' post is otherwise as it was before, with its buttons, and its file is waiting again
 test('Reopen puts a rejected duel back up for approval', async (t) => {
 	const { replies, file, deleted, reactions, embed, edits } = await approve(t, { first: ['duel.decline'], button: 'duel.reopen' });
 	assert.deepEqual(replies, []);
 	assert.equal(file.status, 'pending');
-	assert.deepEqual([file.decision, file.comments], [undefined, undefined]);
+	assert.equal(file.decision, undefined);
+	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
+	assert.ok(noteText(embed)[0].endsWith('Too little RP'));
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [undefined, undefined]);
 	assert.deepEqual([deleted, reactions.size], [[LOG_ID], 0]);
 	// The rejection's field is gone, and the footer and buttons are a waiting post's
@@ -895,12 +944,13 @@ test('Reopen puts a rejected duel back up for approval', async (t) => {
 	assert.deepEqual(buttonIds(edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons(true) }));
 });
 
-/// A reopened duel is approved as if it had never been rejected: full amounts, its own button, and no old reason
+/// A reopened duel is approved with the full amounts and its own button. The rejection's reason is still the note
 test('reject, reopen, approve gives the full amounts', async (t) => {
 	const { file, reactions, store } = await approve(t, { first: ['duel.decline', 'duel.reopen'] });
 	assert.equal(file.status, 'approved');
 	assert.equal(file.decision.button, 'duel.approve');
-	assert.equal(file.comments, undefined);
+	assert.equal(file.decision.reason, null);
+	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual([...reactions], ['✅']);
 	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
@@ -993,7 +1043,8 @@ test('a note written before approval is shown in the exp log post', async (t) =>
 	assert.equal(file.status, 'approved');
 });
 
-/// A note written after a decision edits the exp log post, which keeps everything else it said
+/// A note written after a decision edits the exp log post, which keeps everything else it said. After a rejection it replaces the
+/// reason there
 test('a note written after a decision is added to the exp log post', async (t) => {
 	for (const first of [['duel.approve'], ['duel.decline']])
 	{
@@ -1001,17 +1052,20 @@ test('a note written after a decision is added to the exp log post', async (t) =
 		assert.equal(logEdits.length, 1, first[0]);
 		const fields = logEdits[0].embeds[0].data.fields;
 		assert.ok(fields.find(field => field.name === '📝 Note').value.endsWith('Good fight'));
-		assert.equal(fields.length, log.find(post => post.embeds).embeds[0].data.fields.length + 1);
+		// One field more, or the same number when the rejection's reason was the note already
+		const before = log.find(post => post.embeds).embeds[0].data.fields;
+		assert.equal(fields.length, before.filter(field => field.name !== '📝 Note').length + 1);
 		assert.equal(file.status, first[0] === 'duel.approve' ? 'approved' : 'rejected');
 	}
 });
 
-/// A rejection's reason isn't the note: it doesn't show as one, and Reopen takes it off while the note stays
-test('the note stays through Reopen, and a rejection\'s reason isn\'t it', async (t) => {
+/// A rejection's reason can be changed with the Note button, whose pop-up starts with it. Reopen then keeps the new text
+test('Note edits a rejection\'s reason, and Reopen keeps it', async (t) => {
 	const rejected = await approve(t, { first: ['duel.decline'], button: 'duel.note' });
+	assert.deepEqual(rejected.popups, [null, 'Too little RP']);
 	assert.equal(noteText(rejected.embed).length, 1);
-	assert.ok(!noteText(rejected.embed)[0].includes('Too little RP'));
-	assert.ok(!noteText(rejected.logEdits[0].embeds[0])[0].includes('Too little RP'));
+	assert.ok(noteText(rejected.embed)[0].endsWith('Good fight'));
+	assert.ok(noteText(rejected.logEdits[0].embeds[0])[0].endsWith('Good fight'));
 
 	const reopened = await approve(t, { first: ['duel.decline', 'duel.note'], button: 'duel.reopen' });
 	assert.deepEqual(reopened.file.comments.map(c => c.text), ['Good fight']);

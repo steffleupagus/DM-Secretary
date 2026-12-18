@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, built, tests pass on Replit, to review) · **Next:** Duel 10
+**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, also a rejection's reason; built, tests to run on Replit, to review) · **Next:** Duel 10
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -42,7 +42,7 @@ publish → watch it live → next piece.
 | **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
-| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note (built, tests pass on Replit, to review) |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note, which is also a rejection's reason (built, tests to run on Replit, to review) |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -195,6 +195,8 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 - **Four parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the menu and the pop-up (`ask.js`, built);
   2. Reject asks with them, and saves the reason as a comment (built); 3. Reopen (built); 4. a button can open with a pop-up (built).
 
+- **Changed in Duel 9 (decision 48):** the reason is the duel's note, so Reopen no longer removes it.
+
 - **Test in DEV:** each choice; reject → reopen → approve.
 
 #### Duel 9: Notes
@@ -204,9 +206,12 @@ removes it. It shows on the approval post and in the exp log.
 
 - **One note (owner, 2026-12-18, decision 47):** chosen because many notes were getting too complicated. This replaces the notes post,
   the menu, removing only your own notes (decision 32), the history of old text, and the limit on all notes together (decision 46).
+- **A rejection's reason is the note (owner, 2026-12-18, decision 48).** Reject's Explain opens with the note as it is, and what is
+  sent replaces it. None and Silent leave it alone, and Reopen keeps it.
 - Part 1 (several notes, adding only) was committed, then reworked to one note on the same branch.
 
-- **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; reject → reopen keeps it.
+- **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; Explain with a
+  note already there; None and Silent keep the note; reject → reopen keeps it, and approving then shows it unless it is removed.
 
 #### Duel 10: Corrections
 
@@ -349,7 +354,8 @@ Settled with the owner between 2026-12-10 and 16. This is the short version. All
 - Rejected awards can be reopened. (17)
 - `award.json` is to be made as small as possible in the end, with short keys and nothing that isn't needed, because every save sends it to
   Discord again (Finish 6). Until then, pieces don't add data that nothing reads. (41)
-- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
+- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39) It is saved as
+  the award's note. (48)
 - A duel has one note, which any DM can add, edit or remove. (47) DMs reverse their own changes; Builders and Moderators can reverse anyone's. (33)
 - Standard embeds only, no components v2. (22)
 

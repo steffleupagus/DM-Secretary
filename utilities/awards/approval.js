@@ -13,7 +13,7 @@ const DuelUtils = require('../funcsDuel.js');
 const { CAP, NOTE, STATUS } = require('./constants.js');
 const { askRejection } = require('./ask.js');
 const { createLedger } = require('./ledger.js');
-const { placeNote } = require('./notes.js');
+const { noteOf, placeNote, setNote } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
@@ -80,8 +80,8 @@ async function sendWithAward(channel, post, { client, closed, details })
 ///
 /// Approve or reject a duel from the award file on its post. The old code makes the exp log post and the reaction, and for the
 /// preset buttons (👑 ⏸️ 💀 🔀) still asks for the reason in the channel. This adds what the file needs: one click at a time, the
-/// file read fresh, Reject's private menu (ask.js), the daily cap from the cap record, and the decision saved, with an Undo button
-/// on an approved duel.
+/// file read fresh, Reject's private menu (ask.js), whose reason becomes the duel's note (notes.js), the daily cap from the cap
+/// record, and the decision saved, with an Undo button on an approved duel.
 /// Works in four steps: check that the duel is still waiting, start a rewardStatus record with this button's action (for Reject,
 /// once the DM has answered the menu, and with the answer), decide it, then save the result in the post's last edit
 /// (finishDecision) and delete the record. The file is edited only that once. Once the exp log post is sent, the record notes it
@@ -115,21 +115,34 @@ async function decideDuel(interaction)
 		if (!record)
 		{
 			// Reject asks first how to explain it. Asking changes nothing, so Cancel or no answer leaves no record behind
-			const answer = interaction.customId === REJECT ? await askRejection(interaction, 'duel') : {};
+			const answer = interaction.customId === REJECT ? await askRejection(interaction, 'duel', noteOf(award)?.text ?? null) : {};
 			if (!answer)
 				return await tell(interaction, REFUSAL.NOT_REJECTED);
 			const action = interaction.customId.slice(PREFIX.length);
 			record = await status.start({ awardId: message.id, action, by: interaction.user.id, at: Date.now(), ...answer });
 		}
 
-		// The exp log post sent before a restart, if it is still there. The reason, once known: shown by that post, or answered in
-		// the reject menu. undefined until then, so that a preset button still asks for it. A new exp log post shows the note
-		const log = record.log ? await fetchMessage(client, record.log) : null;
-		const progress = { log, reason: record.reason, silent: record.silent === true, note: (fields) => status.note(message.id, fields),
-						   showNote: (embed) => placeNote(embed, award) };
-
-		// The button of the first click, which may be an earlier one that was cut off. The DM clicking now is asked for the reason
+		// The button of the first click, which may be an earlier one that was cut off. A DM finishing a preset is asked for the reason
 		const button = PREFIX + record.action;
+		const rejecting = button === REJECT;
+		// The reason typed for a rejection becomes the note. Without one, the note stays as it was. Saved with the decision
+		if (rejecting && record.reason)
+			setNote(award, { user: record.by, text: record.reason, at: record.at });
+
+		// What approveDuel carries on with:
+		//   log       the exp log post sent before a restart, if it is still there
+		//   reason    a preset's, shown as "DM Comment": undefined until that post shows it, so that it is still asked for. A
+		//             rejection has none (null), because its reason is the note
+		//   note      keeps the exp log post in the record, with a preset's reason. A rejection's is in there from the start
+		//   showNote  adds the note to a new exp log post
+		const progress =
+		{
+			log: record.log ? await fetchMessage(client, record.log) : null,
+			reason: rejecting ? null : record.reason,
+			silent: record.silent === true,
+			note: ({ log, reason }) => status.note(message.id, rejecting ? { log } : { log, reason }),
+			showNote: (embed) => placeNote(embed, award),
+		};
 		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
 			(winner, loser) => capSides(award, message.id, button, [winner, loser]),
 			(view, duelData, logPost) => finishDecision(message, award, { button, by: record.by, at: record.at }, view,
@@ -270,9 +283,10 @@ function toLiveData(award)
 ///
 /// The approval post's last edit when a duel is decided: its new text, with the decision saved in its file in the same edit, so
 /// the two can't disagree. An approved duel gets the Undo button, and a rejected one the Reopen button (both in undo.js).
+/// The note is put on the post again, because a rejection's reason may just have changed it.
 /// The decision is written on a copy, so that if the edit fails, the award in memory still says it is waiting
 /// @message: The DM approval post
-/// @award: The award as read, still waiting
+/// @award: The award, still waiting, with its note as it should be saved
 /// @click: The first click, from the rewardStatus record: { button, by, at }
 /// @view: The post's new text from the old code: { embeds, components }
 /// @result: What the old approval code has by then: { duelData, logPost }. logPost is null for a silent rejection
@@ -282,7 +296,7 @@ async function finishDecision(message, award, click, view, result)
 	const decided = structuredClone(award);
 	saveDecision(decided, click, result);
 	const components = decided.status === STATUS.APPROVED ? [UNDO_ROW] : [REOPEN_ROW];
-	return await saveAward(message, decided, { ...view, components });
+	return await saveAward(message, decided, { embeds: [placeNote(view.embeds[0], decided, 'Data')], components });
 }
 
 ///
@@ -290,8 +304,7 @@ async function finishDecision(message, award, click, view, result)
 ///   status                 approved, or rejected for ❌
 ///   decision               which button, who and when, from the first click (the record); where the exp log post is (null for
 ///                          a silent rejection, which has none); and for the other buttons the reason (null without one)
-///   comments               a rejection's reason, if it has one: { user, text, at, reject: true }. The note (notes.js) is the same
-///                          without `reject`, and Reopen takes the rejection's off again
+///                          A rejection's reason is the note, which decideDuel has already put on the award
 ///   reward.xp.applied      each character's exp after the button and the daily cap
 /// @click: The first click, from the rewardStatus record: { button, by, at }
 /// @result: What the old approval code returned: { duelData, logPost }. logPost is null when nothing was posted
@@ -303,9 +316,6 @@ function saveDecision(award, { button, by, at }, { duelData, logPost })
 	{
 		award.status = STATUS.REJECTED;
 		award.decision = { button, by, at, log };
-		// Older files have no comments yet
-		if (duelData.comment)
-			(award.comments ??= []).push({ user: by, text: duelData.comment, at, reject: true });
 	}
 	else
 	{

@@ -76,15 +76,15 @@ function checkAward(award)
 		for (const kind of ['xp', 'gp'])
 			expect(isAmount(p.reward?.[kind]?.calc), `${p.char}: reward.${kind}`, p.reward?.[kind]?.calc);
 	}
-	// What DMs wrote: { user, text, at, reject? }. A rejection's reason is the one with `reject: true` (approval.js); the other, if
-	// there is one, is the note (notes.js). Missing until the first one, so older files have none
+	// The note (notes.js), which is also a rejection's reason: { user, text, at }, alone in its list. Missing while there is none
 	if (award.comments !== undefined)
 	{
 		expect(Array.isArray(award.comments), 'comments', award.comments);
-		for (const c of Array.isArray(award.comments) ? award.comments : [])
-			expect(c?.user && typeof c.text === 'string' && isAmount(c.at) && [true, undefined].includes(c.reject), 'a comment', c);
+		const comments = Array.isArray(award.comments) ? award.comments : [];
+		for (const c of comments)
+			expect(c?.user && typeof c.text === 'string' && isAmount(c.at), 'a comment', c);
 		// Only one note
-		expect((Array.isArray(award.comments) ? award.comments : []).filter(c => !c?.reject).length <= 1, 'notes', award.comments);
+		expect(comments.length <= 1, 'notes', award.comments);
 	}
 
 	if (problems.length > 0)

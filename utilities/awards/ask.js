@@ -3,7 +3,7 @@
 /// about duels, so scenes and tables can ask the same way. Nothing is locked, saved or posted here: each question only gives back
 /// the answer, or null when there is none (cancelled, closed, or no answer in time).
 ///   askRejection   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
-///   askText        a pop-up with one box, for a rejection's reason or a note (notes.js)
+///   askText        a pop-up with one box for the note, from Note (notes.js) or as a rejection's reason
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
 const { ASK, LAYOUT, LIMIT, REJECT } = require('./constants.js');
@@ -14,10 +14,11 @@ const Prompt = require('../promptUtils.js');
 /// The menu is taken off the reply afterwards, whatever the answer, so it can't be clicked again.
 /// @interaction: The click on Reject, already answered privately (deferReply)
 /// @type: The award's kind, such as 'duel', for the words
+/// @note: The award's note, or null. The reason is saved as the note, so the pop-up starts with it and nobody overwrites one unseen
 /// → { reason, silent }: reason is the typed text, or null for None and Silent. silent is true when nothing should go to the exp
 ///   log. null if the DM cancelled, closed the pop-up or didn't answer
 ///
-async function askRejection(interaction, type)
+async function askRejection(interaction, type, note = null)
 {
 	// The menu, under a question, in the reply only this DM sees. Its id has no dot, so no command takes its clicks
 	const options = REJECT.OPTIONS.map(({ value, label, description }) => ({ value, label, description: description(type) }));
@@ -36,7 +37,7 @@ async function askRejection(interaction, type)
 		// Explain: the pop-up is the answer to the choice. Closing it gives no reason, so nothing is rejected
 		if (value === 'explain')
 		{
-			const answer = await askText(choice, { title: REJECT.TITLE, label: REJECT.LABEL(type) });
+			const answer = await askText(choice, { title: REJECT.TITLE, label: REJECT.LABEL(type), value: note });
 			if (!answer)
 				return null;
 			await answer.interaction.deferUpdate();

@@ -1029,8 +1029,8 @@ function getWinLossRatio(subCommand)
 ///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
 /// @progress: Posts with an award file pass this, so that an approval cut off by a restart can carry on (awards/approval.js):
 ///             log     the exp log post sent before, which is used instead of sending another, or null
-///             reason  the reason, once known: the one that post shows, or the one the DM gave in Reject's menu. Used instead
-///                     of asking in the channel. undefined while not known; null for none
+///             reason  the reason, once known: the one that post shows. Used instead of asking in the channel. undefined while
+///                     not known; null for none, as for a rejection, whose reason is the note (showNote)
 ///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
 ///             showNote  adds the DMs' note to a new exp log post: showNote(embed) (awards/notes.js)
@@ -1074,8 +1074,8 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
 	
-	//The reason is known already when an exp log post sent before a restart shows it, or when the DM answered Reject's menu
-	//(awards/approval.js). It is then used instead of asking in the channel. null means none
+	//The reason is known already when an exp log post sent before a restart shows it, and a rejection from an award file has none
+	//here, because its reason is the note (awards/approval.js). Then nothing is asked in the channel. null means none
 	if (progress && progress.reason !== undefined)
 		duelData.comment = progress.reason;
 	else if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))

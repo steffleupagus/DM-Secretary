@@ -69,8 +69,8 @@ const STAGE =
 	CLOSE: 'Closing the duel…',
 };
 
-/// The longest text a DM can type in a pop-up (ask.js): a rejection's reason, or the note. An embed field holds 1024 characters,
-/// and the writer and the date go in front of the note
+/// The longest text a DM can type in a pop-up (ask.js): the note, which is also a rejection's reason. An embed field holds 1024
+/// characters, and the writer and the date go in front of the note
 const LIMIT = { NOTE: 850 };
 
 /// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
@@ -78,7 +78,8 @@ const LIMIT = { NOTE: 850 };
 const ASK = { MENU: 4 * 60 * 1000, TEXT: 10 * 60 * 1000 };
 
 /// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
-/// words work for scenes and tables. Each option's value is what the menu answers
+/// words work for scenes and tables. Each option's value is what the menu answers. Explain's reason becomes the award's note; the
+/// other choices leave the note as it is
 const REJECT =
 {
 	QUESTION: (type) => `How should this ${type}'s rejection be explained?`,
@@ -88,8 +89,8 @@ const REJECT =
 	LABEL: (type) => `Why was this ${type} rejected?`,
 	OPTIONS:
 	[
-		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players (opens a pop-up)' },
-		{ value: 'none', label: 'None', description: (type) => `Reject the ${type} without a reason` },
+		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players, as the note (opens a pop-up)' },
+		{ value: 'none', label: 'None', description: (type) => `Reject the ${type} without adding a reason` },
 		{ value: 'silent', label: 'Silent', description: (type) => `Reject the ${type} without posting to the exp log` },
 		{ value: 'cancel', label: '❌ Cancel', description: (type) => `Leave the ${type} waiting` },
 	],

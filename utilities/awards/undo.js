@@ -88,14 +88,13 @@ async function takeBack(interaction, kind)
 		const [{ channel, start }] = award.sources;
 		await removeReaction(client, { channel, id: start }, DuelUtils.decisionLabel(button).emoji);
 
-		// Waiting for a DM again: no decision, no exp given yet, and no rejection's reason. Worked out before the decision is
-		// cleared, which it needs
+		// Waiting for a DM again: no decision, and no exp given yet. The view is worked out before the decision is cleared, which
+		// it needs. The note stays, also when it was written as a rejection's reason: any DM can change or remove it
 		const view = pendingView(message, award);
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		for (const p of award.participants)
 			delete p.reward.xp.applied;
-		dropRejection(award);
 		await saveAward(message, award, view);
 		await interaction.deleteReply();
 	}
@@ -109,19 +108,6 @@ async function takeBack(interaction, kind)
 	{
 		Mutex.unlock(message.id);
 	}
-}
-
-///
-/// Remove a rejection's reason from the award's comments (the entry with `reject: true`, see saveDecision in approval.js).
-/// Without any comment left, the list goes too, as in a file that never had one
-///
-function dropRejection(award)
-{
-	if (!award.comments)
-		return;
-	award.comments = award.comments.filter(c => !c.reject);
-	if (award.comments.length === 0)
-		delete award.comments;
 }
 
 ///
