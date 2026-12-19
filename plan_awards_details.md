@@ -963,7 +963,7 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
   - Not copied from the shelf: pointers (for buttons on other posts), leaving nulls out of the file, upgrading old versions, and the post's id in the
     file. They come with the first piece that needs them.
 - *Part 2, closing (built):* with `config.FEATURES.AWARDS.DUEL` on `on`, the approval post carries the file (`approval.js`, and `awardDuel` in
-  `shadow.js`). DEV is set to `on`, and live stays on `shadow` until the owner switches it.
+  `shadow.js`). Both are set to `on`: DEV since 2026-12-14, and live since 2026-12-15.
   - The post is written as before, with its Data link. The file is only attached if its result is the same as the old code's, so the two can't disagree.
   - If the new code refuses the duel, breaks, gets another result, or the file can't be sent, the post goes out as today and the debug channel says why.
   - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
@@ -1182,7 +1182,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
   notes post, a menu, role checks, a history of old text and a limit on all notes together. The owner chose one note instead:
   decision 47 replaces decision 32 for notes, and decision 46.
 - **Built on `duel_interaction`:** part 1 (several notes, adding only) was committed, then reworked to one note (tests pass on
-  Replit, 2026-12-18), then a rejection's reason was made the note too (built, tests to run on Replit). A second part
+  Replit, 2026-12-18), then a rejection's reason was made the note too (tests pass on Replit, 2026-12-18). A second part
   for changing and removing several notes was built and dropped before review; it is not on the branch.
 - **How it works:**
   - The 📝 Note button (`NOTE.BUTTON` in `constants.js`, `duel.note`) is on every post with a file, in every status: next to
@@ -1205,6 +1205,10 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
     the note as it was. Reopen keeps it, so a DM who then approves edits or removes it first if it no longer fits. The
     `rewardStatus` record keeps the typed reason from the start, so a rejection cut off part way still saves it.
   - The presets' reasons (👑 ⏸️ 💀 🔀) are still asked in the channel and shown as "DM Comment", until Duel 10 removes the presets.
+- **Also in this piece: the error report** (owner, 2026-12-19; built, tests to run on Replit). The call stack in the debug channel is colored as
+  JavaScript. A report always has a JSON file if anything was known: `award.json`, or before there is an award `data.json` with the live
+  bot's duel. Refused duels get `data.json` too. DEV's waiting posts with a file have a "💥 Break (DEV)" button (`duel.break`, `breakDuel` in
+  `approval.js`) that breaks on purpose and changes nothing. The live bot doesn't show it and ignores the click.
 - **Room:** one note is at most `LIMIT.NOTE` (850) characters, so it always fits in a field of the approval post and the exp log
   post. Group duels check it again (Duel 18).
 - **Not kept:** who wrote earlier versions. The file has only the latest note and who saved it.

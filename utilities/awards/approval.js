@@ -4,7 +4,8 @@
 ///   deciding   cmd_EndDuel.js sends a click on a post with a file here. Its daily cap is counted in the new cap record
 ///              (ledger.js), and its progress kept in a rewardStatus record (statusStore.js) until the file is saved.
 ///              Posts without a file use the old code, and the old cap (dailyExp)
-///   backdating DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval
+///   testing    DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval, and the Break button
+///              breaks on purpose, for trying the error report
 /// Undo and Reopen, which take a decision back, are in undo.js, and the Note button in notes.js.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
@@ -199,9 +200,11 @@ async function backdateDuel(interaction)
 	if (Mutex.test(message.id))
 		return await tell(interaction, REFUSAL.BUSY);
 	Mutex.lock(message.id);
+	// Kept outside the try, so that an error report can attach it
+	let award = null;
 	try
 	{
-		const award = await readAward(message);
+		award = await readAward(message);
 		// Once a DM has clicked, the day it counts on may already be in the cap record. A duel being approved still has a
 		// waiting file, but has a record
 		if (award.status !== STATUS.PENDING || await StatusStore.mongoStatus().get(message.id))
@@ -212,12 +215,34 @@ async function backdateDuel(interaction)
 	}
 	catch (error)
 	{
-		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, post: message.url, step: 'backdate' });
+		await reportFault(error, { client: interaction.client, type: 'duel', channel: message.channelId, post: message.url, step: 'backdate', award });
 		await tell(interaction, REFUSAL.FAILED);
 	}
 	finally
 	{
 		Mutex.unlock(message.id);
+	}
+}
+
+///
+/// DEV only (cmd_EndDuel.js checks): break on purpose, to see what a real fault posts in the debug channel: the call stack, the
+/// link to the post and the award. Changes nothing, so the duel can still be approved or rejected.
+/// @interaction: The click on the post's Break button, already answered privately (deferReply)
+///
+async function breakDuel(interaction)
+{
+	const { message, client } = interaction;
+	// Kept outside the try, as in the real actions
+	let award = null;
+	try
+	{
+		award = await readAward(message);
+		throw new Error('Broken on purpose with the Break (DEV) button');
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'break', award });
+		await tell(interaction, REFUSAL.FAILED);
 	}
 }
 
@@ -330,4 +355,4 @@ function saveDecision(award, { button, by, at }, { duelData, logPost })
 	}
 }
 
-module.exports = { sendWithAward, decideDuel, backdateDuel };
+module.exports = { sendWithAward, decideDuel, backdateDuel, breakDuel };

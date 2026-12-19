@@ -10,7 +10,7 @@ const { THUMB } = require('./constants.js');
 const { Refusal } = require('./errors.js');
 const { checkAward } = require('./record.js');
 const { reportFault } = require('./report.js');
-const { toFile } = require('./store.js');
+const { DATA_FILE, toFile } = require('./store.js');
 const { readDuel } = require('./types/duel/read.js');
 const { calculate } = require('./types/duel/calc.js');
 const time = require('./time.js');
@@ -81,7 +81,7 @@ async function checkDuel(client, closed, details = null)
 			await postRefusal(client, closed, error);
 		// Anything else means that something broke
 		else
-			await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award });
+			await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award, data: closed });
 		return null;
 	}
 }
@@ -160,7 +160,7 @@ function compare(old, award)
 	return { same, fields };
 }
 
-/// Post the comparison, with the award attached if there is something to look into.
+/// Post the comparison, with the award attached if there is something to look into. Without one, the live bot's duel is attached.
 /// Refusals are posted through here too. Faults are not: those go through reportFault.
 async function post(client, closed, { same, fields, award })
 {
@@ -174,7 +174,7 @@ async function post(client, closed, { same, fields, award })
 			description: `<#${closed.channel}> · ${about}`,
 			fields,
 		}],
-		files: same || !award ? [] : [toFile(award)],
+		files: same ? [] : [award ? toFile(award) : toFile(closed, DATA_FILE)],
 		allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 	});
 }
@@ -185,7 +185,7 @@ async function postRefusal(client, closed, { code, message })
 	// There is no award to compare, so the reason takes the place of the characters
 	const fields = [{ name: `${config.emoji.warn} Refused: ${code}`, value: message }];
 	try { await post(client, closed, { same: false, fields, award: null }); }
-	catch (error) { await reportFault(error, { client, type: 'duel', channel: closed.channel, step: 'post' }); }
+	catch (error) { await reportFault(error, { client, type: 'duel', channel: closed.channel, step: 'post', data: closed }); }
 }
 
 module.exports = { shadowDuel, awardDuel, compare };

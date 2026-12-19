@@ -607,6 +607,32 @@ test('Day Back refuses a decided duel', async (t) => {
 	assert.equal(replies.at(-1), 'This duel has already been decided.');
 });
 
+/// DEV's Break button breaks on purpose: the debug channel gets a report with the award, and the duel is still waiting, unchanged
+test('Break reports a fault in DEV and changes nothing', async (t) => {
+	const { file, debug, edits, replies, status } = await approve(t, { button: 'duel.break', dev: true });
+	const { embeds: [embed], files } = debug.at(-1);
+	assert.ok(embed.description.includes('Broken on purpose'));
+	assert.deepEqual(embed.fields.map(field => field.value), [`<#${DM_PING}>`, 'https://example.com/approval', 'break']);
+	assert.deepEqual(JSON.parse(files[0].attachment.toString()), file);
+	assert.ok(replies[0].includes('debug channel'));
+	assert.deepEqual([file.status, edits.length, status.records.size], ['pending', 0, 0]);
+});
+
+/// The live bot ignores Break, even if a click for it arrives
+test('Break does nothing on the live bot', async (t) => {
+	const { debug, replies } = await approve(t, { button: 'duel.break', dev: false });
+	assert.deepEqual([debug.length, replies.length], [0, 0]);
+});
+
+/// Discord allows 5 buttons in a row, and DEV's two make the first row of a post with a file the fullest. Break needs the file,
+/// so a post without one doesn't have it. Live has neither
+test('DEV\'s buttons fit in the row', () => {
+	const [first] = buttonIds({ components: DuelUtils.getApprovalButtons(true) });
+	assert.ok(first.length <= 5, first.join());
+	assert.equal(first.includes('duel.break'), LOADED_IN_DEV);
+	assert.ok(!buttonIds({ components: DuelUtils.getApprovalButtons() }).flat().includes('duel.break'));
+});
+
 /// A rejected duel uses none of the cap
 test('a rejected duel uses none of the cap', async (t) => {
 	const { store } = await approve(t, { button: 'duel.decline' });
@@ -1165,12 +1191,11 @@ test('Note opens with its pop-up', async (t) => {
 	assert.deepEqual(await route(t, 'duel.note'), { ran: ['duel.note'], deferred: [] });
 });
 
-/// Posts without a file keep the old code for Undo and the decision buttons. Reopen, Day Back and Note are never on them, so a click
-/// does nothing
-test('a post without a file uses the old code, and ignores Reopen, Day Back and Note', async (t) => {
+/// Posts without a file keep the old code for Undo and the decision buttons. The buttons that need the file do nothing there
+test('a post without a file uses the old code, and ignores the buttons that need a file', async (t) => {
 	assert.deepEqual((await route(t, 'duel.undo', { withFile: false })).ran, ['undoApproval']);
 	assert.deepEqual((await route(t, 'duel.approve', { withFile: false })).ran, ['approveDuel']);
-	for (const customId of ['duel.reopen', 'duel.backdate', 'duel.note'])
+	for (const customId of ['duel.reopen', 'duel.backdate', 'duel.break', 'duel.note'])
 		assert.deepEqual(await route(t, customId, { withFile: false }), { ran: [], deferred: [] }, customId);
 });
 

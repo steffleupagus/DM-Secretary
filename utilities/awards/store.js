@@ -7,11 +7,15 @@ const { checkAward } = require('./record.js');
 /// The file's name. It is how a post with an award is recognized
 const FILE = 'award.json';
 
+/// The file's name in the debug channel when there is no award yet, only the live bot's duel
+const DATA_FILE = 'data.json';
+
 /// An award as a file to attach to a message. It is made in memory, so nothing is written to disk.
 /// Laid out over several lines, so that it can be read as it is.
-function toFile(award)
+/// @name: The file's name. DATA_FILE for anything that isn't an award
+function toFile(award, name = FILE)
 {
-	return { name: FILE, attachment: Buffer.from(JSON.stringify(award, null, 2)) };
+	return { name, attachment: Buffer.from(JSON.stringify(award, null, 2)) };
 }
 
 /// Whether a post has an award file. Posts made by the old code don't
@@ -71,4 +75,4 @@ async function saveAward(message, award, view)
 	return await message.edit({ ...view, attachments: [], files: [toFile(award)] });
 }
 
-module.exports = { toFile, hasAward, readAward, peekAward, saveAward };
+module.exports = { DATA_FILE, toFile, hasAward, readAward, peekAward, saveAward };

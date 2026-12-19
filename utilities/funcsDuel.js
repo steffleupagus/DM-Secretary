@@ -966,6 +966,9 @@ function getApprovalButtons(withNote = false)
 	//DEV only: moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel in awards/approval.js)
 	if (DEBUG)
 		buttons.push({style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"})
+	//DEV only: breaks on purpose, to try the error report (breakDuel in awards/approval.js). A row holds 5 buttons, and this is the fifth
+	if (DEBUG && withNote)
+		buttons.push({style:ButtonStyle.Secondary, emoji:"💥", label:"Break (DEV)", custom_id:"duel.break"})
 	const row = Prompt.createButtonRow(buttons)
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},

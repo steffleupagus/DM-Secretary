@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, also a rejection's reason; built, tests to run on Replit, to review) · **Next:** Duel 10
+**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, also a rejection's reason; built, tests pass on Replit, to review) · **Next:** Duel 10
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -37,12 +37,12 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Switched `on` for live on 2026-12-15 |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
-| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note, which is also a rejection's reason (built, tests to run on Replit, to review) |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note, which is also a rejection's reason (built, tests pass on Replit, to review) |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -209,9 +209,12 @@ removes it. It shows on the approval post and in the exp log.
 - **A rejection's reason is the note (owner, 2026-12-18, decision 48).** Reject's Explain opens with the note as it is, and what is
   sent replaces it. None and Silent leave it alone, and Reopen keeps it.
 - Part 1 (several notes, adding only) was committed, then reworked to one note on the same branch.
+- **Also: clearer error reports (owner, 2026-12-19; built, tests to run on Replit).** Debug channel reports color the call stack and attach the
+  JSON data, also when a duel breaks or is refused before there is an award. DEV posts get a Break button to try it.
 
 - **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; Explain with a
   note already there; None and Silent keep the note; reject → reopen keeps it, and approving then shows it unless it is removed.
+  Break: the debug channel gets the colored call stack, the link and `award.json`, and the duel can still be approved.
 
 #### Duel 10: Corrections
 
@@ -262,7 +265,7 @@ Their own steps and tests are written here just before each is built.
 #### Duel 22: Gold
 
 Each duelist's gold is shown on the approval post and in the exp log. Players record it themselves with `!coins`. The maths
-is already on `main` (`rules/gold.js`), and shadow mode already shows it in the debug channel.
+is already on `main` (`rules/gold.js`), and shadow mode showed it in the debug channel until live was switched `on`.
 
 - **Until then:** `award.json` already holds the gold, but no post outside the debug channel shows it.
 - **Settle first:** what happens to exp past the daily cap (Duel 23).

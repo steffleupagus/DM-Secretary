@@ -5,7 +5,7 @@
 const util = require('util');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { toFile } = require('./store.js');
+const { DATA_FILE, toFile } = require('./store.js');
 
 /// Most of an error to show. Discord allows 4096 characters in an embed's description.
 /// The rest is left spare for the code block around it, and the log is not cut to this length.
@@ -20,9 +20,10 @@ const MAX_LENGTH = 3500;
 /// @channel: The id of the channel the session was in
 /// @post: Optionally, the link to the post whose button was clicked, so that it can be opened from the report
 /// @step: What was being done at the time, like 'read' or 'post'
-/// @award: Optionally, the award as far as it got. It is attached to the post
+/// @award: Optionally, the award as far as it got. It is attached as award.json
+/// @data: Optionally, what was known before there was an award, such as the live bot's duel. Attached as data.json without one
 ///
-async function reportFault(error, { client, type, channel, post = null, step, award = null })
+async function reportFault(error, { client, type, channel, post = null, step, award = null, data = null })
 {
 	// inspect also shows what is nested inside the error: discord.js often puts the real reason there
 	const details = util.inspect(error, { depth: 5 });
@@ -30,13 +31,15 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 	console.error(`Award fault (${type}, ${step}):`, details);
 	try
 	{
+		// The JSON to look into. If it broke before anything was known, nothing is attached
+		const files = award ? [toFile(award)] : data ? [toFile(data, DATA_FILE)] : [];
 		// Each kind of session has its own debug channel
 		const debugChannel = await client.channels.fetch(config.debug[type]);
 		await debugChannel.send({
 			embeds: [{
 				title: `${config.emoji.no} Award error: ${type}`,
-				// ``` inside the details would end the code block early
-				description: `\`\`\`\n${details.replaceAll('```', "'''").slice(0, MAX_LENGTH)}\n\`\`\``,
+				// Colored as JavaScript, so the call stack is easier to read. ``` inside the details would end the code block early
+				description: `\`\`\`js\n${details.replaceAll('```', "'''").slice(0, MAX_LENGTH)}\n\`\`\``,
 				// Where it happened, and how far it got
 				fields: [
 					{ name: 'Channel', value: `<#${channel}>`, inline: true },
@@ -45,8 +48,7 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 					{ name: 'Step', value: step, inline: true },
 				],
 			}],
-			// If it broke before there was an award, nothing is attached
-			files: award ? [toFile(award)] : [],
+			files,
 			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 		});
 	}
