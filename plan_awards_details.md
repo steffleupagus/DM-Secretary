@@ -570,6 +570,8 @@ Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } 
 exp, not 10**, so today's exact parity values (563, 187, …) are paid unchanged (§16.21). `rules/caps.roundStep(type,
 kind)` picks the step. `LP` may change with §16.19.
 
+- **Duels differ (decision 52):** exp set by hand counts against the cap instead of the earned mult, so `earned` is the override as a part
+  of the duel limit. Ask the owner about gold (Duel 22), and about scenes and tables before their DM edits (Scene 7).
 - One formula for all three types and all three kinds. It matches the existing NPC rate (`1000 × mult`), and for
   scenes the excess mult is relative to `getRPExpCap` as before (§16.2).
 - Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
@@ -1226,17 +1228,25 @@ After Duel 9. **Reasons are only in the file (decision 49):** every correction i
 (`EDIT.MARK`), however many there are. DMs read the reasons in `award.json` until Inspect shows them (Duel 15). Where Duel 11, §9
 and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
 
-- **Three parts** on `duel_corrections`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests to run on
-  Replit); 2. setting an exp amount by hand; 3. removing the presets and their reason question.
+- **Three parts** on `duel_interaction`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests pass on
+  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests to run on Replit); 3. removing the presets and their reason question.
 - **Part 1, how it works** (`edit.js`):
   - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in a private menu (the
     other character as the winner, or Cancel) and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
     share `askMenu`). The post is locked only afterwards, and the file is read and checked again.
   - The new winner is marked whatever the HP says, and `calculate` gives both sides' exp and gold again. The first two fields of the
     approval post are written again (`sideFields` in `funcsDuel.js`, also used when the post is first made), in the same edit as the file.
-  - Refused, privately: another click is being handled, the duel is decided, a decision was cut off part way, or someone else has
-    just made the same change. Undo and Reopen keep the change.
+  - Refused, privately: the person isn't Staff, a Moderator or a Builder (`EDITORS` in `edit.js`, decision 51), another click is being
+    handled, the duel is decided, a decision was cut off part way, or someone else changed the duel since the menu was shown. Undo and
+    Reopen keep the change.
   - The Data link still has the first result. Only posts without a file are decided from it.
+- **Part 2, how it works:** Edit's menu also lists each character's exp, and the pop-up then has a box for the amount above the reason.
+  - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `effective` in `record.js`
+    gives the one that counts. It stays when the winner changes, and through Undo and Reopen.
+  - Its line in `corrections` is `{ user, at, field: 'xp', char, calc, from, to, reason }`. null in `from` or `to` is the calculated exp.
+  - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
+    cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
+  - Until part 3, a preset clicked on a duel with exp set by hand works from that exp. Draw (⏸️) replaces it.
 
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
@@ -1254,12 +1264,13 @@ Where this says gold, it applies from Duel 22 on.
   for both sides, and an override can reproduce each old preset's xp.
   - **Main use:** the players closed the duel before a character's HP was updated, so the wrong side won. The result can be
     changed whatever the logged HP says. (Correcting the HP itself is Raw, Duel 12.) Single characters and several winners: Duel 21.
-  - **Check:** an xp override of 0 for one side still uses their cap (§8.2).
+  - **Check:** an xp override of 0 for one side uses none of their cap (decision 52).
 
 ### Duel 11 — Reverse corrections
 
 Corrections are kept in `corrections` (Duel 10, decision 49), not in `comments` or a notes post, so the parts below about override lines
-are to be fitted to that before this is built.
+are to be fitted to that before this is built. Where this says any DM, read Staff, Moderators and Builders (decision 51): so "a DM" who can
+only reverse their own changes is now someone with only the Staff role.
 
 Decision 33. Completes Duel 10.
 
@@ -1291,10 +1302,11 @@ reverse another DM's override, while a Builder and a Moderator each can; only th
 Skip is needed before Scene 7.
 
 - **Skip and Raw.** After Duel 10; needed by Scene 7. Pending awards only. Adds two edits to the Edit menu.
-  - **Skip / bring back** (any DM, every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
+  - **Skip / bring back** (Staff, Moderators and Builders, decision 51; every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
     `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel left
     without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
-  - **Raw** (Builder; moved here from Scene 5). Changes one participant's JSON or adds a new one. Afterwards everything is
+  - **Raw** (Builder only, decision 50; moved here from Scene 5). The role is checked in the code, because the live bot has no role
+    check on these buttons: the Edit menu offers Raw only to a Builder, and it is checked again before saving. Changes one participant's JSON or adds a new one. Afterwards everything is
     recalculated (`edits.recalculate`), so a corrected level or HP changes the amounts; overrides stay on top. Bad JSON, a
     failed `record.validate` or a second entry with the same player and character is refused and nothing is saved.
 
@@ -2044,6 +2056,15 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     updated, without the reason. Replaces the notes post for the reasons of overrides and edits (§9, 33).
     **The reason and the note stay separate,** unlike a rejection's reason (48): staff decide what players see. A DM who wants to tell
     the players why writes it in the note. Making the reason the note was considered and turned down.
+50. **Raw is for Builders only — decided (2026-12-19).** Only `config.role.Builder` may use Raw (Duel 12), not Staff, Moderators or
+    Helpers without that role.
+51. **Edits are for Staff, Moderators and Builders — decided (2026-12-19).** Everything in the Edit menu, except Raw (50), needs
+    `config.role.Staff`, `Moderator` or `Builder`, checked on the click. Where an older part says any DM can edit or override, this
+    replaces it. Approve, Reject, Undo, Reopen and Note stay open to everyone who can see the approval post. So Helpers without one of
+    those roles can't correct a duel once the presets are gone (Duel 10, part 3), which is intended.
+52. **The cap counts exp set by hand — decided (2026-12-19).** In a duel, the daily cap goes by the exp a DM sets, not by the calculated
+    exp. So a character set to 0 keeps their cap for the day, and setting exp by hand can't go past the cap: that stays with the
+    waiver (23, Duel 24). Replaces the rule in §8.2 for duels.
 
 ## 17. Risks
 

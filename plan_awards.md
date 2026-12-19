@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duel 9 merged, to deploy · **Now:** Duel 10 (corrections; part 1 of 3 built, to review and test on Replit) · **Next:** Duel 11
+**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duel 9 merged, to deploy · **Now:** Duel 10 (corrections; parts 1 and 2 of 3 built; part 1's tests pass on Replit, part 2's to run) · **Next:** Duel 11
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -43,7 +43,7 @@ publish → watch it live → next piece.
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Live on `main`** |
 | **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
-| **Duel 10** | DMs can correct the winner or the amounts | **Being built** on `duel_corrections`: part 1 of 3 (changing the winner) built, tests to run on Replit |
+| **Duel 10** | DMs can correct the winner or the amounts | **Being built** on `duel_interaction`: part 1 of 3 (changing the winner) built, tests pass on Replit, to try in DEV; part 2 (exp by hand) built, tests to run on Replit |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
@@ -218,15 +218,21 @@ removes it. It shows on the approval post and in the exp log.
 
 #### Duel 10: Corrections
 
-DMs can pick the other winner or set an amount by hand, with a reason, before approving. This replaces 👑 ⏸️ 💀 🔀.
+Staff, Moderators and Builders can pick the other winner or set an amount by hand, with a reason, before approving. This replaces 👑 ⏸️ 💀 🔀.
+
+- **Who (owner, 2026-12-19, decision 51):** edits in general are for Staff, Moderators and Builders only. Anyone in the approval channel can
+  still approve, reject and write the note. Helpers without one of those roles can use the four old buttons today, and can't correct a duel
+  once part 3 removes those. That is intended (owner, 2026-12-19).
 
 - **The reason is only in the file (owner, 2026-12-19, decision 49),** so that corrections take no room in the posts. The approval post and
   the exp log post only get one line, "Manually updated by a DM". DMs read the reasons in `award.json`, and from Duel 15 in Inspect.
-- **Three parts,** reviewed one at a time and merged together, on `duel_corrections`: 1. the Edit button and changing the winner (`edit.js`,
-  built); 2. setting an exp amount by hand; 3. removing the four old buttons, last, so that DMs always have a way to correct a duel.
+- **Three parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the Edit button and changing the winner (`edit.js`,
+  built); 2. setting an exp amount by hand (built); 3. removing the four old buttons, last, so that DMs always have a way to correct a duel.
 
 - **Test in DEV:** each result the old buttons gave can still be made; changing the winner updates the exp for both. For part 1: change the
   winner and back; approve, undo, reject and reopen a changed duel; Cancel and a closed pop-up; the reason is only in `award.json`.
+  For part 2: set each character's exp, set it to 0, empty it again, type something that isn't a number; change the winner afterwards; approve
+  and check `/expcap`; someone with only the Helper role is refused.
 
 #### Duel 11: Reverse corrections
 
@@ -236,7 +242,7 @@ DMs can put back an amount they changed, or clear every correction at once. Buil
 
 #### Duel 12: Skip and Raw
 
-DMs can leave a character out and bring them back. Builders can edit a character's data or add a missing one.
+Staff, Moderators and Builders can leave a character out and bring them back. Builders, and nobody else (decision 50), can edit a character's data or add a missing one.
 
 - **Test in DEV:** skip and bring back; a corrected level changes the exp; a DM who isn't a Builder can't use Raw.
 

@@ -1,43 +1,57 @@
 ///
 /// Changing a duel by hand before it is approved. cmd_EndDuel.js sends a click on the ✏️ Edit button here. Only a waiting post
-/// with an award file has that button: a decided duel has to be undone or reopened first.
-///   editDuel      the Edit button: asks what to change and why, then saves it. So far the only change is who won
+/// with an award file has that button: a decided duel has to be undone or reopened first. Only Staff, Moderators and Builders
+/// may use it.
+///   editDuel      the Edit button: asks what to change and why, then saves it
 ///   changeWinner  makes the other character the winner, and works out what both earn again
+///   setExp        sets one character's exp, or goes back to the calculated one
 ///   placeMark     puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
 ///
 const { EmbedBuilder } = require('discord.js');
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
+const Utils = require('../utilFuncs.js');
 const { CAP, EDIT, LAYOUT, STATUS } = require('./constants.js');
 const { askEdit } = require('./ask.js');
 const { REFUSAL: COMMON, tell } = require('./posts.js');
+const { effective } = require('./record.js');
 const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('./statusStore.js');
 const { readAward, saveAward } = require('./store.js');
 const { calculate } = require('./types/duel/calc.js');
 
-/// What the clicking DM is told when nothing was changed. Only they see it
+/// Who may edit a duel. Everyone else who sees the approval post can still approve, reject and write the note
+const EDITORS = [config.role.Staff, config.role.Moderator, config.role.Builder];
+
+/// What the person who clicked is told when nothing was changed. Only they see it
 const REFUSAL =
 {
 	...COMMON,
+	NOT_ALLOWED: 'Only Staff, Moderators and Builders can edit a duel.',
 	DECIDED: 'This duel has already been decided. Undo or reopen it first, then edit it.',
 	DECIDING: 'This duel was cut off while being decided. Click Approve or Reject to finish that first.',
-	ALREADY: (char) => `Someone else has already made ${char} the winner.`,
+	CHANGED: 'Someone else changed this duel while you were answering. Click Edit again to see it.',
+	BAD_AMOUNT: 'That isn\'t an amount of exp, so nothing was changed. Type a whole number up to 99,999, such as `450`.',
+	SAME: 'That is what it was already, so nothing was changed.',
 	UNCHANGED: 'Nothing was changed.',
 };
 
 ///
 /// The Edit button: ask what to change and why, then save it.
-/// Works in three steps: read the award and check that it can still be changed, ask the DM, then lock the post, read and check
-/// again, and save. Asking happens before the lock, so it holds up nobody, but the duel may be decided meanwhile.
+/// Works in three steps: check who clicked and that the duel can still be changed, ask, then lock the post, read and check it
+/// again, and save. Asking happens before the lock, so it holds up nobody, but the duel may be decided or changed meanwhile.
 /// @interaction: The click on Edit, already answered privately (deferReply)
 ///
 async function editDuel(interaction)
 {
 	const { message, client, user } = interaction;
+	if (!Utils.hasAnyRole(interaction.member, EDITORS))
+		return await tell(interaction, REFUSAL.NOT_ALLOWED);
 	// One click on a post at a time, as for every other button
 	if (Mutex.test(message.id))
 		return await tell(interaction, REFUSAL.BUSY);
@@ -50,13 +64,13 @@ async function editDuel(interaction)
 		if (early)
 			return await tell(interaction, early);
 
-		// The menu offers everyone who isn't the winner now. Each option's value is the character's place in the award
 		const winner = award.participants.find(p => p.win === true);
-		const others = award.participants.filter(p => p !== winner);
-		const changes = others.map(p => ({ ...EDIT.WINNER(p.char), value: String(award.participants.indexOf(p)) }));
-		const answer = await askEdit(interaction, EDIT.QUESTION(winner.char), changes);
+		const answer = await askEdit(interaction, EDIT.QUESTION(winner.char), changesFor(award));
 		if (!answer)
 			return await tell(interaction, REFUSAL.UNCHANGED);
+		const amount = answer.amount === null ? null : parseExp(answer.amount);
+		if (Number.isNaN(amount))
+			return await tell(interaction, REFUSAL.BAD_AMOUNT);
 
 		// From here on, nobody else can decide or change the duel
 		if (Mutex.test(message.id))
@@ -64,12 +78,21 @@ async function editDuel(interaction)
 		Mutex.lock(message.id);
 		try
 		{
+			// Read again. Another change since the menu was shown means this one was made without seeing it
+			const seen = award.corrections?.length ?? 0;
 			award = await readAward(message);
-			const chosen = award.participants[Number(answer.value)];
-			const late = await whyNot(message, award) ?? (chosen.win ? REFUSAL.ALREADY(chosen.char) : null);
+			const late = await whyNot(message, award) ?? ((award.corrections?.length ?? 0) !== seen ? REFUSAL.CHANGED : null);
 			if (late)
 				return await tell(interaction, late);
-			changeWinner(award, chosen, { user: user.id, at: Date.now(), reason: answer.reason });
+
+			// The option's value says what to change, and for which character (changesFor)
+			const [what, place] = answer.value.split('-');
+			const chosen = award.participants[Number(place)];
+			const why = { user: user.id, at: Date.now(), reason: answer.reason };
+			if (what === 'winner')
+				changeWinner(award, chosen, why);
+			else if (!setExp(award, chosen, amount, why))
+				return await tell(interaction, REFUSAL.SAME);
 			// The file and the post's text in one edit. The buttons stay as they are
 			await saveAward(message, award, { embeds: [editedPost(message.embeds[0], award)] });
 		}
@@ -96,7 +119,41 @@ async function whyNot(message, award)
 }
 
 ///
+/// What Edit's menu offers: the other character as the winner, then each character's exp. An option's value is what to change and
+/// the character's place in the award, such as 'winner-1' or 'xp-0'
+/// → the options, as askEdit takes them
+///
+function changesFor(award)
+{
+	const winners = [], amounts = [];
+	award.participants.forEach((p, i) =>
+	{
+		const { calc, override } = p.reward.xp;
+		if (!p.win)
+			winners.push({ ...EDIT.WINNER(p.char), value: `winner-${i}` });
+		// The box starts with the amount set by hand, if there is one. Emptying it goes back to the calculated one
+		amounts.push({ ...EDIT.EXP(p.char, calc, override), value: `xp-${i}`,
+					   amount: { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) } });
+	});
+	return [...winners, ...amounts];
+}
+
+///
+/// Read typed exp: a whole number such as "1200" or "1,200". At most five digits, to catch typing mistakes: the most a duel gives
+/// is 5,700. "1,5" is refused, because it could mean 15 or 1.5.
+/// → the number, null for an empty box (back to the calculated exp), or NaN for anything else
+///
+function parseExp(text)
+{
+	const typed = text.trim();
+	if (!typed)
+		return null;
+	return /^(\d{1,5}|\d{1,2},\d{3})$/.test(typed) ? Number(typed.replace(',', '')) : NaN;
+}
+
+///
 /// Make a character the winner, whatever the HP says, and work out both sides' amounts again. Changes the award it is given.
+/// Exp set by hand stays, because it isn't calculated.
 /// @chosen: The new winner, one of the award's participants
 /// @why: Who changed it, when, and the reason: { user, at, reason }
 ///
@@ -106,7 +163,35 @@ function changeWinner(award, chosen, { user, at, reason })
 	for (const p of award.participants)
 		p.win = p === chosen;
 	calculate(award);
-	award.corrections = [...(award.corrections ?? []), { user, at, field: 'winner', from: before.char, to: chosen.char, reason }];
+	addCorrection(award, { user, at, field: 'winner', from: before.char, to: chosen.char, reason });
+}
+
+///
+/// Set one character's exp by hand. The calculated exp stays next to it, so it can be gone back to. Changes the award it is given.
+/// @chosen: One of the award's participants
+/// @amount: The exp, or null to go back to the calculated one
+/// @why: Who changed it, when, and the reason: { user, at, reason }
+/// → false if it is set to that already, and nothing was changed
+///
+function setExp(award, chosen, amount, { user, at, reason })
+{
+	const { xp } = chosen.reward;
+	const before = xp.override ?? null;
+	if (amount === before)
+		return false;
+	if (amount === null)
+		delete xp.override;
+	else
+		xp.override = amount;
+	// In from and to, null means the calculated exp, which is kept in calc so that the log can be read on its own
+	addCorrection(award, { user, at, field: 'xp', char: chosen.char, calc: xp.calc, from: before, to: amount, reason });
+	return true;
+}
+
+/// Add a change to the award's log, which a duel nobody changed doesn't have
+function addCorrection(award, correction)
+{
+	award.corrections = [...(award.corrections ?? []), correction];
 }
 
 ///
@@ -121,7 +206,7 @@ function editedPost(embed, award)
 	{
 		const p = award.participants.find(one => one.win === won);
 		return { uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
-				 xp: { xp: p.reward.xp.calc, cap: CAP.DUEL.EXP[p.level] } };
+				 xp: { xp: effective(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
 	};
 	const json = embed.toJSON();
 	const fields = [...DuelUtils.sideFields(side(true), side(false)), ...json.fields.slice(2)];
@@ -145,4 +230,4 @@ function placeMark(embed, award)
 	return new EmbedBuilder({ ...json, description: [before, EDIT.MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
 }
 
-module.exports = { editDuel, changeWinner, placeMark };
+module.exports = { editDuel, placeMark };

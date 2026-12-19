@@ -117,10 +117,14 @@ const EDIT =
 	/// The menu: the words above it, and its options. Discord allows 100 characters in an option's label, so a long name is cut
 	QUESTION: (winner) => `**${winner}** is the winner now. What should change?`,
 	PLACEHOLDER: 'Pick a change',
-	WINNER: (char) => ({ label: `${char.slice(0, 80)} won`, description: 'Works out the exp again for both characters', emoji: '👑' }),
+	WINNER: (char) => ({ label: `${char.slice(0, 80)} won`, description: 'Works out the exp again, except amounts set by hand', emoji: '👑' }),
+	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
+	EXP: (char, calc, override) => ({ label: `Set the exp of ${char.slice(0, 80)}`, emoji: '🔢',
+		description: override === undefined ? `Now ${calc}, as calculated` : `Now ${override}, set by hand (calculated: ${calc})` }),
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
-	/// The pop-up for the reason: its title, and the label above the box (45 characters at most each)
-	TITLE: 'Reason for the change',
+	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box
+	TITLE: 'Edit the duel',
+	AMOUNT: (calc) => `New exp (empty: as calculated, ${calc})`,
 	LABEL: 'Why? Only DMs see it, in the award file',
 	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
 	MARK: '✏️ *Manually updated by a DM*',

@@ -17,6 +17,7 @@ const { placeMark } = require('./edit.js');
 const { createLedger } = require('./ledger.js');
 const { noteOf, placeNote, setNote } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
+const { effective } = require('./record.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -251,6 +252,7 @@ async function breakDuel(interaction)
 /// The daily cap for both sides of a duel, from the cap record. Each is counted on the day the duel was closed, and only once
 /// however often this runs for the same post.
 /// A rejected duel uses none of the cap, so a duel that is rejected and later reopened is counted when it is approved.
+/// Exp set by hand (edit.js) counts like any other: 0 exp uses none of the cap, and more than is left of it is cut to what is left.
 /// @award: The award, for the day it was closed
 /// @awardId: Its DM approval post, which the record keeps it under
 /// @button: The DM's button
@@ -290,13 +292,13 @@ function dayName(key)
 }
 
 ///
-/// The award in the shape the old approval code reads from the Data link
+/// The award in the shape the old approval code reads from the Data link, with the exp set by hand where there is one
 /// → { winner, loser, command, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. logDate is on the
 ///   server clock, as the old code keeps it, so its footers show the same time
 ///
 function toLiveData(award)
 {
-	const side = (p) => ({ uid: p.user, char: p.char, level: p.level, xp: { xp: p.reward.xp.calc, cap: CAP.DUEL.EXP[p.level] } });
+	const side = (p) => ({ uid: p.user, char: p.char, level: p.level, xp: { xp: effective(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
 	const winner = award.participants.find(p => p.win === true);
 	const loser = award.participants.find(p => p.win === false);
 	// The post is only sent with a file once the winner is known, so this would be a bug

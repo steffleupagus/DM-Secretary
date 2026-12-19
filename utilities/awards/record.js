@@ -42,11 +42,18 @@ function createParticipant({ user, char, level, hp, maxHp = null, rp = null })
 		// Not known yet when a character is added: setWinner in types/duel/read.js sets `win`, and calc.js sets the rest
 		win: null,					// true or false once the winner is known
 		mult: 0,					// The exp as a part of the character's limit (see rules/exp.js)
-		// `calc` is the calculated amount. It has a name of its own because later amounts, like the one left after the
-		// daily limit, go next to it.
+		// `calc` is the calculated amount. Later ones go next to it: `override`, set by hand (edit.js), and `applied`, what
+		// was given after the daily limit (approval.js). Each is missing until there is one.
 		// Built new for every character, so that paying one can't change another
 		reward: { xp: { calc: 0 }, gp: { calc: 0 } },
 	};
+}
+
+/// What a character gets of one kind ('xp' or 'gp') before the daily limit: the amount set by hand, or else the calculated one
+function effective(p, kind)
+{
+	const { calc, override } = p.reward[kind];
+	return override ?? calc;
 }
 
 ///
@@ -74,7 +81,11 @@ function checkAward(award)
 		expect([true, false, null].includes(p.win), `${p.char}: win`, p.win);
 		expect(isAmount(p.mult), `${p.char}: mult`, p.mult);
 		for (const kind of ['xp', 'gp'])
-			expect(isAmount(p.reward?.[kind]?.calc), `${p.char}: reward.${kind}`, p.reward?.[kind]?.calc);
+		{
+			const { calc, override } = p.reward?.[kind] ?? {};
+			expect(isAmount(calc), `${p.char}: reward.${kind}`, calc);
+			expect(override === undefined || isAmount(override), `${p.char}: reward.${kind}.override`, override);
+		}
 	}
 	// The note (notes.js), which is also a rejection's reason: { user, text, at }, alone in its list. Missing while there is none
 	if (award.comments !== undefined)
@@ -86,7 +97,7 @@ function checkAward(award)
 		// Only one note
 		expect(comments.length <= 1, 'notes', award.comments);
 	}
-	// What DMs changed by hand, oldest first (edit.js): { user, at, field, from, to, reason }. Missing while nothing was
+	// What was changed by hand, oldest first (edit.js): { user, at, field, from, to, reason }. Missing while nothing was
 	if (award.corrections !== undefined)
 	{
 		expect(Array.isArray(award.corrections), 'corrections', award.corrections);
@@ -99,4 +110,4 @@ function checkAward(award)
 	return award;
 }
 
-module.exports = { createAward, createParticipant, checkAward };
+module.exports = { createAward, createParticipant, effective, checkAward };

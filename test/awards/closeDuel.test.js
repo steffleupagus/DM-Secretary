@@ -302,8 +302,11 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
 ///   noteAs    what a DM sends in Note's pop-up, or null to close it
 ///   as        who makes the clicks that come at once: Alder's player if not given
-///   editAs    what the DM picks in Edit's private menu: 'change' for its first change, the only one so far (and types "HP was
-///             late"), 'cancel', or null for no answer
+///   editAs    what is picked in Edit's private menu: 'change' for its first change, which makes the other character the winner,
+///             'xp-0' or 'xp-1' for Alder's or Corin Vale's exp, 'cancel', or null for no answer. "HP was late" is typed as the
+///             reason. A list answers one Edit after another
+///   amountAs  the exp typed in Edit's pop-up, or a list, as editAs
+///   role      the role of everyone who clicks. Staff if not given
 ///   meanwhile  changes the file while Note's or Edit's pop-up is open, as another DM saving theirs would
 /// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: the exp log posts
 ///   (and the question for a reason: here every channel is the same one), what each clicking DM was told, the private menus they
@@ -314,7 +317,7 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
 	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
-	editAs = 'change', meanwhile = null } = {})
+	editAs = 'change', amountAs = '600', role = config.role.Staff, meanwhile = null } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -421,6 +424,10 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		file = JSON.stringify(award);
 	};
 
+	// The answers still to give to Edit, in order. The last one is used again if there are more questions
+	const picks = [].concat(editAs), amounts = [].concat(amountAs);
+	const next = (list) => (list.length > 1 ? list.shift() : list[0]);
+
 	// Reject's private menu, answered as rejectAs says, or Edit's, answered as editAs says. Explain's pop-up is sent with "Too
 	// little RP", the same reason as the question in the channel, and Edit's with "HP was late"
 	const menu = {
@@ -428,7 +435,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		{
 			const { custom_id, options } = asked.at(-1).components[0].toJSON().components[0];
 			const editing = custom_id.startsWith('editWhat');
-			const pick = editing ? editAs : rejectAs;
+			const pick = editing ? next(picks) : rejectAs;
 			if (!pick)
 				throw new Error('time');
 			const choice = { id: '801', user: { id: ALDER }, values: [pick === 'change' ? options[0].value : pick], deferUpdate: async () => {},
@@ -443,7 +450,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 					if (editing && meanwhile)
 						changeFile(meanwhile);
 					return { customId: choice.modalId, deferUpdate: async () => {},
-							 fields: { getTextInputValue: () => (editing ? 'HP was late' : 'Too little RP') } };
+							 fields: { getTextInputValue: (id) => (id === 'amount' ? next(amounts) : editing ? 'HP was late' : 'Too little RP') } };
 				} };
 			return choice;
 		},
@@ -473,7 +480,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	{
 		const user = { id: by };
 		const interaction = {
-			message, customId, id: '800', user, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
+			message, customId, id: '800', user, member: { roles: { cache: new Set([role]) } }, client: { user: { id: BOT }, channels: { fetch: async (id) => channels(id) } },
 			deferReply: async () => {}, deleteReply: async () => {}, editReply, reply: editReply,
 			showModal: async (modal) =>
 			{
@@ -1146,7 +1153,7 @@ test('closing the note\'s pop-up changes nothing', async (t) => {
 	assert.deepEqual([file.comments, edits.length, replies.length], [undefined, 0, 0]);
 });
 
-// ── Edit: changing the winner ───────────────────────────────────────────
+// ── Edit: changing the winner, and setting exp by hand ──────────────────
 
 /// Each character's result and exp in the file, in the file's order: Alder, then Corin Vale
 const results = (file) => file.participants.map(p => [p.char, p.win, p.reward.xp.calc]);
@@ -1242,10 +1249,97 @@ test('Edit checks the duel again after the reason is typed', async (t) => {
 	assert.ok(approved.replies[0].startsWith('This duel has already been decided'), approved.replies[0]);
 	assert.deepEqual([approved.asked.length, approved.edits.length], [1, 0]);
 
-	const swap = (award) => award.participants.forEach(p => { p.win = !p.win; });
-	const same = await approve(t, { button: 'duel.edit', meanwhile: swap });
-	assert.equal(same.replies[0], 'Someone else has already made Corin Vale the winner.');
-	assert.equal(same.edits.length, 0);
+	const change = (award) => { award.corrections = [{ user: CORIN, at: 1, field: 'winner', from: 'A', to: 'B', reason: 'Theirs' }]; };
+	const changed = await approve(t, { button: 'duel.edit', meanwhile: change });
+	assert.ok(changed.replies[0].startsWith('Someone else changed this duel'), changed.replies[0]);
+	assert.equal(changed.edits.length, 0);
+});
+
+/// Only Staff, Moderators and Builders may edit. A Helper, who may approve, is told so and isn't shown the menu
+test('only Staff, Moderators and Builders can edit', async (t) => {
+	const { Staff, Moderator, Builder, Helper } = config.role;
+	for (const role of [Staff, Moderator, Builder])
+		assert.deepEqual(results((await approve(t, { button: 'duel.edit', role })).file), CHANGED);
+	const helper = await approve(t, { button: 'duel.edit', role: Helper });
+	assert.deepEqual(helper.replies, ['Only Staff, Moderators and Builders can edit a duel.']);
+	assert.deepEqual([helper.asked.length, helper.edits.length], [0, 0]);
+	assert.equal((await approve(t, { role: Helper })).file.status, 'approved');
+});
+
+/// Each character's calculated exp, and the one set by hand, if any
+const exp = (file) => file.participants.map(p => [p.reward.xp.calc, p.reward.xp.override ?? null]);
+
+/// Exp set by hand is shown on the DMs' post and saved next to the calculated exp, for that character only. The log in the file
+/// says whose it was, and what it was before: null is the calculated exp
+test('Edit sets one character\'s exp', async (t) => {
+	const { file, embed, popups } = await approve(t, { button: 'duel.edit', editAs: 'xp-0' });
+	assert.deepEqual(exp(file), [[450, 600], [150, null]]);
+	const [{ user, field, char, calc, from, to, reason }] = file.corrections;
+	assert.deepEqual([user, field, char, calc, from, to, reason], [ALDER, 'xp', 'Alder', 450, null, 600, 'HP was late']);
+	assert.ok(embed.fields[0].value.includes('`600`xp'));
+	assert.ok(embed.fields[1].value.includes('`150`xp'));
+	assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.deepEqual(popups, [null]);
+});
+
+/// Emptying the box goes back to the calculated exp. It starts with the amount set by hand
+test('an empty amount goes back to the calculated exp', async (t) => {
+	const { file, embed, popups } = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: 'xp-0', amountAs: ['600', ''] });
+	assert.deepEqual(popups, [null, '600']);
+	assert.deepEqual(exp(file), [[450, null], [150, null]]);
+	assert.deepEqual(file.corrections.map(c => [c.from, c.to]), [[null, 600], [600, null]]);
+	assert.ok(embed.fields[0].value.includes('`450`xp'));
+});
+
+/// A comma between thousands is fine. Anything that isn't a whole number, or could mean two things, changes nothing, and neither
+/// does the amount that is there already
+test('only a whole number is taken as exp', async (t) => {
+	assert.deepEqual(exp((await approve(t, { button: 'duel.edit', editAs: 'xp-0', amountAs: ' 1,200 ' })).file)[0], [450, 1200]);
+	for (const amountAs of ['-5', '1.5', '1,5', 'half', '100000'])
+	{
+		const { file, replies, edits } = await approve(t, { button: 'duel.edit', editAs: 'xp-0', amountAs });
+		assert.ok(replies[0].startsWith('That isn\'t an amount of exp'), amountAs);
+		assert.deepEqual([exp(file)[0], edits.length], [[450, null], 0], amountAs);
+	}
+	const empty = await approve(t, { button: 'duel.edit', editAs: 'xp-0', amountAs: '' });
+	assert.deepEqual([empty.replies, empty.edits.length], [['That is what it was already, so nothing was changed.'], 0]);
+});
+
+/// Changing the winner works out the exp again, but exp set by hand stays with its character
+test('exp set by hand stays when the winner changes', async (t) => {
+	const { file, embed } = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: ['xp-0', 'change'] });
+	assert.deepEqual(exp(file), [[125, 600], [375, null]]);
+	assert.ok(embed.fields[0].value.includes('`375`xp'));
+	assert.ok(embed.fields[1].value.includes('`600`xp'));
+});
+
+/// The daily cap counts the exp set by hand, not the calculated 450. Of Alder's cap of 500, 0 uses nothing, 200 uses 200, and 600 is
+/// cut to 500 and uses it all. A second duel that day, worth 450, gets as much of that as still fits
+test('exp set by hand is what counts against the cap', async (t) => {
+	for (const [amountAs, given, left] of [['0', 0, 450], ['200', 200, 300], ['600', 500, 0]])
+	{
+		const store = memoryStore();
+		const { file, log } = await approve(t, { store, first: ['duel.edit'], editAs: 'xp-0', amountAs });
+		assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [given, 150], amountAs);
+		assert.ok(expLines(log)[0].includes(`\`${given}\`xp`), expLines(log)[0]);
+		const second = await approve(t, { store, postId: '600000000000000002' });
+		assert.deepEqual(second.file.participants.map(p => p.reward.xp.applied), [left, 150], amountAs);
+	}
+});
+
+/// When the cap is nearly used up, exp set by hand only gets what is left, however high it is: here 50 of Alder's 500
+test('exp set by hand can\'t go past what is left of the cap', async (t) => {
+	const store = memoryStore();
+	await approve(t, { store });
+	const { file } = await approve(t, { store, postId: '600000000000000002', first: ['duel.edit'], editAs: 'xp-0', amountAs: '900' });
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [50, 150]);
+});
+
+/// Undo takes the approval back, but not the exp set by hand, so approving again gives the same
+test('undo keeps exp set by hand', async (t) => {
+	const { file } = await approve(t, { first: ['duel.edit', 'duel.approve', 'duel.undo'], editAs: 'xp-0', amountAs: '200' });
+	assert.equal(file.status, 'approved');
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [200, 150]);
 });
 
 // ── Which action a click runs ───────────────────────────────────────────
