@@ -3,10 +3,12 @@
 /// about duels, so scenes and tables can ask the same way. Nothing is locked, saved or posted here: each question only gives back
 /// the answer, or null when there is none (cancelled, closed, or no answer in time).
 ///   askRejection   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
-///   askText        a pop-up with one box for the note, from Note (notes.js) or as a rejection's reason
+///   askEdit        what to change on an award (edit.js), and why
+///   askText        a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
+/// The first two show their menu with askMenu.
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
-const { ASK, LAYOUT, LIMIT, REJECT } = require('./constants.js');
+const { ASK, EDIT, LAYOUT, LIMIT, REJECT } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 
 ///
@@ -20,20 +22,10 @@ const Prompt = require('../promptUtils.js');
 ///
 async function askRejection(interaction, type, note = null)
 {
-	// The menu, under a question, in the reply only this DM sees. Its id has no dot, so no command takes its clicks
 	const options = REJECT.OPTIONS.map(({ value, label, description }) => ({ value, label, description: description(type) }));
-	const menu = Prompt.createSelectRow(`rejectHow-${interaction.id}`, options, 1, 1, REJECT.PLACEHOLDER);
-	const reply = await interaction.editReply({ embeds: [{ description: `${REJECT.QUESTION(type)}\n${LAYOUT.SPACER}` }],
-												components: [menu] });
-	try
+	const question = { id: 'rejectHow', text: REJECT.QUESTION(type), options, placeholder: REJECT.PLACEHOLDER };
+	return await askMenu(interaction, question, async (choice, value) =>
 	{
-		// The reply is private, but the filter makes sure anyway that only this DM answers
-		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter: (i) => i.user.id === interaction.user.id })
-			.catch(() => null);
-		if (!choice)
-			return null;
-		const [value] = choice.values;
-
 		// Explain: the pop-up is the answer to the choice. Closing it gives no reason, so nothing is rejected
 		if (value === 'explain')
 		{
@@ -49,6 +41,55 @@ async function askRejection(interaction, type, note = null)
 		if (value === 'cancel')
 			return null;
 		return { reason: null, silent: value === 'silent' };
+	});
+}
+
+///
+/// Ask the DM who clicked Edit what to change, in the click's private reply, then why, in a pop-up. Every change needs a reason.
+/// @interaction: The click on Edit, already answered privately (deferReply)
+/// @text: The words above the menu
+/// @changes: The changes to choose from: [{ value, label, description }]. Cancel is added below them
+/// → { value, reason }: the chosen change's value, and the typed reason. null if the DM cancelled, closed the pop-up or didn't
+///   answer
+///
+async function askEdit(interaction, text, changes)
+{
+	const question = { id: 'editWhat', text, options: [...changes, EDIT.CANCEL], placeholder: EDIT.PLACEHOLDER };
+	return await askMenu(interaction, question, async (choice, value) =>
+	{
+		if (value === EDIT.CANCEL.value)
+		{
+			await choice.deferUpdate();
+			return null;
+		}
+		const answer = await askText(choice, { title: EDIT.TITLE, label: EDIT.LABEL });
+		if (!answer)
+			return null;
+		await answer.interaction.deferUpdate();
+		return { value, reason: answer.text };
+	});
+}
+
+///
+/// Show a menu in a click's private reply, wait for the DM to pick an option, and hand the choice to `next`.
+/// The menu is taken off the reply once `next` is done, whatever the answer, so it can't be clicked again.
+/// @interaction: The click, already answered privately (deferReply)
+/// @question: { id, text, options, placeholder }: a name for the menu, the words above it, its options, and what it says before
+///   one is picked
+/// @next: Gets the choice, not yet answered, and the value of the picked option: next(choice, value)
+/// → what next gives back, or null if the DM didn't answer in time
+///
+async function askMenu(interaction, { id, text, options, placeholder }, next)
+{
+	// The reply is seen only by this DM. The menu's id has no dot, so no command takes its clicks
+	const menu = Prompt.createSelectRow(`${id}-${interaction.id}`, options, 1, 1, placeholder);
+	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [menu] });
+	try
+	{
+		// The reply is private, but the filter makes sure anyway that only this DM answers
+		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter: (i) => i.user.id === interaction.user.id })
+			.catch(() => null);
+		return choice ? await next(choice, choice.values[0]) : null;
 	}
 	finally
 	{
@@ -83,4 +124,4 @@ async function askText(from, { title, label, max = LIMIT.NOTE, value = null, req
 	return { interaction: submit, text: submit.fields.getTextInputValue('text') };
 }
 
-module.exports = { askRejection, askText };
+module.exports = { askRejection, askEdit, askText };

@@ -1,6 +1,7 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, what DMs are asked when deciding an award, the Note button, and the picture and spacer on every duel post.
+/// the progress texts, what DMs are asked when deciding or changing an award, the Note and Edit buttons, and the picture and
+/// spacer on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -108,6 +109,23 @@ const NOTE =
 	FIELD: '📝 Note',
 };
 
+/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, askEdit in ask.js)
+const EDIT =
+{
+	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
+	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
+	/// The menu: the words above it, and its options. Discord allows 100 characters in an option's label, so a long name is cut
+	QUESTION: (winner) => `**${winner}** is the winner now. What should change?`,
+	PLACEHOLDER: 'Pick a change',
+	WINNER: (char) => ({ label: `${char.slice(0, 80)} won`, description: 'Works out the exp again for both characters', emoji: '👑' }),
+	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
+	/// The pop-up for the reason: its title, and the label above the box (45 characters at most each)
+	TITLE: 'Reason for the change',
+	LABEL: 'Why? Only DMs see it, in the award file',
+	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
+	MARK: '✏️ *Manually updated by a DM*',
+};
+
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
@@ -119,4 +137,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CAP, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CAP, EDIT, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };

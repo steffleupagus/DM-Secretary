@@ -86,6 +86,13 @@ function checkAward(award)
 		// Only one note
 		expect(comments.length <= 1, 'notes', award.comments);
 	}
+	// What DMs changed by hand, oldest first (edit.js): { user, at, field, from, to, reason }. Missing while nothing was
+	if (award.corrections !== undefined)
+	{
+		expect(Array.isArray(award.corrections), 'corrections', award.corrections);
+		for (const c of Array.isArray(award.corrections) ? award.corrections : [])
+			expect(c?.user && c.field && typeof c.reason === 'string' && isAmount(c.at), 'a correction', c);
+	}
 
 	if (problems.length > 0)
 		throw new Error(`This award can't be used:\n${problems.join('\n')}`);

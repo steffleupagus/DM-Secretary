@@ -11,7 +11,7 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
-const { LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
+const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
 
 const DEBUG = config.DEV;
@@ -808,8 +808,7 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 {
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
-	const win 	   = `${getExpField(duelData.winner, true, true)}\n${describeHP(characters[winner.char])}`
-	const loss     = `${getExpField(duelData.loser, true, true)}\n${describeHP(characters[loser.char])}`
+	const sides    = sideFields({...characters[winner.char], ...winner}, {...characters[loser.char], ...loser});
 	const rpLink   = duelData.links.rp
 	const duelLink = duelData.links.duel
 	let transcript = duelData.transcript
@@ -825,8 +824,7 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(LAYOUT.SPACER)
 		.addFields([
-			{name: `👑 Win: ${winner.char} (Level ${winner.level})`, value:win},
-			{name: `💀 Loss: ${loser.char} (Level ${loser.level})`, value:loss},
+			...sides,
 			{name: "Start Links", value:`[Roleplay](${rpLink})\n[Duel](${duelLink})`, inline: true},
 			{name: "Transcript", value: transcript, inline: true},
 			{name: "Data",value:"[Data]("+(JSONURL+encoded)+")",inline: true}
@@ -838,6 +836,18 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 	const ping = DEBUG ? "~" : "@";
 	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
 	return await postApproval(dmChan, post, guild.client, duelData, details);
+}
+
+///
+/// The approval post's first two fields: who won and who lost, with their exp, RP and HP. Also used when a DM changes the winner
+/// (awards/edit.js)
+/// @winner, @loser: { uid, char, level, xp: { xp, cap }, rp: { posts, length }, hp, maxHp }
+///
+function sideFields(winner, loser)
+{
+	const describe = (side) => `${getExpField(side, true, true)}\n${describeHP(side)}`;
+	return [{name: `👑 Win: ${winner.char} (Level ${winner.level})`, value:describe(winner)},
+			{name: `💀 Loss: ${loser.char} (Level ${loser.level})`, value:describe(loser)}];
 }
 
 ///
@@ -939,31 +949,32 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 ///
 async function attachButtons(embed)
 {
-	//Only a post with an award file gets the Note button. Loaded here, so that a problem in the new code can't stop the post's buttons
-	let withNote = false;
+	//Only a post with an award file gets the Edit and Note buttons. Loaded here, so that a problem in the new code can't stop the post's buttons
+	let withFile = false;
 	try {
-		withNote = require(`./awards/store.js`).hasAward(embed);
+		withFile = require(`./awards/store.js`).hasAward(embed);
 	} catch (error) {
 		console.error("Could not check for an award file:", error);
 	}
-	const rows = getApprovalButtons(withNote);
+	const rows = getApprovalButtons(withFile);
 	await embed.edit({ components:rows })
 }
 
 ///
 /// The buttons of an approval post that is waiting for a DM. Also used by Undo and Reopen (awards/undo.js)
-/// @withNote: For a post with an award file. Adds the Note button (awards/notes.js), and in DEV a last row of buttons for testing
+/// @withFile: For a post with an award file. Adds the Edit and Note buttons (awards/edit.js, awards/notes.js), and in DEV a last row
+///            of buttons for testing
 /// → the rows. The live bot never has the DEV row
 ///
-function getApprovalButtons(withNote = false)
+function getApprovalButtons(withFile = false)
 {
 	const buttons = [
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 //		{style:ButtonStyle.Secondary, emoji:"📜", label:"Transcript", custom_id:"duel.transcript"}
 	]
-	if (withNote)
-		buttons.push(NOTE.BUTTON)
+	if (withFile)
+		buttons.push(EDIT.BUTTON, NOTE.BUTTON)
 	const row = Prompt.createButtonRow(buttons)
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
@@ -975,7 +986,7 @@ function getApprovalButtons(withNote = false)
 	//DEV only, on a row of their own. Both need the award file (awards/approval.js):
 	//  Day Back  moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel)
 	//  Break     breaks on purpose, to try the error report (breakDuel)
-	if (DEBUG && withNote)
+	if (DEBUG && withFile)
 	{
 		rows.push(Prompt.createButtonRow([
 			{style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"},
@@ -1042,7 +1053,8 @@ function getWinLossRatio(subCommand)
 ///                     not known; null for none, as for a rejection, whose reason is the note (showNote)
 ///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
-///             showNote  adds the DMs' note to a new exp log post: showNote(embed) (awards/notes.js)
+///             showNote  adds the DMs' note to a new exp log post, and says if the duel was changed by hand: showNote(embed)
+///                       (awards/notes.js, awards/edit.js)
 /// → { duelData, logPost }: the duel with the exp after the cap and the reason, and the exp log post (null if none was sent).
 ///   null if the cap failed
 ///
@@ -1178,7 +1190,7 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 
 	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
 	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-	//The DMs' note, above that field, for posts with an award file (awards/notes.js)
+	//The DMs' note above that field, and a line if a DM changed the duel, for posts with an award file (awards/notes.js, awards/edit.js)
 	logEmbed = progress?.showNote?.(logEmbed) ?? logEmbed;
 
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
@@ -1305,6 +1317,7 @@ module.exports = {
 	approvalFooter,			// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
 	getApprovalButtons,		// The same
 	decisionLabel,			// The same
+	sideFields,				// For awards/edit.js, which writes the winner and the loser again
 	resetDuelButton,
 	generateTranscript,
 	generateTranscriptFromLog

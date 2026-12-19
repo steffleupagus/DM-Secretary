@@ -76,7 +76,7 @@ async function button(interaction) {
 		return;
 	}
 
-	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Break and Day
+	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Edit, Note, Break and Day
 	// Back are only for posts with a file, so a click on one here does nothing
 	if ("duel.undo" == subCommand) {
 		await interaction.deferReply();
@@ -109,6 +109,7 @@ const fileActions = {
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
 	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).noteClick, popup: true },	// add, edit or remove the note (Duel 9)
+	"duel.edit":     { run: () => require(`../../utilities/awards/edit.js`).editDuel },		// change the winner by hand (Duel 10)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
 	// Break on purpose, to try the error report
