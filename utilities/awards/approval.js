@@ -6,13 +6,14 @@
 ///              Posts without a file use the old code, and the old cap (dailyExp)
 ///   testing    DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval, and the Break button
 ///              breaks on purpose, for trying the error report
-/// Undo and Reopen, which take a decision back, are in undo.js, and the Note button in notes.js.
+/// Undo and Reopen, which take a decision back, are in undo.js, the Note button in notes.js, and the Edit button in edit.js.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, NOTE, STATUS } = require('./constants.js');
 const { askRejection } = require('./ask.js');
+const { placeMark } = require('./edit.js');
 const { createLedger } = require('./ledger.js');
 const { noteOf, placeNote, setNote } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
@@ -135,14 +136,14 @@ async function decideDuel(interaction)
 		//   reason    a preset's, shown as "DM Comment": undefined until that post shows it, so that it is still asked for. A
 		//             rejection has none (null), because its reason is the note
 		//   note      keeps the exp log post in the record, with a preset's reason. A rejection's is in there from the start
-		//   showNote  adds the note to a new exp log post
+		//   showNote  adds the note to a new exp log post, and the "Manually updated" line if a DM changed the duel (edit.js)
 		const progress =
 		{
 			log: record.log ? await fetchMessage(client, record.log) : null,
 			reason: rejecting ? null : record.reason,
 			silent: record.silent === true,
 			note: ({ log, reason }) => status.note(message.id, rejecting ? { log } : { log, reason }),
-			showNote: (embed) => placeNote(embed, award),
+			showNote: (embed) => placeNote(placeMark(embed, award), award),
 		};
 		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
 			(winner, loser) => capSides(award, message.id, button, [winner, loser]),

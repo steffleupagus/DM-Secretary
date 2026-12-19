@@ -14,7 +14,7 @@ const command = require('../../handlers/commands/cmd_EndDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { LAYOUT, STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { EDIT, LAYOUT, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const { checkAward } = require('../../utilities/awards/record.js');
 const StatusStore = require('../../utilities/awards/statusStore.js');
@@ -302,17 +302,19 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
 ///   noteAs    what a DM sends in Note's pop-up, or null to close it
 ///   as        who makes the clicks that come at once: Alder's player if not given
-///   meanwhile  changes the file while Note's pop-up is open, as another DM saving theirs would
+///   editAs    what the DM picks in Edit's private menu: 'change' for its first change, the only one so far (and types "HP was
+///             late"), 'cancel', or null for no answer
+///   meanwhile  changes the file while Note's or Edit's pop-up is open, as another DM saving theirs would
 /// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: the exp log posts
 ///   (and the question for a reason: here every channel is the same one), what each clicking DM was told, the private menus they
 ///   were shown, the award file afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals
 ///   in progress, the ids of deleted posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the
-///   edits to the exp log post, and the text each pop-up for the note, Note's or Explain's, started with (null for an empty box)
+///   edits to the exp log post, and the text each pop-up, Note's, Explain's or Edit's, started with (null for an empty box)
 ///
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
 	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
-	meanwhile = null } = {})
+	editAs = 'change', meanwhile = null } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -411,22 +413,38 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	};
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 
-	// Reject's private menu, answered as rejectAs says. Explain's pop-up is sent with "Too little RP", the same reason as the
-	// question in the channel
+	// Another DM saves theirs while this one is typing
+	const changeFile = (changing) =>
+	{
+		const award = JSON.parse(file);
+		changing(award);
+		file = JSON.stringify(award);
+	};
+
+	// Reject's private menu, answered as rejectAs says, or Edit's, answered as editAs says. Explain's pop-up is sent with "Too
+	// little RP", the same reason as the question in the channel, and Edit's with "HP was late"
 	const menu = {
 		awaitMessageComponent: async () =>
 		{
-			if (!rejectAs)
+			const { custom_id, options } = asked.at(-1).components[0].toJSON().components[0];
+			const editing = custom_id.startsWith('editWhat');
+			const pick = editing ? editAs : rejectAs;
+			if (!pick)
 				throw new Error('time');
-			const choice = { id: '801', user: { id: ALDER }, values: [rejectAs], deferUpdate: async () => {},
+			const choice = { id: '801', user: { id: ALDER }, values: [pick === 'change' ? options[0].value : pick], deferUpdate: async () => {},
 				showModal: async (modal) =>
 				{
 					const json = modal.toJSON();
 					choice.modalId = json.custom_id;
 					popups.push(json.components[0].components[0].value ?? null);
 				},
-				awaitModalSubmit: async () => ({ customId: choice.modalId, deferUpdate: async () => {},
-												 fields: { getTextInputValue: () => 'Too little RP' } }) };
+				awaitModalSubmit: async () =>
+				{
+					if (editing && meanwhile)
+						changeFile(meanwhile);
+					return { customId: choice.modalId, deferUpdate: async () => {},
+							 fields: { getTextInputValue: () => (editing ? 'HP was late' : 'Too little RP') } };
+				} };
 			return choice;
 		},
 	};
@@ -467,13 +485,8 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 			{
 				if (text === null)
 					throw new Error('time');
-				// Another DM saves theirs while this one is typing
 				if (changing)
-				{
-					const award = JSON.parse(file);
-					changing(award);
-					file = JSON.stringify(award);
-				}
+					changeFile(changing);
 				return { customId: interaction.modalId, user, fields: { getTextInputValue: () => text },
 						 deferReply: async () => {}, deleteReply: async () => {}, editReply };
 			},
@@ -628,7 +641,7 @@ test('Break does nothing on the live bot', async (t) => {
 /// award file, so a post without one doesn't have the row either
 test('DEV\'s buttons have their own row, which live doesn\'t have', () => {
 	const rows = buttonIds({ components: DuelUtils.getApprovalButtons(true) });
-	assert.deepEqual(rows[0], ['duel.approve', 'duel.decline', 'duel.note']);
+	assert.deepEqual(rows[0], ['duel.approve', 'duel.decline', 'duel.edit', 'duel.note']);
 	assert.equal(rows[1].length, 4);
 	assert.deepEqual(rows.slice(2), LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : []);
 	assert.equal(DuelUtils.getApprovalButtons().length, 2);
@@ -1133,6 +1146,108 @@ test('closing the note\'s pop-up changes nothing', async (t) => {
 	assert.deepEqual([file.comments, edits.length, replies.length], [undefined, 0, 0]);
 });
 
+// ── Edit: changing the winner ───────────────────────────────────────────
+
+/// Each character's result and exp in the file, in the file's order: Alder, then Corin Vale
+const results = (file) => file.participants.map(p => [p.char, p.win, p.reward.xp.calc]);
+
+/// Alder beat Corin Vale for 450 and 150. With Corin Vale (level 6) as the winner, the loser is level 5, so it is 375 and 125
+const AS_CLOSED = [['Alder', true, 450], ['Corin Vale', false, 150]];
+const CHANGED = [['Alder', false, 125], ['Corin Vale', true, 375]];
+
+/// Changing the winner works both sides out again and shows them on the DMs' post, in the same edit as the file. The post says
+/// that it was changed, but the reason is only in the file. The rest of the post and the buttons stay
+test('Edit changes the winner and both sides\' exp', async (t) => {
+	const { file, embed, edits, replies } = await approve(t, { button: 'duel.edit' });
+	assert.deepEqual(results(file), CHANGED);
+	assert.equal(file.status, 'pending');
+	assert.deepEqual(file.corrections.map(c => [c.user, c.field, c.from, c.to, c.reason, Number.isFinite(c.at)]),
+		[[ALDER, 'winner', 'Alder', 'Corin Vale', 'HP was late', true]]);
+
+	const [win, loss, ...rest] = embed.fields;
+	assert.equal(win.name, '👑 Win: Corin Vale (Level 6)');
+	assert.equal(win.value, `<@${CORIN}>- \`375\`xp [of \`600\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`0\`/\`47\`>`);
+	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
+	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
+	assert.deepEqual(rest.map(field => field.name), ['Start Links', 'Transcript', 'Data']);
+	assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.ok(!JSON.stringify(embed).includes('HP was late'));
+
+	assert.equal(edits.length, 1);
+	assert.equal(edits[0].components, undefined);
+	assert.deepEqual(replies, []);
+});
+
+/// Approving pays the changed amounts. The exp log post says the duel was changed, without the reason. One that wasn't changed
+/// doesn't say so
+test('a changed duel is approved with the new amounts', async (t) => {
+	const { file, log } = await approve(t, { first: ['duel.edit'] });
+	assert.equal(file.status, 'approved');
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [125, 375]);
+	const post = log.find(one => one.embeds).embeds[0].data;
+	assert.equal(post.fields[0].name, '👑 Win: Corin Vale (Level 6)');
+	assert.ok(post.fields[0].value.includes('`375`xp'));
+	assert.equal(post.description, `✅ Duel Approved\n${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.ok(!JSON.stringify(log).includes('HP was late'));
+
+	const unchanged = await approve(t);
+	assert.equal(unchanged.log[0].embeds[0].data.description, `✅ Duel Approved\n${LAYOUT.SPACER}`);
+});
+
+/// Changing it back gives the first amounts again. The file keeps both changes, and the post still has only one line about them
+test('changing the winner twice gives the first amounts back', async (t) => {
+	const { file, embed } = await approve(t, { first: ['duel.edit'], button: 'duel.edit' });
+	assert.deepEqual(results(file), AS_CLOSED);
+	assert.deepEqual(file.corrections.map(c => c.to), ['Corin Vale', 'Alder']);
+	assert.equal(embed.description.split(EDIT.MARK).length - 1, 1);
+	assert.equal(embed.fields.length, 5);
+});
+
+/// Undo and Reopen put the post back as it was before the decision, so with the change
+test('undo and Reopen keep the changed winner', async (t) => {
+	for (const [decide, back] of [['duel.approve', 'duel.undo'], ['duel.decline', 'duel.reopen']])
+	{
+		const { file, embed } = await approve(t, { first: ['duel.edit', decide], button: back });
+		assert.equal(file.status, 'pending', back);
+		assert.deepEqual(results(file), CHANGED, back);
+		assert.ok(embed.description.includes(EDIT.MARK), back);
+	}
+});
+
+/// Cancel and no answer leave the duel as it was
+test('cancelling Edit changes nothing', async (t) => {
+	for (const editAs of ['cancel', null])
+	{
+		const { file, edits, replies } = await approve(t, { button: 'duel.edit', editAs });
+		assert.deepEqual(results(file), AS_CLOSED);
+		assert.deepEqual([file.corrections, edits.length, replies], [undefined, 0, ['Nothing was changed.']]);
+	}
+});
+
+/// A decided duel can't be changed: its exp is already given. Neither can one whose decision was cut off part way. The DM is told
+/// before the menu is shown
+test('Edit refuses a decided duel, and one cut off while being decided', async (t) => {
+	const decided = await approve(t, { button: 'duel.edit', change: award => { award.status = 'approved'; } });
+	assert.ok(decided.replies[0].startsWith('This duel has already been decided'), decided.replies[0]);
+	assert.deepEqual([decided.asked.length, decided.edits.length], [0, 0]);
+
+	const cutOff = await approve(t, { logCutOff: true, first: ['duel.approve'], button: 'duel.edit' });
+	assert.ok(cutOff.replies[1].startsWith('This duel was cut off while being decided'), cutOff.replies[1]);
+	assert.deepEqual([cutOff.asked.length, cutOff.edits.length], [0, 0]);
+});
+
+/// While a DM types the reason, another can approve the duel, or make the same change. It is checked again before saving
+test('Edit checks the duel again after the reason is typed', async (t) => {
+	const approved = await approve(t, { button: 'duel.edit', meanwhile: award => { award.status = 'approved'; } });
+	assert.ok(approved.replies[0].startsWith('This duel has already been decided'), approved.replies[0]);
+	assert.deepEqual([approved.asked.length, approved.edits.length], [1, 0]);
+
+	const swap = (award) => award.participants.forEach(p => { p.win = !p.win; });
+	const same = await approve(t, { button: 'duel.edit', meanwhile: swap });
+	assert.equal(same.replies[0], 'Someone else has already made Corin Vale the winner.');
+	assert.equal(same.edits.length, 0);
+});
+
 // ── Which action a click runs ───────────────────────────────────────────
 
 ///
@@ -1169,7 +1284,7 @@ async function route(t, customId, { withFile = true, extra = {} } = {})
 
 /// On a post with a file, each button runs its own action, and any other button decides. Each is answered privately first
 test('each button on a post with a file runs its own action, answered privately', async (t) => {
-	const cases = { 'duel.undo': 'duel.undo', 'duel.reopen': 'duel.reopen', 'duel.approve': 'decide', 'duel.decline': 'decide' };
+	const cases = { 'duel.undo': 'duel.undo', 'duel.reopen': 'duel.reopen', 'duel.edit': 'duel.edit', 'duel.approve': 'decide', 'duel.decline': 'decide' };
 	for (const [customId, action] of Object.entries(cases))
 	{
 		const { ran, deferred } = await route(t, customId);
@@ -1196,7 +1311,7 @@ test('Note opens with its pop-up', async (t) => {
 test('a post without a file uses the old code, and ignores the buttons that need a file', async (t) => {
 	assert.deepEqual((await route(t, 'duel.undo', { withFile: false })).ran, ['undoApproval']);
 	assert.deepEqual((await route(t, 'duel.approve', { withFile: false })).ran, ['approveDuel']);
-	for (const customId of ['duel.reopen', 'duel.backdate', 'duel.break', 'duel.note'])
+	for (const customId of ['duel.reopen', 'duel.backdate', 'duel.break', 'duel.note', 'duel.edit'])
 		assert.deepEqual(await route(t, customId, { withFile: false }), { ran: [], deferred: [] }, customId);
 });
 

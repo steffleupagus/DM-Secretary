@@ -52,7 +52,7 @@ async function reopenDuel(interaction)
 ///
 /// Take a decision back (see the top of this file).
 /// Works in two steps: take back what the decision did, then put the post back in one edit, with the file saying it is waiting
-/// again. Nothing is worked out again: no duel amount can be changed before a DM decides (until Duel 10).
+/// again. Nothing is worked out again: a change made with Edit (edit.js) is already in the file's amounts, and stays.
 /// @interaction: The click, already answered privately
 /// @kind: 'undo' or 'reopen', a key of TAKE_BACK
 ///

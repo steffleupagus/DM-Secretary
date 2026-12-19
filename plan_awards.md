@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, also a rejection's reason; built, tests pass on Replit, to review) · **Next:** Duel 10
+**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duel 9 merged, to deploy · **Now:** Duel 10 (corrections; part 1 of 3 built, to review and test on Replit) · **Next:** Duel 11
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -38,12 +38,12 @@ publish → watch it live → next piece.
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
 | **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Switched `on` for live on 2026-12-15 |
-| **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
-| **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
+| **Duel 6** | The daily cap remembers what each duel used | **Live on `main`** |
+| **Duel 7** | DMs can undo an approved duel | **Live on `main`** |
 | *What DMs can change* | | |
-| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
-| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note, which is also a rejection's reason (built, tests pass on Replit, to review) |
-| **Duel 10** | DMs can correct the winner or the amounts | |
+| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Live on `main`** |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
+| **Duel 10** | DMs can correct the winner or the amounts | **Being built** on `duel_corrections`: part 1 of 3 (changing the winner) built, tests to run on Replit |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
@@ -71,7 +71,7 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
 - Duels 5, 6, 7 in order. Undoing needs to know what a duel used.
-- Duel 10 before 11 and 12. (Duel 9 came before 10 so a correction's reason could go in the notes post; with one note there is no notes post, and Duel 10 decides where its reasons go.)
+- Duel 10 before 11 and 12. (Duel 9 came before 10 so a correction's reason could go in the notes post; with one note there is none, and the reasons are in the award file, decision 49.)
 - Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
@@ -209,7 +209,7 @@ removes it. It shows on the approval post and in the exp log.
 - **A rejection's reason is the note (owner, 2026-12-18, decision 48).** Reject's Explain opens with the note as it is, and what is
   sent replaces it. None and Silent leave it alone, and Reopen keeps it.
 - Part 1 (several notes, adding only) was committed, then reworked to one note on the same branch.
-- **Also: clearer error reports (owner, 2026-12-19; built, tests to run on Replit).** Debug channel reports color the call stack and attach the
+- **Also: clearer error reports (owner, 2026-12-19; built, tests pass on Replit).** Debug channel reports color the call stack and attach the
   JSON data, also when a duel breaks or is refused before there is an award. DEV posts get a Break button to try it.
 
 - **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; Explain with a
@@ -220,7 +220,13 @@ removes it. It shows on the approval post and in the exp log.
 
 DMs can pick the other winner or set an amount by hand, with a reason, before approving. This replaces 👑 ⏸️ 💀 🔀.
 
-- **Test in DEV:** each result the old buttons gave can still be made; changing the winner updates the exp for both.
+- **The reason is only in the file (owner, 2026-12-19, decision 49),** so that corrections take no room in the posts. The approval post and
+  the exp log post only get one line, "Manually updated by a DM". DMs read the reasons in `award.json`, and from Duel 15 in Inspect.
+- **Three parts,** reviewed one at a time and merged together, on `duel_corrections`: 1. the Edit button and changing the winner (`edit.js`,
+  built); 2. setting an exp amount by hand; 3. removing the four old buttons, last, so that DMs always have a way to correct a duel.
+
+- **Test in DEV:** each result the old buttons gave can still be made; changing the winner updates the exp for both. For part 1: change the
+  winner and back; approve, undo, reject and reopen a changed duel; Cancel and a closed pop-up; the reason is only in `award.json`.
 
 #### Duel 11: Reverse corrections
 
@@ -247,7 +253,7 @@ Their own steps and tests are written here just before each is built.
 | Piece | What it does |
 |---|---|
 | **Duel 14: Warnings for DMs** | Shows problems on the approval post: closed by someone who wasn't in it, initiative still active, too little RP, characters left out, a winner picked by hand. Serious ones block Approve. Also adds HP left and the number of rounds to the post, and turns it orange when there is a warning |
-| **Duel 15: Calcs and Inspect** | Two private views: how each amount was worked out, and who did what |
+| **Duel 15: Calcs and Inspect** | Two private views: how each amount was worked out, and who did what, with the reason for each correction |
 | **Duel 16: Travel button** | The button scenes already have, on duel approval posts too |
 | **Duel 17: Archived threads** | Archiving a duel's thread closes it and posts it for approval, marked "auto-closed". If the winner isn't clear, a DM must pick one first |
 

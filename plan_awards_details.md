@@ -1205,7 +1205,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
     the note as it was. Reopen keeps it, so a DM who then approves edits or removes it first if it no longer fits. The
     `rewardStatus` record keeps the typed reason from the start, so a rejection cut off part way still saves it.
   - The presets' reasons (👑 ⏸️ 💀 🔀) are still asked in the channel and shown as "DM Comment", until Duel 10 removes the presets.
-- **Also in this piece: the error report** (owner, 2026-12-19; built, tests to run on Replit). The call stack in the debug channel is colored as
+- **Also in this piece: the error report** (owner, 2026-12-19; built, tests pass on Replit, 2026-12-19). The call stack in the debug channel is colored as
   JavaScript. A report always has a JSON file if anything was known: `award.json`, or before there is an award `data.json` with the live
   bot's duel. Refused duels get `data.json` too. DEV's waiting posts with a file have a "💥 Break (DEV)" button (`duel.break`, `breakDuel` in
   `approval.js`) that breaks on purpose and changes nothing. It and Day Back are on a row of their own, which the live bot leaves out.
@@ -1221,8 +1221,23 @@ approval post and the exp log post; another DM can edit it; reject → reopen ke
 
 On the shelf: 2b (see "Finished on the shelf").
 
-After Duel 9, which was to give correction reasons a notes post. With one note (decision 47) there is no notes post, so this piece
-decides where its reasons go; the same goes for "the notes post" below, in Duel 11 and in Scene 7.
+After Duel 9. **Reasons are only in the file (decision 49):** every correction is one entry in the award's `corrections`, oldest first,
+`{ user, at, field, from, to, reason }`. The approval post and the exp log post get one line, "✏️ Manually updated by a DM"
+(`EDIT.MARK`), however many there are. DMs read the reasons in `award.json` until Inspect shows them (Duel 15). Where Duel 11, §9
+and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
+
+- **Three parts** on `duel_corrections`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests to run on
+  Replit); 2. setting an exp amount by hand; 3. removing the presets and their reason question.
+- **Part 1, how it works** (`edit.js`):
+  - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in a private menu (the
+    other character as the winner, or Cancel) and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
+    share `askMenu`). The post is locked only afterwards, and the file is read and checked again.
+  - The new winner is marked whatever the HP says, and `calculate` gives both sides' exp and gold again. The first two fields of the
+    approval post are written again (`sideFields` in `funcsDuel.js`, also used when the post is first made), in the same edit as the file.
+  - Refused, privately: another click is being handled, the duel is decided, a decision was cut off part way, or someone else has
+    just made the same change. Undo and Reopen keep the change.
+  - The Data link still has the first result. Only posts without a file are decided from it.
+
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
 
@@ -1242,6 +1257,9 @@ Where this says gold, it applies from Duel 22 on.
   - **Check:** an xp override of 0 for one side still uses their cap (§8.2).
 
 ### Duel 11 — Reverse corrections
+
+Corrections are kept in `corrections` (Duel 10, decision 49), not in `comments` or a notes post, so the parts below about override lines
+are to be fitted to that before this is built.
 
 Decision 33. Completes Duel 10.
 
@@ -1317,7 +1335,7 @@ On the shelf: 2b (see "Finished on the shelf").
 Two private views, both in §9 and decisions 29 and 30.
 
 - **Calcs** shows how each amount was worked out: the exp and gold pools, each side's share, DM changes, the daily cap in exp, and the RPP past it.
-- **Inspect** shows how the duel was closed, and who did what and when.
+- **Inspect** shows how the duel was closed, and who did what and when, with each correction's reason (decision 49).
 - *Done when:* both open without changing the award, and Calcs says so if the rules would now give other amounts.
 
 ### Duel 16 — Travel button
@@ -2021,6 +2039,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 48. **A rejection's reason is the note — decided (2026-12-18).** Reject's Explain (39) writes the award's one note (47) instead of a
     comment of its own, so there is one text to show, edit and remove. It starts with the note there is, and replaces it. None and
     Silent leave the note alone, and Reopen keeps it. Built in Duel 9.
+49. **A correction's reason is only in the file — decided (2026-12-19).** The owner is concerned about the room corrections would take in
+    the embeds. The reason is saved in `award.json` and shown in Inspect (Duel 15). The posts only say that the duel was manually
+    updated, without the reason. Replaces the notes post for the reasons of overrides and edits (§9, 33).
+    **The reason and the note stay separate,** unlike a rejection's reason (48): staff decide what players see. A DM who wants to tell
+    the players why writes it in the note. Making the reason the note was considered and turned down.
 
 ## 17. Risks
 

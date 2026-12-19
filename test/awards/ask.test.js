@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { TextInputStyle } = require('discord.js');
-const { askRejection, askText } = require('../../utilities/awards/ask.js');
-const { LIMIT } = require('../../utilities/awards/constants.js');
+const { askEdit, askRejection, askText } = require('../../utilities/awards/ask.js');
+const { EDIT, LIMIT } = require('../../utilities/awards/constants.js');
 
 ///
 /// A click on Reject, already answered privately, and what the DM does next.
@@ -121,6 +121,29 @@ test('the reason\'s pop-up starts with the note', async () => {
 		const { click, modals } = makeReject({ pick: 'explain' });
 		await askRejection(click, 'duel', note);
 		assert.equal(modals[0].components[0].components[0].value ?? null, note);
+	}
+});
+
+/// Edit's menu offers the changes it is given, and Cancel below them. A change gives its value and the typed reason. Cancel, no
+/// answer and a closed pop-up give nothing. The menu goes each time
+test('Edit asks what to change, then why', async () => {
+	const changes = [{ value: '1', ...EDIT.WINNER('Corin Vale') }];
+	const ask = async (answers) => { const dm = makeReject(answers); return { ...dm, answer: await askEdit(dm.click, 'What?', changes) }; };
+
+	const { answer, edits, modals } = await ask({ pick: '1', text: 'HP was late' });
+	assert.deepEqual(answer, { value: '1', reason: 'HP was late' });
+	assert.deepEqual(optionsOf(edits).map(o => [o.value, o.label]), [['1', 'Corin Vale won'], ['cancel', 'Cancel']]);
+	assert.deepEqual(edits.at(-1), { components: [] });
+	// Discord refuses a pop-up with a longer title or label
+	const [{ title, components: [{ components: [box] }] }] = modals;
+	assert.ok(title.length <= 45 && box.label.length <= 45);
+	assert.equal(box.required, true);
+
+	for (const answers of [{ pick: 'cancel' }, { pick: null }, { pick: '1', text: null }])
+	{
+		const none = await ask(answers);
+		assert.equal(none.answer, null);
+		assert.deepEqual(none.edits.at(-1), { components: [] });
 	}
 });
 
