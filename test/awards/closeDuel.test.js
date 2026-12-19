@@ -302,9 +302,9 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
 ///   noteAs    what a DM sends in Note's pop-up, or null to close it
 ///   as        who makes the clicks that come at once: Alder's player if not given
-///   editAs    what is picked in Edit's private menu: 'change' for its first change, which makes the other character the winner,
-///             'xp-0' or 'xp-1' for Alder's or Corin Vale's exp, 'cancel', or null for no answer. "HP was late" is typed as the
-///             reason. A list answers one Edit after another
+///   editAs    what is picked in Edit's two private menus: 'outcome-0' makes Alder the winner and 'outcome-1' Corin Vale, 'xp-0' and
+///             'xp-1' set their exp, and 'change' makes whoever lost the winner. 'cancel' or null (no answer) for the first menu,
+///             'xp-cancel' for the second. "HP was late" is typed as the reason. A list answers one Edit after another
 ///   amountAs  the exp typed in Edit's pop-up, or a list, as editAs
 ///   role      the role of everyone who clicks. Staff if not given
 ///   meanwhile  changes the file while Note's or Edit's pop-up is open, as another DM saving theirs would
@@ -427,18 +427,25 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	// The answers still to give to Edit, in order. The last one is used again if there are more questions
 	const picks = [].concat(editAs), amounts = [].concat(amountAs);
 	const next = (list) => (list.length > 1 ? list.shift() : list[0]);
+	// What was picked for the Edit that is being answered: the first menu's option, and the second's
+	let edit = [];
 
 	// Reject's private menu, answered as rejectAs says, or Edit's, answered as editAs says. Explain's pop-up is sent with "Too
 	// little RP", the same reason as the question in the channel, and Edit's with "HP was late"
 	const menu = {
 		awaitMessageComponent: async () =>
 		{
-			const { custom_id, options } = asked.at(-1).components[0].toJSON().components[0];
-			const editing = custom_id.startsWith('editWhat');
-			const pick = editing ? next(picks) : rejectAs;
+			const { custom_id } = asked.at(-1).components[0].toJSON().components[0];
+			const editing = custom_id.startsWith('edit');
+			if (custom_id.startsWith('editWhat'))
+			{
+				const pick = next(picks);
+				edit = pick === 'change' ? ['outcome', String(JSON.parse(file).participants.findIndex(p => !p.win))] : (pick ?? '').split('-');
+			}
+			const pick = editing ? edit.shift() : rejectAs;
 			if (!pick)
 				throw new Error('time');
-			const choice = { id: '801', user: { id: ALDER }, values: [pick === 'change' ? options[0].value : pick], deferUpdate: async () => {},
+			const choice = { id: '801', customId: custom_id, user: { id: ALDER }, values: [pick], deferUpdate: async () => {},
 				showModal: async (modal) =>
 				{
 					const json = modal.toJSON();
@@ -1223,7 +1230,7 @@ test('undo and Reopen keep the changed winner', async (t) => {
 
 /// Cancel and no answer leave the duel as it was
 test('cancelling Edit changes nothing', async (t) => {
-	for (const editAs of ['cancel', null])
+	for (const editAs of ['cancel', null, 'xp-cancel'])
 	{
 		const { file, edits, replies } = await approve(t, { button: 'duel.edit', editAs });
 		assert.deepEqual(results(file), AS_CLOSED);
@@ -1247,7 +1254,7 @@ test('Edit refuses a decided duel, and one cut off while being decided', async (
 test('Edit checks the duel again after the reason is typed', async (t) => {
 	const approved = await approve(t, { button: 'duel.edit', meanwhile: award => { award.status = 'approved'; } });
 	assert.ok(approved.replies[0].startsWith('This duel has already been decided'), approved.replies[0]);
-	assert.deepEqual([approved.asked.length, approved.edits.length], [1, 0]);
+	assert.deepEqual([approved.asked.length, approved.edits.length], [2, 0]);
 
 	const change = (award) => { award.corrections = [{ user: CORIN, at: 1, field: 'winner', from: 'A', to: 'B', reason: 'Theirs' }]; };
 	const changed = await approve(t, { button: 'duel.edit', meanwhile: change });
@@ -1305,12 +1312,25 @@ test('only a whole number is taken as exp', async (t) => {
 	assert.deepEqual([empty.replies, empty.edits.length], [['That is what it was already, so nothing was changed.'], 0]);
 });
 
-/// Changing the winner works out the exp again, but exp set by hand stays with its character
-test('exp set by hand stays when the winner changes', async (t) => {
-	const { file, embed } = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: ['xp-0', 'change'] });
-	assert.deepEqual(exp(file), [[125, 600], [375, null]]);
-	assert.ok(embed.fields[0].value.includes('`375`xp'));
-	assert.ok(embed.fields[1].value.includes('`600`xp'));
+/// Changing the winner starts over from the calculated exp, whoever had exp set by hand: here the loser's 0, or the winner's 600.
+/// The log keeps what was cleared. Without any, it says nothing about it
+test('changing the winner clears exp set by hand', async (t) => {
+	for (const [editAs, amountAs, cleared] of [['xp-1', '0', { char: 'Corin Vale', xp: 0 }], ['xp-0', '600', { char: 'Alder', xp: 600 }]])
+	{
+		const { file, embed } = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: [editAs, 'change'], amountAs });
+		assert.deepEqual(exp(file), [[125, null], [375, null]]);
+		assert.ok(embed.fields[0].value.includes('`375`xp'));
+		assert.ok(embed.fields[1].value.includes('`125`xp'));
+		assert.deepEqual(file.corrections[1].cleared, [cleared]);
+	}
+	assert.ok(!('cleared' in (await approve(t, { button: 'duel.edit' })).file.corrections[0]));
+});
+
+/// The menu shows everyone, so the winner can be picked again. That changes nothing, and clears nothing
+test('picking the same winner changes nothing', async (t) => {
+	const { file, replies, edits } = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: ['xp-0', 'outcome-0'] });
+	assert.deepEqual(exp(file), [[450, 600], [150, null]]);
+	assert.deepEqual([replies, edits.length], [['That is what it was already, so nothing was changed.'], 1]);
 });
 
 /// The daily cap counts the exp set by hand, not the calculated 450. Of Alder's cap of 500, 0 uses nothing, 200 uses 200, and 600 is

@@ -41,7 +41,7 @@ function calculate(award)
 
 /// Write one character's amounts.
 /// Every calculated amount goes through here, so clearing and filling in always cover the same three values. An amount set by
-/// hand (reward.xp.override, from edit.js) isn't calculated, so it stays.
+/// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner changes.
 function setReward(p, mult, xp, gp)
 {
 	p.mult = mult;

@@ -74,9 +74,9 @@ const STAGE =
 /// characters, and the writer and the date go in front of the note
 const LIMIT = { NOTE: 850 };
 
-/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
-/// then a pop-up must take less than that together. The pop-up gets longer, for typing
-const ASK = { MENU: 4 * 60 * 1000, TEXT: 10 * 60 * 1000 };
+/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so two menus
+/// (Edit's) and then a pop-up must take less than that together. The pop-up gets longer, for typing
+const ASK = { MENU: 2 * 60 * 1000, TEXT: 10 * 60 * 1000 };
 
 /// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
 /// words work for scenes and tables. Each option's value is what the menu answers. Explain's reason becomes the award's note; the
@@ -114,13 +114,19 @@ const EDIT =
 {
 	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
-	/// The menu: the words above it, and its options. Discord allows 100 characters in an option's label, so a long name is cut
-	QUESTION: (winner) => `**${winner}** is the winner now. What should change?`,
-	PLACEHOLDER: 'Pick a change',
-	WINNER: (char) => ({ label: `${char.slice(0, 80)} won`, description: 'Works out the exp again, except amounts set by hand', emoji: '👑' }),
+	/// The first menu: what kind of change. Each kind has the words above the second menu, which asks for the character
+	QUESTION: 'What should change?',
+	PLACEHOLDER: 'Pick one',
+	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won', emoji: '👑',
+			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
+	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
+		   question: 'Whose exp should change?' },
+	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
+	WINNER: (char, won) => ({ label: char.slice(0, 100), description: won ? 'The winner now' : 'The loser now' }),
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
-	EXP: (char, calc, override) => ({ label: `Set the exp of ${char.slice(0, 80)}`, emoji: '🔢',
+	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Now ${calc}, as calculated` : `Now ${override}, set by hand (calculated: ${calc})` }),
+	/// The last option of both menus
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
 	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box
 	TITLE: 'Edit the duel',

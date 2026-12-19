@@ -1229,10 +1229,10 @@ After Duel 9. **Reasons are only in the file (decision 49):** every correction i
 and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
 
 - **Three parts** on `duel_interaction`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests pass on
-  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests to run on Replit); 3. removing the presets and their reason question.
+  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question.
 - **Part 1, how it works** (`edit.js`):
-  - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in a private menu (the
-    other character as the winner, or Cancel) and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
+  - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in two private menus, what
+    to change (Change Outcome or Set Exp) and for which character, and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
     share `askMenu`). The post is locked only afterwards, and the file is read and checked again.
   - The new winner is marked whatever the HP says, and `calculate` gives both sides' exp and gold again. The first two fields of the
     approval post are written again (`sideFields` in `funcsDuel.js`, also used when the post is first made), in the same edit as the file.
@@ -1240,9 +1240,12 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
     handled, the duel is decided, a decision was cut off part way, or someone else changed the duel since the menu was shown. Undo and
     Reopen keep the change.
   - The Data link still has the first result. Only posts without a file are decided from it.
-- **Part 2, how it works:** Edit's menu also lists each character's exp, and the pop-up then has a box for the amount above the reason.
+- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason.
+  - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
+    several winners.
   - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `effective` in `record.js`
-    gives the one that counts. It stays when the winner changes, and through Undo and Reopen.
+    gives the one that counts. It stays through Undo and Reopen, but a new winner clears it for everyone (decision 53). The winner's
+    line in `corrections` then has `cleared: [{ char, xp }]`.
   - Its line in `corrections` is `{ user, at, field: 'xp', char, calc, from, to, reason }`. null in `from` or `to` is the calculated exp.
   - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
     cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
@@ -2065,6 +2068,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 52. **The cap counts exp set by hand — decided (2026-12-19).** In a duel, the daily cap goes by the exp a DM sets, not by the calculated
     exp. So a character set to 0 keeps their cap for the day, and setting exp by hand can't go past the cap: that stays with the
     waiver (23, Duel 24). Replaces the rule in §8.2 for duels.
+53. **A new winner clears exp set by hand — decided (2026-12-19).** Changing who won a duel works out everyone's exp from the start. An amount
+    set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
+    outcome; Raw (Duel 12) still keeps them.
 
 ## 17. Risks
 

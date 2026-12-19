@@ -45,28 +45,35 @@ async function askRejection(interaction, type, note = null)
 }
 
 ///
-/// Ask the DM who clicked Edit what to change, in the click's private reply, then why, in a pop-up. Every change needs a reason.
+/// Ask whoever clicked Edit what to change, in the click's private reply. Works in three steps: a menu with the kinds of change, a
+/// menu with whom it is for, then a pop-up for the reason. Every change needs a reason.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @text: The words above the menu
-/// @changes: The changes to choose from: [{ value, label, description, emoji, amount }]. Cancel is added below them.
-///   amount is only for a change that needs one typed: { label, value }, the words above its box and what the box starts with
-/// → { value, reason, amount }: the chosen change's value, the typed reason, and the typed amount as text (null for a change
-///   without one). null if the DM cancelled, closed the pop-up or didn't answer
+/// @kinds: The kinds of change: [{ value, label, description, emoji, question, people }]. question is the words above the second
+///   menu, and people its options: [{ value, label, description, amount }]. amount is only for a change that needs one typed:
+///   { label, value }, the words above its box and what the box starts with. Both menus get Cancel below their options
+/// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason, and the typed amount as
+///   text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
 ///
-async function askEdit(interaction, text, changes)
+async function askEdit(interaction, kinds)
 {
-	// The menu gets everything but the amount, which is for the pop-up
-	const options = [...changes.map(({ amount, ...option }) => option), EDIT.CANCEL];
-	const question = { id: 'editWhat', text, options, placeholder: EDIT.PLACEHOLDER };
-	return await askMenu(interaction, question, async (choice, value) =>
+	// Discord gets only the parts of an option that it knows
+	const options = kinds.map(({ value, label, description, emoji }) => ({ value, label, description, emoji }));
+	return await askEditMenu(interaction, 'editWhat', EDIT.QUESTION, options, async (choice, what) =>
 	{
-		if (value === EDIT.CANCEL.value)
-		{
-			await choice.deferUpdate();
-			return null;
-		}
+		// The second menu takes the first one's place in the reply
+		await choice.deferUpdate();
+		return await askWho(interaction, kinds.find(kind => kind.value === what));
+	});
+}
+
+/// The second and third step of askEdit, for one kind of change. → what askEdit gives back
+async function askWho(interaction, { value: what, question, people })
+{
+	const options = people.map(({ value, label, description }) => ({ value, label, description }));
+	return await askEditMenu(interaction, 'editWho', question, options, async (choice, who) =>
+	{
 		// The amount's box, if this change needs one, above the reason's. The amount may be left empty, the reason may not
-		const { amount } = changes.find(change => change.value === value);
+		const { amount } = people.find(person => person.value === who);
 		const boxes = [{ customId: 'reason', label: EDIT.LABEL, style: TextInputStyle.Paragraph, required: true, min: 1, max: LIMIT.NOTE }];
 		if (amount)
 			boxes.unshift({ customId: 'amount', label: amount.label, value: amount.value, style: TextInputStyle.Short, max: 10 });
@@ -75,7 +82,20 @@ async function askEdit(interaction, text, changes)
 			return null;
 		await submit.deferUpdate();
 		const typed = (id) => submit.fields.getTextInputValue(id);
-		return { value, reason: typed('reason'), amount: amount ? typed('amount') : null };
+		return { what, who, reason: typed('reason'), amount: amount ? typed('amount') : null };
+	});
+}
+
+/// One of Edit's menus: askMenu, with Cancel below the options. Cancel gives null, and `next` gets every other choice
+async function askEditMenu(interaction, id, text, options, next)
+{
+	const question = { id, text, options: [...options, EDIT.CANCEL], placeholder: EDIT.PLACEHOLDER };
+	return await askMenu(interaction, question, async (choice, value) =>
+	{
+		if (value !== EDIT.CANCEL.value)
+			return await next(choice, value);
+		await choice.deferUpdate();
+		return null;
 	});
 }
 
@@ -91,13 +111,15 @@ async function askEdit(interaction, text, changes)
 async function askMenu(interaction, { id, text, options, placeholder }, next)
 {
 	// The reply is seen only by this DM. The menu's id has no dot, so no command takes its clicks
-	const menu = Prompt.createSelectRow(`${id}-${interaction.id}`, options, 1, 1, placeholder);
+	const customId = `${id}-${interaction.id}`;
+	const menu = Prompt.createSelectRow(customId, options, 1, 1, placeholder);
 	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [menu] });
 	try
 	{
-		// The reply is private, but the filter makes sure anyway that only this DM answers
-		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter: (i) => i.user.id === interaction.user.id })
-			.catch(() => null);
+		// The reply is private, but the filter makes sure anyway that only this DM answers. The id keeps a second pick in a menu
+		// that is just being replaced from answering the next one
+		const filter = (i) => i.user.id === interaction.user.id && i.customId === customId;
+		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter }).catch(() => null);
 		return choice ? await next(choice, choice.values[0]) : null;
 	}
 	finally

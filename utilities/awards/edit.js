@@ -3,8 +3,8 @@
 /// with an award file has that button: a decided duel has to be undone or reopened first. Only Staff, Moderators and Builders
 /// may use it.
 ///   editDuel      the Edit button: asks what to change and why, then saves it
-///   changeWinner  makes the other character the winner, and works out what both earn again
-///   setExp        sets one character's exp, or goes back to the calculated one
+///   changeWinner  Change Outcome: makes another character the winner, and works out what both earn from the start
+///   setExp        Set Exp: sets one character's exp, or goes back to the calculated one
 ///   placeMark     puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
@@ -64,8 +64,7 @@ async function editDuel(interaction)
 		if (early)
 			return await tell(interaction, early);
 
-		const winner = award.participants.find(p => p.win === true);
-		const answer = await askEdit(interaction, EDIT.QUESTION(winner.char), changesFor(award));
+		const answer = await askEdit(interaction, kindsFor(award));
 		if (!answer)
 			return await tell(interaction, REFUSAL.UNCHANGED);
 		const amount = answer.amount === null ? null : parseExp(answer.amount);
@@ -85,13 +84,11 @@ async function editDuel(interaction)
 			if (late)
 				return await tell(interaction, late);
 
-			// The option's value says what to change, and for which character (changesFor)
-			const [what, place] = answer.value.split('-');
-			const chosen = award.participants[Number(place)];
+			// What to change, and the character's place in the award (kindsFor)
+			const chosen = award.participants[Number(answer.who)];
 			const why = { user: user.id, at: Date.now(), reason: answer.reason };
-			if (what === 'winner')
-				changeWinner(award, chosen, why);
-			else if (!setExp(award, chosen, amount, why))
+			const changed = answer.what === EDIT.OUTCOME.value ? changeWinner(award, chosen, why) : setExp(award, chosen, amount, why);
+			if (!changed)
 				return await tell(interaction, REFUSAL.SAME);
 			// The file and the post's text in one edit. The buttons stay as they are
 			await saveAward(message, award, { embeds: [editedPost(message.embeds[0], award)] });
@@ -119,23 +116,20 @@ async function whyNot(message, award)
 }
 
 ///
-/// What Edit's menu offers: the other character as the winner, then each character's exp. An option's value is what to change and
-/// the character's place in the award, such as 'winner-1' or 'xp-0'
-/// → the options, as askEdit takes them
+/// What Edit's menus offer: Change Outcome and Set Exp, each with every character. A character's value is their place in the award
+/// → the kinds of change, as askEdit takes them
 ///
-function changesFor(award)
+function kindsFor(award)
 {
-	const winners = [], amounts = [];
-	award.participants.forEach((p, i) =>
+	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER(p.char, p.win), value: String(i) }));
+	const amounts = award.participants.map((p, i) =>
 	{
 		const { calc, override } = p.reward.xp;
-		if (!p.win)
-			winners.push({ ...EDIT.WINNER(p.char), value: `winner-${i}` });
 		// The box starts with the amount set by hand, if there is one. Emptying it goes back to the calculated one
-		amounts.push({ ...EDIT.EXP(p.char, calc, override), value: `xp-${i}`,
-					   amount: { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) } });
+		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
+		return { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
 	});
-	return [...winners, ...amounts];
+	return [{ ...EDIT.OUTCOME, people: winners }, { ...EDIT.EXP, people: amounts }];
 }
 
 ///
@@ -152,18 +146,30 @@ function parseExp(text)
 }
 
 ///
-/// Make a character the winner, whatever the HP says, and work out both sides' amounts again. Changes the award it is given.
-/// Exp set by hand stays, because it isn't calculated.
+/// Make a character the winner, whatever the HP says, and work out both sides' amounts from the start. Changes the award it is given.
+/// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
+/// won. The log keeps what was cleared.
 /// @chosen: The new winner, one of the award's participants
 /// @why: Who changed it, when, and the reason: { user, at, reason }
+/// → false if they are the winner already, and nothing was changed
 ///
 function changeWinner(award, chosen, { user, at, reason })
 {
 	const before = award.participants.find(p => p.win === true);
+	if (chosen === before)
+		return false;
+	const cleared = [];
 	for (const p of award.participants)
+	{
 		p.win = p === chosen;
+		if (p.reward.xp.override !== undefined)
+			cleared.push({ char: p.char, xp: p.reward.xp.override });
+		delete p.reward.xp.override;
+	}
 	calculate(award);
-	addCorrection(award, { user, at, field: 'winner', from: before.char, to: chosen.char, reason });
+	// `cleared` is only there if something was
+	addCorrection(award, { user, at, field: 'winner', from: before.char, to: chosen.char, ...(cleared.length && { cleared }), reason });
+	return true;
 }
 
 ///
