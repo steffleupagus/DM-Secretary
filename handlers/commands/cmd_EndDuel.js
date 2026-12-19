@@ -76,8 +76,8 @@ async function button(interaction) {
 		return;
 	}
 
-	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen and Day Back are
-	// only on posts with a file, so a click on one here does nothing
+	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Break and Day
+	// Back are only for posts with a file, so a click on one here does nothing
 	if ("duel.undo" == subCommand) {
 		await interaction.deferReply();
 		await DuelUtils.undoApproval(interaction.message, interaction.client)
@@ -100,7 +100,7 @@ async function button(interaction) {
 ///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
 ///           from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
-///           The action must then answer the click itself. None does yet; Note will (Duel 9)
+///           The action must then answer the click itself, as Note does
 ///   dev     DEV only: the live bot ignores the click
 /// Every other action is answered privately first, so only the DM who clicked sees what it says
 ///
@@ -108,8 +108,11 @@ const fileActions = {
 	"decide":        { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve or reject (Duel 5, 8)
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
+	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).noteClick, popup: true },	// add, edit or remove the note (Duel 9)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
+	// Break on purpose, to try the error report
+	"duel.break":    { run: () => require(`../../utilities/awards/approval.js`).breakDuel, dev: true },
 };
 
 ///

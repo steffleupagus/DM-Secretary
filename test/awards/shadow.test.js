@@ -111,12 +111,13 @@ test('a character that only one side has is listed once for each', async (t) => 
 });
 
 /// Corin Vale has no level on record, so the new code refuses a duel that the live bot closed. That counts as a
-/// difference, and the post must say why.
+/// difference, and the post must say why, with the live bot's duel attached.
 test('a duel the new code refuses is a difference, with the reason', async (t) => {
 	const { client, sent } = setup(t, { levels: { 'Alder': 5 } });
 	await shadowDuel(client, makeClosed());
-	const [{ embeds: [embed] }] = sent;
+	const [{ embeds: [embed], files }] = sent;
 	assert.equal(embed.title, 'Duel shadow: different');
+	assert.deepEqual(files.map(f => f.name), ['data.json']);
 	assert.ok(embed.fields[0].name.includes('DUEL_PARTICIPANTS'));
 	assert.ok(embed.fields[0].value.includes('Corin Vale'));
 });
@@ -129,6 +130,8 @@ test('a fault is reported instead, and never thrown', async (t) => {
 	await shadowDuel(client, makeClosed());
 	assert.equal(sent.length, 1);
 	assert.ok(sent[0].embeds[0].description.includes('Missing Access'));
+	// It broke before there was an award, so the live bot's duel is attached
+	assert.deepEqual(JSON.parse(sent[0].files[0].attachment.toString()), makeClosed());
 });
 
 // ── /duel ───────────────────────────────────────────────────────────────

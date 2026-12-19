@@ -81,6 +81,8 @@ test('a fault is posted once to the debug channel, with the award', async (t) =>
 	const [post] = client.sent;
 	// What broke, where, and during what
 	assert.ok(post.embeds[0].description.includes('Missing Access'));
+	// The call stack is colored as JavaScript
+	assert.ok(post.embeds[0].description.startsWith('```js\n'));
 	assert.deepEqual(post.embeds[0].fields.map(f => f.value), ['<#20>', 'gather']);
 	assert.deepEqual(post.files.map(f => f.name), ['award.json']);
 	// Nobody is pinged
@@ -99,6 +101,26 @@ test('a long error, or one with a code block in it, still fits and stays readabl
 	assert.equal(description.split('```').length, 3);
 	// There was no award yet, so nothing is attached
 	assert.deepEqual(client.sent[0].files, []);
+});
+
+/// Before there is an award, what is known instead is attached, under another name so that it isn't taken for an award. Once there
+/// is an award, only that is attached.
+test('a fault without an award attaches the data there is', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const client = makeClient(), data = { winner: 'Alder' }, details = { client, type: 'duel', channel: '20', step: 'read', data };
+	await reportFault(new Error('Broken'), details);
+	await reportFault(new Error('Broken'), { ...details, award: makeDuel() });
+	assert.deepEqual(client.sent.map(post => post.files.map(f => f.name)), [['data.json'], ['award.json']]);
+	assert.deepEqual(JSON.parse(client.sent[0].files[0].attachment.toString()), data);
+});
+
+/// A fault on a button gives the link to the post the button is on. Checks that the report shows it, so that the post can be
+/// opened from the debug channel.
+test('a fault on a button links to its post', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const client = makeClient(), link = 'https://discord.com/channels/1/20/300';
+	await reportFault(new Error('Broken'), { client, type: 'duel', channel: '20', post: link, step: 'approve' });
+	assert.deepEqual(client.sent[0].embeds[0].fields.map(f => f.value), ['<#20>', link, 'approve']);
 });
 
 /// A problem with reporting must not cause a second problem. Tries it with the debug channel missing and then with

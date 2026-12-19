@@ -1,9 +1,10 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, what DMs are asked when deciding an award, and the picture and spacer on every duel post.
+/// the progress texts, what DMs are asked when deciding an award, the Note button, and the picture and spacer on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
+const { ButtonStyle, ComponentType } = require('discord.js');
 
 /// Most a character can earn from one duel, by level (0-20). Levels 0-2 earn nothing.
 const CAP =
@@ -68,8 +69,8 @@ const STAGE =
 	CLOSE: 'Closing the duel…',
 };
 
-/// The longest text a DM can type in a pop-up (ask.js): a rejection's reason, and from Duel 9 a note. An embed field holds 1024
-/// characters, and the writer and the date go in front of it
+/// The longest text a DM can type in a pop-up (ask.js): the note, which is also a rejection's reason. An embed field holds 1024
+/// characters, and the writer and the date go in front of the note
 const LIMIT = { NOTE: 850 };
 
 /// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
@@ -77,7 +78,8 @@ const LIMIT = { NOTE: 850 };
 const ASK = { MENU: 4 * 60 * 1000, TEXT: 10 * 60 * 1000 };
 
 /// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
-/// words work for scenes and tables. Each option's value is what the menu answers
+/// words work for scenes and tables. Each option's value is what the menu answers. Explain's reason becomes the award's note; the
+/// other choices leave the note as it is
 const REJECT =
 {
 	QUESTION: (type) => `How should this ${type}'s rejection be explained?`,
@@ -87,11 +89,23 @@ const REJECT =
 	LABEL: (type) => `Why was this ${type} rejected?`,
 	OPTIONS:
 	[
-		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players (opens a pop-up)' },
-		{ value: 'none', label: 'None', description: (type) => `Reject the ${type} without a reason` },
+		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players, as the note (opens a pop-up)' },
+		{ value: 'none', label: 'None', description: (type) => `Reject the ${type} without adding a reason` },
 		{ value: 'silent', label: 'Silent', description: (type) => `Reject the ${type} without posting to the exp log` },
 		{ value: 'cancel', label: '❌ Cancel', description: (type) => `Leave the ${type} waiting` },
 	],
+};
+
+/// The Note button, its pop-up, and the field that shows the note (notes.js)
+const NOTE =
+{
+	/// On every approval post with an award file, whatever its status. In Discord's own shape, so any code can add it to a row
+	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '📝' }, label: 'Note', custom_id: 'duel.note' },
+	/// The pop-up: its title, and the label above the box (45 characters at most each)
+	TITLE: 'Note',
+	LABEL: 'For DMs and players. Empty removes it',
+	/// The name of the field that shows the note, on the approval post and in the exp log post
+	FIELD: '📝 Note',
 };
 
 /// The small picture in the corner of an embed
@@ -105,4 +119,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CAP, LAYOUT, LEDGER, LIMIT, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CAP, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };

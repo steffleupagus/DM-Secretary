@@ -4,7 +4,7 @@
 ///
 /// A record is { awardId, action, by, at, log?, reason?, silent? }: the click that started the approval, then the exp log post
 /// once it is sent ({ channel, id }) and the reason it shows. Both are missing until then. A rejection starts with the DM's answer
-/// to the reject menu already in it: the reason (null for none), and silent when nothing goes to the exp log.
+/// to the reject menu already in it: the reason, which becomes the note (null for none), and silent when nothing goes to the exp log.
 ///
 
 /// The fields a record can have, so that a record read back has nothing of the database's own (_id, __v)

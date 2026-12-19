@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-16 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-18 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -345,7 +345,7 @@ type files.**
     },
   }],
   issues: [{ code, data }],          // text lives in constants ISSUE (§11)
-  comments: [{ user, text, at, reject? /* a rejection's reason */, dm? /* only DMs see it */ }],
+  comments: [{ user, text, at, dm? /* only DMs see it */ }],   // the note, also a rejection's reason (decisions 47, 48)
   messages: { dm: {channel,id}, pages: [{channel,id}], notes: [{channel,id}], log: [{channel,id,user?}], player: [{channel,id}] },
   history: [{ at, user, action, diff }],
 }
@@ -394,7 +394,7 @@ const pointer = { encode: (m) => `${m.channelId}-${m.id}`, resolve: async (clien
   page). Earlier pages are view-only and recorded in `messages.pages` so `write` can re-render them.
 - The xpLog posts are views. They carry pointers back to the DM message, not their own copy of the data.
 - Concurrency: a per-message mutex around read → modify → write (single bot process).
-- Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`.
+- Debugging: every `report()` embed in `config.debug[type]` attaches the current `award.json`, and links to the DM post if a button on it broke.
 - **No copies (§16.10):** `award.json` lives only on the DM message, and an action that works posts nothing to debug.
   Only error reports attach the award, because the failed state may never be saved.
 
@@ -494,7 +494,8 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
   by, at /* ms */,                // who clicked first, and when
   log?: { channel, id },          // the exp log post, once sent, so a resume reuses it instead of sending another
   reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same. A
-                                  // rejection has it from the start, as the DM answered the reject menu (Duel 8)
+                                  // rejection has it from the start, as the DM answered the reject menu
+                                  // (Duel 8), and it becomes the note (decision 48)
   silent?,                        // a rejection that sends no exp log post (Duel 8)
 }
 // log and reason are missing until the post is sent. Added when a piece needs them: `type` (Scene 2), and `log` as a list
@@ -691,9 +692,9 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | Action | Effect |
 |---|---|
 | `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
-| `reject` | Reason menu (Explain → modal / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
-| `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field and reject reason → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
-| `note` | Comment modal → `comments` (max 850 characters), shown in the **notes post** and the log embeds. The notes post is one message (paginated) below the DM message, linking to it and back; the DM message shows only the number of notes, so it can't grow. Also works after approval or rejection: posts already there are edited. Once there are notes, the button offers a new one, or an existing one to change or remove: your own, or for a Builder or Moderator removing anyone's (Duel 9, §16.32) |
+| `reject` | Reason menu (Explain → modal, saved as the note / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
+| `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field (the reject reason stays, as the note, decision 48) → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
+| `note` | One note per award (decision 47): a pop-up with the note as it is (max 850 characters) → the one `comments` entry, replaced, or removed when sent empty. A rejection's reason is this note too (decision 48). Shown as a field on the DM message and in the log embeds. Any DM can add, edit or remove it, in every status; posts already there are edited (Duel 9) |
 | `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, Duel 11, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
@@ -962,7 +963,7 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
   - Not copied from the shelf: pointers (for buttons on other posts), leaving nulls out of the file, upgrading old versions, and the post's id in the
     file. They come with the first piece that needs them.
 - *Part 2, closing (built):* with `config.FEATURES.AWARDS.DUEL` on `on`, the approval post carries the file (`approval.js`, and `awardDuel` in
-  `shadow.js`). DEV is set to `on`, and live stays on `shadow` until the owner switches it.
+  `shadow.js`). Both are set to `on`: DEV since 2026-12-14, and live since 2026-12-15.
   - The post is written as before, with its Data link. The file is only attached if its result is the same as the old code's, so the two can't disagree.
   - If the new code refuses the duel, breaks, gets another result, or the file can't be sent, the post goes out as today and the debug channel says why.
   - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
@@ -1118,9 +1119,10 @@ On the shelf: 2a-1 (see "Finished on the shelf"). Both are in §9.
 
 Built before Notes (owner's choice, 2026-12-16), so that a rejected duel gets its way back (Reopen) right after approved ones got Undo.
 Built on `duel_interaction` again, once Duel 7 is merged into `main` and `main` is brought back into the branch (owner's choice, 2026-12-16).
-Nothing in it needs notes: the reject reason isn't a note.
+Nothing in it needs notes. **Changed in Duel 9 (decision 48):** the reason is now the award's note, so it can be changed, and Reopen
+keeps it. What this section says about a `reject: true` comment is how Duel 8 was first built.
 
-- **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel. The reason isn't a note: it can't be changed, and Reopen removes it.
+- **Reject** asks for a reason: Explain, None, Silent (nothing in the exp log) or Cancel.
 - **It replaces asking in the channel** (decision 39). Today a duel rejection posts "Please provide a reason for the decision:" in the DM channel
   and waits for someone to type a message. Scenes already ask with a menu and a pop-up (`handleReject` in `funcsScene.js`), and duels get the
   same, through the interaction, so only the DM who clicked sees it.
@@ -1141,13 +1143,13 @@ Nothing in it needs notes: the reject reason isn't a note.
     approval click privately first. Duel 8 lets an action say it opens with a pop-up and skip that, in a way any button can use; Note
     will use it as is.
   - **Not built until Duel 9:** the Note button, the notes post (`notes.js`), the change and remove menu, the role checks, `history`,
-    and showing notes in the exp log.
+    and showing notes in the exp log. (Duel 9 then chose one note instead, with no notes post, menu, role checks or history: decision 47.)
 - **Four parts,** reviewed one at a time and merged together:
-  1. *The questions (built, committed):* `ask.js` with `askRejection` (the private menu: Explain, None, Silent, Cancel; Explain opens the pop-up)
+  1. *The questions (built, committed, tests pass on Replit):* `ask.js` with `askRejection` (the private menu: Explain, None, Silent, Cancel; Explain opens the pop-up)
      and `askText` (one text box; title, label, length and starting text passed in; the pop-up's own answer is left to the caller, so
      Note can reply privately). The texts and choices are `REJECT` in `constants.js`, with `LIMIT.NOTE` and how long a DM has to
      answer (`ASK`: 4 minutes for the menu, 10 for the pop-up, under Discord's 15 for a click). Nothing on the live bot uses it yet.
-  2. *Reject asks with them (built, committed):* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves
+  2. *Reject asks with them (built, committed, tests pass on Replit):* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves
      nothing behind, and the record keeps the answer (`reason`, and `silent`, a new field), so a resume doesn't ask again. `approveDuel`
      uses a known reason (`progress.reason`, `undefined` while unknown) instead of asking in the channel. Silent sends no exp log post,
      and the post's decision field then has no link (`decision.log` is null); the ❌ on the initiative post stays. The reason is
@@ -1155,7 +1157,7 @@ Nothing in it needs notes: the reject reason isn't a note.
      by `checkAward`; `decision` keeps no reason for a rejection. The presets still ask in the channel. Posts without a file are
      unchanged. `silent` is kept as a field of its own (owner, 2026-12-16): before the exp log post is sent, None and Silent
      records would otherwise look the same.
-  3. *Reopen (built, committed):* a rejected duel's post gets a ↩️ Reopen button (`duel.reopen`, in the same edit as its file). The click
+  3. *Reopen (built, committed, tests pass on Replit):* a rejected duel's post gets a ↩️ Reopen button (`duel.reopen`, in the same edit as its file). The click
      deletes the rejection's exp log post (if any), takes the ❌ off the initiative post, removes the `reject` comment (and
      `comments` with it when nothing is left), and puts the post back as before, with its buttons and a `pending` file. Like Undo
      it has no record: each step does nothing the second time, and it deletes a record left over from rejecting. Nothing is worked
@@ -1164,44 +1166,63 @@ Nothing in it needs notes: the reject reason isn't a note.
        is found by its link to the exp log post, or for a silent rejection by its name ("❌ Duel Rejected").
      - The message helpers both need (`fetchMessage`, `deleteMessage`, `removeReaction`, `tell`, and the BUSY and FAILED texts)
        moved to `posts.js`. `approval.js` is back to 321 lines.
-  4. *A button can open with a pop-up (built):* `cmd_EndDuel.js` sends clicks on a post with a file through one list of actions
+  4. *A button can open with a pop-up (built, committed, tests pass on Replit):* `cmd_EndDuel.js` sends clicks on a post with a file through one list of actions
      (`fileActions`: decide, undo, reopen, Day Back), where an action can say it opens with a pop-up (`popup`) and isn't answered
      privately first, or is DEV only (`dev`). Any button not in the list decides. No action says `popup` until Note (Duel 9), which
      adds itself to the list. Posts without a file keep the old Undo and decision code; a Reopen or Day Back click on one (never
      shown there) now does nothing.
-- *Done when:* each reject choice works; reject → reopen → approve works; a rejected duel's file has its reason as one `reject` comment,
-  and Reopen leaves none.
+- *Done when:* each reject choice works; reject → reopen → approve works; what happens to the reason is in Duel 9.
 
-### Duel 9 — Notes: add, change and remove
+### Duel 9 — The note
 
-On the shelf: 2b (see "Finished on the shelf") for adding. Changing and removing are new.
+A duel has one note, for DMs and players (owner, 2026-12-18, decision 47). Any DM who can click its buttons can add it or edit
+it, whoever wrote it, and sending it empty removes it. It shows on the approval post and in the exp log post.
 
-The rules are in §9 and decision 32.
+- **Why one note.** Several notes, each changed or removed only by its writer (or removed by a Builder or Moderator), needed a
+  notes post, a menu, role checks, a history of old text and a limit on all notes together. The owner chose one note instead:
+  decision 47 replaces decision 32 for notes, and decision 46.
+- **Built on `duel_interaction`:** part 1 (several notes, adding only) was committed, then reworked to one note (tests pass on
+  Replit, 2026-12-18), then a rejection's reason was made the note too (tests pass on Replit, 2026-12-18). A second part
+  for changing and removing several notes was built and dropped before review; it is not on the branch.
+- **How it works:**
+  - The 📝 Note button (`NOTE.BUTTON` in `constants.js`, `duel.note`) is on every post with a file, in every status: next to
+    Approve and Reject (`getApprovalButtons(true)`, also after Undo and Reopen) and next to Undo or Reopen. It is a `popup` action
+    in `fileActions`, so the pop-up is the click's first answer.
+  - **The pop-up starts with the note as it is.** Discord allows a pop-up only within 3 seconds of the click, so the note is read
+    from the file attached to the clicked post as the click brought it (`peekAward` in `store.js`: one download, no fetch of the
+    post). If that fails, the DM is told privately to try again, and no pop-up is shown, because an empty box would look like a
+    removal. The box may be sent empty (`askText`'s `required: false`); spaces alone count as empty.
+  - **Saving,** under the lock, on the file read fresh: the note is the one comment, replaced by
+    `{ user, text, at }` from whoever saved it, or removed when the box was empty. `checkAward` refuses a file with two. The
+    approval post gets a "📝 Note" field after Data, with who saved it, the date and the text, in the same edit as the file; an exp
+    log post that is already there is edited. A new exp log post gets the note when it is sent (`showNote` in `approveDuel`'s
+    progress), above "Log Your Rewards". Undo and Reopen keep it.
+  - **Refused, with the typed text given back to copy:** another click is being handled; a decision was cut off part way (a
+    `rewardStatus` record is there, and finishing it wouldn't show the note); or someone else saved the note while the pop-up was
+    open (its time differs from the one shown), so it isn't overwritten unseen. Closing the pop-up changes nothing.
+  - **A rejection's reason is the note (decision 48).** Explain's pop-up starts with the note as it is, and what is sent replaces
+    it. It shows as the "📝 Note" field on the approval post and in the exp log post, not as a "DM Comment". None and Silent leave
+    the note as it was. Reopen keeps it, so a DM who then approves edits or removes it first if it no longer fits. The
+    `rewardStatus` record keeps the typed reason from the start, so a rejection cut off part way still saves it.
+  - The presets' reasons (👑 ⏸️ 💀 🔀) are still asked in the channel and shown as "DM Comment", until Duel 10 removes the presets.
+- **Also in this piece: the error report** (owner, 2026-12-19; built, tests to run on Replit). The call stack in the debug channel is colored as
+  JavaScript. A report always has a JSON file if anything was known: `award.json`, or before there is an award `data.json` with the live
+  bot's duel. Refused duels get `data.json` too. DEV's waiting posts with a file have a "💥 Break (DEV)" button (`duel.break`, `breakDuel` in
+  `approval.js`) that breaks on purpose and changes nothing. It and Day Back are on a row of their own, which the live bot leaves out.
+- **Room:** one note is at most `LIMIT.NOTE` (850) characters, so it always fits in a field of the approval post and the exp log
+  post. Group duels check it again (Duel 18).
+- **Not kept:** who wrote earlier versions. The file has only the latest note and who saved it.
 
-- **Add a note.** Notes are kept in a post of their own under the approval post, and shown in the exp log. They work in every status.
-  Later pieces put the reasons for their changes in the same post.
-- **Change or remove a note.** In any settled status, a DM can change or remove **their own** notes, and a Builder or Moderator can remove
-  **anyone's** (§16.32). Nobody can change another person's text.
-  - **Asking.** With nothing the clicker may touch, Note opens the pop-up as it does now. Otherwise a private menu offers a new
-    note or one of the notes they may touch, then Change (own notes only) or Remove.
-  - **Who may.** Checked again after the lock, on the fresh `award.json`: `comments[].user` is the clicker, or they have
-    `config.role.Builder` or `config.role.Moderator`. Anyone else is refused privately. A note is found by its writer and time,
-    not its place in the list, because the list may have changed while the menu was open.
-  - **Reaching the button.** On the live bot the buttons have no role check of their own: whoever can see the approval channel can
-    click them. In DEV, `/duel` and `/scene` have a role list that also covers their buttons and has no Moderator, so add it there.
-  - **Afterwards.** The notes post and XP log posts are edited. `history` keeps the old text and who changed or removed it, and
-    Inspect shows it (it leaves out `comments` today). So a removed note is gone from the posts, not from `award.json`.
-- **Two parts:** adding first, then changing and removing. Both go live together.
-
-*Files:* `notes.js`, `ask.js`, `approval.js`, `record.js`, `render.js`, `cmd_EndDuel.js` (the DEV role list), tests. *Done when:* a note added before and after
-approval is right on every post; a changed note too; removing the only note removes the notes post; a DM can't remove another DM's note, while a Builder
-and a Moderator each can.
+*Files:* `notes.js`, `constants.js`, `ask.js`, `store.js`, `approval.js`, `undo.js`, `record.js`, `funcsDuel.js` (the buttons and
+the exp log post), `cmd_EndDuel.js`, tests. *Done when:* a note added, edited and removed before and after approval is right on the
+approval post and the exp log post; another DM can edit it; reject → reopen keeps it.
 
 ### Duel 10 — Corrections
 
 On the shelf: 2b (see "Finished on the shelf").
 
-After Duel 9, because every correction's reason goes in the notes post.
+After Duel 9, which was to give correction reasons a notes post. With one note (decision 47) there is no notes post, so this piece
+decides where its reasons go; the same goes for "the notes post" below, in Duel 11 and in Scene 7.
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
 
@@ -1332,6 +1353,9 @@ What is decided automatically is in §10.
 
 - The improved `INIT_REGEX`/`EVENT_REGEX` parser, checked against fixtures. Also fixes `GROUP_REGEX`, whose `g` flag can let
   the second of two "added to group" lines in a row into the transcript (found in Duel 13, which kept it).
+- **Room for the note (decision 47).** A duel has one note, at most about 900 characters as shown, in its one exp log post. A
+  group duel adds a field per character, so check that the largest group's exp log post still fits Discord's 6000 with a full
+  note, and the 25-field limit. (The many-notes plans for this piece, measuring room and notes in Mongo, went with decision 47.)
 
 ### Duel 19 — Group duels: teams and shares
 
@@ -1926,7 +1950,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 31. **Old cap usage — decided (2026-12-13): not carried over.** When a type is switched on, the ledger starts empty instead of
     from `dailyExp`. A character can use that type's cap twice on that one day, which is fine. It replaces the seeding planned before.
 32. **Removing notes — decided (2026-12-13).** A DM can remove their own notes; a Builder or Moderator can remove any (Duel 9). This narrows
-    26, under which the plan let any DM change or delete any note.
+    26, under which the plan let any DM change or delete any note. **Replaced for notes by 47 (2026-12-18):** one note, which any DM
+    can add, edit or remove. What 33 says about overrides still stands.
 33. **Reversing overrides — decided (2026-12-13).** The Override menu gets "Reverse a change", which puts back what the amount was before
     (Duel 11). Who may is the same as for notes (32): your own, or anyone's for a Builder or Moderator.
     Overriding an amount again, emptying it and Clear all stay open to any DM, whoever set it. Only a Builder or Moderator can remove
@@ -1982,6 +2007,20 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     - **What it replaces:** the file's `applying` / `reverting` write-ahead (§5, §7, §9). The file is still the only full copy of the
       award and is replaced on every change (§1, 10); the record holds only the click and message ids, and only while an action runs.
     - **Built in:** Duel 7, part 4 (chosen 2026-12-16), for approve and reject. Undo's record comes with Scene 5.
+
+46. **Room for notes — replaced by 47 (2026-12-18).** Kept for the record: A duel's exp log post is one message (6000 characters), and every
+    note is shown in it. All notes together may take up `LIMIT.NOTES` (4000); a note past that is refused, and the DM who wrote it
+    gets the text back to copy. Showing only what fits, or more exp log posts, were the other choices. The notes post then fits in
+    one message too, and has no pages (§9, Duel 9). DM-only reasons (Duel 10) may need the notes post to grow; that is decided there.
+    **Safe for 1v1 only:** group duels (Duel 18) measure the room on the real exp log post, and give notes that don't fit a message of
+    their own, instead of this fixed limit. Or, to consider first: notes kept in Mongo and shown privately by a Notes button (Duel 18).
+47. **One note — decided (2026-12-18).** An award has one note, for DMs and players. Any DM who can click its buttons can add it,
+    edit it or remove it (by sending it empty), whoever wrote it. It shows as a field on the DM approval post and in the exp log post.
+    Chosen because several notes, with a notes post, a menu, writer-only removal, history and a shared limit, were getting too
+    complicated. Replaces 32 for notes, and 46; the notes-in-Mongo idea went with it. Built in Duel 9.
+48. **A rejection's reason is the note — decided (2026-12-18).** Reject's Explain (39) writes the award's one note (47) instead of a
+    comment of its own, so there is one text to show, edit and remove. It starts with the note there is, and replaces it. None and
+    Silent leave the note alone, and Reopen keeps it. Built in Duel 9.
 
 ## 17. Risks
 

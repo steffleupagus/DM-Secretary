@@ -88,20 +88,19 @@ async function takeBack(interaction, kind)
 		const [{ channel, start }] = award.sources;
 		await removeReaction(client, { channel, id: start }, DuelUtils.decisionLabel(button).emoji);
 
-		// Waiting for a DM again: no decision, no exp given yet, and no rejection's reason. Worked out before the decision is
-		// cleared, which it needs
+		// Waiting for a DM again: no decision, and no exp given yet. The view is worked out before the decision is cleared, which
+		// it needs. The note stays, also when it was written as a rejection's reason: any DM can change or remove it
 		const view = pendingView(message, award);
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		for (const p of award.participants)
 			delete p.reward.xp.applied;
-		dropRejection(award);
 		await saveAward(message, award, view);
 		await interaction.deleteReply();
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'duel', channel: message.channelId, step: kind, award });
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: kind, award });
 		// If it stopped while the duel was still decided, part of it may be taken back already, and another click finishes it
 		await tell(interaction, award?.status === from ? `${REFUSAL.FAILED}\n${AGAIN}` : REFUSAL.FAILED);
 	}
@@ -112,22 +111,10 @@ async function takeBack(interaction, kind)
 }
 
 ///
-/// Remove a rejection's reason from the award's comments (the entry with `reject: true`, see saveDecision in approval.js).
-/// Without any comment left, the list goes too, as in a file that never had one
-///
-function dropRejection(award)
-{
-	if (!award.comments)
-		return;
-	award.comments = award.comments.filter(c => !c.reject);
-	if (award.comments.length === 0)
-		delete award.comments;
-}
-
-///
 /// The approval post as it was before the duel was decided: the same text without the decision's field, the footer that says
-/// what the buttons do, and the buttons back. The decision's field is the one that links to the exp log post. A silent rejection
-/// has no exp log post, so its field is found by its name instead, such as "❌ Duel Rejected"
+/// what the buttons do, and the buttons back, Note included. The note stays. The decision's field is the one
+/// that links to the exp log post. A silent rejection has no exp log post, so its field is found by its name instead, such as
+/// "❌ Duel Rejected"
 /// @message: The DM approval post
 /// @award: The award, still with its decision
 /// → { embeds, components }
@@ -140,7 +127,7 @@ function pendingView(message, award)
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
 	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
-	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons(true) };
 }
 
 module.exports = { undoDuel, reopenDuel };

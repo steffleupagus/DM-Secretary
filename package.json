@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "node": "^22.22.2"
+    "node": "^22.24.0"
   },
   "name": "DM-Secretary",
   "version": "1.0.0",
@@ -13,18 +13,18 @@
   },
   "//": "npm run deploy -- dev // npm run deploy -- prod",
   "dependencies": {
-    "axios": "^1.15.2",
+    "axios": "^1.22.0",
     "chalk": "^4.1.2",
     "cli-color": "^2.0.4",
-    "discord.js": "^14.26.3",
-    "express": "^5.2.1",
+    "discord.js": "^14.28.1",
+    "express": "^5.3.0",
     "fast-levenshtein": "^3.0.0",
-    "glob": "^13.0.6",
+    "glob": "^13.0.7",
     "mongo-sanitize": "^1.1.0",
-    "mongoose": "^9.5.0",
+    "mongoose": "^9.13.6",
     "munkres-js": "^1.2.2",
     "string-similarity": "^4.0.4",
-    "unb-api": "^1.4.0"
+    "unb-api": "^1.5.1"
   },
   "//chalk": "pinned at v4: chalk v5 is ESM-only and incompatible with require()"
 }

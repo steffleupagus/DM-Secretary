@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-17 · **Live on `main`:** Duels 1-5, and Duels 6 and 7 merged, to deploy · **Now:** Duel 8 (parts 1 to 3 of 4 committed, part 4 built, to review) · **Next:** Duel 9
+**Updated:** 2026-12-18 · **Live on `main`:** Duels 1-5, and Duels 6 to 8 merged, to deploy · **Now:** Duel 9 (one note, also a rejection's reason; built, tests pass on Replit, to review) · **Next:** Duel 10
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -37,12 +37,12 @@ publish → watch it live → next piece.
 | **Duel 3** | Players pick the winner from a menu instead of typing a number, or abort the duel | **Live on `main`** |
 | **Duel 4** | Players see more when they confirm a duel, such as HP and who was left out | **Live on `main`** |
 | *Approving and undoing* | | |
-| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Live stays on `shadow` until switched |
+| **Duel 5** | Approval posts keep their data in a file instead of a long link | **Live on `main`**. Switched `on` for live on 2026-12-15 |
 | **Duel 6** | The daily cap remembers what each duel used | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | **Duel 7** | DMs can undo an approved duel | **Merged into `main`**, to deploy (tests pass, checked in DEV) |
 | *What DMs can change* | | |
-| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Being built** on `duel_interaction` (four parts): parts 1 to 3 committed, part 4 built, to review |
-| **Duel 9** | DMs can add, change and remove notes | |
+| **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Merged into `main`** (tests pass on Replit), to try in DEV and deploy |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Being built** on `duel_interaction`: part 1 committed, then reworked to one note, which is also a rejection's reason (built, tests pass on Replit, to review) |
 | **Duel 10** | DMs can correct the winner or the amounts | |
 | **Duel 11** | DMs can reverse a correction, or clear them all | |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
@@ -71,7 +71,7 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
 - Duels 5, 6, 7 in order. Undoing needs to know what a duel used.
-- Duel 9 before 10: the reason for a correction goes in the notes post. Duel 10 before 11 and 12.
+- Duel 10 before 11 and 12. (Duel 9 came before 10 so a correction's reason could go in the notes post; with one note there is no notes post, and Duel 10 decides where its reasons go.)
 - Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
@@ -195,14 +195,26 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 - **Four parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the menu and the pop-up (`ask.js`, built);
   2. Reject asks with them, and saves the reason as a comment (built); 3. Reopen (built); 4. a button can open with a pop-up (built).
 
+- **Changed in Duel 9 (decision 48):** the reason is the duel's note, so Reopen no longer removes it.
+
 - **Test in DEV:** each choice; reject → reopen → approve.
 
 #### Duel 9: Notes
 
-DMs can add notes to a duel, and change or remove their own. Builders and Moderators can remove anyone's. Notes are in a post of their own under the
-approval post, and in the exp log.
+A duel has one note, for DMs and players. Any DM who can click its buttons can add it or edit it, whoever wrote it, and sending it empty
+removes it. It shows on the approval post and in the exp log.
 
-- **Test in DEV:** add, change and remove, each before and after approval; removing the last note; another DM's note.
+- **One note (owner, 2026-12-18, decision 47):** chosen because many notes were getting too complicated. This replaces the notes post,
+  the menu, removing only your own notes (decision 32), the history of old text, and the limit on all notes together (decision 46).
+- **A rejection's reason is the note (owner, 2026-12-18, decision 48).** Reject's Explain opens with the note as it is, and what is
+  sent replaces it. None and Silent leave it alone, and Reopen keeps it.
+- Part 1 (several notes, adding only) was committed, then reworked to one note on the same branch.
+- **Also: clearer error reports (owner, 2026-12-19; built, tests to run on Replit).** Debug channel reports color the call stack and attach the
+  JSON data, also when a duel breaks or is refused before there is an award. DEV posts get a Break button to try it.
+
+- **Test in DEV:** add, edit and remove the note, each before and after approval; another DM editing it; Explain with a
+  note already there; None and Silent keep the note; reject → reopen keeps it, and approving then shows it unless it is removed.
+  Break: the debug channel gets the colored call stack, the link and `award.json`, and the duel can still be approved.
 
 #### Duel 10: Corrections
 
@@ -253,7 +265,7 @@ Their own steps and tests are written here just before each is built.
 #### Duel 22: Gold
 
 Each duelist's gold is shown on the approval post and in the exp log. Players record it themselves with `!coins`. The maths
-is already on `main` (`rules/gold.js`), and shadow mode already shows it in the debug channel.
+is already on `main` (`rules/gold.js`), and shadow mode showed it in the debug channel until live was switched `on`.
 
 - **Until then:** `award.json` already holds the gold, but no post outside the debug channel shows it.
 - **Settle first:** what happens to exp past the daily cap (Duel 23).
@@ -345,8 +357,9 @@ Settled with the owner between 2026-12-10 and 16. This is the short version. All
 - Rejected awards can be reopened. (17)
 - `award.json` is to be made as small as possible in the end, with short keys and nothing that isn't needed, because every save sends it to
   Discord again (Finish 6). Until then, pieces don't add data that nothing reads. (41)
-- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39)
-- DMs remove their own notes and reverse their own changes. Builders and Moderators can do it for anyone's. (32, 33)
+- A rejection's reason is asked with a menu and a pop-up, the same for every type, never typed in the channel. (39) It is saved as
+  the award's note. (48)
+- A duel has one note, which any DM can add, edit or remove. (47) DMs reverse their own changes; Builders and Moderators can reverse anyone's. (33)
 - Standard embeds only, no components v2. (22)
 
 **Duels**
@@ -393,7 +406,7 @@ the old code goes.
 | Duel 5 | `store.js`, `record.js` | 529 |
 | Duel 6 | `ledger.js`, `ledgerStore.js`, `rules/caps.js`, `time.js` | 557 |
 | Duel 7 | `approval.js` | 342 |
-| Duel 9 | `notes.js` | 122 |
+| Duel 9 | `notes.js` | 155 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
 | Duel 14 | `issues.js` | 115 |
 | Duel 15 | `details.js` | 133 |

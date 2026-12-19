@@ -102,6 +102,9 @@ test('an award with something wrong in it is neither read nor saved', async (t) 
 		'reward.xp': award => { award.participants[1].reward.xp.calc = NaN; },
 		'reward.gp': award => { award.participants[0].reward.gp.calc = -5; },
 		participants: award => { delete award.participants; },
+		comment: award => { award.comments = [{ user: '1', text: 5, at: 0 }]; },
+		// An award has one note at most
+		notes: award => { award.comments = [{ user: '1', text: 'a', at: 0 }, { user: '2', text: 'b', at: 0 }]; },
 	};
 	for (const [field, spoil] of Object.entries(mistakes))
 	{

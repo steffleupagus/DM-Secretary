@@ -114,7 +114,17 @@ test('the reason\'s pop-up asks for up to a note\'s length', async () => {
 	assert.equal(LIMIT.NOTE, 850);
 });
 
-/// askText on its own, as Duel 9's note will use it: it takes a title, label, length and starting text, and leaves the pop-up's
+/// The reason is saved as the award's note, so its pop-up starts with the note there is, or empty without one
+test('the reason\'s pop-up starts with the note', async () => {
+	for (const note of [null, 'Good fight'])
+	{
+		const { click, modals } = makeReject({ pick: 'explain' });
+		await askRejection(click, 'duel', note);
+		assert.equal(modals[0].components[0].components[0].value ?? null, note);
+	}
+});
+
+/// askText on its own, as the Note button uses it: it takes a title, label, length and starting text, and leaves the pop-up's
 /// answer to the caller
 test('a text pop-up can be shaped by its caller, who answers it', async () => {
 	const { choice, modals } = makeReject({ text: 'Fixed the typo' });

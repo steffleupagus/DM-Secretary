@@ -1,0 +1,161 @@
+///
+/// The note: one per award, for DMs and players. Whoever can click the award's buttons can add it, edit it or remove it, whoever
+/// wrote it. cmd_EndDuel.js sends a click on the 📝 Note button here. Every approval post with an award file has one, whatever its
+/// status. A rejection's reason is the note too: Reject's Explain (approval.js) writes it.
+///   noteClick         the Note button: a pop-up with the note as it is. What is sent replaces it, and an empty box removes it
+///   noteOf, setNote   read and replace the note in an award
+///   placeNote         puts the note in an embed: the approval post's, or the exp log post's
+/// The note is the one entry in the award's comments: { user, text, at }, from whoever saved it last. It shows as a field on the
+/// approval post and in the exp log post, if there is one.
+///
+const { EmbedBuilder, MessageFlags } = require('discord.js');
+const Mutex = require('../mutexUtils.js');
+const { LAYOUT, NOTE, THUMB } = require('./constants.js');
+const { askText } = require('./ask.js');
+const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
+const { reportFault } = require('./report.js');
+// Called through the file, so that tests can swap the database for one in memory
+const StatusStore = require('./statusStore.js');
+const { peekAward, readAward, saveAward } = require('./store.js');
+
+/// The exp log post's last field, which tells players how to log their rewards (postApprovedExp in funcsDuel.js). The note goes
+/// above it
+const LOG_LAST = 'Log Your Rewards';
+
+/// What the clicking DM is told when the note wasn't saved. Only they see it, with what they typed to copy, so it isn't lost
+const REFUSAL =
+{
+	...COMMON,
+	UNREADABLE: 'The note couldn\'t be read just now. Try again in a moment.',
+	DECIDING: 'This duel was cut off while being decided. Click any of its buttons to finish that, then try again.',
+	CHANGED: 'Someone else changed the note while you were writing. Click Note again to see it.',
+	// ``` inside the note would end the code block early
+	COPY: (text) => `Your note wasn't saved. Here it is, to copy:\n\`\`\`\n${text.replaceAll('```', "'''")}\n\`\`\``,
+};
+
+///
+/// The Note button: show the note in a pop-up, then save what is sent.
+/// Works in two steps: read the note quickly, from the post as the click brought it (Discord allows a pop-up only within 3
+/// seconds of the click, and only as its first answer, so cmd_EndDuel.js doesn't answer it), then show the pop-up with it.
+/// The typing happens before the lock, so it holds up nobody.
+/// @interaction: The click on Note, not answered yet
+///
+async function noteClick(interaction)
+{
+	let current;
+	try
+	{
+		current = noteOf(await peekAward(interaction.message));
+	}
+	catch (error)
+	{
+		// Without the note as it is, an empty box would look like a removal, so no pop-up is shown
+		console.error('Could not read the note for the Note button:', error);
+		return await interaction.reply({ embeds: [{ description: `${REFUSAL.UNREADABLE}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }],
+										 flags: MessageFlags.Ephemeral });
+	}
+	// Closing the pop-up, or not sending it in time, changes nothing
+	const answer = await askText(interaction, { title: NOTE.TITLE, label: NOTE.LABEL, value: current?.text ?? null, required: false });
+	if (!answer)
+		return;
+	// The pop-up came from the approval post, so what is said next goes in a new private reply
+	await answer.interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	await saveNote(interaction, answer.interaction, answer.text.trim(), current?.at ?? null);
+}
+
+///
+/// Save the note, and show it.
+/// Works in three steps: lock the post and read its file fresh, replace the note there, then show it: the approval post with its
+/// file in one edit, then the exp log post.
+/// @click: The click on Note, for the post and the DM
+/// @answer: The pop-up's answer, already answered privately. Deleted when it worked
+/// @text: What was sent. Empty removes the note
+/// @seenAt: When the note shown in the pop-up was saved, or null if there was none. If the note has changed since, someone else
+///   saved theirs meanwhile, and this would overwrite it unseen
+///
+async function saveNote(click, answer, text, seenAt)
+{
+	const { message, client, user } = click;
+	const refuse = (why) => tell(answer, text ? `${why}\n\n${REFUSAL.COPY(text)}` : why);
+
+	// One click on a post at a time, as for every other button
+	if (Mutex.test(message.id))
+		return await refuse(REFUSAL.BUSY);
+	Mutex.lock(message.id);
+	// Kept outside the try, so that an error report can attach the award and the DM is told whether the note was saved
+	let award = null, saved = false;
+	try
+	{
+		award = await readAward(message);
+		// A decision cut off part way. Its exp log post may already be sent, and finishing it wouldn't show the note as it is now
+		if (await StatusStore.mongoStatus().get(message.id))
+			return await refuse(REFUSAL.DECIDING);
+		if ((noteOf(award)?.at ?? null) !== seenAt)
+			return await refuse(REFUSAL.CHANGED);
+
+		// The new note takes the old one's place. An empty box leaves none
+		setNote(award, text ? { user: user.id, text, at: Date.now() } : null);
+		await saveAward(message, award, { embeds: [placeNote(message.embeds[0], award, 'Data')] });
+		saved = true;
+
+		// The exp log post, if the duel was decided and one was sent
+		const log = award.decision?.log ? await fetchMessage(client, award.decision.log) : null;
+		if (log)
+			await log.edit({ embeds: [placeNote(log.embeds[0], award)] });
+		await answer.deleteReply();
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'note', award });
+		// Once saved, the note is in the file and on the approval post, so there is nothing to copy
+		await (saved ? tell(answer, REFUSAL.FAILED) : refuse(REFUSAL.FAILED));
+	}
+	finally
+	{
+		Mutex.unlock(message.id);
+	}
+}
+
+/// The award's note, or undefined without one
+function noteOf(award)
+{
+	return award.comments?.[0];
+}
+
+/// Replace the award's note with another, { user, text, at }, or with none (null). Without one the list goes too, as in a file
+/// that never had a note
+function setNote(award, note)
+{
+	if (note)
+		award.comments = [note];
+	else
+		delete award.comments;
+}
+
+///
+/// Put the award's note in an embed, in place of the one it showed before: on the approval post right after its Data link, so
+/// that a decision's field stays last, and in an exp log post above its last field. Without a note, it shows none.
+/// Mentions in an embed never ping anyone.
+/// @embed: The embed: one being built, or one already posted. It isn't changed
+/// @after: The name of the field the note goes after (the approval post's 'Data'). Without it, the note goes before LOG_LAST
+/// → a new embed, as an EmbedBuilder
+///
+function placeNote(embed, award, after = null)
+{
+	const fields = (embed.toJSON().fields ?? []).filter(field => field.name !== NOTE.FIELD);
+	const note = noteOf(award);
+	if (note)
+	{
+		// Next to the field it goes by, or last if that isn't there
+		const anchor = fields.findIndex(field => field.name === (after ?? LOG_LAST));
+		const at = anchor < 0 ? fields.length : (after ? anchor + 1 : anchor);
+		// The note fits in one field: LIMIT.NOTE leaves room for the writer and the date
+		const field = { name: NOTE.FIELD, value: `<@${note.user}> <t:${Math.floor(note.at / 1000)}:d>\n${note.text}` };
+		fields.splice(at, 0, field);
+	}
+	// Built new, because changing the fields of an EmbedBuilder made from a posted embed would change that post's own list too,
+	// before anything is saved
+	return new EmbedBuilder({ ...embed.toJSON(), fields });
+}
+
+module.exports = { noteClick, noteOf, setNote, placeNote };
