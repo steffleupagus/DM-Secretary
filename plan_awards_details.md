@@ -1208,7 +1208,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
 - **Also in this piece: the error report** (owner, 2026-12-19; built, tests to run on Replit). The call stack in the debug channel is colored as
   JavaScript. A report always has a JSON file if anything was known: `award.json`, or before there is an award `data.json` with the live
   bot's duel. Refused duels get `data.json` too. DEV's waiting posts with a file have a "💥 Break (DEV)" button (`duel.break`, `breakDuel` in
-  `approval.js`) that breaks on purpose and changes nothing. The live bot doesn't show it and ignores the click.
+  `approval.js`) that breaks on purpose and changes nothing. It and Day Back are on a row of their own, which the live bot leaves out.
 - **Room:** one note is at most `LIMIT.NOTE` (850) characters, so it always fits in a field of the approval post and the exp log
   post. Group duels check it again (Duel 18).
 - **Not kept:** who wrote earlier versions. The file has only the latest note and who saved it.

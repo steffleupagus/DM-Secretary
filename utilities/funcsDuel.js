@@ -952,7 +952,8 @@ async function attachButtons(embed)
 
 ///
 /// The buttons of an approval post that is waiting for a DM. Also used by Undo and Reopen (awards/undo.js)
-/// @withNote: Adds the Note button (awards/notes.js), for a post with an award file
+/// @withNote: For a post with an award file. Adds the Note button (awards/notes.js), and in DEV a last row of buttons for testing
+/// → the rows. The live bot never has the DEV row
 ///
 function getApprovalButtons(withNote = false)
 {
@@ -963,12 +964,6 @@ function getApprovalButtons(withNote = false)
 	]
 	if (withNote)
 		buttons.push(NOTE.BUTTON)
-	//DEV only: moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel in awards/approval.js)
-	if (DEBUG)
-		buttons.push({style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"})
-	//DEV only: breaks on purpose, to try the error report (breakDuel in awards/approval.js). A row holds 5 buttons, and this is the fifth
-	if (DEBUG && withNote)
-		buttons.push({style:ButtonStyle.Secondary, emoji:"💥", label:"Break (DEV)", custom_id:"duel.break"})
 	const row = Prompt.createButtonRow(buttons)
 	const row2 = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
@@ -976,7 +971,18 @@ function getApprovalButtons(withNote = false)
 		{style:ButtonStyle.Secondary, emoji:"💀", custom_id:"duel.lossOnly"},
 		{style:ButtonStyle.Primary, emoji:"🔀", custom_id:"duel.reverse"}
 	])	
-	return [row,row2]
+	const rows = [row,row2]
+	//DEV only, on a row of their own. Both need the award file (awards/approval.js):
+	//  Day Back  moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel)
+	//  Break     breaks on purpose, to try the error report (breakDuel)
+	if (DEBUG && withNote)
+	{
+		rows.push(Prompt.createButtonRow([
+			{style:ButtonStyle.Secondary, emoji:"⏪", label:"Day Back (DEV)", custom_id:"duel.backdate"},
+			{style:ButtonStyle.Secondary, emoji:"💥", label:"Break (DEV)", custom_id:"duel.break"}
+		]))
+	}
+	return rows
 }
 
 ///

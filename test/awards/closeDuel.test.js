@@ -624,13 +624,14 @@ test('Break does nothing on the live bot', async (t) => {
 	assert.deepEqual([debug.length, replies.length], [0, 0]);
 });
 
-/// Discord allows 5 buttons in a row, and DEV's two make the first row of a post with a file the fullest. Break needs the file,
-/// so a post without one doesn't have it. Live has neither
-test('DEV\'s buttons fit in the row', () => {
-	const [first] = buttonIds({ components: DuelUtils.getApprovalButtons(true) });
-	assert.ok(first.length <= 5, first.join());
-	assert.equal(first.includes('duel.break'), LOADED_IN_DEV);
-	assert.ok(!buttonIds({ components: DuelUtils.getApprovalButtons() }).flat().includes('duel.break'));
+/// DEV's buttons are on a third row of their own, so the first two are the same as on live, which has no third row. They need the
+/// award file, so a post without one doesn't have the row either
+test('DEV\'s buttons have their own row, which live doesn\'t have', () => {
+	const rows = buttonIds({ components: DuelUtils.getApprovalButtons(true) });
+	assert.deepEqual(rows[0], ['duel.approve', 'duel.decline', 'duel.note']);
+	assert.equal(rows[1].length, 4);
+	assert.deepEqual(rows.slice(2), LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : []);
+	assert.equal(DuelUtils.getApprovalButtons().length, 2);
 });
 
 /// A rejected duel uses none of the cap

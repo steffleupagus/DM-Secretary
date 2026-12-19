@@ -566,7 +566,7 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `postApproval(dmChan, post, client, duelData, details)` | Sends it, with the award file if the setting is on | `sendApprovalMessage` | New (5) |
 | `approvalFooter(logDate)` | Footer of a waiting post | `sendApprovalMessage`, `undo.js` | New (7) |
 | `attachButtons(embed)` | Puts the buttons on the post | `processLockedDuel` | Changed (9) |
-| `getApprovalButtons(withNote)` | The buttons of a waiting post | `attachButtons`, `undoApproval`, `undo.js` | Changed (6, 9) |
+| `getApprovalButtons(withNote)` | The buttons of a waiting post. With a file, DEV adds a last row with Day Back and Break | `attachButtons`, `undoApproval`, `undo.js` | Changed (6, 9) |
 | `getExpField(record, includeXP, includeRP, ownLine)` | A player's ping and exp line | `sendApprovalMessage`, `showTestResult`, `postApprovedExp` | Changed (7) |
 
 **Approving and undoing**
