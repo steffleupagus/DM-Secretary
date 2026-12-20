@@ -299,11 +299,12 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   dev       whether the bot runs in DEV while the buttons are clicked. The mode the tests run in if not given
 ///   undoCutOff  Undo fails the first time it takes the reaction off, as if the bot restarted in the middle
 ///   finishCutOff  the post's last edit fails the first time, as if the bot restarted right after the exp log post
+///   postGone      the DMs' post is deleted once its file has been read, so it can't be edited or found any more
 ///   status    the records of approvals in progress, kept in memory. A new empty one if not given
 ///   noteAs    what a DM sends in Note's pop-up, or null to close it
 ///   as        who makes the clicks that come at once: Alder's player if not given
 ///   editAs    what is picked in Edit's two private menus: 'outcome-0' makes Alder the winner and 'outcome-1' Corin Vale, 'xp-0' and
-///             'xp-1' set their exp, and 'change' makes whoever lost the winner. 'cancel' or null (no answer) for the first menu,
+///             'xp-1' set their exp, 'outcome-draw' makes it a draw, and 'change' makes whoever lost the winner. 'cancel' or null (no answer) for the first menu,
 ///             'xp-cancel' for the second. "HP was late" is typed as the reason. A list answers one Edit after another
 ///   amountAs  the exp typed in Edit's pop-up, or a list, as editAs
 ///   role      the role of everyone who clicks. Staff if not given
@@ -317,7 +318,7 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	cutOff = false, rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
 	dev = LOADED_IN_DEV, undoCutOff = false, finishCutOff = false, status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
-	editAs = 'change', amountAs = '600', role = config.role.Staff, meanwhile = null } = {})
+	editAs = 'change', amountAs = '600', role = config.role.Staff, meanwhile = null, postGone = false } = {})
 {
 	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -343,6 +344,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		change(award);
 		file = JSON.stringify(award);
 	}
+	const unknownMessage = () => Object.assign(new Error('Unknown Message'), { code: RESTJSONErrorCodes.UnknownMessage });
 	const log = [], edits = [], deleted = [], reactions = new Set(), logEdits = [], popups = [];
 	// Every exp log post gets the same id, and every question for a reason another. Once deleted, Discord no longer finds them.
 	// The exp log post shows what it was sent with, and keeps its edits apart
@@ -383,12 +385,9 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		},
 		messages: { fetch: async (id) =>
 		{
-			const found = { [LOG_ID]: logPost, [PROMPT_ID]: promptPost }[id];
-			if (!found)
-				return initiative;
-			if (deleted.includes(id))
-				throw Object.assign(new Error('Unknown Message'), { code: RESTJSONErrorCodes.UnknownMessage });
-			return found;
+			if (deleted.includes(id) || (postGone && id === postId))
+				throw unknownMessage();
+			return { [LOG_ID]: logPost, [PROMPT_ID]: promptPost, [postId]: message }[id] ?? initiative;
 		} },
 	};
 	// The DMs' post shows the text of its latest edit. With finishCutOff, the first edit with a file fails
@@ -402,6 +401,8 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		fetch: async () => message,
 		edit: async (change) =>
 		{
+			if (postGone)
+				throw unknownMessage();
 			if (cutOffFinish && change.files)
 			{
 				cutOffFinish = false;
@@ -870,6 +871,18 @@ test('cancelling a rejection leaves the duel waiting', async (t) => {
 	}
 });
 
+/// If the post is deleted while a decision on it is running, such as while Reject's menu is open, the record started after that goes
+/// too. The DM isn't told to click again, as there is nothing left to click
+test('a decision on a deleted post leaves no record', async (t) => {
+	for (const button of ['duel.approve', 'duel.decline'])
+	{
+		const { replies, status } = await approve(t, { button, postGone: true });
+		assert.equal(status.records.size, 0, button);
+		assert.ok(replies.at(-1).includes('The approval post was deleted'), replies.at(-1));
+		assert.ok(!replies.at(-1).includes('Click any button again'));
+	}
+});
+
 /// The record keeps the DM's answer, so a rejection cut off before its exp log post is finished by the next click, whichever
 /// button it is, without asking again
 test('a rejection cut off by a restart isn\'t asked again', async (t) => {
@@ -1324,6 +1337,34 @@ test('changing the winner clears exp set by hand', async (t) => {
 		assert.deepEqual(file.corrections[1].cleared, [cleared]);
 	}
 	assert.ok(!('cleared' in (await approve(t, { button: 'duel.edit' })).file.corrections[0]));
+});
+
+/// A draw gives both the same exp as the ⏸️ button: half of the 600 at stake, as Corin Vale is level 6. Both posts show a draw instead of
+/// a winner and a loser, and exp set by hand before it is cleared
+test('Edit can make a duel a draw', async (t) => {
+	const { file, embed, log } = await approve(t, { first: [{ button: 'duel.edit' }, { button: 'duel.edit' }], editAs: ['xp-0', 'outcome-draw'] });
+	assert.deepEqual(exp(file), [[300, null], [300, null]]);
+	assert.equal(file.meta.draw, true);
+	assert.deepEqual([file.corrections[1].from, file.corrections[1].to], ['Alder', 'Draw']);
+	const names = ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)'];
+	assert.deepEqual(embed.fields.slice(0, 2).map(field => field.name), names);
+	assert.deepEqual(log[0].embeds[0].data.fields.slice(0, 2).map(field => field.name), names);
+
+	const applied = (one) => one.participants.map(p => p.reward.xp.applied);
+	assert.deepEqual(applied(file), [300, 300]);
+	assert.deepEqual(applied(file), applied((await approve(t, { button: 'duel.draw' })).file));
+});
+
+/// Picking a winner ends the draw, with the exp of a normal win. Picking Draw again changes nothing
+test('a draw can be changed back to a win', async (t) => {
+	const won = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: ['outcome-draw', 'outcome-0'] });
+	assert.deepEqual(results(won.file), AS_CLOSED);
+	assert.equal(won.file.meta.draw, undefined);
+	assert.deepEqual([won.file.corrections[1].from, won.file.corrections[1].to], ['Draw', 'Alder']);
+	assert.equal(won.embed.fields[0].name, '👑 Win: Alder (Level 5)');
+
+	const again = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: 'outcome-draw' });
+	assert.deepEqual([again.replies, again.edits.length], [['That is what it was already, so nothing was changed.'], 1]);
 });
 
 /// The menu shows everyone, so the winner can be picked again. That changes nothing, and clears nothing

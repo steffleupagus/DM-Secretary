@@ -842,12 +842,24 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 /// The approval post's first two fields: who won and who lost, with their exp, RP and HP. Also used when a DM changes the winner
 /// (awards/edit.js)
 /// @winner, @loser: { uid, char, level, xp: { xp, cap }, rp: { posts, length }, hp, maxHp }
+/// @draw: Whether a DM made it a draw. Both are then shown as that
 ///
-function sideFields(winner, loser)
+function sideFields(winner, loser, draw = false)
 {
 	const describe = (side) => `${getExpField(side, true, true)}\n${describeHP(side)}`;
-	return [{name: `👑 Win: ${winner.char} (Level ${winner.level})`, value:describe(winner)},
-			{name: `💀 Loss: ${loser.char} (Level ${loser.level})`, value:describe(loser)}];
+	const [win, loss] = sideTitles(winner, loser, draw);
+	return [{name: win, value:describe(winner)}, {name: loss, value:describe(loser)}];
+}
+
+///
+/// The names of the winner's and the loser's fields, on the approval post and the exp log post
+/// @draw: Whether a DM made it a draw (awards/edit.js)
+/// → [winner's, loser's]
+///
+function sideTitles(winner, loser, draw = false)
+{
+	const title = (result, side) => `${result}: ${side.char} (Level ${side.level})`;
+	return [title(draw ? "⚖️ Draw" : "👑 Win", winner), title(draw ? "⚖️ Draw" : "💀 Loss", loser)];
 }
 
 ///
@@ -1154,6 +1166,7 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
 
 	const {emoji, reply} = decisionLabel(duelData.subCommand);
+	const [winTitle, lossTitle] = sideTitles(duelData.winner, duelData.loser, duelData.draw);
 
 	// /////
 	// const unbClient = new unbapi.Client(process.env.UBTOKEN);
@@ -1166,10 +1179,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(`${emoji} ${reply}\n${LAYOUT.SPACER}`)
 		.addFields([
-			{name:`👑 Win: ${duelData.winner.char} (Level ${duelData.winner.level})`,
-			 value: win + winNote},
-			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`,
-			 value: loss + lossNote},
+			{name:winTitle, value: win + winNote},
+			{name:lossTitle, value: loss + lossNote},
 		]);
 
 	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.

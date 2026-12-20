@@ -117,15 +117,18 @@ const EDIT =
 	/// The first menu: what kind of change. Each kind has the words above the second menu, which asks for the character
 	QUESTION: 'What should change?',
 	PLACEHOLDER: 'Pick one',
-	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won', emoji: '👑',
+	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won, or a draw', emoji: '👑',
 			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
-	WINNER: (char, won) => ({ label: char.slice(0, 100), description: won ? 'The winner now' : 'The loser now' }),
+	/// @draw: Whether the duel is a draw now
+	WINNER: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),
+	/// Change Outcome also has a draw, below the characters
+	DRAW: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
-		description: override === undefined ? `Now ${calc}, as calculated` : `Now ${override}, set by hand (calculated: ${calc})` }),
+		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
 	/// The last option of both menus
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
 	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box

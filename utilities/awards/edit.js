@@ -3,7 +3,8 @@
 /// with an award file has that button: a decided duel has to be undone or reopened first. Only Staff, Moderators and Builders
 /// may use it.
 ///   editDuel      the Edit button: asks what to change and why, then saves it
-///   changeWinner  Change Outcome: makes another character the winner, and works out what both earn from the start
+///   changeOutcome  Change Outcome: makes another character the winner, or the duel a draw, and works out what both earn from the
+///                  start
 ///   setExp        Set Exp: sets one character's exp, or goes back to the calculated one
 ///   placeMark     puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
@@ -84,10 +85,10 @@ async function editDuel(interaction)
 			if (late)
 				return await tell(interaction, late);
 
-			// What to change, and the character's place in the award (kindsFor)
-			const chosen = award.participants[Number(answer.who)];
+			// What to change, and for whom: the character's place in the award, or a draw (kindsFor)
+			const chosen = answer.who === EDIT.DRAW.value ? null : award.participants[Number(answer.who)];
 			const why = { user: user.id, at: Date.now(), reason: answer.reason };
-			const changed = answer.what === EDIT.OUTCOME.value ? changeWinner(award, chosen, why) : setExp(award, chosen, amount, why);
+			const changed = answer.what === EDIT.OUTCOME.value ? changeOutcome(award, chosen, why) : setExp(award, chosen, amount, why);
 			if (!changed)
 				return await tell(interaction, REFUSAL.SAME);
 			// The file and the post's text in one edit. The buttons stay as they are
@@ -116,12 +117,13 @@ async function whyNot(message, award)
 }
 
 ///
-/// What Edit's menus offer: Change Outcome and Set Exp, each with every character. A character's value is their place in the award
+/// What Edit's menus offer: Change Outcome and Set Exp, each with every character, and a draw for the outcome. A character's value is
+/// their place in the award
 /// → the kinds of change, as askEdit takes them
 ///
 function kindsFor(award)
 {
-	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER(p.char, p.win), value: String(i) }));
+	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER(p.char, p.win, award.meta.draw), value: String(i) }));
 	const amounts = award.participants.map((p, i) =>
 	{
 		const { calc, override } = p.reward.xp;
@@ -129,7 +131,7 @@ function kindsFor(award)
 		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
 		return { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
 	});
-	return [{ ...EDIT.OUTCOME, people: winners }, { ...EDIT.EXP, people: amounts }];
+	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW] }, { ...EDIT.EXP, people: amounts }];
 }
 
 ///
@@ -146,29 +148,39 @@ function parseExp(text)
 }
 
 ///
-/// Make a character the winner, whatever the HP says, and work out both sides' amounts from the start. Changes the award it is given.
+/// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
+/// award it is given.
+/// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because the loser's level decides how much
+/// exp there is to share, as it does for the live bot's ⏸️ button.
 /// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
 /// won. The log keeps what was cleared.
-/// @chosen: The new winner, one of the award's participants
+/// @chosen: The new winner, one of the award's participants, or null for a draw
 /// @why: Who changed it, when, and the reason: { user, at, reason }
-/// → false if they are the winner already, and nothing was changed
+/// → false if that is the outcome already, and nothing was changed
 ///
-function changeWinner(award, chosen, { user, at, reason })
+function changeOutcome(award, chosen, { user, at, reason })
 {
-	const before = award.participants.find(p => p.win === true);
+	// The winner, or null for a draw, as in `chosen`
+	const before = award.meta.draw ? null : award.participants.find(p => p.win === true);
 	if (chosen === before)
 		return false;
+	if (chosen)
+		delete award.meta.draw;
+	else
+		award.meta.draw = true;
 	const cleared = [];
 	for (const p of award.participants)
 	{
-		p.win = p === chosen;
+		if (chosen)
+			p.win = p === chosen;
 		if (p.reward.xp.override !== undefined)
 			cleared.push({ char: p.char, xp: p.reward.xp.override });
 		delete p.reward.xp.override;
 	}
 	calculate(award);
-	// `cleared` is only there if something was
-	addCorrection(award, { user, at, field: 'winner', from: before.char, to: chosen.char, ...(cleared.length && { cleared }), reason });
+	// The winner's name, or Draw. `cleared` is only there if something was
+	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW.label;
+	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...(cleared.length && { cleared }), reason });
 	return true;
 }
 
@@ -215,7 +227,7 @@ function editedPost(embed, award)
 				 xp: { xp: effective(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
 	};
 	const json = embed.toJSON();
-	const fields = [...DuelUtils.sideFields(side(true), side(false)), ...json.fields.slice(2)];
+	const fields = [...DuelUtils.sideFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
 	return placeMark(new EmbedBuilder({ ...json, fields }), award);
 }
 

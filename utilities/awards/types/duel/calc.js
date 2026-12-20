@@ -8,6 +8,7 @@ const { duelGold } = require('../../rules/gold.js');
 ///
 /// Fill in both characters' exp and gold. Changes the award it is given.
 /// Works in three steps: clear any earlier amounts, find the winner and the loser, then write what each has earned.
+///   award.meta.draw      true if a DM made it a draw (edit.js). The winner and the loser stay marked, but share equally
 ///   award.participants   the two characters, each with:
 ///     level
 ///     win                true, false, or null while nobody knows who won
@@ -33,7 +34,8 @@ function calculate(award)
 		return;
 
 	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
-	const exp = duelExp(winner.level, loser.level), gold = duelGold(winner.level, loser.level);
+	const draw = award.meta?.draw === true;
+	const exp = duelExp(winner.level, loser.level, draw), gold = duelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award
 	setReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
 	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);

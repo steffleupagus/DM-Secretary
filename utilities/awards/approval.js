@@ -51,6 +51,7 @@ const REFUSAL =
 	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
 	NOT_REJECTED: 'Nothing was rejected: the duel is still waiting for a DM.',
+	GONE: 'The approval post was deleted meanwhile, so this can\'t be finished. Check the exp log for what was already given.',
 };
 
 ///
@@ -165,12 +166,35 @@ async function decideDuel(interaction)
 	catch (error)
 	{
 		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'approve', award });
-		// If it got as far as starting a record, say that another click finishes it
-		await tell(interaction, record ? `${REFUSAL.FAILED}\n${REFUSAL.AGAIN}` : REFUSAL.FAILED);
+		// If it got as far as starting a record, say that another click finishes it, unless there is no post left to click
+		const next = !record ? '' : await forgetIfGone(client, message, status) ? `\n${REFUSAL.GONE}` : `\n${REFUSAL.AGAIN}`;
+		await tell(interaction, REFUSAL.FAILED + next);
 	}
 	finally
 	{
 		Mutex.unlock(message.id);
+	}
+}
+
+///
+/// After a decision failed: delete its record if the approval post is gone. handlers/message/approvalPostMsg.js does that when a
+/// post is deleted, but a record can be started just after, such as by a DM still answering Reject's menu. Never throws.
+/// → whether the post is gone and its record deleted
+///
+async function forgetIfGone(client, message, status)
+{
+	try
+	{
+		if (await fetchMessage(client, { channel: message.channelId, id: message.id }))
+			return false;
+		await status.remove(message.id);
+		return true;
+	}
+	catch (error)
+	{
+		// The first error is reported already. The record stays, as after any other fault
+		console.error('Could not check whether the approval post is gone:', error);
+		return false;
 	}
 }
 
@@ -293,8 +317,8 @@ function dayName(key)
 
 ///
 /// The award in the shape the old approval code reads from the Data link, with the exp set by hand where there is one
-/// → { winner, loser, command, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. logDate is on the
-///   server clock, as the old code keeps it, so its footers show the same time
+/// → { winner, loser, draw, command, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM
+///   made it a draw (edit.js). logDate is on the server clock, as the old code keeps it, so its footers show the same time
 ///
 function toLiveData(award)
 {
@@ -305,7 +329,7 @@ function toLiveData(award)
 	if (!winner || !loser)
 		throw new Error('The award has no winner and loser');
 	const [{ channel, start }] = award.sources;
-	return { winner: side(winner), loser: side(loser), command: 'duel', logDate: time.toServerClock(award.loggedAt), channel, id: start };
+	return { winner: side(winner), loser: side(loser), draw: award.meta?.draw === true, command: 'duel', logDate: time.toServerClock(award.loggedAt), channel, id: start };
 }
 
 ///

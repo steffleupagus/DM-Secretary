@@ -521,7 +521,11 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
   record, and is then handled as usual.
 - **On an error the record stays,** so the next click carries on. It is deleted only when the action has finished, never in
   a `finally`.
-- **No expiry.** A record nobody finishes stays, so a stuck post keeps what it needs and can still be finished; the fault
+- **A deleted approval post takes its record with it** (owner, 2026-12-19; built with Duel 10). `handlers/message/approvalPostMsg.js`
+  deletes it through the bot's message hooks. If the post goes while a decision on it is still running, `decideDuel` deletes the record
+  when that fails (`forgetIfGone`). The cap records stay, so exp already given still counts. Not covered: posts deleted while the bot is
+  offline, or many at once (Discord's bulk delete, which the hooks don't listen to). A record left that way does no harm.
+- **No expiry.** Otherwise, a record nobody finishes stays, so a stuck post keeps what it needs and can still be finished; the fault
   was reported to debug when it happened. It is not a copy of the award (§16.10): it holds only the click and message ids,
   and only while an action runs.
 - **Old files.** The `approving` status that Duels 5 to 7 wrote is gone: no post left in the DM channel has it (owner,
@@ -1243,6 +1247,9 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
 - **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason.
   - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
     several winners.
+  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
+    winner and the loser stay marked underneath, because that level is needed. Both posts then say "⚖️ Draw" for both (`sideTitles` in
+    `funcsDuel.js`). In `corrections` its name is "Draw".
   - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `effective` in `record.js`
     gives the one that counts. It stays through Undo and Reopen, but a new winner clears it for everyone (decision 53). The winner's
     line in `corrections` then has `cleared: [{ char, xp }]`.
@@ -2071,6 +2078,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 53. **A new winner clears exp set by hand — decided (2026-12-19).** Changing who won a duel works out everyone's exp from the start. An amount
     set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
     outcome; Raw (Duel 12) still keeps them.
+54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit. Replaces 16 for draws;
+    the old buttons themselves still go.
 
 ## 17. Risks
 

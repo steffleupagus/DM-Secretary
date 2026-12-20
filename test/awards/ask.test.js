@@ -145,7 +145,7 @@ test('Edit asks what to change, then for whom, then why', async () => {
 	assert.deepEqual(answer, { what: 'outcome', who: '1', reason: 'HP was late', amount: null });
 	assert.deepEqual(optionsOf(edits).map(o => o.label), ['Change Outcome', 'Set Exp', 'Cancel']);
 	assert.deepEqual(optionsOf(edits, 1).map(o => [o.label, o.description]),
-		[['Alder', 'The winner now'], ['Corin Vale', 'The loser now'], ['Cancel', 'Change nothing']]);
+		[['Alder', 'Currently: winner'], ['Corin Vale', 'Currently: loser'], ['Cancel', 'Change nothing']]);
 	assert.deepEqual(edits.at(-1), { components: [] });
 	// Discord refuses a pop-up with a longer title or label
 	const [{ title, components: [{ components: [box] }] }] = modals;
@@ -165,7 +165,7 @@ test('Edit asks what to change, then for whom, then why', async () => {
 test('Edit asks for an amount when the change needs one', async () => {
 	const dm = makeReject({ pick: ['xp', '0'], text: 'Half', amount: '225' });
 	assert.deepEqual(await askEdit(dm.click, KINDS), { what: 'xp', who: '0', reason: 'Half', amount: '225' });
-	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Now 600, set by hand (calculated: 450)');
+	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Currently: 600 (set by hand, calculated: 450)');
 	const [amount, reason] = dm.modals[0].components.map(row => row.components[0]);
 	assert.deepEqual([amount.value, amount.required, amount.style], ['600', false, TextInputStyle.Short]);
 	assert.deepEqual([reason.value ?? null, reason.required], [null, true]);

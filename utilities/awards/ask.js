@@ -49,7 +49,7 @@ async function askRejection(interaction, type, note = null)
 /// menu with whom it is for, then a pop-up for the reason. Every change needs a reason.
 /// @interaction: The click on Edit, already answered privately (deferReply)
 /// @kinds: The kinds of change: [{ value, label, description, emoji, question, people }]. question is the words above the second
-///   menu, and people its options: [{ value, label, description, amount }]. amount is only for a change that needs one typed:
+///   menu, and people its options: [{ value, label, description, emoji, amount }]. amount is only for a change that needs one typed:
 ///   { label, value }, the words above its box and what the box starts with. Both menus get Cancel below their options
 /// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason, and the typed amount as
 ///   text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
@@ -69,7 +69,8 @@ async function askEdit(interaction, kinds)
 /// The second and third step of askEdit, for one kind of change. → what askEdit gives back
 async function askWho(interaction, { value: what, question, people })
 {
-	const options = people.map(({ value, label, description }) => ({ value, label, description }));
+	// The menu gets everything but the amount, which is for the pop-up
+	const options = people.map(({ amount, ...option }) => option);
 	return await askEditMenu(interaction, 'editWho', question, options, async (choice, who) =>
 	{
 		// The amount's box, if this change needs one, above the reason's. The amount may be left empty, the reason may not

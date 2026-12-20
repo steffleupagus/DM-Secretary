@@ -49,6 +49,21 @@ test('exp follows the live rule for every pair of levels', () => {
 		}
 });
 
+/// A draw gives both sides what the live bot's ⏸️ button does: half of the limit for the loser's level, each held to their own limit.
+/// Compares every pair of levels, and checks that it is always whole exp
+test('a draw follows the live rule for every pair of levels', () => {
+	for (const w of LEVELS)
+		for (const l of LEVELS)
+		{
+			const half = ExpUtils.getDuelExpCap(l) / 2;
+			const { winner, loser } = duelExp(w, l, true);
+			assert.deepEqual([winner.xp, loser.xp], [Math.min(half, ExpUtils.getDuelExpCap(w)), half], `${w} draws with ${l}`);
+			assert.ok(Number.isInteger(winner.xp) && Number.isInteger(loser.xp));
+		}
+	// Gold is shared the same way: half of the prize of 24 each
+	assert.deepEqual(duelGold(5, 6, true), { winner: 12, loser: 12 });
+});
+
 /// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a
 /// winner at their limit, a loser below theirs, and a level whose limit is 0.
 test('mult is the exp as a part of the character\'s own limit', () => {
