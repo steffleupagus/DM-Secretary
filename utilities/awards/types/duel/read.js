@@ -6,6 +6,7 @@ const DuelUtils = require('../../../funcsDuel.js');
 const LevelUtils = require('../../../levelUtils.js');
 const { createAward, createParticipant } = require('../../record.js');
 const { Refusal } = require('../../errors.js');
+const { lastStanding } = require('./calc.js');
 
 ///
 /// Read a duel that the live bot has already closed. Only looks: posts nothing and saves nothing.
@@ -79,10 +80,8 @@ function checkParticipants({ participants, meta })
 ///
 function setWinner(participants, knownWinner)
 {
-	// Everyone with HP left
-	const standing = participants.filter(p => p.hp > 0);
-	const winner = standing.length === 1 ? standing[0]
-		: participants.find(p => p.user === knownWinner?.user && p.char === knownWinner?.char);
+	const winner = lastStanding(participants)
+		?? participants.find(p => p.user === knownWinner?.user && p.char === knownWinner?.char);
 	if (!winner)
 		return;
 	// Exactly one character gets true, and the other gets false

@@ -52,7 +52,7 @@ async function reopenDuel(interaction)
 ///
 /// Take a decision back (see the top of this file).
 /// Works in two steps: take back what the decision did, then put the post back in one edit, with the file saying it is waiting
-/// again. Nothing is worked out again: no duel amount can be changed before a DM decides (until Duel 10).
+/// again. Nothing is worked out again: a change made with Edit (edit.js) is already in the file's amounts, and stays.
 /// @interaction: The click, already answered privately
 /// @kind: 'undo' or 'reopen', a key of TAKE_BACK
 ///
@@ -126,7 +126,7 @@ function pendingView(message, award)
 	const isDecision = (field) => (log ? field.value.includes(log.id) : field.name === `${emoji} ${reply}`);
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
-	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
+	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt), true) });
 	return { embeds: [embed], components: DuelUtils.getApprovalButtons(true) };
 }
 

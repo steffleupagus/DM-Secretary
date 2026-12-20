@@ -1,0 +1,265 @@
+///
+/// Changing a duel by hand before it is approved. cmd_EndDuel.js sends a click on the ✏️ Edit button here. Only a waiting post
+/// with an award file has that button: a decided duel has to be undone or reopened first. Only Staff, Moderators and Builders
+/// may use it.
+///   editDuel       the Edit button: asks what to change and why, then saves it
+///   changeOutcome  Change Outcome: makes another character the winner, or the duel a draw, and works out what both earn from the
+///                  start. Also Recalculate, in both menus: the same, with the winner by HP
+///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
+///   placeMark      puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
+/// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
+/// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
+///
+const { EmbedBuilder } = require('discord.js');
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
+const Mutex = require('../mutexUtils.js');
+const DuelUtils = require('../funcsDuel.js');
+const Utils = require('../utilFuncs.js');
+const { CAP, EDIT, LAYOUT, STATUS } = require('./constants.js');
+const { askEdit } = require('./ask.js');
+const { REFUSAL: COMMON, tell } = require('./posts.js');
+const { effective } = require('./record.js');
+const { reportFault } = require('./report.js');
+// Called through the file, so that tests can swap the database for one in memory
+const StatusStore = require('./statusStore.js');
+const { readAward, saveAward } = require('./store.js');
+const { calculate, lastStanding } = require('./types/duel/calc.js');
+
+/// Who may edit a duel. Everyone else who sees the approval post can still approve, reject and write the note
+const EDITORS = [config.role.Staff, config.role.Moderator, config.role.Builder];
+
+/// What the person who clicked is told when nothing was changed. Only they see it
+const REFUSAL =
+{
+	...COMMON,
+	NOT_ALLOWED: 'Only Staff, Moderators and Builders can edit a duel.',
+	DECIDED: 'This duel has already been decided. Undo or reopen it first, then edit it.',
+	DECIDING: 'This duel was cut off while being decided. Click Approve or Reject to finish that first.',
+	CHANGED: 'Someone else changed this duel while you were answering. Click Edit again to see it.',
+	BAD_AMOUNT: 'That isn\'t an amount of exp, so nothing was changed. Type a whole number up to 99,999, such as `450`.',
+	SAME: 'That is what it was already, so nothing was changed.',
+	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
+		+ 'Change Outcome instead.',
+	UNCHANGED: 'Nothing was changed.',
+};
+
+///
+/// The Edit button: ask what to change and why, then save it.
+/// Works in three steps: check who clicked and that the duel can still be changed, ask, then lock the post, read and check it
+/// again, and save. Asking happens before the lock, so it holds up nobody, but the duel may be decided or changed meanwhile.
+/// @interaction: The click on Edit, already answered privately (deferReply)
+///
+async function editDuel(interaction)
+{
+	const { message, client, user } = interaction;
+	if (!Utils.hasAnyRole(interaction.member, EDITORS))
+		return await tell(interaction, REFUSAL.NOT_ALLOWED);
+	// One click on a post at a time, as for every other button
+	if (Mutex.test(message.id))
+		return await tell(interaction, REFUSAL.BUSY);
+	// Kept outside the try, so that an error report can attach it
+	let award = null;
+	try
+	{
+		award = await readAward(message);
+		const early = await whyNot(message, award);
+		if (early)
+			return await tell(interaction, early);
+
+		const answer = await askEdit(interaction, kindsFor(award));
+		if (!answer)
+			return await tell(interaction, REFUSAL.UNCHANGED);
+		const recalculating = answer.who === EDIT.RECALCULATE().value;
+		if (recalculating && !lastStanding(award.participants))
+			return await tell(interaction, REFUSAL.UNSETTLED);
+		const amount = answer.amount === null ? null : parseExp(answer.amount);
+		if (Number.isNaN(amount))
+			return await tell(interaction, REFUSAL.BAD_AMOUNT);
+
+		// From here on, nobody else can decide or change the duel
+		if (Mutex.test(message.id))
+			return await tell(interaction, REFUSAL.BUSY);
+		Mutex.lock(message.id);
+		try
+		{
+			// Read again. Another change since the menu was shown means this one was made without seeing it
+			const seen = award.corrections?.length ?? 0;
+			award = await readAward(message);
+			const late = await whyNot(message, award) ?? ((award.corrections?.length ?? 0) !== seen ? REFUSAL.CHANGED : null);
+			if (late)
+				return await tell(interaction, late);
+
+			// What to change, and for whom: the character's place in the award, a draw, or Recalculate, which is the same change in
+			// both menus (kindsFor)
+			const chosen = recalculating ? lastStanding(award.participants)
+				: answer.who === EDIT.DRAW.value ? null : award.participants[Number(answer.who)];
+			const why = { user: user.id, at: Date.now(), reason: answer.reason };
+			const changed = recalculating || answer.what === EDIT.OUTCOME.value
+				? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
+			if (!changed)
+				return await tell(interaction, REFUSAL.SAME);
+			// The file and the post's text in one edit. The buttons stay as they are
+			await saveAward(message, award, { embeds: [editedPost(message.embeds[0], award)] });
+		}
+		finally
+		{
+			Mutex.unlock(message.id);
+		}
+		// The changed post says it all
+		await interaction.deleteReply();
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'edit', award });
+		await tell(interaction, REFUSAL.FAILED);
+	}
+}
+
+/// Why a duel can't be changed now: it is decided, or a decision was cut off part way and has to be finished first. null if it can
+async function whyNot(message, award)
+{
+	if (award.status !== STATUS.PENDING)
+		return REFUSAL.DECIDED;
+	return await StatusStore.mongoStatus().get(message.id) ? REFUSAL.DECIDING : null;
+}
+
+///
+/// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. A
+/// character's value is their place in the award
+/// → the kinds of change, as askEdit takes them
+///
+function kindsFor(award)
+{
+	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER(p.char, p.win, award.meta.draw), value: String(i) }));
+	const amounts = award.participants.map((p, i) =>
+	{
+		const { calc, override } = p.reward.xp;
+		// The box starts with the amount set by hand, if there is one. Emptying it goes back to the calculated one
+		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
+		return { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
+	});
+	// If the HP doesn't show who won, the menu says so, and no reason is asked
+	const byHp = lastStanding(award.participants);
+	const recalculate = { ...EDIT.RECALCULATE(byHp?.char), blocked: !byHp };
+	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW, recalculate] }, { ...EDIT.EXP, people: [...amounts, recalculate] }];
+}
+
+///
+/// Read typed exp: a whole number such as "1200" or "1,200". At most five digits, to catch typing mistakes: the most a duel gives
+/// is 5,700. "1,5" is refused, because it could mean 15 or 1.5.
+/// → the number, null for an empty box (back to the calculated exp), or NaN for anything else
+///
+function parseExp(text)
+{
+	const typed = text.trim();
+	if (!typed)
+		return null;
+	return /^(\d{1,5}|\d{1,2},\d{3})$/.test(typed) ? Number(typed.replace(',', '')) : NaN;
+}
+
+///
+/// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
+/// award it is given.
+/// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because the loser's level decides how much
+/// exp there is to share, as it does for the live bot's ⏸️ button.
+/// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
+/// won. The log keeps what was cleared.
+/// @chosen: The new winner, one of the award's participants, or null for a draw
+/// @why: Who changed it, when, and the reason: { user, at, reason }
+/// @recalculating: For Recalculate. Exp set by hand is then cleared even if the outcome stays the same
+/// → false if that is the outcome already, and nothing was changed
+///
+function changeOutcome(award, chosen, { user, at, reason }, recalculating = false)
+{
+	// The winner, or null for a draw, as in `chosen`
+	const before = award.meta.draw ? null : award.participants.find(p => p.win === true);
+	const byHand = award.participants.some(p => p.reward.xp.override !== undefined);
+	if (chosen === before && !(recalculating && byHand))
+		return false;
+	if (chosen)
+		delete award.meta.draw;
+	else
+		award.meta.draw = true;
+	const cleared = [];
+	for (const p of award.participants)
+	{
+		if (chosen)
+			p.win = p === chosen;
+		if (p.reward.xp.override !== undefined)
+			cleared.push({ char: p.char, xp: p.reward.xp.override });
+		delete p.reward.xp.override;
+	}
+	calculate(award);
+	// The winner's name, or Draw. `cleared` is only there if something was, and `recalculated` only for Recalculate
+	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW.label;
+	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...(cleared.length && { cleared }),
+						   ...(recalculating && { recalculated: true }), reason });
+	return true;
+}
+
+///
+/// Set one character's exp by hand. The calculated exp stays next to it, so it can be gone back to. Changes the award it is given.
+/// @chosen: One of the award's participants
+/// @amount: The exp, or null to go back to the calculated one
+/// @why: Who changed it, when, and the reason: { user, at, reason }
+/// → false if it is set to that already, and nothing was changed
+///
+function setExp(award, chosen, amount, { user, at, reason })
+{
+	const { xp } = chosen.reward;
+	const before = xp.override ?? null;
+	if (amount === before)
+		return false;
+	if (amount === null)
+		delete xp.override;
+	else
+		xp.override = amount;
+	// In from and to, null means the calculated exp, which is kept in calc so that the log can be read on its own
+	addCorrection(award, { user, at, field: 'xp', char: chosen.char, calc: xp.calc, from: before, to: amount, reason });
+	return true;
+}
+
+/// Add a change to the award's log, which a duel nobody changed doesn't have
+function addCorrection(award, correction)
+{
+	award.corrections = [...(award.corrections ?? []), correction];
+}
+
+///
+/// The approval post after a change: the winner's and the loser's fields written again, which are its first two, and the
+/// "Manually updated" line. The rest stays. The old Data link still has the first result, but a post with a file never uses it.
+/// @embed: The post's embed as it is
+///
+function editedPost(embed, award)
+{
+	// The side in the shape the live bot's text needs
+	const side = (won) =>
+	{
+		const p = award.participants.find(one => one.win === won);
+		return { uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
+				 xp: { xp: effective(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
+	};
+	const json = embed.toJSON();
+	const fields = [...DuelUtils.sideFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
+	return placeMark(new EmbedBuilder({ ...json, fields }), award);
+}
+
+///
+/// Put the "Manually updated" line in an embed's description, just above the spacer that ends it. Only once, and only if the award
+/// was changed by hand.
+/// @embed: The embed. It isn't changed
+/// → a new embed, as an EmbedBuilder
+///
+function placeMark(embed, award)
+{
+	const json = embed.toJSON();
+	const text = json.description ?? '';
+	if (!award.corrections || text.includes(EDIT.MARK))
+		return new EmbedBuilder(json);
+	// What was there before the spacer, if anything, then the mark, then the spacer again
+	const before = text.replace(LAYOUT.SPACER, '').trim();
+	return new EmbedBuilder({ ...json, description: [before, EDIT.MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
+}
+
+module.exports = { editDuel, placeMark };

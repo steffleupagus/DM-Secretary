@@ -76,7 +76,7 @@ async function button(interaction) {
 		return;
 	}
 
-	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Break and Day
+	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Edit, Note, Break and Day
 	// Back are only for posts with a file, so a click on one here does nothing
 	if ("duel.undo" == subCommand) {
 		await interaction.deferReply();
@@ -95,8 +95,8 @@ async function button(interaction) {
 }
 
 ///
-/// What each button on a post with an award file does, by its customId. `decide` is for every other button: approving with
-/// its amounts, or rejecting. Each action:
+/// What each button on a post with an award file does, by its customId. `decide` is for every other button: Approve, Reject, and
+/// the four old buttons that older posts still show. Each action:
 ///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
 ///           from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
@@ -109,6 +109,7 @@ const fileActions = {
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
 	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).noteClick, popup: true },	// add, edit or remove the note (Duel 9)
+	"duel.edit":     { run: () => require(`../../utilities/awards/edit.js`).editDuel },		// change the winner or the exp by hand (Duel 10)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
 	// Break on purpose, to try the error report

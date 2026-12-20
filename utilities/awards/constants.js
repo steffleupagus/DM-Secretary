@@ -1,6 +1,7 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, what DMs are asked when deciding an award, the Note button, and the picture and spacer on every duel post.
+/// the progress texts, what DMs are asked when deciding or changing an award, the Note and Edit buttons, and the picture and
+/// spacer on every duel post.
 /// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
 /// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
@@ -73,9 +74,9 @@ const STAGE =
 /// characters, and the writer and the date go in front of the note
 const LIMIT = { NOTE: 850 };
 
-/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so a menu and
-/// then a pop-up must take less than that together. The pop-up gets longer, for typing
-const ASK = { MENU: 4 * 60 * 1000, TEXT: 10 * 60 * 1000 };
+/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so two menus
+/// (Edit's) and then a pop-up must take less than that together. The pop-up gets longer, for typing
+const ASK = { MENU: 2 * 60 * 1000, TEXT: 10 * 60 * 1000 };
 
 /// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
 /// words work for scenes and tables. Each option's value is what the menu answers. Explain's reason becomes the award's note; the
@@ -108,6 +109,40 @@ const NOTE =
 	FIELD: '📝 Note',
 };
 
+/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, askEdit in ask.js)
+const EDIT =
+{
+	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
+	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
+	/// The first menu: what kind of change. Each kind has the words above the second menu, which asks for the character
+	QUESTION: 'What should change?',
+	PLACEHOLDER: 'Pick one',
+	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won, or a draw', emoji: '👑',
+			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
+	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
+		   question: 'Whose exp should change?' },
+	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
+	/// @draw: Whether the duel is a draw now
+	WINNER: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),
+	/// Change Outcome also has a draw, below the characters
+	DRAW: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
+	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
+	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
+		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
+	/// Both second menus can also start the duel over, below the characters
+	/// @winner: Who won by the HP, or undefined if it doesn't show that
+	RECALCULATE: (winner) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
+		description: winner ? `${winner.slice(0, 40)} won by HP. Clears exp set by hand` : 'Not possible: the HP doesn\'t show who won' }),
+	/// The last option of every menu
+	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
+	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box
+	TITLE: 'Edit the duel',
+	AMOUNT: (calc) => `New exp (empty: as calculated, ${calc})`,
+	LABEL: 'Why? Only DMs see it, in the award file',
+	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
+	MARK: '✏️ *Manually updated by a DM*',
+};
+
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
 
@@ -119,4 +154,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CAP, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CAP, EDIT, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };

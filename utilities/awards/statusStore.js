@@ -44,7 +44,7 @@ function mongoStatus()
 			await model().updateOne({ awardId }, { $set: fields }, { runValidators: true });
 		},
 
-		/// Delete a post's record once its approval has finished. Nothing happens if it has none
+		/// Delete a post's record, once its approval has finished or the post is deleted. Nothing happens if it has none
 		async remove(awardId)
 		{
 			await model().deleteOne({ awardId });

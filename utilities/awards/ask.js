@@ -3,10 +3,12 @@
 /// about duels, so scenes and tables can ask the same way. Nothing is locked, saved or posted here: each question only gives back
 /// the answer, or null when there is none (cancelled, closed, or no answer in time).
 ///   askRejection   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
-///   askText        a pop-up with one box for the note, from Note (notes.js) or as a rejection's reason
+///   askEdit        what to change on an award (edit.js), and why
+///   askText        a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
+/// The first two show their menu with askMenu, and every pop-up is shown with popUp.
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
-const { ASK, LAYOUT, LIMIT, REJECT } = require('./constants.js');
+const { ASK, EDIT, LAYOUT, LIMIT, REJECT } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 
 ///
@@ -20,20 +22,10 @@ const Prompt = require('../promptUtils.js');
 ///
 async function askRejection(interaction, type, note = null)
 {
-	// The menu, under a question, in the reply only this DM sees. Its id has no dot, so no command takes its clicks
 	const options = REJECT.OPTIONS.map(({ value, label, description }) => ({ value, label, description: description(type) }));
-	const menu = Prompt.createSelectRow(`rejectHow-${interaction.id}`, options, 1, 1, REJECT.PLACEHOLDER);
-	const reply = await interaction.editReply({ embeds: [{ description: `${REJECT.QUESTION(type)}\n${LAYOUT.SPACER}` }],
-												components: [menu] });
-	try
+	const question = { id: 'rejectHow', text: REJECT.QUESTION(type), options, placeholder: REJECT.PLACEHOLDER };
+	return await askMenu(interaction, question, async (choice, value) =>
 	{
-		// The reply is private, but the filter makes sure anyway that only this DM answers
-		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter: (i) => i.user.id === interaction.user.id })
-			.catch(() => null);
-		if (!choice)
-			return null;
-		const [value] = choice.values;
-
 		// Explain: the pop-up is the answer to the choice. Closing it gives no reason, so nothing is rejected
 		if (value === 'explain')
 		{
@@ -49,6 +41,93 @@ async function askRejection(interaction, type, note = null)
 		if (value === 'cancel')
 			return null;
 		return { reason: null, silent: value === 'silent' };
+	});
+}
+
+///
+/// Ask whoever clicked Edit what to change, in the click's private reply. Works in three steps: a menu with the kinds of change, a
+/// menu with whom it is for, then a pop-up for the reason. Every change needs a reason.
+/// @interaction: The click on Edit, already answered privately (deferReply)
+/// @kinds: The kinds of change: [{ value, label, description, emoji, question, people }]. question is the words above the second
+///   menu, and people its options: [{ value, label, description, emoji, amount, blocked }]. amount is only for a change that needs
+///   one typed: { label, value }, the words above its box and what the box starts with. blocked is true for one that can't be made
+///   now, so that nobody types a reason for nothing: it gets no pop-up. Both menus get Cancel below their options
+/// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason (null if blocked), and the
+///   typed amount as text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
+///
+async function askEdit(interaction, kinds)
+{
+	// Discord gets only the parts of an option that it knows
+	const options = kinds.map(({ value, label, description, emoji }) => ({ value, label, description, emoji }));
+	return await askEditMenu(interaction, 'editWhat', EDIT.QUESTION, options, async (choice, what) =>
+	{
+		// The second menu takes the first one's place in the reply
+		await choice.deferUpdate();
+		return await askWho(interaction, kinds.find(kind => kind.value === what));
+	});
+}
+
+/// The second and third step of askEdit, for one kind of change. → what askEdit gives back
+async function askWho(interaction, { value: what, question, people })
+{
+	// The menu gets everything but what is for the pop-up
+	const options = people.map(({ amount, blocked, ...option }) => option);
+	return await askEditMenu(interaction, 'editWho', question, options, async (choice, who) =>
+	{
+		const { amount, blocked } = people.find(person => person.value === who);
+		if (blocked)
+		{
+			await choice.deferUpdate();
+			return { what, who, reason: null, amount: null };
+		}
+		// The amount's box, if this change needs one, above the reason's. The amount may be left empty, the reason may not
+		const boxes = [{ customId: 'reason', label: EDIT.LABEL, style: TextInputStyle.Paragraph, required: true, min: 1, max: LIMIT.NOTE }];
+		if (amount)
+			boxes.unshift({ customId: 'amount', label: amount.label, value: amount.value, style: TextInputStyle.Short, max: 10 });
+		const submit = await popUp(choice, EDIT.TITLE, boxes);
+		if (!submit)
+			return null;
+		await submit.deferUpdate();
+		const typed = (id) => submit.fields.getTextInputValue(id);
+		return { what, who, reason: typed('reason'), amount: amount ? typed('amount') : null };
+	});
+}
+
+/// One of Edit's menus: askMenu, with Cancel below the options. Cancel gives null, and `next` gets every other choice
+async function askEditMenu(interaction, id, text, options, next)
+{
+	const question = { id, text, options: [...options, EDIT.CANCEL], placeholder: EDIT.PLACEHOLDER };
+	return await askMenu(interaction, question, async (choice, value) =>
+	{
+		if (value !== EDIT.CANCEL.value)
+			return await next(choice, value);
+		await choice.deferUpdate();
+		return null;
+	});
+}
+
+///
+/// Show a menu in a click's private reply, wait for the DM to pick an option, and hand the choice to `next`.
+/// The menu is taken off the reply once `next` is done, whatever the answer, so it can't be clicked again.
+/// @interaction: The click, already answered privately (deferReply)
+/// @question: { id, text, options, placeholder }: a name for the menu, the words above it, its options, and what it says before
+///   one is picked
+/// @next: Gets the choice, not yet answered, and the value of the picked option: next(choice, value)
+/// → what next gives back, or null if the DM didn't answer in time
+///
+async function askMenu(interaction, { id, text, options, placeholder }, next)
+{
+	// The reply is seen only by this DM. The menu's id has no dot, so no command takes its clicks
+	const customId = `${id}-${interaction.id}`;
+	const menu = Prompt.createSelectRow(customId, options, 1, 1, placeholder);
+	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [menu] });
+	try
+	{
+		// The reply is private, but the filter makes sure anyway that only this DM answers. The id keeps a second pick in a menu
+		// that is just being replaced from answering the next one
+		const filter = (i) => i.user.id === interaction.user.id && i.customId === customId;
+		const choice = await reply.awaitMessageComponent({ time: ASK.MENU, filter }).catch(() => null);
+		return choice ? await next(choice, choice.values[0]) : null;
 	}
 	finally
 	{
@@ -58,8 +137,7 @@ async function askRejection(interaction, type, note = null)
 }
 
 ///
-/// Show a pop-up with one text box, and wait until the DM sends it. Discord allows a pop-up only as the first answer to a click or
-/// a menu choice, so `from` must not have been answered yet.
+/// Show a pop-up with one text box, and wait until the DM sends it (popUp).
 /// The pop-up's own answer is left to the caller, who knows what fits: deferUpdate to change nothing, or a private reply.
 /// @from: The click or menu choice the pop-up answers
 /// @title, @label: The pop-up's title, and the words above the box. Discord allows 45 characters for each
@@ -71,16 +149,27 @@ async function askRejection(interaction, type, note = null)
 ///
 async function askText(from, { title, label, max = LIMIT.NOTE, value = null, required = true })
 {
-	// The id is new for each click, so an older pop-up left open can't answer for this one. No dot: no command takes it
-	const customId = `awardText-${from.id}`;
-	const box = Prompt.createTextInput({ customId: 'text', label, style: TextInputStyle.Paragraph, required, min: required ? 1 : 0, max, value });
-	await from.showModal(new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(box));
-
-	// Discord sends nothing when a pop-up is closed, so that ends up here when the time runs out
-	const submit = await from.awaitModalSubmit({ time: ASK.TEXT, filter: (i) => i.customId === customId }).catch(() => null);
-	if (!submit)
-		return null;
-	return { interaction: submit, text: submit.fields.getTextInputValue('text') };
+	const submit = await popUp(from, title, [
+		{ customId: 'text', label, style: TextInputStyle.Paragraph, required, min: required ? 1 : 0, max, value }]);
+	return submit && { interaction: submit, text: submit.fields.getTextInputValue('text') };
 }
 
-module.exports = { askRejection, askText };
+///
+/// Show a pop-up, and wait until the DM sends it. Discord allows a pop-up only as the first answer to a click or a menu choice, so
+/// `from` must not have been answered yet.
+/// @from: The click or menu choice the pop-up answers
+/// @boxes: Its text boxes, as Prompt.createTextInput takes them
+/// → the pop-up's answer, not yet answered itself. null if the DM closed it, or didn't send it in time
+///
+async function popUp(from, title, boxes)
+{
+	// The id is new for each click, so an older pop-up left open can't answer for this one. No dot: no command takes it
+	const customId = `awardText-${from.id}`;
+	const rows = boxes.map(box => Prompt.createTextInput(box));
+	await from.showModal(new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(...rows));
+
+	// Discord sends nothing when a pop-up is closed, so that ends up here when the time runs out
+	return await from.awaitModalSubmit({ time: ASK.TEXT, filter: (i) => i.customId === customId }).catch(() => null);
+}
+
+module.exports = { askRejection, askEdit, askText };

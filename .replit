@@ -120,6 +120,15 @@ author = 3559563
 task = "shell.exec"
 args = "npm run start -- test"
 
+[[workflows.workflow]]
+name = "Node Tests"
+mode = "sequential"
+author = 3559563
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "node --test test/awards/*.test.js"
+
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 120000

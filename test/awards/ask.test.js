@@ -4,26 +4,28 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { TextInputStyle } = require('discord.js');
-const { askRejection, askText } = require('../../utilities/awards/ask.js');
-const { LIMIT } = require('../../utilities/awards/constants.js');
+const { askEdit, askRejection, askText } = require('../../utilities/awards/ask.js');
+const { EDIT, LIMIT } = require('../../utilities/awards/constants.js');
 
 ///
 /// A click on Reject, already answered privately, and what the DM does next.
-///   pick     the menu option the DM picks: 'explain', 'none', 'silent' or 'cancel'. null: no answer in time
-///   text     what they type in the pop-up. null: they close it
+///   pick     the menu option the DM picks: 'explain', 'none', 'silent' or 'cancel'. null: no answer in time. A list answers one menu
+///            after another, as Edit has two
+///   text     what they type in the pop-up, or the reason in Edit's. null: they close it
+///   amount   what they type in the box for an amount, if the pop-up has one
 ///   by       who picks the option, to check that nobody else's choice counts
 /// → { click, edits, modals, choice, submits }: edits are the click's reply as it was changed, modals the pop-ups shown (as
 ///   Discord gets them), choice the menu choice, submits the pop-ups' answers
 ///
-function makeReject({ pick = 'none', text = 'Not enough roleplay', by = '7' } = {})
+function makeReject({ pick = 'none', text = 'Not enough roleplay', amount = null, by = '7' } = {})
 {
-	const edits = [], modals = [], submits = [];
+	const edits = [], modals = [], submits = [], picks = [].concat(pick);
 	// The pop-up's answer: it says which pop-up it belongs to, and keeps whether the bot answered it
-	const makeSubmit = (customId) => ({ customId, answered: false, fields: { getTextInputValue: (id) => (id === 'text' ? text : null) },
+	const makeSubmit = (customId) => ({ customId, answered: false, fields: { getTextInputValue: (id) => ({ text, reason: text, amount })[id] },
 										async deferUpdate() { this.answered = true; } });
 	const choice =
 	{
-		id: '900', user: { id: by }, values: [pick], answered: false,
+		id: '900', user: { id: by }, values: [], answered: false,
 		async deferUpdate() { this.answered = true; },
 		async showModal(modal) { modals.push(modal.toJSON()); },
 		// Times out, as Discord's does, when the pop-up is closed
@@ -41,7 +43,11 @@ function makeReject({ pick = 'none', text = 'Not enough roleplay', by = '7' } = 
 	{
 		async awaitMessageComponent({ filter })
 		{
-			if (pick === null || !filter(choice))
+			// The choice comes from the menu that is shown now
+			const value = picks.shift() ?? null;
+			choice.values = [value];
+			choice.customId = edits.at(-1).components[0].toJSON().components[0].custom_id;
+			if (value === null || !filter(choice))
 				throw new Error('time');
 			return choice;
 		},
@@ -50,8 +56,8 @@ function makeReject({ pick = 'none', text = 'Not enough roleplay', by = '7' } = 
 	return { click, edits, modals, choice, submits };
 }
 
-/// The menu's options as Discord gets them, from the first change to the reply
-const optionsOf = (edits) => edits[0].components[0].toJSON().components[0].options;
+/// A menu's options as Discord gets them, from one of the changes to the reply: the first menu's if not given
+const optionsOf = (edits, place = 0) => edits[place].components[0].toJSON().components[0].options;
 
 /// Each option gives its own answer: a typed reason, no reason, or nothing posted at all
 test('each way of rejecting gives its answer', async () => {
@@ -122,6 +128,57 @@ test('the reason\'s pop-up starts with the note', async () => {
 		await askRejection(click, 'duel', note);
 		assert.equal(modals[0].components[0].components[0].value ?? null, note);
 	}
+});
+
+/// The kinds of change Edit offers, as edit.js gives them: Change Outcome and Set Exp. Alder won, and has 600 exp set by hand
+const KINDS = [
+	{ ...EDIT.OUTCOME, people: [{ ...EDIT.WINNER('Alder', true), value: '0' }, { ...EDIT.WINNER('Corin Vale', false), value: '1' }] },
+	{ ...EDIT.EXP, people: [{ ...EDIT.AMOUNT_OF('Alder', 450, 600), value: '0', amount: { label: EDIT.AMOUNT(99999), value: '600' } }] },
+];
+
+/// Edit asks for the kind of change first, then for the character, each with Cancel below. The pop-up then asks why. Cancel, no
+/// answer and a closed pop-up give nothing, in either menu. The menu goes each time
+test('Edit asks what to change, then for whom, then why', async () => {
+	const ask = async (answers) => { const dm = makeReject(answers); return { ...dm, answer: await askEdit(dm.click, KINDS) }; };
+
+	const { answer, edits, modals } = await ask({ pick: ['outcome', '1'], text: 'HP was late' });
+	assert.deepEqual(answer, { what: 'outcome', who: '1', reason: 'HP was late', amount: null });
+	assert.deepEqual(optionsOf(edits).map(o => o.label), ['Change Outcome', 'Set Exp', 'Cancel']);
+	assert.deepEqual(optionsOf(edits, 1).map(o => [o.label, o.description]),
+		[['Alder', 'Currently: winner'], ['Corin Vale', 'Currently: loser'], ['Cancel', 'Change nothing']]);
+	assert.deepEqual(edits.at(-1), { components: [] });
+	// Discord refuses a pop-up with a longer title or label
+	const [{ title, components: [{ components: [box] }] }] = modals;
+	assert.ok(title.length <= 45 && box.label.length <= 45);
+	assert.equal(box.required, true);
+
+	for (const answers of [{ pick: 'cancel' }, { pick: null }, { pick: ['outcome', 'cancel'] }, { pick: ['outcome', null] },
+		{ pick: ['outcome', '1'], text: null }])
+	{
+		const none = await ask(answers);
+		assert.equal(none.answer, null);
+		assert.deepEqual(none.edits.at(-1), { components: [] });
+	}
+});
+
+/// A change that can't be made now gets no pop-up, and is given back without a reason, so that the caller can say why
+test('Edit asks no reason for a change that can\'t be made', async () => {
+	const kinds = [{ ...EDIT.EXP, people: [{ ...EDIT.RECALCULATE(), blocked: true }] }];
+	const dm = makeReject({ pick: ['xp', 'recalculate'] });
+	assert.deepEqual(await askEdit(dm.click, kinds), { what: 'xp', who: 'recalculate', reason: null, amount: null });
+	assert.equal(dm.modals.length, 0);
+	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Not possible: the HP doesn\'t show who won');
+});
+
+/// A change that needs an amount gets a box for it above the reason's. It starts with the amount it is given, and may be sent empty
+test('Edit asks for an amount when the change needs one', async () => {
+	const dm = makeReject({ pick: ['xp', '0'], text: 'Half', amount: '225' });
+	assert.deepEqual(await askEdit(dm.click, KINDS), { what: 'xp', who: '0', reason: 'Half', amount: '225' });
+	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Currently: 600 (set by hand, calculated: 450)');
+	const [amount, reason] = dm.modals[0].components.map(row => row.components[0]);
+	assert.deepEqual([amount.value, amount.required, amount.style], ['600', false, TextInputStyle.Short]);
+	assert.deepEqual([reason.value ?? null, reason.required], [null, true]);
+	assert.ok(amount.label.length <= 45);
 });
 
 /// askText on its own, as the Note button uses it: it takes a title, label, length and starting text, and leaves the pop-up's

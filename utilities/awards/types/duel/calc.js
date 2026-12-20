@@ -8,6 +8,7 @@ const { duelGold } = require('../../rules/gold.js');
 ///
 /// Fill in both characters' exp and gold. Changes the award it is given.
 /// Works in three steps: clear any earlier amounts, find the winner and the loser, then write what each has earned.
+///   award.meta.draw      true if a DM made it a draw (edit.js). The winner and the loser stay marked, but share equally
 ///   award.participants   the two characters, each with:
 ///     level
 ///     win                true, false, or null while nobody knows who won
@@ -33,14 +34,25 @@ function calculate(award)
 		return;
 
 	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
-	const exp = duelExp(winner.level, loser.level), gold = duelGold(winner.level, loser.level);
+	const draw = award.meta?.draw === true;
+	const exp = duelExp(winner.level, loser.level, draw), gold = duelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award
 	setReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
 	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
+/// The winner by the standard rule: the only character still standing. Used when a duel is read (read.js) and by Edit's Recalculate
+/// (edit.js)
+/// → one of the participants, or null if both or neither are standing, as the HP can't tell then
+function lastStanding(participants)
+{
+	const standing = participants.filter(p => p.hp > 0);
+	return standing.length === 1 ? standing[0] : null;
+}
+
 /// Write one character's amounts.
-/// Everything that writes an amount goes through here, so clearing and filling in always cover the same three values.
+/// Every calculated amount goes through here, so clearing and filling in always cover the same three values. An amount set by
+/// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner changes.
 function setReward(p, mult, xp, gp)
 {
 	p.mult = mult;
@@ -48,4 +60,4 @@ function setReward(p, mult, xp, gp)
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { calculate };
+module.exports = { calculate, lastStanding };

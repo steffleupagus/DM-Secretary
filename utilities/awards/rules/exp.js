@@ -6,13 +6,16 @@ const { CAP, PARITY } = require('../constants.js');
 ///
 /// Exp for both sides of a 1v1, the same as funcsDuel.calculateExp gives today.
 /// The loser's level decides the amounts, then nobody gets more than the limit for their own level.
+/// @draw: Both get half of the limit for the loser's level instead, the same as the live bot's ⏸️ button. The loser is then
+///   whoever was marked as that before it became a draw
 /// → { winner: { xp, mult }, loser: { xp, mult } }
 ///     mult   the exp as a part of that limit: 1 is the full limit, 0.5 is half
 ///
-function duelExp(winnerLevel, loserLevel)
+function duelExp(winnerLevel, loserLevel, draw = false)
 {
-	// A level outside the table earns nothing
-	const [won, lost] = PARITY.DUEL[loserLevel] ?? [0, 0];
+	// A level outside the tables earns nothing
+	const half = (CAP.DUEL.EXP[loserLevel] ?? 0) / 2;
+	const [won, lost] = draw ? [half, half] : PARITY.DUEL[loserLevel] ?? [0, 0];
 	return { winner: limit(won, winnerLevel), loser: limit(lost, loserLevel) };
 }
 

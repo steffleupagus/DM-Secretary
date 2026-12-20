@@ -490,7 +490,7 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
 {
   awardId,                        // the DM approval post's id; unique, so a post never has two
   action,                         // what the first click asked for: its button's id after "duel." ('approve', 'decline', and
-                                  // until Duel 10 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
+                                  // before Duel 10 part 3 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
   by, at /* ms */,                // who clicked first, and when
   log?: { channel, id },          // the exp log post, once sent, so a resume reuses it instead of sending another
   reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same. A
@@ -521,7 +521,11 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
   record, and is then handled as usual.
 - **On an error the record stays,** so the next click carries on. It is deleted only when the action has finished, never in
   a `finally`.
-- **No expiry.** A record nobody finishes stays, so a stuck post keeps what it needs and can still be finished; the fault
+- **A deleted approval post takes its record with it** (owner, 2026-12-19; built with Duel 10). `handlers/message/approvalPostMsg.js`
+  deletes it through the bot's message hooks. If the post goes while a decision on it is still running, `decideDuel` deletes the record
+  when that fails (`forgetIfGone`). The cap records stay, so exp already given still counts. Not covered: posts deleted while the bot is
+  offline, or many at once (Discord's bulk delete, which the hooks don't listen to). A record left that way does no harm.
+- **No expiry.** Otherwise, a record nobody finishes stays, so a stuck post keeps what it needs and can still be finished; the fault
   was reported to debug when it happened. It is not a copy of the award (§16.10): it holds only the click and message ids,
   and only while an action runs.
 - **Old files.** The `approving` status that Duels 5 to 7 wrote is gone: no post left in the DM channel has it (owner,
@@ -570,6 +574,8 @@ Rounding is per kind (`ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } 
 exp, not 10**, so today's exact parity values (563, 187, …) are paid unchanged (§16.21). `rules/caps.roundStep(type,
 kind)` picks the step. `LP` may change with §16.19.
 
+- **Duels differ (decision 52):** exp set by hand counts against the cap instead of the earned mult, so `earned` is the override as a part
+  of the duel limit. Ask the owner about gold (Duel 22), and about scenes and tables before their DM edits (Scene 7).
 - One formula for all three types and all three kinds. It matches the existing NPC rate (`1000 × mult`), and for
   scenes the excess mult is relative to `getRPExpCap` as before (§16.2).
 - Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
@@ -1205,7 +1211,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
     the note as it was. Reopen keeps it, so a DM who then approves edits or removes it first if it no longer fits. The
     `rewardStatus` record keeps the typed reason from the start, so a rejection cut off part way still saves it.
   - The presets' reasons (👑 ⏸️ 💀 🔀) are still asked in the channel and shown as "DM Comment", until Duel 10 removes the presets.
-- **Also in this piece: the error report** (owner, 2026-12-19; built, tests to run on Replit). The call stack in the debug channel is colored as
+- **Also in this piece: the error report** (owner, 2026-12-19; built, tests pass on Replit, 2026-12-19). The call stack in the debug channel is colored as
   JavaScript. A report always has a JSON file if anything was known: `award.json`, or before there is an award `data.json` with the live
   bot's duel. Refused duels get `data.json` too. DEV's waiting posts with a file have a "💥 Break (DEV)" button (`duel.break`, `breakDuel` in
   `approval.js`) that breaks on purpose and changes nothing. It and Day Back are on a row of their own, which the live bot leaves out.
@@ -1221,8 +1227,47 @@ approval post and the exp log post; another DM can edit it; reject → reopen ke
 
 On the shelf: 2b (see "Finished on the shelf").
 
-After Duel 9, which was to give correction reasons a notes post. With one note (decision 47) there is no notes post, so this piece
-decides where its reasons go; the same goes for "the notes post" below, in Duel 11 and in Scene 7.
+After Duel 9. **Reasons are only in the file (decision 49):** every correction is one entry in the award's `corrections`, oldest first,
+`{ user, at, field, from, to, reason }`. The approval post and the exp log post get one line, "✏️ Manually updated by a DM"
+(`EDIT.MARK`), however many there are. DMs read the reasons in `award.json` until Inspect shows them (Duel 15). Where Duel 11, §9
+and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
+
+- **Three parts** on `duel_interaction`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests pass on
+  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question (built 2026-12-19, tests pass on Replit, to try in DEV).
+- **Part 1, how it works** (`edit.js`):
+  - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in two private menus, what
+    to change (Change Outcome or Set Exp) and for which character, and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
+    share `askMenu`). The post is locked only afterwards, and the file is read and checked again.
+  - The new winner is marked whatever the HP says, and `calculate` gives both sides' exp and gold again. The first two fields of the
+    approval post are written again (`sideFields` in `funcsDuel.js`, also used when the post is first made), in the same edit as the file.
+  - Refused, privately: the person isn't Staff, a Moderator or a Builder (`EDITORS` in `edit.js`, decision 51), another click is being
+    handled, the duel is decided, a decision was cut off part way, or someone else changed the duel since the menu was shown. Undo and
+    Reopen keep the change.
+  - The Data link still has the first result. Only posts without a file are decided from it.
+- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason.
+  - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
+    several winners.
+  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
+    winner and the loser stay marked underneath, because that level is needed. Both posts then say "⚖️ Draw" for both (`sideTitles` in
+    `funcsDuel.js`). In `corrections` its name is "Draw".
+  - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `effective` in `record.js`
+    gives the one that counts. It stays through Undo and Reopen, but a new winner clears it for everyone (decision 53). The winner's
+    line in `corrections` then has `cleared: [{ char, xp }]`.
+  - Its line in `corrections` is `{ user, at, field: 'xp', char, calc, from, to, reason }`. null in `from` or `to` is the calculated exp.
+  - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
+    cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
+  - **Recalculate (decision 55),** in both menus, is one change: `changeOutcome` with the winner by HP (`lastStanding` in `calc.js`, which
+    `read.js` also uses). Its line in `corrections` has `recalculated: true`. If both or neither are standing it changes nothing and
+    says so, without asking for a reason (`blocked` in `askEdit`).
+- **Part 3, how it works:**
+  - Posts with a file have one row of buttons (Approve, Reject, Edit, Note), and no 👑 ⏸️ 💀 🔀 in the footer (`getApprovalButtons` and
+    `approvalFooter` in `funcsDuel.js`). Nothing is asked in the channel for them any more.
+  - Posts without a file keep the old buttons, footer and question until Duel 13.
+  - A waiting post with a file from before this still shows the old buttons, and may have no Edit button. A click on an old one decides
+    nothing: it gives the post today's buttons and footer, and points to Edit (`replaceButtons` in `approval.js`).
+  - An old button whose decision was cut off before the update is still finished with its own amounts, as the cap may have counted them
+    already. Its reason isn't asked again.
+
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
 
@@ -1239,11 +1284,27 @@ Where this says gold, it applies from Duel 22 on.
   for both sides, and an override can reproduce each old preset's xp.
   - **Main use:** the players closed the duel before a character's HP was updated, so the wrong side won. The result can be
     changed whatever the logged HP says. (Correcting the HP itself is Raw, Duel 12.) Single characters and several winners: Duel 21.
-  - **Check:** an xp override of 0 for one side still uses their cap (§8.2).
+  - **Check:** an xp override of 0 for one side uses none of their cap (decision 52).
 
 ### Duel 11 — Reverse corrections
 
-Decision 33. Completes Duel 10.
+Corrections are kept in `corrections` (Duel 10, decision 49), not in `comments` or a notes post, so the parts below about override lines
+are to be fitted to that before this is built. Where this says any DM, read Staff, Moderators and Builders (decision 51): so "a DM" who can
+only reverse their own changes is now someone with only the Staff role.
+
+Decision 33, changed for duels by decision 56. Completes Duel 10.
+
+**Duels, as it will be built (owner, 2026-12-19).** Where the older text below differs, this counts. The rest is for scenes and tables (Scene 7).
+
+- **Reverse** takes back the latest change, whatever it was: the winner, a draw, Recalculate or an amount. Doing it again takes back the one
+  before. Only the latest, because a new winner also clears amounts, so an older change can't be taken out from under it. The change's own
+  line has what is needed: `from`, and `cleared` for a winner.
+- **Clear all** takes back every change, so the duel is as it was closed, with the winner it had then. Recalculate isn't the same: it goes by
+  HP, can't settle a duel with both or neither standing, and is itself a change. The note stays.
+- **Reversed changes are deleted from `corrections`,** to keep the file small. Neither asks for a reason, as there is nowhere to keep it.
+- **"Manually updated" goes** from the approval post when no changes are left.
+- **Who.** Staff can only reverse their own changes, so Clear all needs every change to be theirs. Builders and Moderators can reverse anyone's.
+- **When.** As Edit: waiting posts only, so undo or reopen a decided duel first.
 
 - **Reverse a change** in the Override menu (§16.33). Puts an amount back to what it was before its latest override: the override
   before that, or the calculated amount. Today a DM can only go back to the calculated one, or retype the old number.
@@ -1273,10 +1334,11 @@ reverse another DM's override, while a Builder and a Moderator each can; only th
 Skip is needed before Scene 7.
 
 - **Skip and Raw.** After Duel 10; needed by Scene 7. Pending awards only. Adds two edits to the Edit menu.
-  - **Skip / bring back** (any DM, every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
+  - **Skip / bring back** (Staff, Moderators and Builders, decision 51; every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
     `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel left
     without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
-  - **Raw** (Builder; moved here from Scene 5). Changes one participant's JSON or adds a new one. Afterwards everything is
+  - **Raw** (Builder only, decision 50; moved here from Scene 5). The role is checked in the code, because the live bot has no role
+    check on these buttons: the Edit menu offers Raw only to a Builder, and it is checked again before saving. Changes one participant's JSON or adds a new one. Afterwards everything is
     recalculated (`edits.recalculate`), so a corrected level or HP changes the amounts; overrides stay on top. Bad JSON, a
     failed `record.validate` or a second entry with the same player and character is refused and nothing is saved.
 
@@ -1317,7 +1379,7 @@ On the shelf: 2b (see "Finished on the shelf").
 Two private views, both in §9 and decisions 29 and 30.
 
 - **Calcs** shows how each amount was worked out: the exp and gold pools, each side's share, DM changes, the daily cap in exp, and the RPP past it.
-- **Inspect** shows how the duel was closed, and who did what and when.
+- **Inspect** shows how the duel was closed, and who did what and when, with each correction's reason (decision 49).
 - *Done when:* both open without changing the award, and Calcs says so if the rules would now give other amounts.
 
 ### Duel 16 — Travel button
@@ -2021,6 +2083,31 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 48. **A rejection's reason is the note — decided (2026-12-18).** Reject's Explain (39) writes the award's one note (47) instead of a
     comment of its own, so there is one text to show, edit and remove. It starts with the note there is, and replaces it. None and
     Silent leave the note alone, and Reopen keeps it. Built in Duel 9.
+49. **A correction's reason is only in the file — decided (2026-12-19).** The owner is concerned about the room corrections would take in
+    the embeds. The reason is saved in `award.json` and shown in Inspect (Duel 15). The posts only say that the duel was manually
+    updated, without the reason. Replaces the notes post for the reasons of overrides and edits (§9, 33).
+    **The reason and the note stay separate,** unlike a rejection's reason (48): staff decide what players see. A DM who wants to tell
+    the players why writes it in the note. Making the reason the note was considered and turned down.
+50. **Raw is for Builders only — decided (2026-12-19).** Only `config.role.Builder` may use Raw (Duel 12), not Staff, Moderators or
+    Helpers without that role.
+51. **Edits are for Staff, Moderators and Builders — decided (2026-12-19).** Everything in the Edit menu, except Raw (50), needs
+    `config.role.Staff`, `Moderator` or `Builder`, checked on the click. Where an older part says any DM can edit or override, this
+    replaces it. Approve, Reject, Undo, Reopen and Note stay open to everyone who can see the approval post. So Helpers without one of
+    those roles can't correct a duel once the presets are gone (Duel 10, part 3), which is intended.
+52. **The cap counts exp set by hand — decided (2026-12-19).** In a duel, the daily cap goes by the exp a DM sets, not by the calculated
+    exp. So a character set to 0 keeps their cap for the day, and setting exp by hand can't go past the cap: that stays with the
+    waiver (23, Duel 24). Replaces the rule in §8.2 for duels.
+53. **A new winner clears exp set by hand — decided (2026-12-19).** Changing who won a duel works out everyone's exp from the start. An amount
+    set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
+    outcome; Raw (Duel 12) still keeps them.
+54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit. Replaces 16 for draws;
+    the old buttons themselves still go.
+55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
+    everyone's exp worked out from that, with exp set by hand cleared.
+56. **Reversing corrections in duels — decided (2026-12-19).** Clear all stays, next to Recalculate. Reversed changes are deleted from the
+    file instead of marked. "Manually updated" goes when no changes are left. Staff can't reverse someone else's change; Builders and
+    Moderators can. How it works: Duel 11.
 
 ## 17. Risks
 
