@@ -71,7 +71,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 
 	const channel = await message.guild.channels.fetch(config.chan.roll)
 	if (channel)
-		channel.send(content)
+		await channel.send(content)
 }
 
 const schemaName = `rerollMsg`

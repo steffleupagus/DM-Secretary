@@ -46,10 +46,12 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 
 async function handleUpdate(client, oldMessage, newMessage)
 {
+	// The old text of a post from before the bot's last restart isn't known, so its count stays as it was
+	const known = oldMessage.content != null;
 	const record = await updateRecord({
 		user: newMessage.author.id,
 		posts: 0,
-		chars: (newMessage.content.length - oldMessage.content.length),
+		chars: known ? (newMessage.content.length - oldMessage.content.length) : 0,
 		scene: newMessage.channel.id,
 		last: newMessage.id
 	});

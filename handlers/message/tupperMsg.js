@@ -55,7 +55,9 @@ async function handleUpdate(client, oldMessage, newMessage)
 	if (tupperData)
 	{
 		const newLen = newMessage?.content?.length || 0
-		const oldLen = oldMessage?.content?.length || 0
+		// The old text of a post from before the bot's last restart isn't known. Its count then stays as it was, instead of
+		// the whole post being counted again
+		const oldLen = oldMessage?.content?.length ?? newLen
 		const record = await updateRPPFromTupperProxy({
 			user: tupperData.aId,
 			posts: 0,

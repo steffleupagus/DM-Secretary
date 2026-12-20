@@ -13,6 +13,7 @@ function debug(msg)
 function shouldHandle(client, message)
 {
 	let meta = verifyMessageMeta(client, message)
+	if (!meta) return false
 	let content = verifyMessageContent(client, message)
 	return meta && content
 }
@@ -44,7 +45,10 @@ function verifyMessageContent(client, message)
 		if (!title.includes(" rolled!"))
 			return false;
 
-		var foot = embed.footer.text;
+		// The check needs the footer, so an embed without one isn't a roll
+		var foot = embed.footer?.text;
+		if (!foot)
+			return false;
 		if (foot == "This is a test roll that will not count")
 			return false;
 
@@ -183,9 +187,9 @@ function sendVerification(message, color, t, u, hash, mention, dice, interaction
 		.setFooter({text: footer});
 
 	if (hash)
-		message.react("✅");
+		message.react("✅").catch(console.error);
 	else
-		message.react("❌");
+		message.react("❌").catch(console.error);
 
 	mention = mention || ""
 	if (interaction)
