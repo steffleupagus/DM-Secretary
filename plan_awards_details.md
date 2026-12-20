@@ -1233,7 +1233,7 @@ After Duel 9. **Reasons are only in the file (decision 49):** every correction i
 and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
 
 - **Three parts** on `duel_interaction`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests pass on
-  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question (built 2026-12-19, tests to run).
+  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question (built 2026-12-19, tests pass on Replit, to try in DEV).
 - **Part 1, how it works** (`edit.js`):
   - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in two private menus, what
     to change (Change Outcome or Set Exp) and for which character, and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
@@ -1292,7 +1292,19 @@ Corrections are kept in `corrections` (Duel 10, decision 49), not in `comments` 
 are to be fitted to that before this is built. Where this says any DM, read Staff, Moderators and Builders (decision 51): so "a DM" who can
 only reverse their own changes is now someone with only the Staff role.
 
-Decision 33. Completes Duel 10.
+Decision 33, changed for duels by decision 56. Completes Duel 10.
+
+**Duels, as it will be built (owner, 2026-12-19).** Where the older text below differs, this counts. The rest is for scenes and tables (Scene 7).
+
+- **Reverse** takes back the latest change, whatever it was: the winner, a draw, Recalculate or an amount. Doing it again takes back the one
+  before. Only the latest, because a new winner also clears amounts, so an older change can't be taken out from under it. The change's own
+  line has what is needed: `from`, and `cleared` for a winner.
+- **Clear all** takes back every change, so the duel is as it was closed, with the winner it had then. Recalculate isn't the same: it goes by
+  HP, can't settle a duel with both or neither standing, and is itself a change. The note stays.
+- **Reversed changes are deleted from `corrections`,** to keep the file small. Neither asks for a reason, as there is nowhere to keep it.
+- **"Manually updated" goes** from the approval post when no changes are left.
+- **Who.** Staff can only reverse their own changes, so Clear all needs every change to be theirs. Builders and Moderators can reverse anyone's.
+- **When.** As Edit: waiting posts only, so undo or reopen a decided duel first.
 
 - **Reverse a change** in the Override menu (§16.33). Puts an amount back to what it was before its latest override: the override
   before that, or the calculated amount. Today a DM can only go back to the calculated one, or retype the old number.
@@ -2093,6 +2105,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     the old buttons themselves still go.
 55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
     everyone's exp worked out from that, with exp set by hand cleared.
+56. **Reversing corrections in duels — decided (2026-12-19).** Clear all stays, next to Recalculate. Reversed changes are deleted from the
+    file instead of marked. "Manually updated" goes when no changes are left. Staff can't reverse someone else's change; Builders and
+    Moderators can. How it works: Duel 11.
 
 ## 17. Risks
 
