@@ -6,7 +6,7 @@
 
 ///
 /// Run every handler that is for this message, one after another, in the order of their file names. Never throws.
-/// @message: The message as it is now. For one from before the bot's last restart, a deletion tells only the ids
+/// @message: The message as it is now. For one the bot no longer has in memory, a deletion tells only the ids
 /// @event: 'Create', 'Update' or 'Delete'. Picks the handler's function: handleCreate, handleUpdate or handleDelete
 /// @args: What that function gets after the client. For an edit, the old message and the new one
 ///

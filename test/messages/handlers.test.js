@@ -16,6 +16,7 @@ const tupper = require('../../handlers/message/tupperMsg.js');
 const Tupper = require('../../utilities/tupperUtils.js');
 const verify = require('../../utilities/funcsVerify.js');
 
+/// The two kinds of author a message can have: a person and a bot
 const PERSON = { id: '1', bot: false }, BOT = { id: '2', bot: true };
 
 /// A message with made-up content
@@ -84,7 +85,8 @@ const AUTHORS = [
 	[{ build: false },            false, false, false],
 ];
 
-/// Who wrote the message decides which handlers run, as before. The author isn't known for a deleted message from before a restart
+/// Who wrote the message decides which handlers run, as before. The author isn't known for a deleted message that the bot
+/// no longer has in memory
 test('handlers only get messages by the authors they are for', async () => {
 	for (const [settings, ...expected] of AUTHORS)
 		for (const [i, author] of [PERSON, BOT, null].entries())
@@ -121,9 +123,36 @@ test('the menu names a handler that breaks', async (t) => {
 	assert.ok(replies.at(-1).endsWith('Matched Handler: next\n'), replies.at(-1));
 });
 
+/// The menu's reply can't be updated once the moderator has dismissed it. The handlers still run, and the command doesn't fail
+test('the menu runs the handlers even if its reply is gone', async (t) => {
+	readLog(t);
+	const handler = makeHandler('one'), message = makeMessage({ author: BOT });
+	await menu.execute({
+		user: PERSON, client: makeClient(handler), targetId: '10', channel: { messages: { fetch: async () => message } },
+		reply: async () => {}, editReply: async () => { throw new Error('Unknown Message'); },
+	});
+	assert.equal(handler.calls.length, 1);
+});
+
+/// A roll check whose result can't be posted throws, so that the menu can name it as failed. A reaction that fails doesn't matter
+test('a roll check that can\'t post its result fails', async (t) => {
+	readLog(t);
+	t.mock.method(console, 'log', () => {});
+	const fail = async () => { throw new Error('Missing Access'); };
+	const sent = [];
+	// Six dice and their total. The hash is made up, so the roll is rejected
+	const roll = (send) => makeMessage({
+		embeds: [{ title: 'Alder rolled!', description: '<@1>\n`1` `2` `3` `4` `5` `6` `21`', footer: { text: '1X2X3' } }],
+		guild: { id: '1' }, channel: { send }, react: fail,
+	});
+	await assert.rejects(verify.handleCreate(makeClient(), roll(fail)), /Missing Access/);
+	await verify.handleCreate(makeClient(), roll(async (post) => { sent.push(post); }));
+	assert.equal(sent.length, 1);
+});
+
 // ── Messages that used to break them ────────────────────────────────────
 
-/// Edit a post of 5 characters into one of 8. `before` is null for a post from before the bot's last restart, whose old text isn't
+/// Edit a post of 5 characters into one of 8. `before` is null for a post the bot no longer has in memory, whose old text isn't
 /// known. → how much is added to the player's character count
 async function editPost(t, handler, before, changes = {})
 {
@@ -135,15 +164,16 @@ async function editPost(t, handler, before, changes = {})
 	return updates[0].$inc.chars;
 }
 
-/// The count changes by the difference, or not at all if the old text isn't known. For a player's own post, and for Tupper's
-test('editing an old post leaves the character count alone', async (t) => {
+/// The count changes by the difference. If the old text isn't known, a player's own post changes nothing, and for Tupper's the
+/// length stored from its log is used
+test('editing a post never counts all of it again', async (t) => {
 	assert.equal(await editPost(t, roleplay, 'Hello'), 3);
 	assert.equal(await editPost(t, roleplay, null), 0);
 
-	t.mock.method(Tupper, 'getTupperData', async () => ({ aId: '1', cId: '20', mId: '10' }));
+	t.mock.method(Tupper, 'getTupperData', async () => ({ aId: '1', cId: '20', mId: '10', len: 5 }));
 	const proxy = { author: BOT, applicationId: config.bots.tupper, webhookId: '30' };
 	assert.equal(await editPost(t, tupper, 'Hello', proxy), 3);
-	assert.equal(await editPost(t, tupper, null, proxy), 0);
+	assert.equal(await editPost(t, tupper, null, proxy), 3);
 });
 
 /// Only Avrae's rolls in the roll and respec channels are checked, and only with a footer to check them against

@@ -46,7 +46,8 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 
 async function handleUpdate(client, oldMessage, newMessage)
 {
-	// The old text of a post from before the bot's last restart isn't known, so its count stays as it was
+	// The old text isn't known for a post the bot no longer has in memory (after a restart, or an old post in a busy channel).
+	// Its count then stays as it was
 	const known = oldMessage.content != null;
 	const record = await updateRecord({
 		user: newMessage.author.id,

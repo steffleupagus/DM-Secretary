@@ -171,11 +171,12 @@ async function verifyRoll(client, message, interaction=null, sendResult=true)
 	if (sendResult)
 	{
 		dice = "`" + dice.join("` / `") + "`: `" + total + "`";
-		sendVerification(message, color, t, u, hash, playerMatch, dice, interaction);
+		await sendVerification(message, color, t, u, hash, playerMatch, dice, interaction);
 	}
 }
 
-function sendVerification(message, color, t, u, hash, mention, dice, interaction=null)
+/// React to the roll and post the result of the check. Throws if the result can't be posted, so the caller knows
+async function sendVerification(message, color, t, u, hash, mention, dice, interaction=null)
 {
 	var title = "Roll " + (hash ? "Verified" : "Rejected")
 	var footer= (hash ? t+'X'+u+'X'+hash : "Verification failed...")
@@ -186,6 +187,7 @@ function sendVerification(message, color, t, u, hash, mention, dice, interaction
 		.setColor(color)
 		.setFooter({text: footer});
 
+	// The result is still posted if the reaction fails
 	if (hash)
 		message.react("✅").catch(console.error);
 	else
@@ -196,25 +198,17 @@ function sendVerification(message, color, t, u, hash, mention, dice, interaction
 	{
 		if (interaction.replied)
 		{
-			interaction.editReply({content:mention, embeds:[embed]})
-				.then(async (newMsg) => {})
-				.catch(console.error);
+			await interaction.editReply({content:mention, embeds:[embed]})
 		}
 		else
 		{
-			interaction.reply({content:mention, embeds:[embed]})
-				.then(async (newMsg) => {})
-				.catch(console.error);
+			await interaction.reply({content:mention, embeds:[embed]})
 		}
 	}
 	else
 	{
-		message.channel.send({content:mention, embeds:[embed]})
-			.then(async (newMsg) => {})
-			.catch(console.error);
+		await message.channel.send({content:mention, embeds:[embed]})
 	}
-
-	return;
 }
 
 module.exports = {

@@ -42,14 +42,15 @@ async function execute(interaction)
 			if (shouldHandle)
 			{
 				reply += `Matched Handler: ${handler.name}\n`
-				await interaction.editReply({ content: reply });
+				// The handler still has to run if the reply can't be updated, for example because it was dismissed
+				await interaction.editReply({ content: reply }).catch(console.error);
 				await handler.handleCreate(client, message)
 			}
 		});
 		if (!worked)
 			reply += `⚠️ Handler failed: ${handler.name}\n`
 	});
-	await interaction.editReply({ content: reply });
+	await interaction.editReply({ content: reply }).catch(console.error);
 }
 
 module.exports =
