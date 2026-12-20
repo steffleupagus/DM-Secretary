@@ -3,6 +3,7 @@ const { ContextMenuCommandBuilder, MessageFlags } = require('discord.js')
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`)
 const Utils = require(`../../utilities/utilFuncs.js`)
+const { runSafely } = require(`../../utilities/messageHandlers.js`)
 
 const requiredRoles = [ config.role.Moderator ];
 
@@ -26,7 +27,7 @@ async function execute(interaction)
 	let reply = `Processing [message](${message.url})\n`
 	await interaction.reply({ content: reply, ...ephemeral });
 
-	Utils.asyncArrayForEach(client.messageHandlers, async (handler) =>
+	await Utils.asyncArrayForEach(client.messageHandlers, async (handler) =>
 	{
 		if (!handler.menu) return;
 
@@ -34,14 +35,22 @@ async function execute(interaction)
 		if (roles && !Utils.hasAnyRole(interaction.member, roles))
 			return;
 
-		const shouldHandle = await handler.shouldHandle(client, message);
-		if (shouldHandle)
+		// A handler that breaks is named in the reply, and the others still run
+		const worked = await runSafely(handler, message, "Menu", async () =>
 		{
-			reply += `Matched Handler: ${handler.name}\n`
-			await interaction.editReply({ content: reply });
-			await handler.handleCreate(client, message)
-		}
+			const shouldHandle = await handler.shouldHandle(client, message);
+			if (shouldHandle)
+			{
+				reply += `Matched Handler: ${handler.name}\n`
+				// The handler still has to run if the reply can't be updated, for example because it was dismissed
+				await interaction.editReply({ content: reply }).catch(console.error);
+				await handler.handleCreate(client, message)
+			}
+		});
+		if (!worked)
+			reply += `⚠️ Handler failed: ${handler.name}\n`
 	});
+	await interaction.editReply({ content: reply }).catch(console.error);
 }
 
 module.exports =

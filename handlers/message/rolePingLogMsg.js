@@ -59,7 +59,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true) 
 	const button = await travel?.attach?.dmPing?.(msgChan)
 	const row    = button ? [button] : []
 
-	channel.send({content:pings,embeds:[embed],components:row});
+	await channel.send({content:pings,embeds:[embed],components:row});
 }
 
 module.exports = {

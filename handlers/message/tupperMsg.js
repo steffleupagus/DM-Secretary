@@ -55,7 +55,9 @@ async function handleUpdate(client, oldMessage, newMessage)
 	if (tupperData)
 	{
 		const newLen = newMessage?.content?.length || 0
-		const oldLen = oldMessage?.content?.length || 0
+		// The old text isn't known for a post the bot no longer has in memory (after a restart, or an old post in a busy
+		// channel). The length stored from Tupper's log is used then
+		const oldLen = oldMessage?.content?.length ?? tupperData.len
 		const record = await updateRPPFromTupperProxy({
 			user: tupperData.aId,
 			posts: 0,
