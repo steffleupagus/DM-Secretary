@@ -41,6 +41,15 @@ function calculate(award)
 	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
+/// The winner by the standard rule: the only character still standing. Used when a duel is read (read.js) and by Edit's Recalculate
+/// (edit.js)
+/// → one of the participants, or null if both or neither are standing, as the HP can't tell then
+function lastStanding(participants)
+{
+	const standing = participants.filter(p => p.hp > 0);
+	return standing.length === 1 ? standing[0] : null;
+}
+
 /// Write one character's amounts.
 /// Every calculated amount goes through here, so clearing and filling in always cover the same three values. An amount set by
 /// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner changes.
@@ -51,4 +60,4 @@ function setReward(p, mult, xp, gp)
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { calculate };
+module.exports = { calculate, lastStanding };

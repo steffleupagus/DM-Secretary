@@ -2,11 +2,11 @@
 /// Changing a duel by hand before it is approved. cmd_EndDuel.js sends a click on the ✏️ Edit button here. Only a waiting post
 /// with an award file has that button: a decided duel has to be undone or reopened first. Only Staff, Moderators and Builders
 /// may use it.
-///   editDuel      the Edit button: asks what to change and why, then saves it
+///   editDuel       the Edit button: asks what to change and why, then saves it
 ///   changeOutcome  Change Outcome: makes another character the winner, or the duel a draw, and works out what both earn from the
-///                  start
-///   setExp        Set Exp: sets one character's exp, or goes back to the calculated one
-///   placeMark     puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
+///                  start. Also Recalculate, in both menus: the same, with the winner by HP
+///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
+///   placeMark      puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
 ///
@@ -24,7 +24,7 @@ const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('./statusStore.js');
 const { readAward, saveAward } = require('./store.js');
-const { calculate } = require('./types/duel/calc.js');
+const { calculate, lastStanding } = require('./types/duel/calc.js');
 
 /// Who may edit a duel. Everyone else who sees the approval post can still approve, reject and write the note
 const EDITORS = [config.role.Staff, config.role.Moderator, config.role.Builder];
@@ -39,6 +39,8 @@ const REFUSAL =
 	CHANGED: 'Someone else changed this duel while you were answering. Click Edit again to see it.',
 	BAD_AMOUNT: 'That isn\'t an amount of exp, so nothing was changed. Type a whole number up to 99,999, such as `450`.',
 	SAME: 'That is what it was already, so nothing was changed.',
+	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
+		+ 'Change Outcome instead.',
 	UNCHANGED: 'Nothing was changed.',
 };
 
@@ -68,6 +70,9 @@ async function editDuel(interaction)
 		const answer = await askEdit(interaction, kindsFor(award));
 		if (!answer)
 			return await tell(interaction, REFUSAL.UNCHANGED);
+		const recalculating = answer.who === EDIT.RECALCULATE().value;
+		if (recalculating && !lastStanding(award.participants))
+			return await tell(interaction, REFUSAL.UNSETTLED);
 		const amount = answer.amount === null ? null : parseExp(answer.amount);
 		if (Number.isNaN(amount))
 			return await tell(interaction, REFUSAL.BAD_AMOUNT);
@@ -85,10 +90,13 @@ async function editDuel(interaction)
 			if (late)
 				return await tell(interaction, late);
 
-			// What to change, and for whom: the character's place in the award, or a draw (kindsFor)
-			const chosen = answer.who === EDIT.DRAW.value ? null : award.participants[Number(answer.who)];
+			// What to change, and for whom: the character's place in the award, a draw, or Recalculate, which is the same change in
+			// both menus (kindsFor)
+			const chosen = recalculating ? lastStanding(award.participants)
+				: answer.who === EDIT.DRAW.value ? null : award.participants[Number(answer.who)];
 			const why = { user: user.id, at: Date.now(), reason: answer.reason };
-			const changed = answer.what === EDIT.OUTCOME.value ? changeOutcome(award, chosen, why) : setExp(award, chosen, amount, why);
+			const changed = recalculating || answer.what === EDIT.OUTCOME.value
+				? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
 			if (!changed)
 				return await tell(interaction, REFUSAL.SAME);
 			// The file and the post's text in one edit. The buttons stay as they are
@@ -117,8 +125,8 @@ async function whyNot(message, award)
 }
 
 ///
-/// What Edit's menus offer: Change Outcome and Set Exp, each with every character, and a draw for the outcome. A character's value is
-/// their place in the award
+/// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. A
+/// character's value is their place in the award
 /// → the kinds of change, as askEdit takes them
 ///
 function kindsFor(award)
@@ -131,7 +139,10 @@ function kindsFor(award)
 		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
 		return { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
 	});
-	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW] }, { ...EDIT.EXP, people: amounts }];
+	// If the HP doesn't show who won, the menu says so, and no reason is asked
+	const byHp = lastStanding(award.participants);
+	const recalculate = { ...EDIT.RECALCULATE(byHp?.char), blocked: !byHp };
+	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW, recalculate] }, { ...EDIT.EXP, people: [...amounts, recalculate] }];
 }
 
 ///
@@ -156,13 +167,15 @@ function parseExp(text)
 /// won. The log keeps what was cleared.
 /// @chosen: The new winner, one of the award's participants, or null for a draw
 /// @why: Who changed it, when, and the reason: { user, at, reason }
+/// @recalculating: For Recalculate. Exp set by hand is then cleared even if the outcome stays the same
 /// → false if that is the outcome already, and nothing was changed
 ///
-function changeOutcome(award, chosen, { user, at, reason })
+function changeOutcome(award, chosen, { user, at, reason }, recalculating = false)
 {
 	// The winner, or null for a draw, as in `chosen`
 	const before = award.meta.draw ? null : award.participants.find(p => p.win === true);
-	if (chosen === before)
+	const byHand = award.participants.some(p => p.reward.xp.override !== undefined);
+	if (chosen === before && !(recalculating && byHand))
 		return false;
 	if (chosen)
 		delete award.meta.draw;
@@ -178,9 +191,10 @@ function changeOutcome(award, chosen, { user, at, reason })
 		delete p.reward.xp.override;
 	}
 	calculate(award);
-	// The winner's name, or Draw. `cleared` is only there if something was
+	// The winner's name, or Draw. `cleared` is only there if something was, and `recalculated` only for Recalculate
 	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW.label;
-	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...(cleared.length && { cleared }), reason });
+	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...(cleared.length && { cleared }),
+						   ...(recalculating && { recalculated: true }), reason });
 	return true;
 }
 

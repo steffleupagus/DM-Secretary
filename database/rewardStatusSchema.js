@@ -20,7 +20,7 @@ const place = new mongoose.Schema({
 const schema = new mongoose.Schema({
 	awardId: reqString,									// The DM approval post
 	action: reqString,									// What the first click asked for, which a click after a restart carries on:
-														// the button's id after "duel.", such as 'approve', 'decline' or 'winOnly'
+														// the button's id after "duel.", 'approve' or 'decline'
 	by: reqString,										// Who clicked it
 	at: { type: Number, required: true },				// When (ms)
 	log: { type: place, default: undefined },			// The exp log post, once it was sent

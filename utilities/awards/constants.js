@@ -129,7 +129,11 @@ const EDIT =
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
-	/// The last option of both menus
+	/// Both second menus can also start the duel over, below the characters
+	/// @winner: Who won by the HP, or undefined if it doesn't show that
+	RECALCULATE: (winner) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
+		description: winner ? `${winner.slice(0, 40)} won by HP. Clears exp set by hand` : 'Not possible: the HP doesn\'t show who won' }),
+	/// The last option of every menu
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
 	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box
 	TITLE: 'Edit the duel',

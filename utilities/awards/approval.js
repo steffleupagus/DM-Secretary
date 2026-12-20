@@ -8,7 +8,7 @@
 ///              breaks on purpose, for trying the error report
 /// Undo and Reopen, which take a decision back, are in undo.js, the Note button in notes.js, and the Edit button in edit.js.
 ///
-const { ButtonStyle, ComponentType } = require('discord.js');
+const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, NOTE, STATUS } = require('./constants.js');
@@ -25,10 +25,11 @@ const StatusStore = require('./statusStore.js');
 const { toFile, hasAward, readAward, saveAward } = require('./store.js');
 const time = require('./time.js');
 
-/// The button that rejects a duel. Every other one approves it, with its own amounts
-const REJECT = 'duel.decline';
+/// The two buttons that decide a duel. Posts made before Edit replaced them can still show four more, 👑 ⏸️ 💀 🔀, which only bring
+/// the post's buttons up to date (replaceButtons)
+const APPROVE = 'duel.approve', REJECT = 'duel.decline';
 
-/// What every duel button's id starts with. A rewardStatus record keeps only the rest, the action: 'approve', 'decline', 'winOnly'…
+/// What every duel button's id starts with. A rewardStatus record keeps only the rest, the action: 'approve' or 'decline'
 const PREFIX = 'duel.';
 
 /// The buttons a decided duel's post gets: one to take the decision back (undo.js), Undo for an approved duel and Reopen for a
@@ -51,15 +52,17 @@ const REFUSAL =
 	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
 	NOT_REJECTED: 'Nothing was rejected: the duel is still waiting for a DM.',
+	REPLACED: 'Nothing was decided. ✏️ Edit has replaced that button, and the post now has the new buttons. Staff, Moderators and Builders '
+		+ 'can use Edit to change who won, make it a draw, or set someone\'s exp. Then approve the duel.',
 	GONE: 'The approval post was deleted meanwhile, so this can\'t be finished. Check the exp log for what was already given.',
 };
 
 ///
 /// Send the approval post with the award file on it. Never throws: the duel is already closed by now, so the post has to reach
 /// the DMs either way.
-/// Works in two steps: work out the award, then send the post with its file.
+/// Works in two steps: work out the award, then send the post with its file, and the footer for a post with one.
 /// @channel: The DMs' channel
-/// @post: The post as the live bot wrote it
+/// @post: The post as the live bot wrote it. It is not changed, as it is sent without a file if this fails
 /// @closed, @details: The duel, see awardDuel in shadow.js
 /// → the sent message, or null if it couldn't be sent with a file. The live bot then sends the post without one
 ///
@@ -71,7 +74,8 @@ async function sendWithAward(channel, post, { client, closed, details })
 		return null;
 	try
 	{
-		return await channel.send({ ...post, files: [toFile(award)] });
+		const embeds = post.embeds.map(embed => withFooter(embed, closed.logDate));
+		return await channel.send({ ...post, embeds, files: [toFile(award)] });
 	}
 	catch (error)
 	{
@@ -81,17 +85,22 @@ async function sendWithAward(channel, post, { client, closed, details })
 	}
 }
 
+/// A copy of an approval post's embed, with the footer of a waiting post that has an award file
+/// @logDate: When the duel was closed, on the server clock
+function withFooter(embed, logDate)
+{
+	return EmbedBuilder.from(embed).setFooter({ text: DuelUtils.approvalFooter(logDate, true) });
+}
+
 ///
-/// Approve or reject a duel from the award file on its post. The old code makes the exp log post and the reaction, and for the
-/// preset buttons (👑 ⏸️ 💀 🔀) still asks for the reason in the channel. This adds what the file needs: one click at a time, the
-/// file read fresh, Reject's private menu (ask.js), whose reason becomes the duel's note (notes.js), the daily cap from the cap
-/// record, and the decision saved, with an Undo button on an approved duel.
+/// Approve or reject a duel from the award file on its post. The old code makes the exp log post and the reaction. This adds what
+/// the file needs: one click at a time, the file read fresh, Reject's private menu (ask.js), whose reason becomes the duel's note
+/// (notes.js), the daily cap from the cap record, and the decision saved, with an Undo button on an approved duel.
 /// Works in four steps: check that the duel is still waiting, start a rewardStatus record with this button's action (for Reject,
 /// once the DM has answered the menu, and with the answer), decide it, then save the result in the post's last edit
-/// (finishDecision) and delete the record. The file is edited only that once. Once the exp log post is sent, the record notes it
-/// and the reason it shows, so if it is cut off, for example by a restart, the next click carries it on with the same button and
-/// doesn't post twice. A preset cut off before that asks for the reason again; a rejection already has its answer.
-/// That is safe because the cap record counts a duel only once.
+/// (finishDecision) and delete the record. The file is edited only that once. Once the exp log post is sent, the record notes it,
+/// so if it is cut off, for example by a restart, the next click carries it on with the same button and doesn't post twice. A
+/// rejection already has its answer. That is safe because the cap record counts a duel only once.
 /// @interaction: The click, already answered privately (deferReply)
 ///
 async function decideDuel(interaction)
@@ -118,6 +127,12 @@ async function decideDuel(interaction)
 		// Started before anything happens, so that a restart can't leave a half-approved duel looking untouched
 		if (!record)
 		{
+			// One of the four old buttons, on a post from before Edit replaced them
+			if (![APPROVE, REJECT].includes(interaction.customId))
+			{
+				await replaceButtons(message, award);
+				return await tell(interaction, REFUSAL.REPLACED);
+			}
 			// Reject asks first how to explain it. Asking changes nothing, so Cancel or no answer leaves no record behind
 			const answer = interaction.customId === REJECT ? await askRejection(interaction, 'duel', noteOf(award)?.text ?? null) : {};
 			if (!answer)
@@ -126,7 +141,8 @@ async function decideDuel(interaction)
 			record = await status.start({ awardId: message.id, action, by: interaction.user.id, at: Date.now(), ...answer });
 		}
 
-		// The button of the first click, which may be an earlier one that was cut off. A DM finishing a preset is asked for the reason
+		// The button of the first click, which may be an earlier one that was cut off. That can even be one of the four old buttons,
+		// if the bot was updated in between: it is still finished with its own amounts, as the cap may have counted them already
 		const button = PREFIX + record.action;
 		const rejecting = button === REJECT;
 		// The reason typed for a rejection becomes the note. Without one, the note stays as it was. Saved with the decision
@@ -135,14 +151,14 @@ async function decideDuel(interaction)
 
 		// What approveDuel carries on with:
 		//   log       the exp log post sent before a restart, if it is still there
-		//   reason    a preset's, shown as "DM Comment": undefined until that post shows it, so that it is still asked for. A
-		//             rejection has none (null), because its reason is the note
-		//   note      keeps the exp log post in the record, with a preset's reason. A rejection's is in there from the start
+		//   reason    none: a rejection's is the note, and an approval has none. Only one of the four old buttons can have one, if it
+		//             was cut off after its exp log post, which shows it
+		//   note      keeps the exp log post in the record. A rejection's reason is in there from the start, and stays
 		//   showNote  adds the note to a new exp log post, and the "Manually updated" line if a DM changed the duel (edit.js)
 		const progress =
 		{
 			log: record.log ? await fetchMessage(client, record.log) : null,
-			reason: rejecting ? null : record.reason,
+			reason: rejecting ? null : record.reason ?? null,
 			silent: record.silent === true,
 			note: ({ log, reason }) => status.note(message.id, rejecting ? { log } : { log, reason }),
 			showNote: (embed) => placeNote(placeMark(embed, award), award),
@@ -174,6 +190,13 @@ async function decideDuel(interaction)
 	{
 		Mutex.unlock(message.id);
 	}
+}
+
+/// Give a waiting post from before Edit replaced 👑 ⏸️ 💀 🔀 the buttons and the footer that posts get now. Its award stays as it is
+async function replaceButtons(message, award)
+{
+	const embeds = [withFooter(message.embeds[0], time.toServerClock(award.loggedAt))];
+	await message.edit({ embeds, components: DuelUtils.getApprovalButtons(true) });
 }
 
 ///
@@ -355,8 +378,8 @@ async function finishDecision(message, award, click, view, result)
 /// Write the decision on the award.
 ///   status                 approved, or rejected for ❌
 ///   decision               which button, who and when, from the first click (the record); where the exp log post is (null for
-///                          a silent rejection, which has none); and for the other buttons the reason (null without one)
-///                          A rejection's reason is the note, which decideDuel has already put on the award
+///                          a silent rejection, which has none). A rejection's reason is the note, which decideDuel has already
+///                          put on the award. An approval's is null, unless one of the four old buttons was finished late
 ///   reward.xp.applied      each character's exp after the button and the daily cap
 /// @click: The first click, from the rewardStatus record: { button, by, at }
 /// @result: What the old approval code returned: { duelData, logPost }. logPost is null when nothing was posted
@@ -374,7 +397,7 @@ function saveDecision(award, { button, by, at }, { duelData, logPost })
 		award.status = STATUS.APPROVED;
 		award.decision = { button, by, at, reason: duelData.comment ?? null, log };
 	}
-	// 🔀 swaps the winner and the loser, so each character is found by name
+	// The winner is first here, but not always in the file, so each character is found by name
 	for (const p of award.participants)
 	{
 		const side = [duelData.winner, duelData.loser].find(s => s.uid === p.user && s.char === p.char);

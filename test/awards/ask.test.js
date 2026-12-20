@@ -161,6 +161,15 @@ test('Edit asks what to change, then for whom, then why', async () => {
 	}
 });
 
+/// A change that can't be made now gets no pop-up, and is given back without a reason, so that the caller can say why
+test('Edit asks no reason for a change that can\'t be made', async () => {
+	const kinds = [{ ...EDIT.EXP, people: [{ ...EDIT.RECALCULATE(), blocked: true }] }];
+	const dm = makeReject({ pick: ['xp', 'recalculate'] });
+	assert.deepEqual(await askEdit(dm.click, kinds), { what: 'xp', who: 'recalculate', reason: null, amount: null });
+	assert.equal(dm.modals.length, 0);
+	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Not possible: the HP doesn\'t show who won');
+});
+
 /// A change that needs an amount gets a box for it above the reason's. It starts with the amount it is given, and may be sent empty
 test('Edit asks for an amount when the change needs one', async () => {
 	const dm = makeReject({ pick: ['xp', '0'], text: 'Half', amount: '225' });

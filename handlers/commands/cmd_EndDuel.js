@@ -95,8 +95,8 @@ async function button(interaction) {
 }
 
 ///
-/// What each button on a post with an award file does, by its customId. `decide` is for every other button: approving with
-/// its amounts, or rejecting. Each action:
+/// What each button on a post with an award file does, by its customId. `decide` is for every other button: Approve, Reject, and
+/// the four old buttons that older posts still show. Each action:
 ///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
 ///           from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.

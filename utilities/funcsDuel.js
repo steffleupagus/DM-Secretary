@@ -866,11 +866,13 @@ function sideTitles(winner, loser, draw = false)
 /// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
 /// Also used by Undo and Reopen, which put a post back as it was (awards/undo.js)
 /// @logDate: When the duel was closed, on the server clock
+/// @withFile: For a post with an award file, which has no 👑 ⏸️ 💀 🔀 buttons (getApprovalButtons)
 ///
-function approvalFooter(logDate)
+function approvalFooter(logDate, withFile = false)
 {
 	const fullDate = Utils.formatDate(new Date(logDate), "DD MMMM YYYY [ hh:mmpm ]")
-	return `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`
+	const footer = `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)`
+	return withFile ? footer : `${footer}\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`
 }
 
 ///
@@ -961,7 +963,7 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 ///
 async function attachButtons(embed)
 {
-	//Only a post with an award file gets the Edit and Note buttons. Loaded here, so that a problem in the new code can't stop the post's buttons
+	//A post with an award file gets other buttons. Loaded here, so that a problem in the new code can't stop the post's buttons
 	let withFile = false;
 	try {
 		withFile = require(`./awards/store.js`).hasAward(embed);
@@ -974,8 +976,8 @@ async function attachButtons(embed)
 
 ///
 /// The buttons of an approval post that is waiting for a DM. Also used by Undo and Reopen (awards/undo.js)
-/// @withFile: For a post with an award file. Adds the Edit and Note buttons (awards/edit.js, awards/notes.js), and in DEV a last row
-///            of buttons for testing
+/// @withFile: For a post with an award file. It has the Edit and Note buttons (awards/edit.js, awards/notes.js) instead of the
+///            👑 ⏸️ 💀 🔀 row, as Edit can make all of those changes. In DEV it also has a last row of buttons for testing
 /// → the rows. The live bot never has the DEV row
 ///
 function getApprovalButtons(withFile = false)
@@ -987,14 +989,16 @@ function getApprovalButtons(withFile = false)
 	]
 	if (withFile)
 		buttons.push(EDIT.BUTTON, NOTE.BUTTON)
-	const row = Prompt.createButtonRow(buttons)
-	const row2 = Prompt.createButtonRow([
-		{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
-		{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},		
-		{style:ButtonStyle.Secondary, emoji:"💀", custom_id:"duel.lossOnly"},
-		{style:ButtonStyle.Primary, emoji:"🔀", custom_id:"duel.reverse"}
-	])	
-	const rows = [row,row2]
+	const rows = [Prompt.createButtonRow(buttons)]
+	if (!withFile)
+	{
+		rows.push(Prompt.createButtonRow([
+			{style:ButtonStyle.Secondary, emoji:"👑", custom_id:"duel.winOnly"},
+			{style:ButtonStyle.Primary, emoji:"⏸️", custom_id:"duel.draw"},
+			{style:ButtonStyle.Secondary, emoji:"💀", custom_id:"duel.lossOnly"},
+			{style:ButtonStyle.Primary, emoji:"🔀", custom_id:"duel.reverse"}
+		]))
+	}
 	//DEV only, on a row of their own. Both need the award file (awards/approval.js):
 	//  Day Back  moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel)
 	//  Break     breaks on purpose, to try the error report (breakDuel)
@@ -1052,7 +1056,8 @@ function getWinLossRatio(subCommand)
 /// the exp log and mark the approval post as decided
 /// @duelLogMessage: The DM approval post
 /// @user: The DM who clicked
-/// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse
+/// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse. Posts with an award
+///             file only have the first two
 /// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file
 ///             (utilities/awards/approval.js)
 /// @capSides: Posts with an award file pass this, to use the new cap record instead of dailyExp. It gets the winner and the
@@ -1061,8 +1066,7 @@ function getWinLossRatio(subCommand)
 ///             its file. It gets (view, duelData, logPost): view is the post's new text, { embeds, components }
 /// @progress: Posts with an award file pass this, so that an approval cut off by a restart can carry on (awards/approval.js):
 ///             log     the exp log post sent before, which is used instead of sending another, or null
-///             reason  the reason, once known: the one that post shows. Used instead of asking in the channel. undefined while
-///                     not known; null for none, as for a rejection, whose reason is the note (showNote)
+///             reason  the reason that post shows as "DM Comment", or null for none. Nothing is asked in the channel
 ///             silent  true for a rejection that sends no exp log post
 ///             note    saves the exp log post once it is sent: note({ log: { channel, id }, reason })
 ///             showNote  adds the DMs' note to a new exp log post, and says if the duel was changed by hand: showNote(embed)
@@ -1107,9 +1111,8 @@ async function approveDuel(duelLogMessage, user, subCommand, duelData = retrieve
 	duelData.loser.ratio = lossRatio;
 	duelData.comment = null;
 	
-	//The reason is known already when an exp log post sent before a restart shows it, and a rejection from an award file has none
-	//here, because its reason is the note (awards/approval.js). Then nothing is asked in the channel. null means none
-	if (progress && progress.reason !== undefined)
+	//A post with an award file never asks in the channel: Edit and Reject have already asked privately (awards/edit.js, awards/ask.js)
+	if (progress)
 		duelData.comment = progress.reason;
 	else if (winRatio < 1 || lossRatio < 1 || (subCommand == "duel.reverse"))
 	{

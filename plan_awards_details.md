@@ -490,7 +490,7 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
 {
   awardId,                        // the DM approval post's id; unique, so a post never has two
   action,                         // what the first click asked for: its button's id after "duel." ('approve', 'decline', and
-                                  // until Duel 10 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
+                                  // before Duel 10 part 3 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
   by, at /* ms */,                // who clicked first, and when
   log?: { channel, id },          // the exp log post, once sent, so a resume reuses it instead of sending another
   reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same. A
@@ -1233,7 +1233,7 @@ After Duel 9. **Reasons are only in the file (decision 49):** every correction i
 and Scene 7 say "the notes post" for a correction, read `corrections`, shown in Inspect.
 
 - **Three parts** on `duel_interaction`, merged together: 1. the Edit button and changing the winner (built 2026-12-19, tests pass on
-  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question.
+  Replit, to try in DEV); 2. setting an exp amount by hand (built 2026-12-19, tests pass on Replit, to try in DEV); 3. removing the presets and their reason question (built 2026-12-19, tests to run).
 - **Part 1, how it works** (`edit.js`):
   - The ✏️ Edit button is on waiting posts with a file, between Reject and Note. It reads the award, then asks in two private menus, what
     to change (Change Outcome or Set Exp) and for which character, and a pop-up for the reason, which is required (`askEdit` in `ask.js`; it and Reject
@@ -1256,7 +1256,17 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
   - Its line in `corrections` is `{ user, at, field: 'xp', char, calc, from, to, reason }`. null in `from` or `to` is the calculated exp.
   - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
     cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
-  - Until part 3, a preset clicked on a duel with exp set by hand works from that exp. Draw (⏸️) replaces it.
+  - **Recalculate (decision 55),** in both menus, is one change: `changeOutcome` with the winner by HP (`lastStanding` in `calc.js`, which
+    `read.js` also uses). Its line in `corrections` has `recalculated: true`. If both or neither are standing it changes nothing and
+    says so, without asking for a reason (`blocked` in `askEdit`).
+- **Part 3, how it works:**
+  - Posts with a file have one row of buttons (Approve, Reject, Edit, Note), and no 👑 ⏸️ 💀 🔀 in the footer (`getApprovalButtons` and
+    `approvalFooter` in `funcsDuel.js`). Nothing is asked in the channel for them any more.
+  - Posts without a file keep the old buttons, footer and question until Duel 13.
+  - A waiting post with a file from before this still shows the old buttons, and may have no Edit button. A click on an old one decides
+    nothing: it gives the post today's buttons and footer, and points to Edit (`replaceButtons` in `approval.js`).
+  - An old button whose decision was cut off before the update is still finished with its own amounts, as the cap may have counted them
+    already. Its reason isn't asked again.
 
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
@@ -2081,6 +2091,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
     amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit. Replaces 16 for draws;
     the old buttons themselves still go.
+55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
+    everyone's exp worked out from that, with exp set by hand cleared.
 
 ## 17. Risks
 

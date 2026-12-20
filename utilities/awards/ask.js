@@ -49,10 +49,11 @@ async function askRejection(interaction, type, note = null)
 /// menu with whom it is for, then a pop-up for the reason. Every change needs a reason.
 /// @interaction: The click on Edit, already answered privately (deferReply)
 /// @kinds: The kinds of change: [{ value, label, description, emoji, question, people }]. question is the words above the second
-///   menu, and people its options: [{ value, label, description, emoji, amount }]. amount is only for a change that needs one typed:
-///   { label, value }, the words above its box and what the box starts with. Both menus get Cancel below their options
-/// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason, and the typed amount as
-///   text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
+///   menu, and people its options: [{ value, label, description, emoji, amount, blocked }]. amount is only for a change that needs
+///   one typed: { label, value }, the words above its box and what the box starts with. blocked is true for one that can't be made
+///   now, so that nobody types a reason for nothing: it gets no pop-up. Both menus get Cancel below their options
+/// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason (null if blocked), and the
+///   typed amount as text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
 ///
 async function askEdit(interaction, kinds)
 {
@@ -69,12 +70,17 @@ async function askEdit(interaction, kinds)
 /// The second and third step of askEdit, for one kind of change. → what askEdit gives back
 async function askWho(interaction, { value: what, question, people })
 {
-	// The menu gets everything but the amount, which is for the pop-up
-	const options = people.map(({ amount, ...option }) => option);
+	// The menu gets everything but what is for the pop-up
+	const options = people.map(({ amount, blocked, ...option }) => option);
 	return await askEditMenu(interaction, 'editWho', question, options, async (choice, who) =>
 	{
+		const { amount, blocked } = people.find(person => person.value === who);
+		if (blocked)
+		{
+			await choice.deferUpdate();
+			return { what, who, reason: null, amount: null };
+		}
 		// The amount's box, if this change needs one, above the reason's. The amount may be left empty, the reason may not
-		const { amount } = people.find(person => person.value === who);
 		const boxes = [{ customId: 'reason', label: EDIT.LABEL, style: TextInputStyle.Paragraph, required: true, min: 1, max: LIMIT.NOTE }];
 		if (amount)
 			boxes.unshift({ customId: 'amount', label: amount.label, value: amount.value, style: TextInputStyle.Short, max: 10 });
