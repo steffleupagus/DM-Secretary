@@ -109,18 +109,23 @@ const NOTE =
 	FIELD: '📝 Note',
 };
 
-/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, askEdit in ask.js)
+/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askEdit in ask.js)
 const EDIT =
 {
 	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
-	/// The first menu: what kind of change. Each kind has the words above the second menu, which asks for the character
+	/// The first menu: what kind of change. The first two kinds have the words above the second menu, which asks for the character
 	QUESTION: 'What should change?',
 	PLACEHOLDER: 'Pick one',
 	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won, or a draw', emoji: '👑',
 			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
+	/// The first menu also has these two once a duel was changed. Their descriptions say what would be taken back
+	REVERSE: { value: 'reverse', label: 'Reverse Last Change', emoji: '↩️' },
+	TAKES_BACK: (change) => `Takes back: ${change}`,
+	CLEAR: { value: 'clear', label: 'Clear All Changes', emoji: '🧹' },
+	TAKES_BACK_ALL: (count) => `Back to how the duel was closed. Changes to take back: ${count}`,
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
 	/// @draw: Whether the duel is a draw now
 	WINNER: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),

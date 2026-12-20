@@ -313,7 +313,8 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   as        who makes the clicks that come at once: Alder's player if not given
 ///   editAs    what is picked in Edit's two private menus: 'outcome-0' makes Alder the winner and 'outcome-1' Corin Vale, 'xp-0' and
 ///             'xp-1' set their exp, 'outcome-draw' makes it a draw, 'outcome-recalculate' or 'xp-recalculate' starts it over, and
-///             'change' makes whoever lost the winner. 'cancel' or null (no answer) for the first menu, 'xp-cancel' for the second. "HP was late" is typed as the reason. A list answers one Edit after another
+///             'change' makes whoever lost the winner. 'reverse' takes back the latest change, and 'clear' all of them, without a
+///             second menu or a reason. 'cancel' or null (no answer) for the first menu, 'xp-cancel' for the second. "HP was late" is typed as the reason. A list answers one Edit after another
 ///   amountAs  the exp typed in Edit's pop-up, or a list, as editAs
 ///   role      the role of everyone who clicks. Staff if not given
 ///   meanwhile  changes the file while Note's or Edit's pop-up is open, as another DM saving theirs would
@@ -1470,6 +1471,126 @@ test('undo keeps exp set by hand', async (t) => {
 	const { file } = await approve(t, { first: ['duel.edit', 'duel.approve', 'duel.undo'], editAs: 'xp-0', amountAs: '200' });
 	assert.equal(file.status, 'approved');
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [200, 150]);
+});
+
+// ── Edit: taking changes back ───────────────────────────────────────────
+
+/// Several edits one after another, with the answers to each in editAs. The last one is the click that counts in the results
+const editTimes = (count) => ({ first: Array(count - 1).fill('duel.edit'), button: 'duel.edit' });
+
+/// Reverse puts back the amount from before the latest change, one change at a time, without asking for a reason. A reversed change
+/// is gone from the file, and the post stops saying "Manually updated" once none is left
+test('Reverse takes back one change at a time', async (t) => {
+	const once = await approve(t, { ...editTimes(3), editAs: ['xp-0', 'xp-0', 'reverse'], amountAs: ['600', '700'] });
+	assert.deepEqual(exp(once.file), [[450, 600], [150, null]]);
+	assert.deepEqual(once.file.corrections.map(c => c.to), [600]);
+	assert.ok(once.embed.fields[0].value.includes('`600`xp'));
+	assert.equal(once.embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(once.popups.length, 2);
+
+	const twice = await approve(t, { ...editTimes(4), editAs: ['xp-0', 'xp-0', 'reverse'], amountAs: ['600', '700'] });
+	assert.deepEqual(exp(twice.file), [[450, null], [150, null]]);
+	assert.equal(twice.file.corrections, undefined);
+	assert.ok(twice.embed.fields[0].value.includes('`450`xp'));
+	assert.equal(twice.embed.description, LAYOUT.SPACER);
+	assert.equal(twice.embed.fields.length, 5);
+	assert.deepEqual(twice.replies, []);
+});
+
+/// A new winner clears exp set by hand, and so does Recalculate. Reversing either brings that exp back, with the winner from before
+test('reversing an outcome brings back the exp it cleared', async (t) => {
+	for (const outcome of ['outcome-1', 'outcome-draw', 'outcome-recalculate'])
+	{
+		const { file, embed } = await approve(t, { ...editTimes(3), editAs: ['xp-1', outcome, 'reverse'], amountAs: '0' });
+		assert.deepEqual(results(file), AS_CLOSED, outcome);
+		assert.deepEqual(exp(file), [[450, null], [150, 0]], outcome);
+		assert.equal(file.meta.draw, undefined);
+		assert.equal(file.corrections.length, 1);
+		assert.equal(embed.fields[0].name, '👑 Win: Alder (Level 5)');
+	}
+});
+
+/// A draw's exp goes by the loser's level, so going back to one needs to know who was winning when it was made: Alder, so 300 each.
+/// With Corin Vale, who won afterwards, it would be 250
+test('reversing back to a draw gives the draw\'s exp', async (t) => {
+	const editAs = ['outcome-draw', 'outcome-1', 'reverse'];
+	const draw = await approve(t, { ...editTimes(3), editAs });
+	assert.deepEqual(results(draw.file), [['Alder', true, 300], ['Corin Vale', false, 300]]);
+	assert.equal(draw.file.meta.draw, true);
+	assert.equal(draw.embed.fields[0].name, '⚖️ Draw: Alder (Level 5)');
+
+	const won = await approve(t, { ...editTimes(4), editAs });
+	assert.deepEqual(results(won.file), AS_CLOSED);
+	assert.deepEqual([won.file.meta.draw, won.file.corrections], [undefined, undefined]);
+});
+
+/// Clear All puts the duel back as it was closed, also when the HP doesn't show who won. The note isn't a change, so it stays
+test('Clear All puts the duel back as it was closed', async (t) => {
+	for (const hp of [[47, 0], [47, 10], [0, 0]])
+	{
+		const change = (award) => { award.participants.forEach((p, i) => { p.hp = hp[i]; }); };
+		const closed = await approve(t, { change, button: 'duel.edit', editAs: 'cancel' });
+		const editAs = ['xp-0', 'outcome-draw', 'outcome-1', 'xp-1', 'clear'];
+		const { first, button } = editTimes(5);
+		const { file, embed } = await approve(t, { change, first: ['duel.note', ...first], button, editAs });
+		assert.deepEqual(file.participants, closed.file.participants);
+		assert.deepEqual([file.meta, file.corrections], [closed.file.meta, undefined]);
+		assert.equal(file.comments.length, 1);
+		assert.deepEqual(embed.fields.slice(0, 2).map(field => field.name), ['👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)']);
+		assert.ok(embed.fields[0].value.includes('`450`xp') && embed.fields[1].value.includes('`150`xp'));
+		assert.equal(embed.description, LAYOUT.SPACER);
+	}
+});
+
+/// Approving afterwards gives the first amounts, and the exp log post doesn't say the duel was changed
+test('a duel with every change taken back is approved as if it never was changed', async (t) => {
+	const { file, log } = await approve(t, { first: ['duel.edit', 'duel.edit'], editAs: ['outcome-1', 'clear'] });
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
+	assert.equal(log[0].embeds[0].data.description, `✅ Duel Approved\n${LAYOUT.SPACER}`);
+});
+
+/// Someone with only the Staff role can take back their own changes. Clear All needs every change to be theirs, and Reverse the
+/// latest. Moderators and Builders can take back anyone's
+test('Staff can only take back their own changes', async (t) => {
+	const { Staff, Moderator, Builder } = config.role;
+	// Corin Vale's player makes the first change and Alder's the second. Alder's then clicks
+	const first = [{ button: 'duel.edit', by: CORIN }, 'duel.edit'];
+	const take = async (how, role, changes = first) =>
+		await approve(t, { first: changes, button: 'duel.edit', editAs: [...changes.map(() => 'change'), how], role });
+
+	assert.equal((await take('reverse', Staff)).file.corrections.length, 1);
+	for (const [how, changes] of [['clear', first], ['reverse', first.slice(0, 1)]])
+	{
+		const refused = await take(how, Staff, changes);
+		assert.ok(refused.replies[0].startsWith('That would take back a change someone else made'), refused.replies[0]);
+		assert.equal(refused.file.corrections.length, changes.length);
+		for (const role of [Moderator, Builder])
+			assert.equal((await take(how, role, changes)).file.corrections, undefined);
+	}
+});
+
+/// The first menu offers both only once there is something to take back, and says what that is
+test('the menu says what would be taken back', async (t) => {
+	const offered = async (editAs) => {
+		const { asked } = await approve(t, { ...editTimes(editAs.length), editAs });
+		return asked.at(-1).components[0].toJSON().components[0].options.slice(2, -1).map(o => [o.value, o.description]);
+	};
+	assert.deepEqual(await offered(['cancel']), []);
+	for (const [editAs, change] of [['xp-0', 'Alder\'s exp, 450 → 600'], ['outcome-1', 'Alder → Corin Vale'], ['outcome-draw', 'Alder → Draw']])
+		assert.deepEqual(await offered([editAs, 'cancel']), [['reverse', `Takes back: ${change}`],
+			['clear', 'Back to how the duel was closed. Changes to take back: 1']]);
+	assert.equal((await offered(['outcome-1', 'outcome-recalculate', 'cancel']))[0][1], 'Takes back: Recalculate');
+});
+
+/// While a DM answers, another can take back a change and make a new one. There are then as many as before, but it is still noticed
+test('Edit notices another change even if there are as many as before', async (t) => {
+	const meanwhile = (award) => {
+		if (award.corrections)
+			award.corrections = [{ user: CORIN, at: 1, field: 'winner', from: 'Alder', to: 'Draw', reason: 'Theirs' }];
+	};
+	const { replies, edits } = await approve(t, { ...editTimes(2), editAs: 'xp-0', amountAs: ['600', '700'], meanwhile });
+	assert.ok(replies[0].startsWith('Someone else changed this duel'), replies[0]);
+	assert.equal(edits.length, 1);
 });
 
 // ── Which action a click runs ───────────────────────────────────────────

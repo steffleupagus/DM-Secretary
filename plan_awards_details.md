@@ -1294,17 +1294,26 @@ only reverse their own changes is now someone with only the Staff role.
 
 Decision 33, changed for duels by decision 56. Completes Duel 10.
 
-**Duels, as it will be built (owner, 2026-12-19).** Where the older text below differs, this counts. The rest is for scenes and tables (Scene 7).
+**Duels, as built (owner, 2026-12-19; tests to run on Replit, to try in DEV).** Where the older text below differs, this counts. The rest is for scenes and tables (Scene 7).
 
 - **Reverse** takes back the latest change, whatever it was: the winner, a draw, Recalculate or an amount. Doing it again takes back the one
   before. Only the latest, because a new winner also clears amounts, so an older change can't be taken out from under it. The change's own
-  line has what is needed: `from`, and `cleared` for a winner.
+  line has what is needed: `from`, and `cleared` for a winner. The exception is going back to a draw: its exp needs who was winning
+  underneath, which is the `from` of the change that made the draw (`restoreOutcome` in `reverse.js`).
 - **Clear all** takes back every change, so the duel is as it was closed, with the winner it had then. Recalculate isn't the same: it goes by
   HP, can't settle a duel with both or neither standing, and is itself a change. The note stays.
 - **Reversed changes are deleted from `corrections`,** to keep the file small. Neither asks for a reason, as there is nowhere to keep it.
 - **"Manually updated" goes** from the approval post when no changes are left.
 - **Who.** Staff can only reverse their own changes, so Clear all needs every change to be theirs. Builders and Moderators can reverse anyone's.
 - **When.** As Edit: waiting posts only, so undo or reopen a decided duel first.
+- **How it works** (`reverse.js`):
+  - Both are options of Edit's first menu, only there once the duel was changed. Their descriptions say what would be taken back. They have no
+    second menu and no pop-up: `askEdit` is done once a kind without `people` is picked.
+  - Clear All is Reverse, repeated until no change is left, so the two can't give different results.
+  - The role is checked after the pick. Someone who may not is told so, and nothing changes.
+  - While someone is answering, another DM could take back one change and make another. So Edit now compares the changes themselves, not how many
+    there are.
+  - `placeMark` in `edit.js` also takes the "Manually updated" line out.
 
 - **Reverse a change** in the Override menu (§16.33). Puts an amount back to what it was before its latest override: the override
   before that, or the calculated amount. Today a DM can only go back to the calculated one, or retype the old number.

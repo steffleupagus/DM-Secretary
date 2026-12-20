@@ -6,7 +6,8 @@
 ///   changeOutcome  Change Outcome: makes another character the winner, or the duel a draw, and works out what both earn from the
 ///                  start. Also Recalculate, in both menus: the same, with the winner by HP
 ///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
-///   placeMark      puts the "Manually updated" line in an embed: the approval post's, or the exp log post's
+///   placeMark      puts the "Manually updated" line in an embed, or takes it out: the approval post's, or the exp log post's
+/// Taking changes back, also in Edit's menu, is in reverse.js.
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
 ///
@@ -21,6 +22,7 @@ const { askEdit } = require('./ask.js');
 const { REFUSAL: COMMON, tell } = require('./posts.js');
 const { effective } = require('./record.js');
 const { reportFault } = require('./report.js');
+const { clearAll, mayReverse, reverseKinds, reverseLatest } = require('./reverse.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('./statusStore.js');
 const { readAward, saveAward } = require('./store.js');
@@ -41,11 +43,12 @@ const REFUSAL =
 	SAME: 'That is what it was already, so nothing was changed.',
 	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
 		+ 'Change Outcome instead.',
+	NOT_YOURS: 'That would take back a change someone else made, so nothing was changed. Only Moderators and Builders can do that.',
 	UNCHANGED: 'Nothing was changed.',
 };
 
 ///
-/// The Edit button: ask what to change and why, then save it.
+/// The Edit button: ask what to change and why, or what to take back, then save it.
 /// Works in three steps: check who clicked and that the duel can still be changed, ask, then lock the post, read and check it
 /// again, and save. Asking happens before the lock, so it holds up nobody, but the duel may be decided or changed meanwhile.
 /// @interaction: The click on Edit, already answered privately (deferReply)
@@ -67,12 +70,16 @@ async function editDuel(interaction)
 		if (early)
 			return await tell(interaction, early);
 
-		const answer = await askEdit(interaction, kindsFor(award));
+		const answer = await askEdit(interaction, [...kindsFor(award), ...reverseKinds(award)]);
 		if (!answer)
 			return await tell(interaction, REFUSAL.UNCHANGED);
-		const recalculating = answer.who === EDIT.RECALCULATE().value;
-		if (recalculating && !lastStanding(award.participants))
+		if (answer.who === EDIT.RECALCULATE().value && !lastStanding(award.participants))
 			return await tell(interaction, REFUSAL.UNSETTLED);
+		// The changes that would be taken back: the latest, all of them, or none for any other choice
+		const undone = answer.what === EDIT.REVERSE.value ? award.corrections.slice(-1)
+			: answer.what === EDIT.CLEAR.value ? award.corrections : [];
+		if (!mayReverse(interaction.member, user.id, undone))
+			return await tell(interaction, REFUSAL.NOT_YOURS);
 		const amount = answer.amount === null ? null : parseExp(answer.amount);
 		if (Number.isNaN(amount))
 			return await tell(interaction, REFUSAL.BAD_AMOUNT);
@@ -83,21 +90,15 @@ async function editDuel(interaction)
 		Mutex.lock(message.id);
 		try
 		{
-			// Read again. Another change since the menu was shown means this one was made without seeing it
-			const seen = award.corrections?.length ?? 0;
+			// Read again. If the changes aren't the same as when the menu was shown, this one was made without seeing that. They are
+			// compared whole, because one taken back and another made would leave as many as before
+			const seen = JSON.stringify(award.corrections);
 			award = await readAward(message);
-			const late = await whyNot(message, award) ?? ((award.corrections?.length ?? 0) !== seen ? REFUSAL.CHANGED : null);
+			const late = await whyNot(message, award) ?? (JSON.stringify(award.corrections) !== seen ? REFUSAL.CHANGED : null);
 			if (late)
 				return await tell(interaction, late);
 
-			// What to change, and for whom: the character's place in the award, a draw, or Recalculate, which is the same change in
-			// both menus (kindsFor)
-			const chosen = recalculating ? lastStanding(award.participants)
-				: answer.who === EDIT.DRAW.value ? null : award.participants[Number(answer.who)];
-			const why = { user: user.id, at: Date.now(), reason: answer.reason };
-			const changed = recalculating || answer.what === EDIT.OUTCOME.value
-				? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
-			if (!changed)
+			if (!makeChange(award, answer, amount, user.id))
 				return await tell(interaction, REFUSAL.SAME);
 			// The file and the post's text in one edit. The buttons stay as they are
 			await saveAward(message, award, { embeds: [editedPost(message.embeds[0], award)] });
@@ -122,6 +123,35 @@ async function whyNot(message, award)
 	if (award.status !== STATUS.PENDING)
 		return REFUSAL.DECIDED;
 	return await StatusStore.mongoStatus().get(message.id) ? REFUSAL.DECIDING : null;
+}
+
+///
+/// Do what was picked in Edit's menus. Changes the award it is given.
+/// @answer: What askEdit gave back
+/// @amount: The typed exp as a number, or null
+/// @user: The id of who picked it
+/// → false if nothing was changed, because it was like that already
+///
+function makeChange(award, { what, who, reason }, amount, user)
+{
+	// Taking back always changes something: it is only offered for a duel that was changed
+	if (what === EDIT.REVERSE.value)
+	{
+		reverseLatest(award);
+		return true;
+	}
+	if (what === EDIT.CLEAR.value)
+	{
+		clearAll(award);
+		return true;
+	}
+	// For whom: the character's place in the award, a draw, or Recalculate, which is the same change in both menus (kindsFor)
+	const recalculating = who === EDIT.RECALCULATE().value;
+	const chosen = recalculating ? lastStanding(award.participants)
+		: who === EDIT.DRAW.value ? null : award.participants[Number(who)];
+	const why = { user, at: Date.now(), reason };
+	return recalculating || what === EDIT.OUTCOME.value
+		? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
 }
 
 ///
@@ -247,7 +277,7 @@ function editedPost(embed, award)
 
 ///
 /// Put the "Manually updated" line in an embed's description, just above the spacer that ends it. Only once, and only if the award
-/// was changed by hand.
+/// was changed by hand. Once every change is taken back, the line is taken out again.
 /// @embed: The embed. It isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
@@ -255,11 +285,13 @@ function placeMark(embed, award)
 {
 	const json = embed.toJSON();
 	const text = json.description ?? '';
-	if (!award.corrections || text.includes(EDIT.MARK))
+	const changed = award.corrections !== undefined;
+	// The line is there if it should be, and isn't if it shouldn't
+	if (changed === text.includes(EDIT.MARK))
 		return new EmbedBuilder(json);
-	// What was there before the spacer, if anything, then the mark, then the spacer again
-	const before = text.replace(LAYOUT.SPACER, '').trim();
-	return new EmbedBuilder({ ...json, description: [before, EDIT.MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
+	// What was there before the mark and the spacer, if anything, then the mark if it is needed, then the spacer again
+	const before = text.replace(EDIT.MARK, '').replace(LAYOUT.SPACER, '').trim();
+	return new EmbedBuilder({ ...json, description: [before, changed && EDIT.MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
 }
 
 module.exports = { editDuel, placeMark };

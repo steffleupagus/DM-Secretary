@@ -161,6 +161,18 @@ test('Edit asks what to change, then for whom, then why', async () => {
 	}
 });
 
+/// A kind of change without people, such as taking one back, is done once it is picked: no second menu and no pop-up
+test('Edit asks no more for a kind without people', async () => {
+	const dm = makeReject({ pick: 'reverse' });
+	const kinds = [...KINDS, { ...EDIT.REVERSE, description: EDIT.TAKES_BACK('Alder → Draw') }];
+	assert.deepEqual(await askEdit(dm.click, kinds), { what: 'reverse', who: null, reason: null, amount: null });
+	assert.equal(dm.choice.answered, true);
+	assert.equal(dm.modals.length, 0);
+	// Only the first menu, and then taking it off
+	assert.equal(dm.edits.length, 2);
+	assert.deepEqual(dm.edits[1], { components: [] });
+});
+
 /// A change that can't be made now gets no pop-up, and is given back without a reason, so that the caller can say why
 test('Edit asks no reason for a change that can\'t be made', async () => {
 	const kinds = [{ ...EDIT.EXP, people: [{ ...EDIT.RECALCULATE(), blocked: true }] }];

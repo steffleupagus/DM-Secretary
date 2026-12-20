@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duel 9 merged, to deploy · **Now:** Duel 10 (corrections; all 3 parts built, tests pass on Replit, to try in DEV) · **Next:** Duel 11
+**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duels 9 and 10 merged, to deploy · **Now:** Duel 11 (reverse corrections; built, tests to run on Replit) · **Next:** Duel 12
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -43,8 +43,8 @@ publish → watch it live → next piece.
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Live on `main`** |
 | **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
-| **Duel 10** | DMs can correct the winner or the amounts | **Being built** on `duel_interaction`: parts 1 (changing the winner) and 2 (exp by hand) built, then reworked after trying them in DEV (two menus, a Draw, and a new outcome clears exp set by hand), and a deleted approval post now takes its record of a decision in progress with it; tests pass on Replit, to try in DEV. Part 3 (the old buttons removed) and Recalculate built, tests pass on Replit, to try in DEV |
-| **Duel 11** | DMs can reverse a correction, or clear them all | |
+| **Duel 10** | DMs can correct the winner or the amounts | **Merged into `main`** (PR 270, 2026-12-19), to deploy |
+| **Duel 11** | DMs can reverse a correction, or clear them all | **Being built** on `duel_interaction`: built in one part, tests to run on Replit, then to try in DEV |
 | **Duel 12** | DMs can leave a character out, or edit one directly | |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
 | *What DMs can see* | | |
@@ -242,7 +242,13 @@ DMs can take back the latest correction, one at a time, or clear them all, which
 back their own; Builders and Moderators anyone's. What is taken back is deleted from the file, and "Manually updated" goes once nothing is
 left (decision 56).
 
-- **Test in DEV:** change an amount twice and reverse it twice; reverse a new winner that cleared an amount; Clear all, also with both
+- **Where:** "Reverse Last Change" and "Clear All Changes" in Edit's first menu, once there is something to take back. Each says what it would
+  take back, and is done as soon as it is picked. Clear All can't be undone.
+- **One part,** as it is small: a new file, `reverse.js`, and small changes in `edit.js` and `ask.js`.
+- **Way back:** revert the pull request. Nothing new is saved in the file.
+
+- **Test in DEV:** change an amount twice and reverse it twice; reverse a new winner that cleared an amount; make it a draw, then pick the
+  other winner, and reverse that; Clear all, also with both
   characters standing; another DM's correction as Staff and as a Moderator.
 
 #### Duel 12: Skip and Raw
