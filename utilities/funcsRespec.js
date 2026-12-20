@@ -101,7 +101,7 @@ async function handleRespec(client, message) {
 		desc = match[0].replace(`You have`, `✅ ${mention}`);
 
 		if (!member) {
-			message.reply(`<@${client.config.OWNERID}> - something went wrong`)
+			await message.reply(`<@${client.config.OWNERID}> - something went wrong`)
 			return
 		}
 
@@ -144,12 +144,13 @@ async function handleRespec(client, message) {
 									content:`<@${userId}><@&${helper}><@&${staff}><@&${moderator}>`,
 									embeds:[embed]
 								});
-		msg.pin();
+		// The player still has to get the link below if pinning fails
+		msg.pin().catch(console.error);
 
 		//Send a message directing user to the thread
 		embed = new EmbedBuilder()
 		embed.setDescription(`To complete your respec, go to [the thread](${msg.url}) in <#${client.config.chan.respec}>`)
-		message.reply({content:`<@${userId}>`, embeds:[embed]});
+		await message.reply({content:`<@${userId}>`, embeds:[embed]});
 	}
 }
 

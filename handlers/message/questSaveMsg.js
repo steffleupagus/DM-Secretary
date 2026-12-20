@@ -44,7 +44,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 	await message.react(saved ? "✅" : "❌")
 
 	if (!saved)
-		message.reply(`<@${config.OWNERID}> - Save Fail!`)
+		await message.reply(`<@${config.OWNERID}> - Save Fail!`)
 }
 
 const schemaName = `questSaveMsg${config.DEV ? "dev" : ""}`

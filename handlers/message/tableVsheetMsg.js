@@ -37,7 +37,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 		const errorMsg = `The bot doesn't have a record of \`${data.char.name}\`.\nPlease make sure this character has been properly \`!setup\` in <#${config.chan.xpSpam}> and try again.`
 		const error = new EmbedBuilder().setTitle(`Character Not Found`)
 					 				    .setDescription(errorMsg)
-		message.reply({content:`<@${data?.player}>`,embeds:[error]})
+		await message.reply({content:`<@${data?.player}>`,embeds:[error]})
 		return
 	}
 
@@ -69,7 +69,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 									.setDescription(desc+"\n### __Character Roster__:")
 									.setFields(fields)
 	if (embed?.thumbnail?.url) reply.setThumbnail(embed.thumbnail.url)
-	message.reply({embeds:[reply],ephemeral:true})
+	await message.reply({embeds:[reply],ephemeral:true})
 }
 
 async function updateDBRecord(table, data)

@@ -36,7 +36,8 @@ async function handleCreate(client, message, interaction=null, sendResult=true) 
 	const links = [...message.content.matchAll(discordLinkReg)];
 	await Utils.asyncArrayForEach(links, async link => {
 		const channelId = link[2];
-		const channel = await guild.channels.fetch(channelId);
+		// A link to a deleted channel, or to one in another server, is skipped
+		const channel = await guild.channels.fetch(channelId).catch(() => null);
 		if (channel)
 			channelMentions.set(channel.id,channel)
 	})
@@ -58,7 +59,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true) 
 	const travel = client.commands.get(`travel${config.DEV ? "dev" : ""}`)
 	const button = await travel?.attach?.chanMention?.(channels)
 	const row    = button ? [button] : []
-	message.channel.send({embeds:[embed],components:row})
+	await message.channel.send({embeds:[embed],components:row})
 }
 
 module.exports = {

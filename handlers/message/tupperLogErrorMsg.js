@@ -19,7 +19,7 @@ async function handleCreate(client, message, interaction=null, sendResult=true)
 {
 	const reply = await message.reply(`### ⚠️ Tupper logging disabled\n### ⚠️ This is very bad.\n ### ⚠️ Please inform <@&${config.role.Builder}>.`)
 	const handler = client.messageHandlers.find(x => x.name == 'rolePingLogMsg')
-	if (handler) handler.handleCreate(client, reply)
+	if (handler) await handler.handleCreate(client, reply)
 }
 
 module.exports = {
