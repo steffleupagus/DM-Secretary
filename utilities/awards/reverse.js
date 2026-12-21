@@ -31,12 +31,14 @@ function reverseKinds(award)
 
 ///
 /// What taking back a change does, in a few words. For exp, the amount it goes back to, such as "Alder's exp back to 450
-/// (calculated), not 600". For a change of winner, only that it is taken back
+/// (calculated), not 600". For a level, the level it goes back to. For a change of winner, only that it is taken back
 /// @change: One line of the award's corrections
 ///
 function afterReverse({ field, char, calc, from, to })
 {
-	return field === 'xp' ? EDIT.UNDO.EXP(char, from, to, calc) : EDIT.UNDO.OUTCOME;
+	if (field === 'xp')
+		return EDIT.UNDO.EXP(char, from, to, calc);
+	return field === 'level' ? EDIT.UNDO.LEVEL(char, from, to) : EDIT.UNDO.OUTCOME;
 }
 
 ///
@@ -51,14 +53,21 @@ function mayReverse(member, userId, changes)
 
 ///
 /// Take back the latest change, and delete it from the award's corrections. Changes the award it is given, which must have one.
-/// Set Exp: the character gets the exp from before it. A new outcome, or Recalculate: the outcome from before it is put back and
-/// worked out again, and then the exp set by hand that it cleared.
+///   Set Exp                      the character gets the exp from before it
+///   Level Correction             the character gets the level from before it, and both sides' exp is worked out again
+///   a new outcome, Recalculate   the outcome from before it is put back and worked out again, and then the exp set by hand that
+///                                it cleared
 ///
 function reverseLatest(award)
 {
 	const change = award.corrections.pop();
 	if (change.field === 'xp')
 		setOverride(find(award, change.char), change.from);
+	else if (change.field === 'level')
+	{
+		find(award, change.char).level = change.from;
+		calculate(award);
+	}
 	else
 	{
 		restoreOutcome(award, change.from);

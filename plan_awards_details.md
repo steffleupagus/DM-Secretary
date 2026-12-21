@@ -159,7 +159,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Calcs: show or hide the maths on the post | Duel 15, as a private view instead |
 | Edit → Outcome | Duel 10 |
 | Edit → Teams | Duel 21 |
-| Edit → Raw (Builder): change, add or delete a character's data | Duel 12. Deleting is Skip there, so it can be brought back |
+| Edit → Raw (Builder): change, add or delete a character's data | Changing: Duel 12. Adding and deleting: Duel 25. Deleting is Skip there, so it can be brought back |
 | Edit → Reset Edit (Builder): drop the amounts set by hand | Duel 11 (Clear all), for any DM |
 | Edit → Copy, Daily Exp Reset (DEV) | Copy is on hold (§16.28). The reset is in `/expcap` (Duel 6) |
 | Edit only for the DM role | Not copied: today whoever can see the approval channel can use its buttons |
@@ -328,7 +328,7 @@ type files.**
   participants: [{
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
-    skipped: false,         // a DM left this entry out: kept on the post, but no maths, pay or cap charge (Duel 12)
+    skipped: false,         // a DM left this entry out: kept on the post, but no maths, pay or cap charge (Duel 25)
     parts: [{ name, rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged (Scene 7)
     team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
@@ -703,13 +703,13 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `note` | One note per award (decision 47): a pop-up with the note as it is (max 850 characters) → the one `comments` entry, replaced, or removed when sent empty. A rejection's reason is this note too (decision 48). Shown as a field on the DM message and in the log embeds. Any DM can add, edit or remove it, in every status; posts already there are edited (Duel 9) |
 | `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, Duel 11, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
-| `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
+| `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 25), duel `level` (Level Correction, Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
 | `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
 | `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
 | `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
 | `inspect` | Ephemeral summary of history and closure; takes no lock. Approve and Undo show only who and when, not every value they changed. The full data is the `award.json` attachment |
-| `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit), or add a new one; then re-`calculate` and `record.validate` (Duel 12) |
+| `raw` (Builder) | Edit one participant's JSON in a modal (4000-character limit; Duel 12), or add a new one (Duel 25); then re-`calculate` and `record.validate` |
 
 Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
 `config.debug[type]` unless something goes wrong; then `report()` posts the error, who clicked, a link to the DM message
@@ -1272,7 +1272,7 @@ Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
 
 - **Edit menu.** Pending awards only. The **Edit** button, which opens a private menu of the
-  type's own edits. Nothing else; Duel 12 adds the first shared edits to it.
+  type's own edits. Nothing else; Duel 12 adds Level Correction and Raw to it, and Duel 25 adds Skip.
   - **Buttons.** Discord allows five per row: Approve, Reject, Edit, Assign, Travel, then Note, Override, Cap, Calcs, Inspect.
     Once all of those exist both rows are full, so later edits go in the Edit menu.
 
@@ -1340,22 +1340,38 @@ Decision 33, changed for duels by decision 56. Completes Duel 10.
 after two overrides of one amount, reversing twice gives the first override and then the calculated amount, for a mult too (scenes); a DM can't
 reverse another DM's override, while a Builder and a Moderator each can; only those two can remove an override's line, and the amount doesn't change.
 
-### Duel 12 — Skip and Raw
+### Duel 12 — Level Correction and Raw
 
-Skip is needed before Scene 7.
+After Duel 10. Waiting awards only. Adds two options to Edit's first menu. Skip was here, and is now Duel 25 (decision 57).
 
-- **Skip and Raw.** After Duel 10; needed by Scene 7. Pending awards only. Adds two edits to the Edit menu.
-  - **Skip / bring back** (Staff, Moderators and Builders, decision 51; every type). Sets `skipped`. The entry stays on the post, marked as skipped, and the type's
-    `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel left
-    without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
-  - **Raw** (Builder only, decision 50; moved here from Scene 5). The role is checked in the code, because the live bot has no role
-    check on these buttons: the Edit menu offers Raw only to a Builder, and it is checked again before saving. Changes one participant's JSON or adds a new one. Afterwards everything is
-    recalculated (`edits.recalculate`), so a corrected level or HP changes the amounts; overrides stay on top. Bad JSON, a
-    failed `record.validate` or a second entry with the same player and character is refused and nothing is saved.
+**Decided:** what is in the piece (57, 58) and who may use each (50, 51). Level Correction is described as built. Raw is still a proposal.
 
-  *Files:* `record.js`, `edits.js`, `ask.js`, `approval.js`, `render.js`, `ledger.js`, tests. *Done when:* a skipped entry is
-  neither charged nor paid and its amounts come back when it is brought back; an added participant is approved and undone like
-  the others; changing a level in Raw changes the exp; a non-Builder can't use Raw.
+- **Two parts,** merged together: 1. Level Correction (built 2026-12-21, tests to run on Replit, then to try in DEV); 2. Raw.
+- **Both:**
+  - Ask for a reason, and add one line to `corrections`, with what is needed to take it back. Reverse and Clear All (Duel 11) cover them.
+  - Work the exp and gold out again with `calculate`. Exp set by hand stays on top, as decision 53 says for Raw.
+  - Keep the winner as marked. If a corrected HP shows someone else won, Recalculate or Change Outcome does that.
+- **Level Correction** (Staff, Moderators and Builders, decisions 51 and 58):
+  - Like Set Exp: a menu with both characters and their level now, then a pop-up with a box for the level above the reason.
+    The box starts with the level now (`setLevel` in `edit.js`). There is no Recalculate in this menu.
+  - A whole number from 1 to 20. Anything else is refused and nothing is saved.
+  - Reverse puts the old level back and works both sides out again. Its menu text is "Alder's level back to 5, not 6."
+  - Both sides' exp can change, not only the corrected one's: the loser's level decides the amounts, and each side's own level sets
+    their limit.
+  - Its line in `corrections` is `{ user, at, field: 'level', char, from, to, reason }`.
+  - Only this award changes. The level database is filled from Avrae's `!xp` posts, so a player still runs that for the next duel.
+- **Raw** (Builder only, decision 50):
+  - The role is checked in the code, because the live bot has no role check on these buttons: the Edit menu offers Raw only to a Builder,
+    and it is checked again before saving.
+  - Changes one participant's JSON. The pop-up has only what was read about them (player, name, level, HP), as the amounts and the
+    winner are calculated or have an option of their own.
+  - Bad JSON, a failed `checkAward`, or a second entry with the same player and character is refused and nothing is saved.
+  - `reverse.js` finds characters by name, and older changes know the old one. Reverse goes latest first, so a change of name is always
+    taken back before them.
+
+  *Files:* `edit.js`, `ask.js`, `reverse.js`, `constants.js`, tests; `record.js` if Raw needs more checks. `edit.js` has about 300 lines, so
+  Raw gets a file of its own. *Done when:* correcting either level gives the same exp as a duel closed at that level; a correction
+  followed by Reverse gives the award as it was; changing the HP or name in Raw shows on the post; a non-Builder can't use Raw.
 
 ### Duel 13 — Remove the old code
 
@@ -1499,6 +1515,18 @@ The rules are in §8.2 and decision 23.
   existing result is unchanged; undo takes it all back and approving again gives the same result; a DM without the Staff
   role is refused and nothing changes; gold scales with exp on a duel.
 
+### Duel 25 — Skip, and adding a character
+
+Moved here from Duel 12 (decision 57). After group duels (18-21), and needed by Scene 7. Waiting awards only.
+
+- **Skip / bring back** (Staff, Moderators and Builders, decision 51; every type). Sets `skipped`. The entry stays on the post, marked as
+  skipped, and the type's `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel
+  left without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
+- **Adding a character** (Builder only, decision 50), with Raw from Duel 12 and the same checks.
+
+  *Files:* `record.js`, `edit.js`, `ask.js`, `approval.js`, `ledger.js`, `reverse.js`, tests. *Done when:* a skipped entry is neither charged
+  nor paid and its amounts come back when it is brought back; an added participant is approved and undone like the others.
+
 ### Scene 1 — Shadow mode
 
 On the shelf: 0b and 1c (see "Finished on the shelf").
@@ -1614,8 +1642,8 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 Decisions 25 and 26.
 
-- **Scene edits.** Needs Duel 12 (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
-  to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 12).
+- **Scene edits.** Needs Duel 25 (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
+  to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 25).
   **Un-merge:** the edit lists RP names, not entries. Each name keeps its own RP in `parts`, also when the bot merged them at
   closing, so giving one name of a merged entry another character (or NPC) moves it out with its own RP, and both mults are
   worked out again from what each has left. An entry whose `parts` change loses its overrides, cap waiver and assignment, since
@@ -2006,7 +2034,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     pending: another of the player's characters, merged with an entry already there, NPC, or Skip (Scene 7). This is separate
     from `assign` (§8.3), which is the player's choice of where an NPC or Level 20 award goes.
 26. **Un-merge and the false starts' edits — decided (2026-12-12).** Merged characters can be split again (Scene 7). Ported from the
-    false starts: adding and leaving out participants, recalculating after Raw (Duel 12), changing and deleting notes, clearing
+    false starts: adding and leaving out participants (Duel 25), recalculating after Raw (Duel 12), changing and deleting notes, clearing
     all overrides (Duels 9 and 11), the team editor and several winning teams (Duel 21). Not ported: Draw and the presets (§16.16), the edit
     menu's daily reset (Duel 6 and Duel 24 cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
 27. **Order and merging — decided (2026-12-12).** Duels, then scenes, then tables, each finished and live before the next
@@ -2121,6 +2149,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 56. **Reversing corrections in duels — decided (2026-12-19).** Clear all stays, next to Recalculate. Reversed changes are deleted from the
     file instead of marked. "Manually updated" goes when no changes are left. Staff can't reverse someone else's change; Builders and
     Moderators can. How it works: Duel 11.
+57. **Skip waits for group duels — decided (2026-12-21).** Leaving a character out moves from Duel 12 to Duel 25, after group duels (18-21).
+    Every duel has exactly two characters until then, so skipping one would only leave a duel that can't be approved. Adding a character
+    with Raw goes with it, because the maths refuses three. Raw itself stays in Duel 12.
+58. **Level Correction — decided (2026-12-21).** Edit gets an option of its own for a character's level, because players often ask for that
+    after the duel was closed. It is for everyone who may edit (51), not only Builders as Raw is. How it works: Duel 12.
 
 ## 17. Risks
 
@@ -2150,7 +2183,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 | D2a · D2b, D2c · D2d | Duel 6 · Duel 10 · Duel 5 |
 | D3a | Duel 13 |
 | D4a · D4b · D4c · D4d | Duel 18 · Duel 19 · Duel 20 · Duel 21 |
-| D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duel 12 · Duels 9 and 11 · Duel 24 |
+| D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duels 12 and 25 · Duels 9 and 11 · Duel 24 |
 | S0a, S0b, S1a, S1b | Scene 1 |
 | S2a · S2b · S2c · S2d | Scene 5 · Scene 6 · Duel 16 and Scene 2 · Scene 7 |
 | S2e, S2f · S2g · S2h | Scene 8 · Scene 9 · Scene 2 |

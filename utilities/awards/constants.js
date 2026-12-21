@@ -114,7 +114,7 @@ const EDIT =
 {
 	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
-	/// The first menu: what kind of change. The first two kinds have the words above the second menu, which asks for the character.
+	/// The first menu: what kind of change. The first three kinds have the words above the second menu, which asks for the character.
 	/// PLACEHOLDER is what a menu says before anything is picked, unless its kind has its own
 	QUESTION: 'What should change?',
 	PLACEHOLDER: 'Pick one',
@@ -123,6 +123,9 @@ const EDIT =
 			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.', placeholder: 'Select the Winner' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
+	LEVEL: { value: 'level', label: 'Level Correction', description: 'Fix a character\'s level, for this duel only', emoji: '🎚️',
+			 question: 'Whose level was wrong? Both sides\' exp is worked out again, and any exp set by hand stays.\n'
+				+ '*This only corrects this duel. The player still has to run `!xp` before their next one.*' },
 	/// The first menu also has these two once a duel was changed. Their descriptions say what the duel would go back to
 	REVERSE: { value: 'reverse', label: 'Reverse Last Change', emoji: '↩️' },
 	/// Reverse's description (reverse.js): what taking back the latest change does. A name is cut, so that it fits in the 100
@@ -137,6 +140,8 @@ const EDIT =
 			const amount = (exp) => (exp === null ? `${calc} (calculated)` : exp);
 			return `${char.slice(0, 25)}'s exp back to ${amount(from)}, not ${amount(to)}.`;
 		},
+		/// Level Correction. @from, @to: the levels
+		LEVEL: (char, from, to) => `${char.slice(0, 25)}'s level back to ${from}, not ${to}.`,
 	},
 	CLEAR: { value: 'clear', label: 'Clear All Changes', emoji: '🧹' },
 	/// Clear All's description. "change" for one, "changes" for more
@@ -149,15 +154,19 @@ const EDIT =
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
-	/// Both second menus can also start the duel over, below the characters
+	/// Level Correction's options, one for each character
+	LEVEL_OF: (char, level) => ({ label: char.slice(0, 100), description: `Currently: level ${level}` }),
+	/// Change Outcome's and Set Exp's menus can also start the duel over, below the characters
 	/// @winner: Who won by the HP, or undefined if it doesn't show that
 	RECALCULATE: (winner) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
 		description: winner ? `${winner.slice(0, 40)} won by HP. Clears exp set by hand` : 'Not possible: the HP doesn\'t show who won' }),
 	/// The last option of every menu
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
-	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp change has the amount's box
+	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp or a level change
+	/// has the box for a number
 	TITLE: 'Edit the duel',
 	AMOUNT: (calc) => `New exp (empty: as calculated, ${calc})`,
+	NEW_LEVEL: (max) => `Correct level (1 to ${max})`,
 	LABEL: 'Why? Only DMs see it, in the award file',
 	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
 	MARK: '✏️ *Manually updated by a DM*',
