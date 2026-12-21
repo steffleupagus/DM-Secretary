@@ -46,14 +46,17 @@ async function askRejection(interaction, type, note = null)
 
 ///
 /// Ask whoever clicked Edit what to change, in the click's private reply. Works in three steps: a menu with the kinds of change, a
-/// menu with whom it is for, then a pop-up for the reason. Every change needs a reason.
+/// menu with whom it is for, then a pop-up for the reason. Every change needs a reason. Taking changes back needs neither a second
+/// menu nor a reason, so the first menu is all it asks.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @kinds: The kinds of change: [{ value, label, description, emoji, question, people }]. question is the words above the second
-///   menu, and people its options: [{ value, label, description, emoji, amount, blocked }]. amount is only for a change that needs
+/// @kinds: The kinds of change: [{ value, label, description, emoji, question, placeholder, people }]. question is the words above
+///   the second menu, placeholder what it says before anything is picked (EDIT.PLACEHOLDER if not given), and people its options: [{ value, label, description, emoji, amount, blocked }]. amount is only for a change that needs
 ///   one typed: { label, value }, the words above its box and what the box starts with. blocked is true for one that can't be made
-///   now, so that nobody types a reason for nothing: it gets no pop-up. Both menus get Cancel below their options
+///   now, so that nobody types a reason for nothing: it gets no pop-up. Both menus get Cancel below their options. A kind without
+///   people is done once it is picked
 /// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason (null if blocked), and the
-///   typed amount as text (null for a change without one). null if they cancelled, closed the pop-up or didn't answer
+///   typed amount as text (null for a change without one). For a kind without people, all but `what` are null. null if they
+///   cancelled, closed the pop-up or didn't answer
 ///
 async function askEdit(interaction, kinds)
 {
@@ -61,14 +64,17 @@ async function askEdit(interaction, kinds)
 	const options = kinds.map(({ value, label, description, emoji }) => ({ value, label, description, emoji }));
 	return await askEditMenu(interaction, 'editWhat', EDIT.QUESTION, options, async (choice, what) =>
 	{
-		// The second menu takes the first one's place in the reply
 		await choice.deferUpdate();
-		return await askWho(interaction, kinds.find(kind => kind.value === what));
+		const kind = kinds.find(one => one.value === what);
+		if (!kind.people)
+			return { what, who: null, reason: null, amount: null };
+		// The second menu takes the first one's place in the reply
+		return await askWho(interaction, kind);
 	});
 }
 
 /// The second and third step of askEdit, for one kind of change. → what askEdit gives back
-async function askWho(interaction, { value: what, question, people })
+async function askWho(interaction, { value: what, question, placeholder, people })
 {
 	// The menu gets everything but what is for the pop-up
 	const options = people.map(({ amount, blocked, ...option }) => option);
@@ -90,13 +96,16 @@ async function askWho(interaction, { value: what, question, people })
 		await submit.deferUpdate();
 		const typed = (id) => submit.fields.getTextInputValue(id);
 		return { what, who, reason: typed('reason'), amount: amount ? typed('amount') : null };
-	});
+	}, placeholder);
 }
 
+///
 /// One of Edit's menus: askMenu, with Cancel below the options. Cancel gives null, and `next` gets every other choice
-async function askEditMenu(interaction, id, text, options, next)
+/// @placeholder: What the menu says before anything is picked
+///
+async function askEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER)
 {
-	const question = { id, text, options: [...options, EDIT.CANCEL], placeholder: EDIT.PLACEHOLDER };
+	const question = { id, text, options: [...options, EDIT.CANCEL], placeholder };
 	return await askMenu(interaction, question, async (choice, value) =>
 	{
 		if (value !== EDIT.CANCEL.value)
