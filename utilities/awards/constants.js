@@ -124,7 +124,7 @@ const EDIT =
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
 	LEVEL: { value: 'level', label: 'Level Correction', description: 'Fix a character\'s level, for this duel only', emoji: '🎚️',
-			 question: 'Whose level was wrong? Both sides\' exp is worked out again, and any exp set by hand stays.\n'
+			 question: 'Whose level was wrong? Both sides\' exp is worked out again, and any exp set by hand is cleared.\n'
 				+ '*This only corrects this duel. The player still has to run `!xp` before their next one.*' },
 	/// The first menu also has these two once a duel was changed. Their descriptions say what the duel would go back to
 	REVERSE: { value: 'reverse', label: 'Reverse Last Change', emoji: '↩️' },

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (part 1, Level Correction, built, tests to run on Replit; part 2, Raw, not started) · **Next:** Duel 13
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (Level Correction; built, tests to run on Replit) · **Next:** Duel 13
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -45,7 +45,7 @@ publish → watch it live → next piece.
 | **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
 | **Duel 10** | DMs can correct the winner or the amounts | **Merged into `main`** (PR 270, 2026-12-19), to deploy |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Merged into `main`** (PR 271, 2026-12-21) |
-| **Duel 12** | DMs can correct a character's level, and Builders can edit a character directly | **Being built** on `duel_interaction`: part 1 of 2 built, tests to run on Replit, then to try in DEV |
+| **Duel 12** | DMs can correct a character's level | **Being built** on `duel_interaction`: built in one part, tests to run on Replit, then to try in DEV |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
@@ -256,23 +256,24 @@ left (decision 56).
   other winner, and reverse that; Clear all, also with both
   characters standing; another DM's correction as Staff and as a Moderator.
 
-#### Duel 12: Level Correction and Raw
+#### Duel 12: Level Correction
 
-Two new options in Edit's menu. Both work the duel's exp out again.
+A new option in Edit's menu, which works the duel's exp out again.
 
-- **Level Correction (owner, 2026-12-21, decision 58):** Staff, Moderators and Builders pick a character and type the right level. Players often
+- **What it does (owner, 2026-12-21, decision 58):** Staff, Moderators and Builders pick a character and type the right level. Players often
   notice a wrong level only after the duel was closed. It corrects this duel only: the bot's own record of the level is still updated
-  with `!xp`, as today.
-- **Raw:** Builders, and nobody else (decision 50), can edit a character's data directly, for what the other options can't fix, such as the
-  name, the player or the HP.
-- **Both** need a reason, work on waiting posts only (undo or reopen a decided duel first), and can be taken back with Reverse Last Change
+  with `!xp`, as today. Exp set by hand is cleared for both characters, as it was meant for the old level (owner, 2026-12-21). Staff can
+  set it again, and reversing the correction brings it back.
+- **It needs a reason,** works on waiting posts only (undo or reopen a decided duel first), and can be taken back with Reverse Last Change
   and Clear All Changes.
-- **Two parts,** reviewed one at a time and merged together: 1. Level Correction (built 2026-12-21); 2. Raw.
+- **One part,** as it is small (built 2026-12-21).
 - **Moved out (owner, 2026-12-21, decision 57):** Skip, and adding a missing character, are now Duel 25.
+- **Left out (owner, 2026-12-21, decision 59):** Raw, for editing a character's data directly. HP, players and names can't be edited in duels.
+  To be looked at again in Scene 7, in case scenes need it.
 - **Way back:** revert the pull request.
 - **Test in DEV:** correct the winner's level, then the loser's, and check both amounts and the levels on the post; type a level that doesn't
-  exist; correct a level when exp was set by hand; reverse it, and clear all; approve and check `/expcap`; undo an approved duel, correct it
-  and approve it again. For Raw: change a name, a player and an HP; bad data is refused; a DM who isn't a Builder can't use it.
+  exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve and check `/expcap`; undo an approved duel, correct it
+  and approve it again.
 
 #### Duel 13: Remove the old code
 
@@ -295,7 +296,7 @@ Their own steps and tests are written here just before each is built.
 
 | Piece | What it does |
 |---|---|
-| **Duel 18: Reading group duels** | The reader understands fights with more than two characters |
+| **Duel 18: Reading group duels** | The reader understands fights with more than two characters. It also finds the right player when two have characters with the same name (decision 60) |
 | **Duel 19: Teams** | Exp is shared out between teams, including partial victories. Gold for teams comes with Duel 22 |
 | **Duel 20: Group maths view** | Calcs for teams |
 | **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
@@ -334,7 +335,7 @@ Staff can let one character's award past the daily cap, fully or in part, withou
 
 #### Duel 25: Skip, and adding a character
 
-Staff, Moderators and Builders can leave a character out and bring them back. Builders can add a missing one, with Raw. Moved here from
+Staff, Moderators and Builders can leave a character out and bring them back. Builders can add a missing one. Moved here from
 Duel 12 (owner, 2026-12-21, decision 57), because it only makes sense once a duel can have more than two characters.
 
 - **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo.
@@ -351,7 +352,7 @@ Each gets its own steps and tests written here, as the duels have, just before i
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset. Undo marks an award as being undone first, so that a choice or the job can't act on a half-undone one (review with the owner whether that is truly needed before building it) |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
-| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
+| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out. Also decide with the owner whether scenes need Raw, which duels don't have (decision 59) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live |

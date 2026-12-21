@@ -1532,16 +1532,28 @@ test('an undone duel is approved with the corrected level', async (t) => {
 	assert.equal(second.file.participants[0].reward.xp.applied, 125);
 });
 
-/// Correcting a level keeps exp set by hand, and a draw, whose exp goes by the loser's level. Reversing it gives the level and the
-/// amounts from before
-test('a corrected level keeps the other changes, and can be reversed', async (t) => {
-	const byHand = { editAs: ['xp-0', 'level-1', 'reverse'], amountAs: ['600', '5'] };
-	assert.deepEqual(exp((await approve(t, { ...editTimes(2), ...byHand })).file), [[375, 600], [125, null]]);
-	const reversed = await approve(t, { ...editTimes(3), ...byHand });
-	assert.deepEqual(exp(reversed.file), [[450, 600], [150, null]]);
-	assert.deepEqual([reversed.file.participants[1].level, reversed.file.corrections.length], [6, 1]);
+/// Exp set by hand was meant for the old level, so a correction clears it for both, whoever's level it is: here Alder's 600 and Corin
+/// Vale's 200. The log keeps it, and reversing brings it back with the old level. Without any, the log says nothing about it. It can
+/// be set again afterwards
+test('a corrected level clears exp set by hand, and reversing brings it back', async (t) => {
+	const byHand = { editAs: ['xp-0', 'xp-1', 'level-1', 'reverse'], amountAs: ['600', '200', '5'] };
+	const { file, embed } = await approve(t, { ...editTimes(3), ...byHand });
+	assert.deepEqual(exp(file), [[375, null], [125, null]]);
+	assert.deepEqual(file.corrections[2].cleared, [{ char: 'Alder', xp: 600 }, { char: 'Corin Vale', xp: 200 }]);
+	assert.ok(embed.fields[0].value.includes('`375`xp') && embed.fields[1].value.includes('`125`xp'));
+
+	const reversed = await approve(t, { ...editTimes(4), ...byHand });
+	assert.deepEqual(exp(reversed.file), [[450, 600], [150, 200]]);
+	assert.deepEqual([reversed.file.participants[1].level, reversed.file.corrections.length], [6, 2]);
 	assert.equal(reversed.embed.fields[1].name, '💀 Loss: Corin Vale (Level 6)');
 
+	const again = await approve(t, { ...editTimes(2), editAs: ['level-1', 'xp-0'], amountAs: ['5', '300'] });
+	assert.deepEqual(exp(again.file), [[375, 300], [125, null]]);
+	assert.ok(!('cleared' in again.file.corrections[0]));
+});
+
+/// A draw stays a draw. Its exp goes by the loser's level, so both amounts change, and reversing gives the ones from before
+test('a corrected level keeps a draw', async (t) => {
 	const draw = { editAs: ['outcome-draw', 'level-1', 'reverse'], amountAs: '5' };
 	assert.deepEqual(exp((await approve(t, { ...editTimes(2), ...draw })).file), [[250, null], [250, null]]);
 	assert.deepEqual(exp((await approve(t, { ...editTimes(3), ...draw })).file), [[300, null], [300, null]]);

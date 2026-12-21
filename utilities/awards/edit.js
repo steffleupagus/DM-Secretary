@@ -232,19 +232,14 @@ function changeOutcome(award, chosen, { user, at, reason }, recalculating = fals
 		delete award.meta.draw;
 	else
 		award.meta.draw = true;
-	const cleared = [];
-	for (const p of award.participants)
-	{
-		if (chosen)
+	if (chosen)
+		for (const p of award.participants)
 			p.win = p === chosen;
-		if (p.reward.xp.override !== undefined)
-			cleared.push({ char: p.char, xp: p.reward.xp.override });
-		delete p.reward.xp.override;
-	}
+	const cleared = clearByHand(award);
 	calculate(award);
-	// The winner's name, or Draw. `cleared` is only there if something was, and `recalculated` only for Recalculate
+	// The winner's name, or Draw. `recalculated` is only there for Recalculate
 	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW.label;
-	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...(cleared.length && { cleared }),
+	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...cleared,
 						   ...(recalculating && { recalculated: true }), reason });
 	return true;
 }
@@ -273,8 +268,9 @@ function setExp(award, chosen, amount, { user, at, reason })
 
 ///
 /// Correct one character's level, and work out both sides' amounts again: the loser's level decides them, and each side's own level
-/// limits them. The winner, a draw and exp set by hand stay as they are. Only this award changes, not the level the bot has on
-/// record. Changes the award it is given.
+/// limits them. Exp set by hand is cleared for everyone, because it was meant for the old level: staff can set it again if it is still
+/// needed. The log keeps what was cleared. The winner or a draw stays. Only this award changes, not the level the bot has on record.
+/// Changes the award it is given.
 /// @chosen: One of the award's participants
 /// @level: The right level
 /// @why: Who changed it, when, and the reason: { user, at, reason }
@@ -286,9 +282,27 @@ function setLevel(award, chosen, level, { user, at, reason })
 	if (level === before)
 		return false;
 	chosen.level = level;
+	const cleared = clearByHand(award);
 	calculate(award);
-	addCorrection(award, { user, at, field: 'level', char: chosen.char, from: before, to: level, reason });
+	addCorrection(award, { user, at, field: 'level', char: chosen.char, from: before, to: level, ...cleared, reason });
 	return true;
+}
+
+///
+/// Clear exp set by hand for everyone, for a change that works out both sides' exp from the start. Changes the award it is given.
+/// → what was cleared, for the change's line in the log, so that Reverse can bring it back: { cleared: [{ char, xp }] }, or {} if
+///   there was none
+///
+function clearByHand(award)
+{
+	const cleared = [];
+	for (const { char, reward: { xp } } of award.participants)
+	{
+		if (xp.override !== undefined)
+			cleared.push({ char, xp: xp.override });
+		delete xp.override;
+	}
+	return cleared.length ? { cleared } : {};
 }
 
 /// Add a change to the award's log, which a duel nobody changed doesn't have
