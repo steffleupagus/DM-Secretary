@@ -121,9 +121,21 @@ const EDIT =
 			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
-	/// The first menu also has these two once a duel was changed. Their descriptions say what would be taken back
+	/// The first menu also has these two once a duel was changed. Their descriptions say what the duel would go back to
 	REVERSE: { value: 'reverse', label: 'Reverse Last Change', emoji: '↩️' },
-	TAKES_BACK: (change) => `Takes back: ${change}`,
+	/// Reverse's description (reverse.js): what taking back the latest change does. A name is cut, so that it fits in the 100
+	/// characters Discord allows
+	UNDO:
+	{
+		/// A change of winner, a draw or Recalculate. It doesn't name anyone
+		OUTCOME: 'Takes back the change of winner.',
+		/// Set Exp. @from, @to: the exp, or null for the calculated one, which is @calc
+		EXP: (char, from, to, calc) =>
+		{
+			const amount = (exp) => (exp === null ? `${calc} (calculated)` : exp);
+			return `${char.slice(0, 25)}'s exp back to ${amount(from)}, not ${amount(to)}.`;
+		},
+	},
 	CLEAR: { value: 'clear', label: 'Clear All Changes', emoji: '🧹' },
 	TAKES_BACK_ALL: (count) => `Back to how the duel was closed. Changes to take back: ${count}`,
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut

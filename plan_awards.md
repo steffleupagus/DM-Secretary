@@ -242,8 +242,8 @@ DMs can take back the latest correction, one at a time, or clear them all, which
 back their own; Builders and Moderators anyone's. What is taken back is deleted from the file, and "Manually updated" goes once nothing is
 left (decision 56).
 
-- **Where:** "Reverse Last Change" and "Clear All Changes" in Edit's first menu, once there is something to take back. Each says what it would
-  take back, and is done as soon as it is picked. Clear All can't be undone.
+- **Where:** "Reverse Last Change" and "Clear All Changes" in Edit's first menu, once there is something to take back. Reverse says the exp it goes
+  back to, or "Takes back the change of winner" (owner, 2026-12-21: no names there). Each is done as soon as it is picked. Clear All can't be undone.
 - **One part,** as it is small: a new file, `reverse.js`, and small changes in `edit.js` and `ask.js`.
 - **Way back:** revert the pull request. Nothing new is saved in the file.
 

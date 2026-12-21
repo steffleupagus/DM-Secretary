@@ -1307,7 +1307,9 @@ Decision 33, changed for duels by decision 56. Completes Duel 10.
 - **Who.** Staff can only reverse their own changes, so Clear all needs every change to be theirs. Builders and Moderators can reverse anyone's.
 - **When.** As Edit: waiting posts only, so undo or reopen a decided duel first.
 - **How it works** (`reverse.js`):
-  - Both are options of Edit's first menu, only there once the duel was changed. Their descriptions say what would be taken back. They have no
+  - Both are options of Edit's first menu, only there once the duel was changed. Clear All says how many changes it takes back. Reverse says the exp it goes back to, such as "Alder's exp back to
+    450 (calculated), not 600", or for a winner, a draw or Recalculate only "Takes back the change of winner" (`afterReverse`; owner,
+    2026-12-21: names there were unclear). They have no
     second menu and no pop-up: `askEdit` is done once a kind without `people` is picked.
   - Clear All is Reverse, repeated until no change is left, so the two can't give different results.
   - The role is checked after the pick. Someone who may not is told so, and nothing changes.

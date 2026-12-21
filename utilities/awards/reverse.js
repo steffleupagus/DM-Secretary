@@ -25,20 +25,18 @@ function reverseKinds(award)
 	const changes = award.corrections;
 	if (!changes)
 		return [];
-	return [{ ...EDIT.REVERSE, description: EDIT.TAKES_BACK(describe(changes.at(-1))) },
+	return [{ ...EDIT.REVERSE, description: afterReverse(changes.at(-1)) },
 			{ ...EDIT.CLEAR, description: EDIT.TAKES_BACK_ALL(changes.length) }];
 }
 
-/// A change in a few words, such as "Alder → Corin Vale" or "Alder's exp, 450 → 600". Names are cut, as Discord allows 100
-/// characters in an option's description
-function describe({ field, char, calc, from, to, recalculated })
+///
+/// What taking back a change does, in a few words. For exp, the amount it goes back to, such as "Alder's exp back to 450
+/// (calculated), not 600". For a change of winner, only that it is taken back
+/// @change: One line of the award's corrections
+///
+function afterReverse({ field, char, calc, from, to })
 {
-	if (recalculated)
-		return EDIT.RECALCULATE().label;
-	// For exp, null is the calculated one
-	if (field === 'xp')
-		return `${char.slice(0, 40)}'s exp, ${from ?? calc} → ${to ?? calc}`;
-	return `${from.slice(0, 40)} → ${to.slice(0, 40)}`;
+	return field === 'xp' ? EDIT.UNDO.EXP(char, from, to, calc) : EDIT.UNDO.OUTCOME;
 }
 
 ///

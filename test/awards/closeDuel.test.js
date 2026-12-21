@@ -1569,17 +1569,18 @@ test('Staff can only take back their own changes', async (t) => {
 	}
 });
 
-/// The first menu offers both only once there is something to take back, and says what that is
-test('the menu says what would be taken back', async (t) => {
+/// The first menu offers both only once there is something to take back. Reverse gives the amount exp goes back to, and for every
+/// change of winner, a draw and Recalculate included, only that it is taken back
+test('the menu says what taking back would do', async (t) => {
 	const offered = async (editAs) => {
 		const { asked } = await approve(t, { ...editTimes(editAs.length), editAs });
 		return asked.at(-1).components[0].toJSON().components[0].options.slice(2, -1).map(o => [o.value, o.description]);
 	};
 	assert.deepEqual(await offered(['cancel']), []);
-	for (const [editAs, change] of [['xp-0', 'Alder\'s exp, 450 → 600'], ['outcome-1', 'Alder → Corin Vale'], ['outcome-draw', 'Alder → Draw']])
-		assert.deepEqual(await offered([editAs, 'cancel']), [['reverse', `Takes back: ${change}`],
-			['clear', 'Back to how the duel was closed. Changes to take back: 1']]);
-	assert.equal((await offered(['outcome-1', 'outcome-recalculate', 'cancel']))[0][1], 'Takes back: Recalculate');
+	assert.deepEqual(await offered(['xp-0', 'cancel']), [['reverse', 'Alder\'s exp back to 450 (calculated), not 600.'],
+		['clear', 'Back to how the duel was closed. Changes to take back: 1']]);
+	for (const editAs of [['outcome-1'], ['outcome-draw'], ['outcome-draw', 'outcome-1'], ['xp-1', 'outcome-recalculate']])
+		assert.equal((await offered([...editAs, 'cancel']))[0][1], 'Takes back the change of winner.', editAs.join(', '));
 });
 
 /// While a DM answers, another can take back a change and make a new one. There are then as many as before, but it is still noticed
