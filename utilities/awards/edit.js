@@ -43,7 +43,7 @@ const REFUSAL =
 	SAME: 'That is what it was already, so nothing was changed.',
 	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
 		+ 'Change Outcome instead.',
-	NOT_YOURS: 'That would take back a change someone else made, so nothing was changed. Only Moderators and Builders can do that.',
+	NOT_YOURS: 'Cannot reverse someone else\'s change, so nothing was changed. Only Moderators and Builders can do that.',
 	UNCHANGED: 'Nothing was changed.',
 };
 

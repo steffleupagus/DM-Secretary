@@ -1213,7 +1213,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 
 	//DEV breaks the pings on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const pings = `<${ping}${duelData.winner.uid}> <${ping}${duelData.loser.uid}>`
+	//Only players who got exp are pinged, so a rejection pings nobody. Gold will count too, once duels give it
+	const pings = [duelData.winner, duelData.loser].filter(side => side.xp.xp > 0).map(side => `<${ping}${side.uid}>`).join(" ")
 	//An exp log post sent before a restart is used again, so the players aren't pinged twice. A silent rejection sends none
 	let msg = progress?.log ?? null;
 	if (!msg && !progress?.silent)

@@ -146,6 +146,9 @@ test('Edit asks what to change, then for whom, then why', async () => {
 	assert.deepEqual(optionsOf(edits).map(o => o.label), ['Change Outcome', 'Set Exp', 'Cancel']);
 	assert.deepEqual(optionsOf(edits, 1).map(o => [o.label, o.description]),
 		[['Alder', 'Currently: winner'], ['Corin Vale', 'Currently: loser'], ['Cancel', 'Change nothing']]);
+	// What each menu says before anything is picked: the winner's menu has its own words
+	const placeholder = (place) => edits[place].components[0].toJSON().components[0].placeholder;
+	assert.deepEqual([placeholder(0), placeholder(1)], ['Pick one', 'Select the Winner']);
 	assert.deepEqual(edits.at(-1), { components: [] });
 	// Discord refuses a pop-up with a longer title or label
 	const [{ title, components: [{ components: [box] }] }] = modals;

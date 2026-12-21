@@ -1308,7 +1308,7 @@ Decision 33, changed for duels by decision 56. Completes Duel 10.
 - **When.** As Edit: waiting posts only, so undo or reopen a decided duel first.
 - **How it works** (`reverse.js`):
   - Both are options of Edit's first menu, only there once the duel was changed. Clear All says how many changes it takes back. Reverse says the exp it goes back to, such as "Alder's exp back to
-    450 (calculated), not 600", or for a winner, a draw or Recalculate only "Takes back the change of winner" (`afterReverse`; owner,
+    450 (calculated), not 600", or for a winner, a draw or Recalculate only "Undo winner override" (`afterReverse`; owner,
     2026-12-21: names there were unclear). They have no
     second menu and no pop-up: `askEdit` is done once a kind without `people` is picked.
   - Clear All is Reverse, repeated until no change is left, so the two can't give different results.
@@ -1448,6 +1448,8 @@ On the shelf: D1b (see "Finished on the shelf").
   winner is picked again and everything is recalculated. `edit:outcome` can then name more than one winning team, as long as
   one team lost. Adds `DUEL.MANUAL_GROUP`. *Done when:* a 2 v 1 fixture can be changed to 1 v 1 v 1 with two winners and back,
   with the first amounts restored.
+- Change Outcome's second menu then says "Winner(s)" before anything is picked, instead of "Select the Winner" (owner, 2026-12-21;
+  `EDIT.OUTCOME.placeholder`).
 
 ### Duel 22 — Gold
 

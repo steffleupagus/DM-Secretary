@@ -842,6 +842,18 @@ test('the reward post only pings players on live', async (t) => {
 	assert.ok(post.content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), post.content);
 });
 
+/// Only players who got exp are pinged: not one whose exp was set to 0, nor anyone on a rejection
+test('the reward post doesn\'t ping a player who got nothing', async (t) => {
+	const ping = LOADED_IN_DEV ? '~' : '@';
+	const zero = await approve(t, { first: ['duel.edit'], editAs: 'xp-0', amountAs: '0' });
+	assert.equal(zero.log[0].content, `<${ping}${CORIN}>`);
+	for (const setting of ['on', 'off'])
+	{
+		const rejected = await approve(t, { setting, button: 'duel.decline', rejectAs: 'none' });
+		assert.equal(rejected.log.find(post => post.embeds).content, '', setting);
+	}
+});
+
 // ── Rejecting ───────────────────────────────────────────────────────────
 
 /// Reject asks the DM who clicked, in their private reply, and nothing in the channel. Explain's reason becomes the note, shown in
@@ -1562,7 +1574,7 @@ test('Staff can only take back their own changes', async (t) => {
 	for (const [how, changes] of [['clear', first], ['reverse', first.slice(0, 1)]])
 	{
 		const refused = await take(how, Staff, changes);
-		assert.ok(refused.replies[0].startsWith('That would take back a change someone else made'), refused.replies[0]);
+		assert.ok(refused.replies[0].startsWith('Cannot reverse someone else\'s change'), refused.replies[0]);
 		assert.equal(refused.file.corrections.length, changes.length);
 		for (const role of [Moderator, Builder])
 			assert.equal((await take(how, role, changes)).file.corrections, undefined);
@@ -1578,9 +1590,10 @@ test('the menu says what taking back would do', async (t) => {
 	};
 	assert.deepEqual(await offered(['cancel']), []);
 	assert.deepEqual(await offered(['xp-0', 'cancel']), [['reverse', 'Alder\'s exp back to 450 (calculated), not 600.'],
-		['clear', 'Back to how the duel was closed. Changes to take back: 1']]);
+		['clear', 'Back to how the duel was closed. Reverses 1 change']]);
 	for (const editAs of [['outcome-1'], ['outcome-draw'], ['outcome-draw', 'outcome-1'], ['xp-1', 'outcome-recalculate']])
-		assert.equal((await offered([...editAs, 'cancel']))[0][1], 'Takes back the change of winner.', editAs.join(', '));
+		assert.equal((await offered([...editAs, 'cancel']))[0][1], 'Undo winner override', editAs.join(', '));
+	assert.equal((await offered(['outcome-1', 'xp-0', 'cancel']))[1][1], 'Back to how the duel was closed. Reverses 2 changes');
 });
 
 /// While a DM answers, another can take back a change and make a new one. There are then as many as before, but it is still noticed

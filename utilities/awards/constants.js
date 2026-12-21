@@ -114,11 +114,13 @@ const EDIT =
 {
 	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
-	/// The first menu: what kind of change. The first two kinds have the words above the second menu, which asks for the character
+	/// The first menu: what kind of change. The first two kinds have the words above the second menu, which asks for the character.
+	/// PLACEHOLDER is what a menu says before anything is picked, unless its kind has its own
 	QUESTION: 'What should change?',
 	PLACEHOLDER: 'Pick one',
+	/// Its placeholder becomes "Winner(s)" once a duel can have more than two sides (Duel 21)
 	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won, or a draw', emoji: '👑',
-			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.' },
+			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.', placeholder: 'Select the Winner' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
 	/// The first menu also has these two once a duel was changed. Their descriptions say what the duel would go back to
@@ -128,7 +130,7 @@ const EDIT =
 	UNDO:
 	{
 		/// A change of winner, a draw or Recalculate. It doesn't name anyone
-		OUTCOME: 'Takes back the change of winner.',
+		OUTCOME: 'Undo winner override',
 		/// Set Exp. @from, @to: the exp, or null for the calculated one, which is @calc
 		EXP: (char, from, to, calc) =>
 		{
@@ -137,7 +139,8 @@ const EDIT =
 		},
 	},
 	CLEAR: { value: 'clear', label: 'Clear All Changes', emoji: '🧹' },
-	TAKES_BACK_ALL: (count) => `Back to how the duel was closed. Changes to take back: ${count}`,
+	/// Clear All's description. "change" for one, "changes" for more
+	TAKES_BACK_ALL: (count) => `Back to how the duel was closed. Reverses ${count} change${count === 1 ? '' : 's'}`,
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
 	/// @draw: Whether the duel is a draw now
 	WINNER: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),

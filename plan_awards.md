@@ -243,9 +243,11 @@ back their own; Builders and Moderators anyone's. What is taken back is deleted 
 left (decision 56).
 
 - **Where:** "Reverse Last Change" and "Clear All Changes" in Edit's first menu, once there is something to take back. Reverse says the exp it goes
-  back to, or "Takes back the change of winner" (owner, 2026-12-21: no names there). Each is done as soon as it is picked. Clear All can't be undone.
+  back to, or "Undo winner override" (owner, 2026-12-21: no names there). Each is done as soon as it is picked. Clear All can't be undone.
 - **One part,** as it is small: a new file, `reverse.js`, and small changes in `edit.js` and `ask.js`.
 - **Way back:** revert the pull request. Nothing new is saved in the file.
+- **Also (owner, 2026-12-21):** the exp log post pings only players who got exp, so a rejection, or a player set to 0, pings nobody.
+  This is in the live code (`postApprovedExp` in `funcsDuel.js`), so it applies to posts without a file too.
 
 - **Test in DEV:** change an amount twice and reverse it twice; reverse a new winner that cleared an amount; make it a draw, then pick the
   other winner, and reverse that; Clear all, also with both
