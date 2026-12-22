@@ -96,11 +96,12 @@ test('a duel is found from the channel, its initiative post or a message in it',
 /// duel could be paid twice. Nothing found at all must give no duel either.
 test('no duel is found after a scene break, or in an empty channel', async (t) => {
 	const sceneBreak = { ...makeMessages()[0], content: '``` ```' };
-	for (const found of [{ messages: [sceneBreak] }, null])
-	{
-		t.mock.method(MsgUtils, 'findLastBreak', async () => found);
-		assert.equal(await getDuelData({}), null);
-	}
+	// One stand-in for both. Replacing a stand-in with another would leave the first one behind for the tests after this
+	let found = null;
+	t.mock.method(MsgUtils, 'findLastBreak', async () => found);
+	assert.equal(await getDuelData({}), null);
+	found = { messages: [sceneBreak] };
+	assert.equal(await getDuelData({}), null);
 });
 
 /// Between 500 and 1000 messages long: the sample duel with 700 messages of chat in it. Uses the real search on a stand-in channel, which
