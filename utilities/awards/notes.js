@@ -1,7 +1,7 @@
 ///
 /// The note: one per award, for DMs and players. Whoever can click the award's buttons can add it, edit it or remove it, whoever
-/// wrote it. cmd_EndDuel.js sends a click on the 📝 Note button here. Every approval post with an award file has one, whatever its
-/// status. A rejection's reason is the note too: Reject's Explain (approval.js) writes it.
+/// wrote it. cmd_EndDuel.js sends a click on the 📝 Note button here. Every approval post has one, whatever its status. A
+/// rejection's reason is the note too: Reject's Explain (approval.js) writes it.
 ///   noteClick         the Note button: a pop-up with the note as it is. What is sent replaces it, and an empty box removes it
 ///   noteOf, setNote   read and replace the note in an award
 ///   placeNote         puts the note in an embed: the approval post's, or the exp log post's
@@ -94,7 +94,7 @@ async function saveNote(click, answer, text, seenAt)
 
 		// The new note takes the old one's place. An empty box leaves none
 		setNote(award, text ? { user: user.id, text, at: Date.now() } : null);
-		await saveAward(message, award, { embeds: [placeNote(message.embeds[0], award, 'Data')] });
+		await saveAward(message, award, { embeds: [placeNote(message.embeds[0], award, NOTE.AFTER)] });
 		saved = true;
 
 		// The exp log post, if the duel was decided and one was sent
@@ -132,11 +132,12 @@ function setNote(award, note)
 }
 
 ///
-/// Put the award's note in an embed, in place of the one it showed before: on the approval post right after its Data link, so
-/// that a decision's field stays last, and in an exp log post above "Log Your Rewards". Without a note, it shows none.
+/// Put the award's note in an embed, in place of the one it showed before: on the approval post right after its links, so that a
+/// decision's field stays last, and in an exp log post above "Log Your Rewards". Without a note, it shows none.
 /// Mentions in an embed never ping anyone.
 /// @embed: The embed: one being built, or one already posted. It isn't changed
-/// @after: The name of the field the note goes after (the approval post's 'Data'). Without it, the note goes before LOG_FIELD
+/// @after: For the approval post, NOTE.AFTER: the names of the fields the note goes after, whichever of them is last. Without it, the
+///   note goes before LOG_FIELD
 /// → a new embed, as an EmbedBuilder
 ///
 function placeNote(embed, award, after = null)
@@ -146,7 +147,7 @@ function placeNote(embed, award, after = null)
 	if (note)
 	{
 		// Next to the field it goes by, or last if that isn't there
-		const anchor = fields.findIndex(field => field.name === (after ?? LOG_FIELD));
+		const anchor = fields.findLastIndex(field => (after ?? [LOG_FIELD]).includes(field.name));
 		const at = anchor < 0 ? fields.length : (after ? anchor + 1 : anchor);
 		// The note fits in one field: LIMIT.NOTE leaves room for the writer and the date
 		const field = { name: NOTE.FIELD, value: `<@${note.user}> <t:${Math.floor(note.at / 1000)}:d>\n${note.text}` };

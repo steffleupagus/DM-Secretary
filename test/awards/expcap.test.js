@@ -1,4 +1,4 @@
-/// Tests for /expcap with the new cap record: what it shows for duels and scenes, and Staff's reset. The databases are stand-ins.
+/// Tests for /expcap with the cap record: what it shows for duels and scenes, and Staff's reset. The databases are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -22,7 +22,6 @@ const ALDER = '100000000000000001';
 
 ///
 /// Run /expcap for Alder (level 5, a duel cap of 500), and give back the line for each type.
-///   setting   config.FEATURES.AWARDS.DUEL: "on" reads duels from the cap record
 ///   daily     the old cap's records (dailyExp)
 ///   store     the cap record
 ///   resetId   if given, Staff then click Reset Daily Exp on this character instead
@@ -31,12 +30,8 @@ const ALDER = '100000000000000001';
 /// → { duel, scene, resets, description, dayRow }: the line of each type, who the old cap's reset was for, the line saying which
 ///   day is shown, and the day buttons as { id: disabled }. The last two are null when they aren't shown
 ///
-async function expcap(t, { setting = 'on', daily = [], store = memoryStore(), resetId = null, click = null, staff = true } = {})
+async function expcap(t, { daily = [], store = memoryStore(), resetId = null, click = null, staff = true } = {})
 {
-	// Put the setting back afterwards: every test shares the config
-	const before = config.FEATURES.AWARDS.DUEL;
-	config.FEATURES.AWARDS.DUEL = setting;
-	t.after(() => { config.FEATURES.AWARDS.DUEL = before; });
 	t.mock.method(Level, 'find', async () => [{ name: 'Alder', user: ALDER, level: 5 }]);
 	t.mock.method(Daily, 'find', async () => daily);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
@@ -83,7 +78,7 @@ async function recordWith(mult, ago = 0, store = memoryStore())
 	return store;
 }
 
-/// With the setting on, duels come from the cap record: 0.9 of a level 5 cap is 450 of 500, resetting at the cap's midnight
+/// Duels come from the cap record: 0.9 of a level 5 cap is 450 of 500, resetting at the cap's midnight
 test('duels come from the cap record', async (t) => {
 	const { duel } = await expcap(t, { store: await recordWith(0.9) });
 	const reset = Math.floor(time.nextReset() / 1000);
@@ -98,16 +93,13 @@ test('a reached cap shows a lock', async (t) => {
 	assert.ok(!part.duel.includes('🔒'), part.duel);
 });
 
-/// A duel in the old cap doesn't count while the setting is on, and does while it isn't. Scenes always come from the old cap
-test('the old cap is read for scenes, and for duels only with the setting off', async (t) => {
+/// Scenes come from the old cap. A duel in there doesn't count
+test('the old cap is only read for scenes', async (t) => {
 	const reset = new Date(Date.now() + 3600 * 1000);
 	const daily = [{ name: 'Alder', type: 'duel', exp: 100, cap: 500, reset }, { name: 'Alder', type: 'scene', exp: 300, cap: 1500, reset }];
-	const on = await expcap(t, { daily });
-	assert.ok(on.duel.includes('No Exp Today'), on.duel);
-	assert.ok(on.scene.includes('[`300` / `1500`]'), on.scene);
-
-	const off = await expcap(t, { setting: 'off', daily, store: await recordWith(0.9) });
-	assert.ok(off.duel.includes('[`100` / `500`]'), off.duel);
+	const { duel, scene } = await expcap(t, { daily });
+	assert.ok(duel.includes('No Exp Today'), duel);
+	assert.ok(scene.includes('[`300` / `1500`]'), scene);
 });
 
 /// Staff's reset clears the old cap as before, and gives the full duel cap back in the record without deleting what was approved
@@ -159,11 +151,5 @@ test('only Staff can look at past days', async (t) => {
 	const { duel, description, dayRow } = await expcap(t, { store, click: id('prev.1'), staff: false });
 	assert.ok(duel.includes('[`450` / `500`]'), duel);
 	assert.equal(description, null);
-	assert.equal(dayRow, null);
-});
-
-/// With the setting off nothing is in the record, so there are no past days to step through
-test('no day buttons with the setting off', async (t) => {
-	const { dayRow } = await expcap(t, { setting: 'off' });
 	assert.equal(dayRow, null);
 });

@@ -77,7 +77,7 @@ test('saving replaces the file and the text together', async (t) => {
 	assert.equal((await readAward(state.post)).status, 'approved');
 });
 
-/// This is how a click will know whether a post belongs to the old code or the new.
+/// This is how a click knows whether the post can still be used.
 test('a post is recognized by its file', (t) => {
 	assert.equal(hasAward(makePost(t, { files: [toFile(makeDuel())] }).post), true);
 	assert.equal(hasAward(makePost(t).post), false);

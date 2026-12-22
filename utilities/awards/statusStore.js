@@ -3,8 +3,8 @@
 /// them. Kept apart so that the tests can use a store in memory with the same four functions.
 ///
 /// A record is { awardId, action, by, at, log?, reason?, silent? }: the click that started the approval, then the exp log post
-/// once it is sent ({ channel, id }) and the reason it shows. Both are missing until then. A rejection starts with the DM's answer
-/// to the reject menu already in it: the reason, which becomes the note (null for none), and silent when nothing goes to the exp log.
+/// once it is sent ({ channel, id }), missing until then. A rejection starts with the DM's answer to the reject menu already in it:
+/// the reason, which becomes the note (null for none), and silent when nothing goes to the exp log.
 ///
 
 /// The fields a record can have, so that a record read back has nothing of the database's own (_id, __v)
@@ -38,7 +38,7 @@ function mongoStatus()
 			return fields;
 		},
 
-		/// Save what a step has done, such as { log: { channel, id }, reason }, without touching the rest of the record
+		/// Save what a step has done, such as { log: { channel, id } }, without touching the rest of the record
 		async note(awardId, fields)
 		{
 			await model().updateOne({ awardId }, { $set: fields }, { runValidators: true });

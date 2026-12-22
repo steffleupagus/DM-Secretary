@@ -1,6 +1,6 @@
 ///
 /// Posts to the debug channel when something breaks, with what is needed to find out why.
-/// Only for faults. A refusal is not one: shadow.js posts those itself (see errors.js).
+/// Only for faults. A refusal is not one: types/duel/award.js posts those itself (see errors.js).
 ///
 const util = require('util');
 const mod = process.env.mod || "";
@@ -19,9 +19,9 @@ const MAX_LENGTH = 3500;
 /// @type: The kind of session ('duel'), which picks the channel from config.debug
 /// @channel: The id of the channel the session was in
 /// @post: Optionally, the link to the post whose button was clicked, so that it can be opened from the report
-/// @step: What was being done at the time, like 'read' or 'post'
+/// @step: What was being done at the time, like 'score' or 'post'
 /// @award: Optionally, the award as far as it got. It is attached as award.json
-/// @data: Optionally, what was known before there was an award, such as the live bot's duel. Attached as data.json without one
+/// @data: Optionally, what was known before there was an award, such as the duel to close. Attached as data.json without one
 ///
 async function reportFault(error, { client, type, channel, post = null, step, award = null, data = null })
 {

@@ -47,7 +47,7 @@ async function getChars(user) {
 
 ///
 /// Each character's exp against the daily caps.
-/// @ago: How many days back to look (Staff's day buttons). 0 is today. Only the new cap record keeps past days, so on those
+/// @ago: How many days back to look (Staff's day buttons). 0 is today. Only the cap record keeps past days, so on those
 ///       the old cap (dailyExp) isn't read
 ///
 async function getExpData(user, chars = null, ago = 0) {
@@ -69,20 +69,19 @@ async function getExpData(user, chars = null, ago = 0) {
 		}
 	})
 
-	// Duels approved with an award file are counted in the new cap record instead of dailyExp, so they are read there
-	if (fromRecord("duel"))
-		await addDuelsFromRecord(user, data, ago)
+	// Duels are counted in the cap record instead of dailyExp, so they are read there
+	await addDuelsFromRecord(user, data, ago)
 
 	return data;
 }
 
-/// Whether a type's daily cap is kept in the new cap record, which also keeps past days. The others are in dailyExp
+/// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp
 function fromRecord(type) {
-	return type === "duel" && config.FEATURES.AWARDS.DUEL === "on"
+	return type === "duel"
 }
 
 ///
-/// Put each character's duel exp for a day from the new cap record (utilities/awards/ledger.js) in place of dailyExp's.
+/// Put each character's duel exp for a day from the cap record (utilities/awards/ledger.js) in place of dailyExp's.
 /// The record keeps the share of the day's cap used, so it is shown as exp at the character's level now
 /// @ago: How many days back. 0 is today
 ///
@@ -137,7 +136,7 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 		const types = Object.keys(typeEmoji);
 		types.forEach(type => {
 			let xp = expData[char.name].xp[type]
-			//Past days are only kept for types in the new cap record
+			//Past days are only kept for types in the cap record
 			const kept = ago === 0 || fromRecord(type)
 			type = `${typeEmoji[type]} \`${type}\``
 			//A lock beside the amount once the day's cap is reached
@@ -177,8 +176,8 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
 									.setFooter({text:user})
 
-	//Staff can step through the days the new cap record keeps, and see which day is shown. Nothing is kept with it off
-	if (staff && fromRecord("duel"))
+	//Staff can step through the days the cap record keeps, and see which day is shown
+	if (staff)
 	{
 		const day = dayView(ago, prefix)
 		embed.setDescription(day.description)
@@ -189,7 +188,7 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 
 ///
 /// Staff's day buttons, and the line saying which day is shown. Each button's id carries the day it goes to, so the view
-/// keeps nothing itself. Only days the new cap record still keeps (LEDGER.DAYS) can be reached
+/// keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS) can be reached
 /// @ago: The day shown, in days back. 0 is today
 /// → { description, row }
 ///
@@ -254,7 +253,7 @@ async function handleInteraction(interaction) {
 		case `resetchar`:
 			char = { user, name:interaction.values[0] }
 			await expUtils.resetDailyExp(char)
-			//Duels approved with an award file are in the new cap record too. Done whatever the setting, in case it was on today
+			//Duels are in the cap record
 			await forgiveDuels(user, char.name)
 			await updateEmbed(interaction, user, staff)
 			break;

@@ -1,13 +1,11 @@
-/// Duel maths tests: exp must match the live bot's, and gold must follow its rule. No Discord or database.
+/// Duel maths tests: exp and gold must follow their rules at every level. No Discord or database.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { CAP, PARITY } = require('../../utilities/awards/constants.js');
+const { CAP } = require('../../utilities/awards/constants.js');
 const { duelExp } = require('../../utilities/awards/rules/exp.js');
 const { duelGold } = require('../../utilities/awards/rules/gold.js');
 const { calculate } = require('../../utilities/awards/types/duel/calc.js');
-// The live bot's own tables
-const ExpUtils = require('../../utilities/expUtils.js');
 
 /// Every level there is: 0 to 20
 const LEVELS = Array.from({ length: 21 }, (_, level) => level);
@@ -24,51 +22,53 @@ const amountsOf = (award) => award.participants.map(p => [p.reward.xp.calc, p.re
 
 // ── Exp ─────────────────────────────────────────────────────────────────
 
-/// The new code has its own copy of the live bot's exp tables. Compares the two at every level, so a typo or a
-/// later change to only one of them shows up here.
-test('the copied exp tables match the live ones', () => {
+/// What a duel gives between two characters of the same level, for levels 0 to 20: [winner, loser]. Written out, not worked out, so
+/// that a change to the limits or to the sums that changes anyone's exp is noticed
+const PAID = [
+	[0, 0],			[0, 0],			[0, 0],			//  0,  1,  2
+	[113, 37],		[188, 62],		[375, 125],		//  3,  4,  5
+	[450, 150],		[563, 187],		[675, 225],		//  6,  7,  8
+	[825, 275],		[900, 300],		[1200, 400],	//  9, 10, 11
+	[1500, 500],	[1650, 550],	[1875, 625],	// 12, 13, 14
+	[2100, 700],	[2400, 800],	[2925, 975],	// 15, 16, 17
+	[3150, 1050],	[3675, 1225],	[4275, 1425],	// 18, 19, 20
+];
+
+/// Every level must have a limit, and pay exactly what is written above
+test('each level pays the right exp', () => {
+	// One entry for each level, with none missing or left over at the end
+	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length], [21, 21]);
 	for (const level of LEVELS)
 	{
-		assert.equal(CAP.DUEL.EXP[level], ExpUtils.getDuelExpCap(level), `limit for level ${level}`);
-		assert.deepEqual(PARITY.DUEL[level], ExpUtils.getDuelExp(level), `exp for level ${level}`);
+		const { winner, loser } = duelExp(level, level);
+		assert.deepEqual([winner.xp, loser.xp], PAID[level], `level ${level}`);
 	}
-	// No extra or missing levels at the end
-	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length, PARITY.DUEL.length], [21, 21, 21]);
+	// A level that doesn't exist earns nothing
+	assert.deepEqual(duelExp(21, 21), { winner: { xp: 0, mult: 0 }, loser: { xp: 0, mult: 0 } });
 });
 
-/// A duel's prize is the limit for the loser's level: about three quarters to the winner and the rest to the loser, in whole exp.
-/// Catches a typo that is in both tables, which comparing them can't
-test('both sides together get the limit for the loser\'s level', () => {
-	for (const level of LEVELS)
-	{
-		const [won, lost] = PARITY.DUEL[level], cap = CAP.DUEL.EXP[level];
-		assert.equal(won + lost, cap, `level ${level}`);
-		assert.ok(Math.abs(lost - cap / 4) < 1, `loser's part at level ${level}`);
-	}
-});
-
-/// Works out the exp for all 441 pairings of levels 0 to 20, and checks both sides against the live bot's rule.
-test('exp follows the live rule for every pair of levels', () => {
+/// Works out the exp for all 441 pairings of levels 0 to 20, and checks both sides against the rule.
+test('exp follows the rule for every pair of levels', () => {
 	for (const w of LEVELS)
 		for (const l of LEVELS)
 		{
-			// The rule in funcsDuel.calculateExp: the loser's level sets both amounts, each held to that side's own limit
-			const [won, lost] = ExpUtils.getDuelExp(l);
+			// The loser's level sets both amounts, each held to that side's own limit
+			const [won, lost] = PAID[l];
 			const { winner, loser } = duelExp(w, l);
-			assert.equal(winner.xp, Math.min(won, ExpUtils.getDuelExpCap(w)), `winner, ${w} beats ${l}`);
-			assert.equal(loser.xp, Math.min(lost, ExpUtils.getDuelExpCap(l)), `loser, ${w} beats ${l}`);
+			assert.equal(winner.xp, Math.min(won, CAP.DUEL.EXP[w]), `winner, ${w} beats ${l}`);
+			assert.equal(loser.xp, Math.min(lost, CAP.DUEL.EXP[l]), `loser, ${w} beats ${l}`);
 		}
 });
 
-/// A draw gives both sides what the live bot's ⏸️ button does: half of the limit for the loser's level, each held to their own limit.
-/// Compares every pair of levels, and checks that it is always whole exp
-test('a draw follows the live rule for every pair of levels', () => {
+/// A draw gives both sides half of the limit for the loser's level, each held to their own limit. Tries every pair of levels, and checks
+/// that it is always whole exp
+test('a draw follows the rule for every pair of levels', () => {
 	for (const w of LEVELS)
 		for (const l of LEVELS)
 		{
-			const half = ExpUtils.getDuelExpCap(l) / 2;
+			const half = CAP.DUEL.EXP[l] / 2;
 			const { winner, loser } = duelExp(w, l, true);
-			assert.deepEqual([winner.xp, loser.xp], [Math.min(half, ExpUtils.getDuelExpCap(w)), half], `${w} draws with ${l}`);
+			assert.deepEqual([winner.xp, loser.xp], [Math.min(half, CAP.DUEL.EXP[w]), half], `${w} draws with ${l}`);
 			assert.ok(Number.isInteger(winner.xp) && Number.isInteger(loser.xp));
 		}
 	// Gold is shared the same way: half of the prize of 24 each

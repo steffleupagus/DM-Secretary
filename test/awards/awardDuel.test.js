@@ -1,0 +1,131 @@
+/// Tests for making a duel's award: what is in it, and what the debug channel and whoever closed the duel hear when there is none.
+/// No Discord: the client is a stand-in. Closing a whole duel with it is tested in closeDuel.test.js.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config the code picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const LevelUtils = require('../../utilities/levelUtils.js');
+const { awardDuel } = require('../../utilities/awards/types/duel/award.js');
+const time = require('../../utilities/awards/time.js');
+
+const ALDER = '100000000000000001', CORIN = '100000000000000002', RP = '200000000000000001', MECH = '200000000000000002';
+/// When the duel was closed, in real time
+const CLOSED_AT = Date.UTC(2026, 11, 14, 20);
+
+/// Level 5 Alder beating level 6 Corin Vale, as the players confirmed it and funcsDuel.js passes it on
+function makeDuel()
+{
+	return {
+		channel: MECH, id: '500000000000000001', logDate: time.toServerClock(CLOSED_AT),
+		winner: { uid: ALDER, char: 'Alder', level: 5 },
+		loser: { uid: CORIN, char: 'Corin Vale', level: 6 },
+		// Everyone in the initiative, as parse.js gives them. The wolf never had a turn, so its player is unknown
+		rounds: '2', combatants: [{ name: 'Alder', user: ALDER, hp: '47', maxHp: '55' }, { name: 'Corin Vale', user: CORIN, hp: '0', maxHp: '47' },
+								  { name: 'Wolf', user: 0, hp: '3', maxHp: '11' }],
+	};
+}
+
+/// What the award can't read itself: how much each wrote, and where the roleplay starts
+const DETAILS = { rp: { [ALDER]: { posts: 10, length: 5000 } }, roleplay: { channel: RP, start: '9' } };
+
+///
+/// Make the award for a duel, with stand-ins for Discord and the level database.
+///   duel      the duel that was confirmed
+///   levels    the level on record for each character now; anyone else has none
+///   owners    who plays each character, on record
+///   fails     an error that looking up a level throws
+/// → { award, changed, problem, sent }: what awardDuel gives back, and what reached the debug channel
+///
+async function makeAward(t, { duel = makeDuel(), levels = { 'Alder': 5, 'Corin Vale': 6 }, owners = {}, fails = null } = {})
+{
+	const users = { 'Alder': ALDER, 'Corin Vale': CORIN, 'Wolf': ALDER, ...owners };
+	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) =>
+	{
+		if (fails)
+			throw fails;
+		return levels[name] ? { user: users[name], level: levels[name] } : null;
+	});
+
+	// Only the debug channel can be reached: the duel's messages aren't read again
+	const sent = [];
+	const client = { channels: { fetch: async (id) =>
+	{
+		assert.equal(id, config.debug.duel);
+		return { send: async (post) => { sent.push(post); } };
+	} } };
+	return { ...await awardDuel(client, duel, DETAILS), sent };
+}
+
+/// An award that can be made: the amounts, when the duel was closed in real time, and the details. The debug channel stays quiet
+test('the award has the amounts and the details', async (t) => {
+	const { award, problem, sent } = await makeAward(t);
+	assert.deepEqual([problem, sent.length], [undefined, 0]);
+	assert.deepEqual(award.participants.map(p => [p.char, p.level, p.win, p.reward.xp.calc]), [['Alder', 5, true, 450], ['Corin Vale', 6, false, 150]]);
+	assert.deepEqual(award.participants.map(p => [p.user, p.hp, p.maxHp]), [[ALDER, 47, 55], [CORIN, 0, 47]]);
+	// Wolf has no level on record, so it isn't a character
+	assert.deepEqual(award.meta, { rounds: 2, leftOut: ['Wolf'] });
+	assert.equal(award.loggedAt, CLOSED_AT);
+	// Nothing is known about how much Corin Vale's player wrote
+	assert.deepEqual(award.participants.map(p => p.rp), [{ posts: 10, length: 5000 }, null]);
+	assert.deepEqual(award.sources, [{ channel: MECH, start: '500000000000000001', roleplay: { channel: RP, start: '9' }, transcript: null }]);
+});
+
+/// Whoever was confirmed as the winner wins, here Corin Vale, who was picked from the menu. The characters stay in the initiative's order
+test('the confirmed winner wins', async (t) => {
+	const { winner, loser, ...rest } = makeDuel();
+	const { award } = await makeAward(t, { duel: { ...rest, winner: loser, loser: winner } });
+	assert.deepEqual(award.participants.map(p => [p.char, p.win, p.reward.xp.calc]), [['Alder', false, 125], ['Corin Vale', true, 375]]);
+});
+
+/// Both levels were updated after the players confirmed. There is no award, and whoever closed the duel hears what changed. Nothing is
+/// wrong, so the debug channel stays quiet
+test('a level that changed after it was confirmed gives no award and no error', async (t) => {
+	const { award, changed, problem, sent } = await makeAward(t, { levels: { 'Alder': 4, 'Corin Vale': 7 } });
+	assert.deepEqual([award, problem, sent.length], [undefined, undefined, 0]);
+	assert.ok(changed.includes('Alder: level `5` → `4`') && changed.includes('Corin Vale: level `6` → `7`'), changed);
+});
+
+/// Only a 1v1 between two players can be awarded, also if that changed after the players confirmed. Tries the wolf getting a level, for
+/// example with !setup, one player having both characters, and Corin Vale now belonging to someone else. Each is refused with the reason
+test('a duel that isn\'t the confirmed 1v1 any more is refused', async (t) => {
+	const cases = [
+		[{ levels: { 'Alder': 5, 'Corin Vale': 6, 'Wolf': 3 } }, 'DUEL_PARTICIPANTS', /Wolf \(3, /],
+		[{ owners: { 'Corin Vale': ALDER } }, 'DUEL_PARTICIPANTS', /2 different players/],
+		[{ owners: { 'Corin Vale': '100000000000000003' } }, 'DUEL_CHANGED', /Corin Vale isn't on record for/],
+	];
+	for (const [options, code, reason] of cases)
+	{
+		const { award, problem, sent: [{ embeds: [embed], files }] } = await makeAward(t, options);
+		assert.equal(award, undefined);
+		assert.match(problem, reason);
+		assert.ok(embed.title.endsWith(`Duel refused: ${code}`), embed.title);
+		// The award as far as it got, and the duel as it was confirmed
+		assert.deepEqual(files.map(file => file.name), ['award.json', 'data.json']);
+	}
+});
+
+/// Corin Vale has no level on record. The post says why the duel is refused, with the award as far as it got, which has Alder and says
+/// who was left out, and the duel as it was confirmed
+test('a refused duel is posted with the reason and the data so far', async (t) => {
+	const { problem, sent: [{ embeds: [embed], files }] } = await makeAward(t, { levels: { 'Alder': 5 } });
+	assert.ok(problem.includes('No level on record: Corin Vale'), problem);
+	assert.ok(embed.title.endsWith('Duel refused: DUEL_PARTICIPANTS'), embed.title);
+	assert.ok(embed.description.includes(problem), embed.description);
+	assert.deepEqual(files.map(file => file.name), ['award.json', 'data.json']);
+	const [award, duel] = files.map(file => JSON.parse(file.attachment.toString()));
+	assert.deepEqual(award.participants.map(p => p.char), ['Alder']);
+	assert.ok(award.meta.leftOut.includes('Corin Vale'));
+	assert.deepEqual(duel, makeDuel());
+});
+
+/// Looking up a level breaks with an error. It is reported and never thrown, and whoever closed the duel is only told that something broke
+test('a fault is reported, and never thrown', async (t) => {
+	t.mock.method(console, 'error', () => {});	// The fault is logged too
+	const { problem, sent } = await makeAward(t, { fails: new Error('No database') });
+	assert.match(problem, /^Something went wrong/);
+	assert.equal(sent.length, 1);
+	assert.ok(sent[0].embeds[0].description.includes('No database'));
+	// The award has nobody in it yet
+	assert.deepEqual(JSON.parse(sent[0].files[0].attachment.toString()).participants, []);
+});

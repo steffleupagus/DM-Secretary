@@ -127,8 +127,8 @@ function pendingView(message, award)
 	const isDecision = (field) => (log ? field.value.includes(log.id) : field.name === `${emoji} ${reply}`);
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
-	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt), true) });
-	return { embeds: [embed], components: DuelUtils.getApprovalButtons(true) };
+	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
 }
 
 module.exports = { undoDuel, reopenDuel };

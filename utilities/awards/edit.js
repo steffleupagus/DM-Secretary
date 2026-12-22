@@ -228,7 +228,7 @@ function parseLevel(text)
 /// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
 /// award it is given.
 /// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because the loser's level decides how much
-/// exp there is to share, as it does for the live bot's ⏸️ button.
+/// exp there is to share.
 /// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
 /// won. The log keeps what was cleared.
 /// @chosen: The new winner, one of the award's participants, or null for a draw
@@ -328,12 +328,12 @@ function addCorrection(award, correction)
 
 ///
 /// The approval post after a change: the winner's and the loser's fields written again, which are its first two, and the
-/// "Manually updated" line. The rest stays. The old Data link still has the first result, but a post with a file never uses it.
+/// "Manually updated" line. The rest stays.
 /// @embed: The post's embed as it is
 ///
 function editedPost(embed, award)
 {
-	// The side in the shape the live bot's text needs
+	// The side in the shape sideFields in funcsDuel.js needs
 	const side = (won) =>
 	{
 		const p = award.participants.find(one => one.win === won);

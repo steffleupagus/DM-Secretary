@@ -1,7 +1,7 @@
-# Awards code reference: Duels 1 to 9
+# Awards code reference: Duels 1 to 13
 
-Every file the awards plan has added or changed so far, with its constants and functions. It describes the code on `duel_interaction` at
-`6d713b3` (2026-12-18), plus the uncommitted error report changes of 2026-12-19, compared with `main` just before Duel 1 (`b9a7c84`).
+The files the awards plan has added or changed, with their constants and functions, compared with `main` just before Duel 1 (`b9a7c84`). It
+describes the code as of Duel 13, part 3 (2026-12-22).
 
 For what is built next, see [plan_awards.md](../plan_awards.md). For the decisions behind it, see
 [plan_awards_details.md](../plan_awards_details.md).
@@ -31,15 +31,18 @@ For what is built next, see [plan_awards.md](../plan_awards.md). For the decisio
 
 1. **Closing.** `/duel` or the message menu runs `execute` in `cmd_EndDuel.js`, which calls `processDuel` in `funcsDuel.js`. The questions on the
    way come from `prompts.js`.
-2. **The award and the approval post.** With the setting on, `makeAward` has the new code work the duel out again (`shadow.js` → `read.js` →
-   `calc.js`) before anything is posted. If the new code refuses, breaks or gets another result, the duel stays open. Otherwise the transcript is
+2. **The award and the approval post.** `awardDuel` (`award.js`) makes the award before anything is posted, from what the
+   players confirmed: it looks up everyone's level again, checks that it is still the same 1v1, and works out the amounts (`calc.js`). If that is refused or breaks, the duel stays
+   open. Otherwise the transcript is
    posted, `sendApprovalMessage` sends the DMs their post with `award.json` on it, and the scene break closes the duel.
-3. **A DM clicks a button.** `button` in `cmd_EndDuel.js` checks for the file. With one, `fileActions` picks the function below. Without one, the
-   old code and the old cap are used.
+3. **A DM clicks a button.** `button` in `cmd_EndDuel.js` checks for the file, then `fileActions` picks the function below. A post without a file is
+   from before Duel 5, and its buttons only say that it is too old.
 
 | Button | Function | File |
 |---|---|---|
-| Approve, Reject, 👑 ⏸️ 💀 🔀 | `decideDuel` | `approval.js` |
+| Approve, Reject | `decideDuel` | `approval.js` |
+| 👑 ⏸️ 💀 🔀 (only on posts from before Duel 10) | `decideDuel`, which only gives the post the new buttons | `approval.js` |
+| Edit | `editDuel` | `edit.js` |
 | Undo | `undoDuel` | `undo.js` |
 | Reopen | `reopenDuel` | `undo.js` |
 | Note | `noteClick` | `notes.js` |
@@ -50,9 +53,9 @@ For what is built next, see [plan_awards.md](../plan_awards.md). For the decisio
 
 | What | Where | How long |
 |---|---|---|
-| The award: who, how much, the decision, the note | `award.json` on the approval post | As long as the post |
+| The award: who, how much, changes made by hand and why, the decision, the note | `award.json` on the approval post | As long as the post |
 | How much of the cap each duel used | `rewardLedger` in the database | 7 days; older days go when the record is next saved |
-| An approval in progress | `rewardStatus` in the database | Until the approval is finished |
+| An approval in progress | `rewardStatus` in the database | Until the approval is finished, or its post is deleted |
 
 ## What each duel added
 
@@ -199,6 +202,69 @@ DEV, the last question also offers "Test with Approval".
 | `report.js`: `reportFault` | Links to the post whose button failed, colors the call stack, and attaches the live bot's duel when there is no award yet |
 | `approval.js`: `breakDuel` | New: the DEV Break button, for trying the error report |
 
+### Duel 10: Corrections
+
+**What people notice:** an ✏️ Edit button on waiting posts, instead of 👑 ⏸️ 💀 🔀. Staff, Moderators and Builders can pick another winner or a draw,
+set someone's exp, or recalculate, and have to say why. The posts then say "Manually updated by a DM"; the reason is only in `award.json`.
+
+| Code | What was done |
+|---|---|
+| `edit.js`: `editDuel`, `changeOutcome`, `setExp`, `placeMark`; `constants.js`: `EDIT` | New: ask, change the award, and mark the posts |
+| `ask.js`: `askEdit`, `askWho`, `askMenu`, `popUp` | New: Edit's two menus and pop-up. The menu and pop-up code is shared with Reject and Note |
+| `record.js`: `effective`, `checkAward` | An amount set by hand goes before the calculated one. The changes are checked too |
+| `calc.js`: `calculate`, `lastStanding`; `exp.js`, `gold.js` | Can work out a draw. Recalculate finds the winner by HP, as closing a duel does |
+| `funcsDuel.js`: `sideFields`, `sideTitles`, `getApprovalButtons` | The winner's and the loser's fields can be written again, also for a draw. Edit replaces the four buttons |
+| `approval.js`: `replaceButtons`, `forgetIfGone`; `approvalPostMsg.js` | Older posts get the new buttons. Deleting a post also deletes its approval in progress |
+
+### Duel 11: Reverse corrections
+
+**What people notice:** "Reverse Last Change" and "Clear All Changes" in Edit's menu, once a duel was changed. Staff can only take back their own
+changes. The exp log post pings only players who got exp.
+
+| Code | What was done |
+|---|---|
+| `reverse.js`; `constants.js`: `EDIT.REVERSE`, `EDIT.UNDO`, `EDIT.CLEAR` | New: take back the latest change, or all of them |
+| `edit.js`: `clearByHand` | Keeps the exp it clears, so that Reverse can bring it back |
+| `ask.js`: `askEdit` | These two need no second menu and no reason |
+| `funcsDuel.js`: `postApprovedExp` | Pings only who got exp |
+
+### Duel 12: Level Correction
+
+**What people notice:** "Level Correction" in Edit's menu. It corrects a level for this duel only and works the exp out again. The exp log post then
+reminds the player to run `!xp`.
+
+| Code | What was done |
+|---|---|
+| `edit.js`: `setLevel`, `parseLevel`, `placeReminder`; `constants.js`: `EDIT.LEVEL`, `EDIT.RUN_XP` | New: the correction and its reminder |
+| `reverse.js`: `afterReverse`, `reverseLatest` | Can take a level back too |
+
+**Fixes after Duel 12**
+
+| Code | What was done |
+|---|---|
+| `posts.js`: `changeReaction` | A failed reaction is only logged, and an archived thread is opened first |
+| `approval.js`: `askFirst`, `decideLocked` | Reject asks before it locks the post, so an open pop-up holds up nobody |
+| `funcsDuel.js`: `postApprovedExp` | A rejection has no "Log Your Rewards", and "Daily Cap" comes last |
+| `edit.js`: `canEarn` | Set Exp is refused for levels that can't earn exp |
+| `constants.js`: the exp table | The level 19 loser's exp is 1,225 (Duel 13 replaced the table with a sum) |
+
+### Duel 13: The old code is removed
+
+**What people notice:** a duel that can't be awarded stays open, and can be aborted. The approval post has no Data link any more.
+
+| Code | What was done |
+|---|---|
+| `parse.js` | The reader, moved out of `funcsDuel.js` |
+| `award.js`: `awardDuel`, `addCharacters`, `checkParticipants`, `setWinner`, `findNewLevels`, `addDetails`, `postRefusal` | Takes over from `shadow.js` and `read.js`, which are gone: a duel is read once, and there is nothing to compare |
+| `funcsDuel.js`: `closeMechanics`, `abortInstead`, `getStaysOpenReply`; `prompts.js`: `askAbort` | New: closing in a safe order, and aborting |
+| `funcsDuel.js`: `calculateExp`, `approveDuel`, `postApprovedExp`, `getApprovalButtons`, `approvalFooter` | Only for posts with a file. The exp comes from `rules/exp.js` |
+| `approval.js`: `decideLocked` | Refuses to finish a decision that was cut off with 👑 ⏸️ 💀 🔀, whose amounts are gone |
+| `cmd_ExpCap.js`: `fromRecord` | Duels always come from the cap record |
+
+**Removed:** the old Undo, the Data link and its reader, the typed winner question, the transcript button's code, the "DM Comment" and "Exp
+reduced to" lines, the table of exp by the loser's level (now worked out from `CAP.DUEL.EXP` and `SHARE.VICTOR`), the exp tables in
+`expUtils.js`, and `promptUserInput`, `promptUserInputOption` and `promptUserReaction`.
+
 ## All files at a glance
 
 **New award code** (`utilities/awards/`)
@@ -209,11 +275,10 @@ DEV, the last question also offers "Test with Approval".
 | [errors.js](../utilities/awards/errors.js) | The error for "this duel breaks a rule", as opposed to "something broke" | Duel 1 |
 | [record.js](../utilities/awards/record.js) | What an award looks like, and the check that one is sound | Duel 1 |
 | [report.js](../utilities/awards/report.js) | Posts faults to the debug channel | Duel 1 |
-| [shadow.js](../utilities/awards/shadow.js) | Works a duel out with the new code and compares it with the live result | Duel 1 |
+| [types/duel/award.js](../utilities/awards/types/duel/award.js) | Makes the award for a duel that is about to be closed | Duel 13, from `shadow.js` and `read.js` |
 | [rules/exp.js](../utilities/awards/rules/exp.js) | Duel exp sums | Duel 1 |
-| [rules/gold.js](../utilities/awards/rules/gold.js) | Duel gold sums (shown in the debug channel only) | Duel 1 |
+| [rules/gold.js](../utilities/awards/rules/gold.js) | Duel gold sums (shown in `award.json` only) | Duel 1 |
 | [types/duel/parse.js](../utilities/awards/types/duel/parse.js) | Finds a duel, reads Avrae's messages and makes the transcript | Moved from `funcsDuel.js` in Duel 13 |
-| [types/duel/read.js](../utilities/awards/types/duel/read.js) | Reads a finished duel into an award | Duel 1 |
 | [types/duel/calc.js](../utilities/awards/types/duel/calc.js) | Fills in what each character earns | Duel 1 |
 | [prompts.js](../utilities/awards/prompts.js) | Questions to players and staff while a duel is closed | Duel 2 |
 | [store.js](../utilities/awards/store.js) | Saves `award.json` on a post and reads it back | Duel 5 |
@@ -222,10 +287,12 @@ DEV, the last question also offers "Test with Approval".
 | [ledgerStore.js](../utilities/awards/ledgerStore.js) | Loads and saves the cap record | Duel 6 |
 | [time.js](../utilities/awards/time.js) | Which day a time falls on, and when the cap resets | Duel 6 |
 | [statusStore.js](../utilities/awards/statusStore.js) | Loads and saves approvals in progress | Duel 7 |
-| [ask.js](../utilities/awards/ask.js) | Asks DMs privately: the reject menu and the text pop-up | Duel 8 |
+| [ask.js](../utilities/awards/ask.js) | Asks DMs privately: the reject menu, Edit's menus and the pop-ups | Duel 8 |
 | [undo.js](../utilities/awards/undo.js) | Undo and Reopen | Duel 7, own file in Duel 8 |
 | [posts.js](../utilities/awards/posts.js) | Small helpers for finding, deleting and answering on posts | Duel 8 |
 | [notes.js](../utilities/awards/notes.js) | The one note on a duel | Duel 9 |
+| [edit.js](../utilities/awards/edit.js) | Changing a waiting duel by hand: the outcome, exp or a level | Duel 10 |
+| [reverse.js](../utilities/awards/reverse.js) | Taking those changes back | Duel 11 |
 
 **Database, live files and settings**
 
@@ -234,9 +301,10 @@ DEV, the last question also offers "Test with Approval".
 | [rewardLedgerSchema.js](../database/rewardLedgerSchema.js) | Layout of the cap record | New (Duel 6) |
 | [rewardStatusSchema.js](../database/rewardStatusSchema.js) | Layout of an approval in progress | New (Duel 7) |
 | [funcsDuel.js](../utilities/funcsDuel.js) | Closes and approves duels on the live bot | Changed throughout |
-| [cmd_EndDuel.js](../handlers/commands/cmd_EndDuel.js) | `/duel`, and every duel button | Sends clicks on posts with a file to the new code |
+| [cmd_EndDuel.js](../handlers/commands/cmd_EndDuel.js) | `/duel`, and every duel button | Sends each button to its code in `utilities/awards/` |
 | [cmd_ExpCap.js](../handlers/commands/cmd_ExpCap.js) | `/expcap` | Reads duels from the cap record; Staff day buttons |
-| [promptUtils.js](../utilities/promptUtils.js) | Shared menus, buttons and pop-ups | Only `promptUserButton` changed |
+| [approvalPostMsg.js](../handlers/message/approvalPostMsg.js) | Cleans up after a deleted approval post | New (Duel 10) |
+| [promptUtils.js](../utilities/promptUtils.js) | Shared menus, buttons and pop-ups | `promptUserButton` changed; three unused prompts removed |
 | [_config.json](../config/_config.json), [dev_config.json](../config/dev_config.json) | Settings for live and DEV | `FEATURES.AWARDS.DUEL` added |
 
 **Tests** are in `test/awards/`, with their sample duel in `data/tests/`. They are listed under [Tests](#tests).
@@ -250,79 +318,84 @@ DEV, the last question also offers "Test with Approval".
 
 ### constants.js
 
-Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if the exp tables stop matching the live ones in `expUtils.js`.
+Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if a change here changes anyone's exp.
 
 | Constant | Purpose | Used by |
 |---|---|---|
-| `CAP.DUEL.EXP` | Most exp from one duel, by level 0 to 20 | `exp.js`, `approval.js`, `cmd_ExpCap.js` |
+| `CAP.DUEL.EXP` | Most exp from one duel, by level 0 to 20 | `exp.js`, `approval.js`, `edit.js`, `funcsDuel.js`, `cmd_ExpCap.js` |
 | `CAP.DUEL.GP` | Most gold from one duel, by level | `gold.js` |
 | `CAP.DUEL.DAY_MULT` | The daily cap, in duel limits. `1` is one full duel a day | `ledger.js`, `approval.js`, `cmd_ExpCap.js` |
 | `LEDGER.RETRIES` | Tries to save a cap record that someone else keeps changing (5) | `ledger.js` |
 | `LEDGER.DAYS` | Days of usage a record keeps, with today (7) | `ledger.js`, `cmd_ExpCap.js` |
 | `TIME.OFFSET` | The cap's clock, from UTC. Now UTC−6 | `time.js` |
-| `PARITY.DUEL` | Exp by the **loser's** level: `[winner, loser]` | `exp.js` |
-| `SHARE.VICTOR`, `SHARE.DEFEAT` | Each side's part of the gold: 0.75 and 0.25 | `gold.js` |
-| `STATUS` | `PENDING`, `APPROVED`, `REJECTED` | `record.js`, `approval.js`, `undo.js` |
+| `SHARE.VICTOR`, `SHARE.DEFEAT` | Each side's part of the exp and gold: 0.75 and 0.25. For exp, the loser gets what the winner's part leaves | `gold.js`; `SHARE.VICTOR` also `exp.js` |
+| `STATUS` | `PENDING`, `APPROVED`, `REJECTED` | `record.js`, `approval.js`, `undo.js`, `edit.js` |
 | `STAGE` | What the command's reply says while busy: `GATHER`, `ANSWER`, `CLOSE` | `funcsDuel.js`, `prompts.js` |
 | `LIMIT.NOTE` | Longest note or rejection reason (850 characters) | `ask.js` |
-| `ASK.MENU`, `ASK.TEXT` | Time a DM has for a menu (4 min) and a pop-up (10 min) | `ask.js` |
+| `ASK.MENU`, `ASK.TEXT` | Time a DM has for a menu (2 min) and a pop-up (10 min) | `ask.js` |
 | `REJECT` | Words and options of the reject menu and its pop-up: `QUESTION`, `PLACEHOLDER`, `TITLE`, `LABEL`, `OPTIONS` | `ask.js` |
 | `NOTE.BUTTON` | The 📝 Note button | `approval.js`, `funcsDuel.js` |
 | `NOTE.TITLE`, `NOTE.LABEL` | The note pop-up's words | `notes.js` |
 | `NOTE.FIELD` | Name of the field that shows the note | `notes.js` |
-| `THUMB.DUEL` | The picture on every duel embed | `funcsDuel.js`, `prompts.js`, `shadow.js`, `posts.js`, `notes.js` |
-| `LAYOUT.SPACER` | An invisible line that makes every duel embed equally wide | `funcsDuel.js`, `prompts.js`, `ask.js`, `posts.js`, `notes.js` |
+| `NOTE.AFTER` | The fields the note goes after on the approval post | `approval.js` |
+| `EDIT.BUTTON` | The ✏️ Edit button | `funcsDuel.js` |
+| `EDIT.QUESTION`, `EDIT.PLACEHOLDER`, `EDIT.CANCEL` | Words of the first menu, what a menu says before a pick, and the last option of every menu | `ask.js` |
+| `EDIT.OUTCOME`, `EDIT.EXP`, `EDIT.LEVEL` | The three kinds of change, with the question each asks next | `edit.js` |
+| `EDIT.WINNER`, `EDIT.DRAW`, `EDIT.AMOUNT_OF`, `EDIT.NO_EXP`, `EDIT.LEVEL_OF`, `EDIT.RECALCULATE` | The second menu's options | `edit.js`; `EDIT.DRAW` also `reverse.js` |
+| `EDIT.TITLE`, `EDIT.LABEL`, `EDIT.AMOUNT`, `EDIT.NEW_LEVEL` | The pop-up's title, and the labels above its boxes | `ask.js`, `edit.js` |
+| `EDIT.REVERSE`, `EDIT.CLEAR`, `EDIT.UNDO`, `EDIT.TAKES_BACK_ALL` | The two options for taking changes back, and what they say they will do | `reverse.js`, `edit.js` |
+| `EDIT.MARK`, `EDIT.RUN_XP` | "Manually updated by a DM", and the reminder to run `!xp` | `edit.js` |
+| `THUMB.DUEL` | The picture on every duel embed | `funcsDuel.js`, `cmd_EndDuel.js`, `parse.js`, `prompts.js`, `award.js`, `posts.js`, `notes.js` |
+| `LAYOUT.SPACER` | An invisible line that makes every duel embed equally wide | `funcsDuel.js`, `cmd_EndDuel.js`, `parse.js`, `prompts.js`, `ask.js`, `posts.js`, `notes.js`, `edit.js` |
 
 ### errors.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `class Refusal` | An error for a duel that breaks a rule. Has a short `code`, a plain `message`, and the `award` as far as it got. Any other error counts as a fault | Thrown by `read.js`, caught by `shadow.js` |
+| `class Refusal` | An error for a duel that breaks a rule. Has a short `code`, a plain `message`, and the `award` as far as it got. Any other error counts as a fault | Thrown and caught by `award.js` |
 
 ### record.js
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `VERSION` | Number of the award's layout (1). Goes up if older files become unreadable | This file |
-| `createAward({ type, sources })` | A new award with nobody in it | `read.js` |
-| `createParticipant({ user, char, level, hp, maxHp, rp })` | One character, with rewards at 0 | `read.js` |
-| `checkAward(award)` | Checks an award and gives it back, or throws an error listing everything wrong. Also allows only one note | `store.js` (read and save), `shadow.js` |
+| `createAward({ type, sources })` | A new award with nobody in it | `award.js` |
+| `createParticipant({ user, char, level, hp, maxHp, rp })` | One character, with rewards at 0 | `award.js` |
+| `effective(p, kind)` | What a character gets before the daily cap: the amount set by hand, or else the calculated one | `approval.js`, `edit.js` |
+| `checkAward(award)` | Checks an award and gives it back, or throws an error listing everything wrong. Also allows only one note, and checks the changes made by hand | `store.js` (read and save), `award.js` |
 
 ### report.js
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `MAX_LENGTH` | Most of an error to show in the post (3,500 characters) | This file |
-| `reportFault(error, { client, type, channel, post, step, award, data })` | Logs a fault, then posts it to the debug channel with the call stack, the step and a link to the post. Attaches the award, or without one `data`. Never throws | `shadow.js`, `approval.js`, `undo.js`, `notes.js` |
-
-### shadow.js
-
-| Name | Purpose | Used by |
-|---|---|---|
-| `RESULT` | Icon and word for won, lost and unknown | This file |
-| `shadowDuel(client, closed)` | Setting `"shadow"`: compares a closed duel and posts the result in the debug channel | `cmd_EndDuel.js` (`runShadow`) |
-| `PROBLEM` | What whoever closed the duel is told if the two results differ or something broke | This file |
-| `awardDuel(client, closed, details)` | Setting `"on"`: gives `{ award }` for the approval post, or `{ problem }`, the reason why there is none | `funcsDuel.js` (`makeAward`) |
-| `checkDuel(client, closed, details)` | The work behind both: read, work out, compare, post. Never throws | This file |
-| `addDetails(award, closed, details)` | Adds what only the live bot knows: closing time, RP amounts and roleplay. `funcsDuel.js` adds the transcript once it is posted | This file |
-| `fromLive(side, win)` | Puts one side of the live result in the award's terms | This file |
-| `compare(old, award)` | Compares players, levels, winner and exp. Gives `{ same, fields }` | This file. Also exported, but nothing imports it |
-| `post(client, closed, result)` | Posts the comparison. If something differs, the award is attached, or without one the live bot's duel | This file |
-| `whichDuel(closed)` | The first line of a debug post: the duel's channel and approval post | This file |
-| `postRefusal(client, closed, refusal)` | Posts that the new code turned the duel down, with the award so far and the live bot's duel | This file |
+| `reportFault(error, { client, type, channel, post, step, award, data })` | Logs a fault, then posts it to the debug channel with the call stack, the step and a link to the post. Attaches the award, or without one `data`. Never throws | `award.js`, `approval.js`, `undo.js`, `notes.js`, `edit.js`, `approvalPostMsg.js` |
 
 ### rules/exp.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `duelExp(winnerLevel, loserLevel)` | Exp for both sides. The loser's level sets the amounts, each side's own level sets its limit | `calc.js` |
+| `duelExp(winnerLevel, loserLevel, draw)` | Exp for both sides. The loser's level sets the amounts: 75% and the rest. Then each side's own level sets its limit. In a draw, both get half | `calc.js`, `funcsDuel.js` (`calculateExp`) |
 | `limit(amount, level)` | Holds an amount to a level's limit, and gives it as a part of that limit (`mult`) | This file |
 
 ### rules/gold.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `duelGold(winnerLevel, loserLevel)` | Gold for both sides: 75% and 25% of the loser's limit, held to each side's own limit | `calc.js` |
+| `duelGold(winnerLevel, loserLevel, draw)` | Gold for both sides: 75% and 25% of the loser's limit, or half each in a draw, held to each side's own limit | `calc.js` |
+
+### types/duel/award.js
+
+| Name | Purpose | Used by |
+|---|---|---|
+| `FAULT` | What whoever closed the duel is told if something broke | This file |
+| `awardDuel(client, duel, details)` | Makes the award from the confirmed duel. Gives `{ award }`, `{ changed }` if a level changed meanwhile, or `{ problem }`, the reason why there is none. Never throws | `funcsDuel.js` (`processLockedDuel`) |
+| `addCharacters(award, duel)` | Looks up the level of everyone in the initiative. Those with one become characters, the rest are listed as left out | This file |
+| `checkParticipants(award)` | Refuses anything but two characters with two different players | This file |
+| `setWinner(award, duel)` | Marks the confirmed winner and loser. Refuses if one of them is on record for another player | This file |
+| `findNewLevels(award, duel)` | Says which levels changed since the players confirmed, or `null`. That cancels the closing, without an error | This file |
+| `addDetails(award, duel, details)` | Adds the closing time, RP amounts and roleplay. `funcsDuel.js` adds the transcript once it is posted | This file |
+| `postRefusal(client, duel, refusal)` | Tells the debug channel why a duel was refused, with the award so far and the duel as it was confirmed | This file |
 
 ### types/duel/parse.js
 
@@ -332,25 +405,17 @@ Moved from `funcsDuel.js` in Duel 13.
 |---|---|---|
 | `PLAYER_MATCH`, `CHAR_MATCH`, `ROUND_MATCH`, `INIT_REGEX`, `INIT_MATCH`, `GROUP_REGEX` | Patterns for reading Avrae's posts: whose turn, a character's name and HP, the round, initiative, combat ended, groups | This file |
 | `SEARCH_LIMIT` | How many messages to search for a duel: 1000 | This file |
-| `getDuelData(mechChan, message)` | Finds the duel's messages and reads them | `processLockedDuel`, `generateTranscript`, `read.js` |
+| `getDuelData(mechChan, message)` | Finds the duel's messages and reads them | `processLockedDuel` |
 | `parseInitiative(message)` | Reads the characters, HP and rounds from the initiative post | This file |
 | `parseDuel(messages)` | Reads each turn and action | This file |
-| `generateTranscriptFromData(duelData)` | Builds the transcript's pages | `sendTranscript`, `generateTranscript` |
-
-### types/duel/read.js
-
-| Name | Purpose | Used by |
-|---|---|---|
-| `readDuel({ channel, startId, knownWinner })` | Reads a finished duel into an award, without amounts. Throws a `Refusal` if it can't be awarded | `shadow.js` |
-| `identify(combatant)` | Turns a combatant into a character, or `null` without a level on record | This file |
-| `checkParticipants(award)` | Refuses anything but two characters with two different players | This file |
-| `setWinner(participants, knownWinner)` | Marks who won: the only one standing, otherwise the winner already chosen | This file |
+| `generateTranscriptFromData(duelData)` | Builds the transcript's pages | `sendTranscript` |
 
 ### types/duel/calc.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `calculate(award)` | Clears old amounts, then fills in both characters' exp and gold. Nobody earns anything without a winner | `shadow.js` |
+| `calculate(award)` | Clears old amounts, then fills in both characters' exp and gold. Nobody earns anything without a winner. Leaves exp set by hand alone | `award.js`, `edit.js`, `reverse.js` |
+| `lastStanding(participants)` | The only character still standing, or `null` if the HP can't tell | `edit.js` |
 | `setReward(p, mult, xp, gp)` | Writes one character's three amounts | This file |
 
 ### prompts.js
@@ -376,19 +441,19 @@ Questions go through the command's interaction, so a private command asks privat
 | Name | Purpose | Used by |
 |---|---|---|
 | `FILE` | The file's name, `award.json` | This file |
-| `DATA_FILE` | The file's name when there is no award yet, `data.json` | `shadow.js`, `report.js` |
-| `toFile(award, name)` | The award as a file to attach. `name` is `award.json` unless given | `approval.js`, `shadow.js`, `report.js`, this file |
-| `hasAward(message)` | Whether a post has an award file | `cmd_EndDuel.js`, `funcsDuel.js`, `approval.js` |
-| `readAward(message)` | Gets the post fresh and reads its award. For anything that changes it | `approval.js`, `undo.js`, `notes.js` |
+| `DATA_FILE` | The file's name when there is no award yet, `data.json` | `award.js`, `report.js` |
+| `toFile(award, name)` | The award as a file to attach. `name` is `award.json` unless given | `approval.js`, `award.js`, `report.js`, this file |
+| `hasAward(message)` | Whether a post has an award file | `cmd_EndDuel.js`, `approval.js` |
+| `readAward(message)` | Gets the post fresh and reads its award. For anything that changes it | `approval.js`, `undo.js`, `notes.js`, `edit.js` |
 | `peekAward(message)` | Reads the award without getting the post again. Faster, and only for showing | `notes.js` |
 | `download(post)` | Downloads the file and checks it | This file |
-| `saveAward(message, award, view)` | Saves the file and the post's text in one edit | `approval.js`, `undo.js`, `notes.js` |
+| `saveAward(message, award, view)` | Saves the file and the post's text in one edit | `approval.js`, `undo.js`, `notes.js`, `edit.js` |
 
 ### approval.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `REJECT` | Id of the Reject button, `duel.decline` | This file |
+| `APPROVE`, `REJECT` | Ids of the two buttons that decide a duel, `duel.approve` and `duel.decline` | This file |
 | `PREFIX` | What every duel button's id starts with, `duel.` | This file |
 | `UNDO_ROW`, `REOPEN_ROW` | Buttons on an approved and on a rejected post. Both include Note | This file (`finishDecision`) |
 | `REFUSAL` | What the DM is told when a click can't go through | This file |
@@ -397,12 +462,14 @@ Questions go through the command's interaction, so a private command asks privat
 | `decideDuel(interaction)` | Approve and Reject. Reject asks first (`askFirst`), then the duel is decided (`decideLocked`) | `cmd_EndDuel.js` (`fileActions`) |
 | `askFirst(interaction)` | Asks how to explain a rejection, before the post is locked. Gives `null` if there is nothing left to do | This file (`decideDuel`) |
 | `decideLocked(interaction, { answer, seenAt })` | Approves or rejects under the lock. Keeps a progress record, so a restart can't post or count twice | This file (`decideDuel`) |
+| `replaceButtons(message, award)` | Gives a post from before Duel 10 the new buttons and footer, instead of deciding it | This file (`decideLocked`) |
+| `forgetIfGone(client, message, status)` | After a failed decision: deletes its progress record if the post is gone | This file (`decideLocked`) |
 | `finishLeftover(client, award, record, status)` | Finishes an approval that stopped right after its last edit | This file |
 | `backdateDuel(interaction)` | DEV only: moves a waiting duel's closing time back a day | `cmd_EndDuel.js` (`fileActions`) |
 | `capSides(award, awardId, button, sides)` | Counts both sides against the cap record, and lowers their exp to what fits. A rejection counts nothing | This file |
 | `breakDuel(interaction)` | DEV only: breaks on purpose, to try the error report. Changes nothing | `cmd_EndDuel.js` (`fileActions`) |
 | `dayName(key)` | A cap day as "Dec 14" | This file (`backdateDuel`) |
-| `toLiveData(award)` | The award in the shape the old approval code reads | This file |
+| `toLiveData(award)` | The award in the shape `approveDuel` takes | This file |
 | `finishDecision(message, award, click, view, result)` | The post's last edit: decision, file, note and new buttons together | This file |
 | `saveDecision(award, click, result)` | Writes the status, the decision and each character's final exp on the award | This file |
 
@@ -426,26 +493,71 @@ Questions go through the command's interaction, so a private command asks privat
 | `saveNote(click, answer, text, seenAt)` | Saves the note on the approval post and the exp log post. Refuses if someone else changed it meanwhile | This file |
 | `noteOf(award)` | The note, or `undefined` | `approval.js`, this file |
 | `setNote(award, note)` | Replaces or removes the note on an award | `approval.js` (a rejection's reason), this file |
-| `placeNote(embed, award, after)` | Gives a new embed with the note in its place | `approval.js`, this file |
+| `placeNote(embed, award, after)` | Gives a new embed with the note in its place: after the fields named in `after`, or above "Log Your Rewards" | `approval.js`, this file |
+
+### edit.js
+
+Every change is kept in the award's `corrections`: who, when, what, from, to and why. An award nobody changed has none.
+
+| Name | Purpose | Used by |
+|---|---|---|
+| `MAX_LEVEL` | The highest level a character can have (20) | This file |
+| `EDITORS` | Roles that may edit: Staff, Moderator and Builder | This file |
+| `REFUSAL` | What the DM is told when nothing was changed | This file |
+| `editDuel(interaction)` | The Edit button: asks what to change, then locks the post, reads it again and saves | `cmd_EndDuel.js` (`fileActions`) |
+| `whyNot(message, award)` | Why a duel can't be changed now: it is decided, or a decision was cut off. Otherwise `null` | This file |
+| `makeChange(award, answer, amount, user)` | Does what was picked. Gives `false` if it was like that already | This file |
+| `canEarn(participant)` | Whether a level can earn exp from duels. Levels 0 to 2 can't | This file |
+| `kindsFor(award)` | What Edit's menus offer for this duel | This file |
+| `parseExp(text)`, `parseLevel(text)` | Read a typed number, and refuse anything unclear | This file |
+| `changeOutcome(award, chosen, why, recalculating)` | Another winner, a draw, or Recalculate. Works the exp out again and clears exp set by hand | This file |
+| `setExp(award, chosen, amount, why)` | Sets one character's exp by hand, or goes back to the calculated amount | This file |
+| `setLevel(award, chosen, level, why)` | Corrects a level for this duel, works the exp out again and clears exp set by hand | This file |
+| `clearByHand(award)` | Clears exp set by hand, and gives back what it was, for Reverse | This file |
+| `addCorrection(award, correction)` | Adds a change to the list | This file |
+| `editedPost(embed, award)` | The approval post after a change | This file |
+| `placeMark(embed, award)` | Adds "Manually updated by a DM", or takes it out once nothing is changed any more | `approval.js` (exp log post), this file |
+| `placeReminder(embed, award)` | Adds "run `!xp`" under a character whose level was corrected | `approval.js` (exp log post) |
+
+### reverse.js
+
+A change that is taken back is deleted from `corrections`.
+
+| Name | Purpose | Used by |
+|---|---|---|
+| `ANYONES` | Roles that may take back someone else's changes: Moderator and Builder | This file |
+| `reverseKinds(award)` | The two menu options, or none if the duel wasn't changed | `edit.js` |
+| `afterReverse(change)` | What taking back the latest change will do, in a few words | This file |
+| `mayReverse(member, userId, changes)` | Whether someone may take these changes back | `edit.js` |
+| `reverseLatest(award)` | Takes back the latest change, and brings back exp set by hand that it had cleared | `edit.js`, this file |
+| `clearAll(award)` | Takes back every change, the latest first | `edit.js` |
+| `restoreOutcome(award, outcome)` | Puts an earlier winner or draw back, and works the exp out again | This file |
+| `setOverride(participant, amount)` | Sets exp by hand, or goes back to the calculated amount | This file |
+| `find(award, char)` | The character with this name. Stops if there is none | This file |
 
 ### ask.js
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `askRejection(interaction, type, note)` | The private reject menu. Gives `{ reason, silent }`, or `null` if cancelled or not answered | `approval.js` (`askFirst`) |
+| `askEdit(interaction, kinds)` | Edit's first menu: what to change. Gives `{ what, who, reason, amount }`, or `null` | `edit.js` (`editDuel`) |
+| `askWho(interaction, kind)` | Edit's second menu, for whom, then the pop-up for the reason and, if needed, a number | This file (`askEdit`) |
+| `askEditMenu(interaction, id, text, options, next, placeholder)` | One of Edit's menus, with Cancel at the end | This file |
+| `askMenu(interaction, question, next)` | Shows a private menu, waits for a pick, and takes the menu off again | This file |
 | `askText(from, { title, label, max, value, required })` | A pop-up with one text box. Gives `{ interaction, text }`, or `null` | `notes.js`, this file |
+| `popUp(from, title, boxes)` | Shows any pop-up and waits until it is sent | This file |
 
 ### posts.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `REFUSAL` | Messages every button shares: `BUSY`, `FAILED`, and `COPY`, which gives back what the DM typed | `approval.js`, `undo.js`, `notes.js` |
+| `REFUSAL` | Messages every button shares: `BUSY`, `FAILED`, and `COPY`, which gives back what the DM typed | `approval.js`, `undo.js`, `notes.js`, `edit.js` |
 | `fetchMessage(client, { channel, id })` | Gets a message, or `null` if it was deleted | `approval.js`, `notes.js`, this file |
 | `deleteMessage(client, where)` | Deletes a message, if it is still there | `undo.js` |
 | `addReaction(client, where, emoji)` | Puts the bot's reaction on a message | `funcsDuel.js`, `approval.js` |
 | `removeReaction(client, where, emoji)` | Takes the bot's reaction off a message | `undo.js` |
 | `changeReaction(client, where, change)` | The work behind both: opens an archived thread first, and only logs a failure | This file |
-| `tell(interaction, text)` | Answers the DM who clicked | `approval.js`, `undo.js`, `notes.js` |
+| `tell(interaction, text)` | Answers the DM who clicked | `approval.js`, `undo.js`, `notes.js`, `edit.js` |
 
 ### ledger.js
 
@@ -484,11 +596,11 @@ What `createLedger` gives:
 | Name | Purpose | Used by |
 |---|---|---|
 | `FIELDS` | The fields a progress record can have | This file |
-| `mongoStatus()` | Gives the four functions below, on the database | `approval.js`, `undo.js`, `notes.js` |
-| `get(awardId)` | A post's approval in progress, or `null` | `decideDuel`, `backdateDuel`, `saveNote` |
-| `start({ awardId, action, by, at, reason, silent })` | Starts one, from the first click | `decideDuel` |
-| `note(awardId, fields)` | Saves what a step has done, such as the exp log post. Not the DMs' note | `decideDuel` |
-| `remove(awardId)` | Deletes it once finished | `decideDuel`, `finishLeftover`, `takeBack` |
+| `mongoStatus()` | Gives the four functions below, on the database | `approval.js`, `undo.js`, `notes.js`, `edit.js`, `approvalPostMsg.js` |
+| `get(awardId)` | A post's approval in progress, or `null` | `decideLocked`, `backdateDuel`, `saveNote`, `whyNot` |
+| `start({ awardId, action, by, at, reason, silent })` | Starts one, from the first click | `decideLocked` |
+| `note(awardId, fields)` | Saves what a step has done, such as the exp log post. Not the DMs' note | `decideLocked` |
+| `remove(awardId)` | Deletes it once finished | `decideLocked`, `finishLeftover`, `forgetIfGone`, `approvalPostMsg.js` |
 
 ### time.js
 
@@ -496,8 +608,8 @@ What `createLedger` gives:
 |---|---|---|
 | `DAY_MS` | One day in milliseconds | `cmd_ExpCap.js`, this file |
 | `checkMs(ms)` | Throws unless a time is in milliseconds | This file |
-| `toServerClock(ms)` | A real time on the old code's server clock | `approval.js`, `undo.js`, this file |
-| `fromServerClock(serverMs)` | The old code's time back to the real time | `shadow.js` (`addDetails`) |
+| `toServerClock(ms)` | A real time on the server clock that `funcsDuel.js` uses | `approval.js`, `undo.js`, this file |
+| `fromServerClock(serverMs)` | The same, back to the real time | `award.js` (`addDetails`) |
 | `dayKey(ms)` | The cap day a time falls on, as `YYYY-MM-DD` | `ledger.js`, `approval.js`, `cmd_ExpCap.js`, this file |
 | `nextReset(ms)` | When the cap next resets | `approval.js`, `cmd_ExpCap.js` |
 | `age(key, now)` | How many days old a day is | `ledger.js` (`prune`) |
@@ -539,12 +651,11 @@ One record per approval post, while a click is being carried out. Loaded only by
 | Constant | Purpose | Status |
 |---|---|---|
 | `DEBUG`, `Debug` | Whether the bot runs in DEV. The same value twice | Same |
-| `DELETE_ON_UNDO` | Whether the old Undo also deletes the exp log post (yes) | Same |
 | `MIN_CHARS`, `MIN_POSTS` | Least roleplay per player: 750 characters and 3 posts. 0 in DEV | Same |
 | `DUELTITLE`, `DUELXPTITLE` | Titles of the summary and approval posts, and of the exp log post | Same |
-| `JSONURL` | Start of the old Data link | Same |
 | `ERROR_WRONG_CHANNEL`, `ERROR_RP_CHANNEL`, `ERROR_ACTIVE_DUEL`, `ERROR_PROCESS_DUEL`, `ERROR_NO_MECH`, `ERROR_NO_DUEL`, `ERROR_NO_RP` | Refusals when closing: wrong channel, duel still active, already being processed, no channel, no duel, no roleplay | Same |
 | `ERROR_PARTICIPANTS` | Refusal when it wasn't a 1v1 | Changed (4) |
+| `ERROR_NOT_SENT` | Refusal when the approval post couldn't be sent | New (13) |
 | `ERROR_SETUP` | Advice to run `!setup` | Changed (4) |
 | `ERROR_DM` | "Contact a DM on Duty", added to refusals | New (4) |
 | `LEFT_OUT_HELP` | Says that leaving out companions, summons and monsters is fine | New (4) |
@@ -557,9 +668,8 @@ One record per approval post, while a click is being carried out. Loaded only by
 
 | Function | Purpose | Used by | Status |
 |---|---|---|---|
-| `processDuel(interaction, message, onClosed)` | Closes the latest duel: checks the channels, locks, and always unlocks | `cmd_EndDuel.js` | Changed (1, 2, 3) |
+| `processDuel(interaction, message)` | Closes the latest duel: checks the channels, locks, and always unlocks | `cmd_EndDuel.js` | Changed (1, 2, 3, 13) |
 | `processLockedDuel({...})` | All the steps in between, from reading the duel to the summary | `processDuel` | Changed (1 to 5, 13) |
-| `makeAward(client, duelData, roleplay)` | With the setting on, makes the award before anything is posted | `processLockedDuel` | New (13) |
 | `closeMechanics(mechChan, dmPost)` | Sends the scene break that closes the duel. If that fails, deletes the approval post again | `processLockedDuel` | New (13) |
 | `consolidateData(duelData, rpData)` | Adds levels, players and roleplay amounts | `processLockedDuel` | Same |
 | `verifyParticipants(duelData)` | Checks for two players and two characters, and drops everyone else. Also holds from the message menu | `processLockedDuel` | Changed (4, 13) |
@@ -567,8 +677,7 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `verifyRoleplay(duelData)` | Checks for enough roleplay, and says what is missing | `processLockedDuel` | Changed (4) |
 | `determineWinner(duelData, interaction)` | Finds the winner by HP, or asks | `processLockedDuel` | Changed (2) |
 | `promptWinner(duelData, interaction)` | Asks with the winner menu | `determineWinner` | Changed (2, 3) |
-| `promptWinnerInput(interaction, embed, players)` | The old typed question | Nothing; goes in Duel 13 | Changed (2, 3) |
-| `calculateExp(duelData)` | The live exp sums, and the closing time | `processLockedDuel` | Same |
+| `calculateExp(duelData)` | Both sides' exp for the posts, from `duelExp`, and the closing time | `processLockedDuel` | Changed (13) |
 | `cleanData(duelData)` | Keeps only what the posts need | `processLockedDuel` | Same |
 | `awaitConfirmation(interaction, duelData, characters, leftOut)` | The 👍 / 👎 question, with HP and who was left out | `processLockedDuel` | Changed (2, 4, 6) |
 | `closeScene(duelData, characters)` | Makes the Duel Complete summary | `processLockedDuel` | Changed (4, 6) |
@@ -584,20 +693,19 @@ One record per approval post, while a click is being carried out. Loaded only by
 | Function | Purpose | Used by | Status |
 |---|---|---|---|
 | `sendApprovalMessage(duelData, guild, characters, award, isTest)` | Builds and sends the DMs' post, with its buttons and the award file | `processLockedDuel` | Changed (2, 4 to 7, 13) |
-| `approvalFooter(logDate)` | Footer of a waiting post | `sendApprovalMessage`, `undo.js` | New (7) |
-| `getApprovalButtons(withNote)` | The buttons of a waiting post. With a file, DEV adds a last row with Day Back and Break | `sendApprovalMessage`, `undoApproval`, `undo.js` | Changed (6, 9) |
+| `approvalFooter(logDate)` | Footer of a waiting post | `sendApprovalMessage`, `approval.js`, `undo.js` | New (7) |
+| `sideFields(winner, loser, draw)` | The approval post's first two fields: who won and lost, with exp, RP and HP | `sendApprovalMessage`, `edit.js` | New (10) |
+| `sideTitles(winner, loser, draw)` | The names of those fields: Win, Loss or Draw, the character and the level | `sideFields`, `postApprovedExp` | New (10) |
+| `getApprovalButtons()` | The buttons of a waiting post: Approve, Reject, Edit and Note. DEV adds a last row with Day Back and Break | `sendApprovalMessage`, `approval.js`, `undo.js` | Changed (6, 9, 10, 13) |
 | `getExpField(record, includeXP, includeRP, ownLine)` | A player's ping and exp line | `sendApprovalMessage`, `showTestResult`, `postApprovedExp` | Changed (7) |
 
 **Approving and undoing**
 
 | Function | Purpose | Used by | Status |
 |---|---|---|---|
-| `approveDuel(duelLogMessage, user, subCommand, duelData, capSides, finish, progress)` | Applies the button and the cap, then posts the exp log. The last four are passed only for posts with a file | `cmd_EndDuel.js`, `approval.js` | Changed (5 to 9) |
-| `postApprovedExp(message, duelData, user, finish, progress)` | Posts the exp log, marks the approval post and adds the reaction | `approveDuel` | Changed (4 to 9) |
-| `decisionLabel(subCommand)` | Each button's emoji and words | `postApprovedExp`, `approval.js`, `undo.js` | New (7) |
-| `getWinLossRatio(subCommand)` | Each side's part of the exp, by button | `approveDuel` | Same |
-| `retrieveDuelData(duelLogMessage)` | Reads a duel from the old Data link | `approveDuel`, `generateTranscriptFromLog` | Same |
-| `undoApproval(logMessage, client)` | The old Undo, for posts without a file. Doesn't give the cap back | `cmd_EndDuel.js` | Same |
+| `approveDuel(duelLogMessage, user, subCommand, duelData, capSides, finish, progress)` | Applies the decision and the cap, then posts the exp log | `approval.js` | Changed (5 to 10, 13) |
+| `postApprovedExp(message, duelData, user, finish, progress)` | Posts the exp log, marks the approval post and adds the reaction | `approveDuel` | Changed (4 to 11, 13) |
+| `decisionLabel(subCommand)` | Each button's emoji and words. Still has 👑 ⏸️ 💀 🔀, so that a duel approved with one can be undone | `postApprovedExp`, `approval.js`, `undo.js` | New (7) |
 
 **The transcript**
 
@@ -605,21 +713,18 @@ One record per approval post, while a click is being carried out. Loaded only by
 |---|---|---|---|
 | `sendTranscript(duelData, send)` | Sends the transcript's pages in order, and gives the first | `processLockedDuel`, `showTestResult` | New (4) |
 | `sendPrivately(interaction, post)` | Sends something only the person who ran the command sees | `processLockedDuel`, `showTestResult` | New (4) |
-| `generateTranscript(channel, message)` | Reads a duel and builds its transcript | `generateTranscriptFromLog` | Changed (4, 6) |
-| `generateTranscriptFromLog(duelLogMessage)` | The same, starting from an approval post | `cmd_EndDuel.js` | Same |
 
-**Removed:** `promptWinnerReact`, `PING_PREFIX` and `PROMPT_REACTS`.
+**Removed:** `promptWinnerReact`, `PING_PREFIX` and `PROMPT_REACTS`, and in Duel 13 everything listed there.
 
 ### cmd_EndDuel.js
 
 | Name | Purpose | Used by | Status |
 |---|---|---|---|
-| `execute(interaction, message)` | Runs `/duel`, or a duel closed from the message menu | Discord, `menuConclude.js` | Changed (1, 2) |
-| `runShadow(client, closed)` | Runs the comparison when the setting is `"shadow"` | `execute` | New (1) |
-| `button(interaction)` | Sends every duel button to the right code | Discord, through `interactionCreate.js` | Changed (2, 5 to 8) |
-| `fileActions` | Which function each button runs on a post with a file, and whether it opens a pop-up (`popup`) or is DEV only (`dev`) | `button`, tests | New (8, 9) |
+| `execute(interaction, message)` | Runs `/duel`, or a duel closed from the message menu | Discord, `menuConclude.js` | Changed (1, 2, 13) |
+| `button(interaction)` | Sends every duel button to the right code, and says so if a post is too old | Discord, through `interactionCreate.js` | Changed (2, 5 to 8, 13) |
+| `fileActions` | Which function each button on an approval post runs, and whether it opens a pop-up (`popup`) or is DEV only (`dev`) | `button`, tests | New (8 to 10) |
+| `NO_FILE` | What a DM is told who clicks a button on a post without a file | `button` | New (13) |
 | `runFileAction(interaction, action)` | Answers the click privately, unless it opens a pop-up, then runs the action | `button` | New (8) |
-| `hasAwardFile(message)` | Whether a post has an award file. Says no if the new code fails to load | `button` | New (5) |
 | `data` | The command's definition. DEV also has a `private` option | Discord | Changed (2) |
 | `requiredRoles` | Who may use the command in DEV | This file | Same |
 
@@ -634,7 +739,7 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `execute(interaction)` | Runs `/expcap` | Discord | Same |
 | `getChars(user)` | A player's characters, highest level first | `getExpData`, `updateEmbed` | Same |
 | `getExpData(user, chars, ago)` | Each character's exp against the caps, for a day | `updateEmbed` | Changed (6) |
-| `fromRecord(type)` | Whether a type is counted in the new cap record | `getExpData`, `updateEmbed` | New (6) |
+| `fromRecord(type)` | Whether a type is counted in the cap record: only duels so far | `updateEmbed` | New (6, 13) |
 | `addDuelsFromRecord(user, data, ago)` | Fills in duel exp from the cap record | `getExpData` | New (6) |
 | `forgiveDuels(user, char)` | Gives a character today's duel cap back | `handleInteraction` | New (6) |
 | `updateEmbed(interaction, user, staff, subcmd, ago)` | Shows the view and its buttons | `execute`, `handleInteraction` | Changed (6) |
@@ -643,10 +748,20 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `data`, `userPermissions` | The command's definition; `userPermissions` isn't used | Discord | Same |
 | `cleanup()` | Counts expired cap entries in the log | Nothing | Same |
 
+### approvalPostMsg.js
+
+In `handlers/message/`. New in Duel 10. The bot asks it about every deleted message, through `messageDelete.js`.
+
+| Name | Purpose | Used by |
+|---|---|---|
+| `APPROVALS` | The channel the approval posts are in | This file |
+| `shouldHandle(client, message)` | Whether the message was in that channel | `messageHandlers.js` |
+| `handleDelete(client, message)` | Deletes the post's approval in progress, if it has one. The cap record stays as it is | `messageHandlers.js` |
+
 ### promptUtils.js
 
-Shared by the whole bot. The plan changed only `promptUserButton`: it can show who has answered so far (`onAnswer`), and a failed update of the
-prompt no longer stops it. Times are in milliseconds, although some older comments in the file say seconds.
+Shared by the whole bot. The plan changed `promptUserButton`: it can show who has answered so far (`onAnswer`), and a failed update of
+the prompt no longer stops it. Duel 13 removed three prompts that nothing used any more. Times are in milliseconds, although some older comments in the file say seconds.
 
 **Constants**
 
@@ -654,7 +769,7 @@ prompt no longer stops it. Times are in milliseconds, although some older commen
 |---|---|---|
 | `dmRoles` | Staff and Moderator, who may always answer | This file |
 | `Time` | Waiting times: `Extended` (just under 15 min), `Long` (5 min), `Std` (30 s), `Short` (10 s), `Debug` (1 ms) | `prompts.js`, `funcsDuel.js`, scenes, tables, others |
-| `PROMPT_TIME`, `REACT_TIME`, `INTERACT_TIME`, `MODAL_INPUT_TIME` | Default waits for typing, reactions, buttons and pop-ups | This file |
+| `PROMPT_TIME`, `INTERACT_TIME`, `MODAL_INPUT_TIME` | Default waits for typing, buttons and pop-ups | This file |
 | `defaultArgs` | Defaults for `collectComponents` | This file |
 | `textInputDefaults` | Defaults for `createTextInput` | This file |
 
@@ -663,9 +778,6 @@ prompt no longer stops it. Times are in milliseconds, although some older commen
 | Function | Purpose | Used by | Status |
 |---|---|---|---|
 | `promptUserButton(...)` | Asks several users with buttons, and waits for all of them or the first "no" | `funcsDuel.js` | Changed (2) |
-| `promptUserInput(...)` | Waits for a typed message | `funcsDuel.js` (reasons for 👑 ⏸️ 💀 🔀) | Same |
-| `promptUserInputOption(...)` | Waits for a typed number, or cancel | `funcsDuel.js` (`promptWinnerInput`, itself unused) | Same |
-| `promptUserReaction(...)` | Asks with reactions | Nothing | Same |
 | `promptUserPing(...)` | Waits for someone to ping a user | Scenes, tables | Same |
 | `promptModal(...)` | Shows a pop-up and waits for it | Scenes, tables, `cmd_Guild.js`, `cmd_Look.js` and others | Same |
 | `createButtonRow(options)` | Makes a row of buttons | Awards, duels, scenes, tables, most commands | Same |
@@ -687,17 +799,8 @@ prompt no longer stops it. Times are in milliseconds, although some older commen
 
 ## Settings
 
-`FEATURES.AWARDS.DUEL` is in both config files. The bot must be restarted after it changes.
-
-| Value | What happens |
-|---|---|
-| `"off"` | Duels use only the old code |
-| `"shadow"` | Duels use the old code, and a comparison is posted in the debug channel |
-| `"on"` | Approval posts carry `award.json`, so the new buttons and the cap record are used |
-
-**It is `"on"` in both files today:** DEV since 2026-12-14 (`911c134`), and live since 2026-12-15 (`f42e1db`).
-
-**Read by** `runShadow` (`cmd_EndDuel.js`), `makeAward` (`funcsDuel.js`) and `fromRecord` (`cmd_ExpCap.js`).
+`FEATURES.AWARDS.DUEL` is still in both config files, set to `"on"`, but nothing reads it since Duel 13: there is no old code left to go back to.
+It goes in Finish 1.
 
 ---
 
@@ -707,16 +810,16 @@ Run on Replit with `node --test test/awards/*.test.js`. Discord and the database
 
 | File | What it checks | Its helpers and constants |
 |---|---|---|
-| [ask.test.js](../test/awards/ask.test.js) | The reject menu and the pop-up | `makeReject` (a click on Reject and what the DM does next), `optionsOf` (the menu's options) |
+| [ask.test.js](../test/awards/ask.test.js) | The reject menu, Edit's menus and the pop-ups | `makeReject` (a click on a button and what the DM does next), `optionsOf` (a menu's options), `KINDS` (what Edit offers) |
+| [approvalPost.test.js](../test/awards/approvalPost.test.js) | Deleting an approval post also deletes its approval in progress, and nothing else | `APPROVALS` (the channel), `POST`, `OTHER_POST` (ids), `deletePost` (deletes a message) |
 | [award.test.js](../test/awards/award.test.js) | Building an award, refusals and fault reports | `makeDuel` (a sample award), `makeClient` (a debug channel that keeps posts) |
-| [closeDuel.test.js](../test/awards/closeDuel.test.js) | A whole duel: closing, approving, the cap, Undo, Reopen, the note, and where each button goes | See below |
-| [duelMaths.test.js](../test/awards/duelMaths.test.js) | Exp matches the live bot for every pair of levels; the gold rule | `LEVELS` (0 to 20), `makeAward` (two characters), `amountsOf` (their exp and gold), `GOLD` (worked examples) |
+| [closeDuel.test.js](../test/awards/closeDuel.test.js) | A whole duel: closing, approving, the cap, Undo, Reopen, the note, Edit and taking changes back, and where each button goes | See below |
+| [duelMaths.test.js](../test/awards/duelMaths.test.js) | What each level pays, and the exp and gold rules for every pair of levels | `LEVELS` (0 to 20), `PAID` (the exp for each level, written out), `makeAward` (two characters), `amountsOf` (their exp and gold), `GOLD` (worked examples) |
 | [duelParse.test.js](../test/awards/duelParse.test.js) | Reading Avrae's messages, finding the duel, and the transcript | `ALDER`, `CORIN` (ids), `urlOf` (a message's link), `makeMessages` (the sample as Discord messages) |
-| [duelRead.test.js](../test/awards/duelRead.test.js) | Reading the sample duel | `ALDER`, `CORIN`, `START` (ids), `makeMessages` (the sample as Discord messages), `setup` (stand-ins), `resultsOf` (who won) |
 | [expcap.test.js](../test/awards/expcap.test.js) | `/expcap`: duels, scenes, reset and day buttons | `charUtilsPath` (a file swapped for a stand-in), `ALDER` (id), `expcap` (runs the command), `id` (a button's id), `dayStart` (when a day began), `recordWith` (a record with some cap used) |
 | [ledger.test.js](../test/awards/ledger.test.js) | The cap record's rules, and how days are worked out | `at` (a time on the cap's clock), `makeLedger` (a ledger with a movable clock), `duel` (one sample duel), `alderToday` (cap used today) |
-| [prompts.test.js](../test/awards/prompts.test.js) | Who sees and may answer each question | `ALDER`, `CORIN`, `STAFF`, `QUESTION` (ids), `STANDING` (two characters still up), `makeInteraction`, `isReplyPrivate`, `pickWinner` |
-| [shadow.test.js](../test/awards/shadow.test.js) | The comparison, and that it can't disturb `/duel` | `ALDER`, `CORIN`, `MECH` (ids), `makeClosed` (the live result), `setup` (stand-ins), `runCommand` (runs `/duel`), `closes` (a duel that goes through) |
+| [prompts.test.js](../test/awards/prompts.test.js) | Who sees and may answer each question | `ALDER`, `CORIN`, `STAFF`, `OUTSIDER`, `QUESTION` (ids), `STANDING` (two characters still up), `makeInteraction`, `isReplyPrivate`, `pickWinner` |
+| [awardDuel.test.js](../test/awards/awardDuel.test.js) | Making the award: what is in it, refusals, faults, and levels that changed after the players confirmed | `ALDER`, `CORIN`, `RP`, `MECH` (ids), `CLOSED_AT` (when it was closed), `DETAILS` (roleplay), `makeDuel` (the confirmed duel), `makeAward` (stand-ins, then the award) |
 | [store.test.js](../test/awards/store.test.js) | Saving and reading `award.json` | `makeDuel` (a sample award), `makePost` (a post that keeps its edits) |
 | [memoryStore.js](../test/awards/memoryStore.js) | Not a test: databases in memory for the others | `memoryStore` (stands in for `ledgerStore.js`), `memoryStatus` (for `statusStore.js`) |
 | [duelMessages.json](../data/tests/duelMessages.json) | Not a test: a made-up duel as Avrae posts it | None |
@@ -726,17 +829,23 @@ Run on Replit with `node --test test/awards/*.test.js`. Discord and the database
 | Name | Purpose |
 |---|---|
 | `LOADED_IN_DEV` | Whether the tests run with the DEV config |
-| `ALDER`, `CORIN`, `RP`, `MECH`, `DM_PING`, `LOG_ID`, `PROMPT_ID`, `BOT` | Ids of the players, channels, posts and the bot |
+| `ALDER`, `CORIN`, `RP`, `MECH`, `DM_PING`, `LOG_ID`, `BOT` | Ids of the players, channels, posts and the bot |
 | `MESSAGE` | The message the message menu is run on |
 | `closeDuel(t, options)` | Closes the sample duel and collects every post |
 | `approve(t, options)` | Clicks a button on its approval post and collects the result |
 | `route(t, customId, options)` | Clicks a button and shows which code ran |
 | `hasBreak(posts)` | Whether a scene break was posted |
-| `withoutCap(log, without)` | The exp log without its cap details, for comparing old and new |
+| `awardOf(post)` | The award file on a post |
+| `OLD_BUTTONS` | 👑 ⏸️ 💀 🔀, with how a duel approved with one was marked |
 | `logField(log, name)`, `expLines(log)` | One field, or both exp lines, of the exp log post |
 | `lateCapField(loggedAt)` | The Daily Cap field expected for a late approval |
 | `buttonIds(edit)` | Ids of the buttons on a post |
 | `noteText(embed)` | The note shown in an embed |
+| `REASON_BACK` | The message that gives a rejection's typed reason back |
+| `results(file)` | Each character's result and calculated exp in the file |
+| `AS_CLOSED`, `CHANGED` | Those results as the duel was closed, and with the other winner |
+| `exp(file)` | Each character's calculated exp, and the one set by hand |
+| `editTimes(count)` | Several edits one after another |
 
 ---
 
@@ -746,8 +855,6 @@ Found while making this list. None of it does harm.
 
 | What | Where | Note |
 |---|---|---|
-| `promptWinnerInput` | `funcsDuel.js` | Goes in Duel 13 |
-| `promptUserInputOption` | `promptUtils.js` | Only `promptWinnerInput` uses it |
-| `promptUserReaction`, `UPDATED_confirmDialog` | `promptUtils.js` | Nothing calls them |
+| `UPDATED_confirmDialog` | `promptUtils.js` | Nothing calls it |
 | `cleanup`, `userPermissions` | `cmd_ExpCap.js` | Nothing uses them |
-| `compare`, `usedOn` | `shadow.js`, `ledger.js` | Used inside their own file; the export isn't needed |
+| `usedOn` | `ledger.js` | Used inside its own file; the export isn't needed |

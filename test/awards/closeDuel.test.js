@@ -1,22 +1,22 @@
 /// Tests for closing a whole duel with the live code: what is posted where, for a normal run, a test run and a cancel. Then
-/// approving it, from the Data link or from the award file, and the daily cap of a duel with a file.
+/// deciding it from the award file on the DMs' post, and its daily cap.
 /// The sample duel is level 5 Alder beating level 6 Corin Vale. Discord, the level database and the answers are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { MessageFlags, RESTJSONErrorCodes } = require('discord.js');
+const { EmbedBuilder, MessageFlags, RESTJSONErrorCodes } = require('discord.js');
 
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChanUtils = require('../../utilities/channelUtils.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
-const ExpUtils = require('../../utilities/expUtils.js');
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { EDIT, LAYOUT, STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
+const { placeNote } = require('../../utilities/awards/notes.js');
 const { checkAward } = require('../../utilities/awards/record.js');
 const StatusStore = require('../../utilities/awards/statusStore.js');
 const time = require('../../utilities/awards/time.js');
@@ -43,8 +43,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///   instead     if the duel can't be closed: 'abort', 'leave', or null for no answer
 ///   rp          how much each player wrote
 ///   unknown     a character that has no level on record
-///   setting     config.FEATURES.AWARDS.DUEL: "on" puts an award file on the DMs' post
-///   newLevel    the level the new code finds for Alder, if it should differ from the live bot's. 0 means none on record
+///   newLevel    Alder's level once the players have confirmed, if it should differ from the one they saw. 0 means none on record.
 ///               null makes looking it up fail
 ///   wolfPlayer  the player of the wolf, if it is a third character with a level
 ///   noFiles     whether the DMs' channel refuses posts with a file
@@ -52,18 +51,17 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///   deleted     collects the channel of each post that is deleted, for a run that ends in an error
 ///   pins        the pinned messages. Avrae pins the initiative while a duel is going on
 ///   whileAsking  run while the 👍 / 👎 question is open. It gets closeAgain(channelId), which runs /duel once more in that channel
-/// → { reply, rp, mech, dm, debug, followUps, progress, closed, isClosed }: the command's reply, the posts in each channel,
-///   what was sent through the command, what the reply said meanwhile, the finished duel, and whether it went through to the DMs
+/// → { reply, rp, mech, dm, debug, followUps, progress, isClosed }: the command's reply, the posts in each channel, what was sent
+///   through the command, what the reply said meanwhile, and whether it went through to the DMs
 ///
 async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
-	rp = { posts: 10, length: 5000 }, unknown = null, setting = 'off', newLevel = 5, wolfPlayer = null, noFiles = false,
+	rp = { posts: 10, length: 5000 }, unknown = null, newLevel = 5, wolfPlayer = null, noFiles = false,
 	noBreak = false, deleted = [], pins = [], whileAsking = null, instead = 'leave' })
 {
-	// Put the settings back afterwards: every test shares the config
-	const before = config.DEV, settingBefore = config.FEATURES.AWARDS.DUEL;
+	// Put the setting back afterwards: every test shares the config
+	const before = config.DEV;
 	config.DEV = dev;
-	config.FEATURES.AWARDS.DUEL = setting;
-	t.after(() => { config.DEV = before; config.FEATURES.AWARDS.DUEL = settingBefore; });
+	t.after(() => { config.DEV = before; });
 
 	// Channels that remember what was posted in them
 	const posts = { [RP]: [], [MECH]: [], [DM_PING]: [], [config.debug.duel]: [] };
@@ -90,13 +88,11 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		author: { id: author === 'avrae' ? config.bots.avrae : author },
 		channel: { id: MECH, guild: { id: log.guild } },
 	}));
-	// The new code finds the duel by its first message
-	channels[MECH].messages.fetch = async (id) => messages.find(message => message.id === id);
 	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
 	delete people[unknown];
 	if (wolfPlayer)
 		people.Wolf = { user: wolfPlayer, level: 3 };
-	// Whether the players have confirmed. The new code looks the levels up after that, and the live code before
+	// Whether the players have confirmed. The levels are looked up before that, and again for the award
 	let confirmed = false;
 
 	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP, MECHANICS: MECH }));
@@ -109,10 +105,11 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		return people[name] ?? null;
 	});
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => ({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp', startId: '9' }));
-	// From the menu it searches around the message, and otherwise back to the last scene break
-	t.mock.method(MsgUtils, 'findLastBreak', async () => ({ messages }));
-	t.mock.method(MsgUtils, 'findNextBreak', async () => ({ messages }));
-	t.mock.method(MsgUtils, 'findFenceposts', async () => ({ messages }));
+	// From the menu it searches around the message, and otherwise back to the last scene break. Only before the players are asked: the
+	// award is made from what was read then
+	const search = async () => { assert.equal(confirmed, false, 'The duel was read twice'); return { messages }; };
+	t.mock.method(MsgUtils, 'findLastBreak', search);
+	t.mock.method(MsgUtils, 'findFenceposts', search);
 	t.mock.method(Prompt, 'promptUserButton', async () =>
 	{
 		await whileAsking?.((id) => DuelUtils.processDuel({ ...interaction, channel: channels[id] }));
@@ -121,7 +118,6 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 	});
 
 	const followUps = [], progress = [];
-	let closed = null;
 	const interaction = {
 		guild, channel: channels[MECH], user: { id: ALDER }, ephemeral: isPrivate,
 		editReply: async ({ content }) => { progress.push(content); }, deleteReply: async () => {},
@@ -137,9 +133,14 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 				return { customId: button, user: { id: ALDER } };
 			} }; },
 	};
-	const reply = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
-	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], debug: posts[config.debug.duel], followUps, progress, closed, isClosed: closed !== null };
+	const reply = await DuelUtils.processDuel(interaction, message);
+	// Only a duel that went through is answered with the summary
+	const isClosed = reply.embeds[0].data.title.endsWith('Duel Complete');
+	return { reply, rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], debug: posts[config.debug.duel], followUps, progress, isClosed };
 }
+
+/// The award file on one of the DMs' posts
+const awardOf = (post) => JSON.parse(post.files[0].attachment.toString());
 
 /// Whether a list of posts has a scene break. That is what marks a duel as closed
 const hasBreak = (posts) => posts.some(post => (post.content ?? post) === '``` ```');
@@ -241,7 +242,7 @@ test('a test close from the message menu posts nothing', async (t) => {
 /// and the transcript is private, so the DMs' post has no link to it.
 test('a test with approval in DEV only sends the DMs\' post', async (t) => {
 	const { rp, mech, dm: [post], followUps, isClosed } = await closeDuel(t,
-		{ dev: true, isPrivate: true, message: MESSAGE, closeAs: 'testApproval', setting: 'on' });
+		{ dev: true, isPrivate: true, message: MESSAGE, closeAs: 'testApproval' });
 	assert.deepEqual([rp.length, mech.length, isClosed], [0, 0, true]);
 	assert.ok(post.content.startsWith('🧪 Test close'));
 	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
@@ -286,61 +287,53 @@ test('/duel doesn\'t ask whether it is for real', async (t) => {
 
 // ── The award file on the DMs' post ─────────────────────────────────────
 
-/// With the setting on, the post carries the whole award: who fought, the result, the amounts, how much each wrote, and where
-/// everything is. The post itself is the same as before, with its Data link, and the debug channel stays quiet.
-test('with the setting on, the DMs\' post has the award file', async (t) => {
-	const { dm: [post], debug, closed, isClosed } = await closeDuel(t, { dev: false, setting: 'on' });
+/// The post carries the whole award: who fought, the result, the amounts, how much each wrote, and where everything is. The debug
+/// channel stays quiet.
+test('the DMs\' post has the award file', async (t) => {
+	const { dm: [post], debug, isClosed } = await closeDuel(t, { dev: false });
 	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
-	const award = checkAward(JSON.parse(post.files[0].attachment.toString()));
+	const award = checkAward(awardOf(post));
 
-	assert.deepEqual([award.type, award.status, award.loggedAt], ['duel', 'pending', time.fromServerClock(closed.logDate)]);
+	assert.deepEqual([award.type, award.status], ['duel', 'pending']);
+	// Closed just now, in real time and not on the server's clock
+	assert.ok(Math.abs(Date.now() - award.loggedAt) < 60 * 1000, String(award.loggedAt));
 	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.win, p.reward.xp.calc, p.hp, p.maxHp]),
 		[['Alder', ALDER, true, 450, 47, 55], ['Corin Vale', CORIN, false, 150, 0, 47]]);
 	assert.deepEqual(award.participants[0].rp, { posts: 10, length: 5000 });
 	assert.deepEqual(award.sources, [{ channel: MECH, start: log.messages[0].id,
 		roleplay: { channel: RP, start: '9' }, transcript: `${MECH}-1` }]);
 
-	assert.ok(post.embeds[0].data.fields.some(field => field.name === 'Data'));
-	// The footer only explains the buttons that are there: Edit replaces 👑 ⏸️ 💀 🔀
+	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), ['Start Links', 'Transcript']);
+	// The post shows the same amounts as its file
+	assert.ok(post.embeds[0].data.fields[0].value.includes('`450`xp [of `500` cap]'), post.embeds[0].data.fields[0].value);
+	assert.ok(post.embeds[0].data.fields[1].value.includes('`150`xp [of `600` cap]'), post.embeds[0].data.fields[1].value);
+	// The footer only explains Approve and Reject
 	const { text } = post.embeds[0].data.footer;
 	assert.ok(text.endsWith('✅ Approve | ❌ Reject (no exp)'), text);
 	assert.deepEqual([debug.length, isClosed], [0, true]);
 });
 
-/// "off" and "shadow" leave the post as it was, with the old buttons explained in the footer
-test('without the setting, the DMs\' post has no file', async (t) => {
-	for (const setting of ['off', 'shadow'])
-	{
-		const { dm: [post] } = await closeDuel(t, { dev: false, setting });
-		assert.ok(!('files' in post));
-		assert.ok(post.embeds[0].data.footer.text.includes('👑 Winner exp only'), setting);
-	}
-});
-
 /// The approval post is sent with its buttons on it, so it can never be left without any
 test('the DMs\' post has its buttons from the start', async (t) => {
-	for (const [setting, withFile] of [['on', true], ['off', false]])
-	{
-		const { dm: [post] } = await closeDuel(t, { dev: false, setting });
-		assert.deepEqual(buttonIds(post), buttonIds({ components: DuelUtils.getApprovalButtons(withFile) }));
-	}
+	const { dm: [post] } = await closeDuel(t, { dev: false });
+	assert.deepEqual(buttonIds(post), buttonIds({ components: DuelUtils.getApprovalButtons() }));
 });
 
 // ── A duel that can't be awarded stays open ─────────────────────────────
 
-/// Without an award, nothing may be posted in the duel's channels or for the DMs. Tries a result that differs, a refusal, and a fault.
+/// Without an award, nothing may be posted in the duel's channels or for the DMs. Tries a character who lost their level after the
+/// players confirmed, and a fault.
 /// Each time whoever closed it is told why, and the debug channel gets the details. Once the cause is gone, it can be closed.
 test('a duel that can\'t be awarded stays open', async (t) => {
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	const problems = [
 		// What goes wrong, what the reply says, and what the debug channel says
-		[{ newLevel: 4 }, /two different results/, /Level: `5` live, `4` new/],
 		[{ newLevel: 0 }, /No level on record: Alder, Wolf/, /DUEL_PARTICIPANTS/],
 		[{ newLevel: null }, /Something went wrong/, /Award error/],
 	];
 	for (const [problem, told, reported] of problems)
 	{
-		const { reply, rp, mech, dm, debug, isClosed } = await closeDuel(t, { dev: false, setting: 'on', ...problem });
+		const { reply, rp, mech, dm, debug, isClosed } = await closeDuel(t, { dev: false, ...problem });
 		assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
 		const { title, description } = reply.embeds[0].data;
 		assert.equal(title, 'Duel Not Closed');
@@ -349,13 +342,30 @@ test('a duel that can\'t be awarded stays open', async (t) => {
 		assert.ok(reported.test(JSON.stringify(debug[0].embeds)), JSON.stringify(debug[0].embeds));
 	}
 	assert.equal(Mutex.test(MECH), false);
-	assert.equal((await closeDuel(t, { dev: false, setting: 'on' })).isClosed, true);
+	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
+});
+
+/// Alder's level is updated while the players are asked. The closing is canceled, and the reply says what changed and to try again.
+/// Nothing is wrong, so nobody is asked about aborting and the debug channel stays quiet. Closing it again works
+test('a level that changes meanwhile cancels the closing', async (t) => {
+	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
+	{
+		const { reply, rp, mech, dm, debug, followUps } = await closeDuel(t, { dev: false, newLevel: 4, instead: 'abort', ...from });
+		const { title, description, footer } = reply.embeds[0].data;
+		assert.equal(title, 'Duel Canceled');
+		assert.ok(description.includes('Alder: level `5` → `4`'), description);
+		assert.match(footer.text, /Run the command again/);
+		assert.deepEqual([rp.length, mech.length, dm.length, debug.length], [0, 0, 0, 0]);
+		assert.ok(!followUps.some(post => post.embeds[0].title === 'This duel can\'t be closed'));
+	}
+	assert.equal(Mutex.test(MECH), false);
+	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
 });
 
 /// The DMs' channel takes no files. The transcript is out by then, but without a scene break the duel is still open.
 test('a duel stays open if its approval post can\'t be sent', async (t) => {
 	t.mock.method(console, 'error', () => {});
-	const { reply, rp, mech, dm, debug, isClosed } = await closeDuel(t, { dev: false, setting: 'on', noFiles: true });
+	const { reply, rp, mech, dm, debug, isClosed } = await closeDuel(t, { dev: false, noFiles: true });
 	assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
 	assert.deepEqual([rp.length, hasBreak(mech), dm.length, isClosed], [0, false, 0, false]);
 	assert.ok(JSON.stringify(debug[0].embeds).includes('Missing Permissions'));
@@ -364,7 +374,7 @@ test('a duel stays open if its approval post can\'t be sent', async (t) => {
 /// Without its scene break the duel is still open, so its approval post must go. Otherwise it could be closed and awarded twice.
 test('the approval post is deleted if the scene break can\'t be sent', async (t) => {
 	const deleted = [];
-	await assert.rejects(closeDuel(t, { dev: false, setting: 'on', noBreak: true, deleted }), { message: 'No scene break' });
+	await assert.rejects(closeDuel(t, { dev: false, noBreak: true, deleted }), { message: 'No scene break' });
 	assert.deepEqual(deleted, [DM_PING]);
 });
 
@@ -382,14 +392,14 @@ test('a duel that can\'t be closed can be aborted', async (t) => {
 	t.mock.method(console, 'error', () => {});
 	const problems = [
 		[{ wolfPlayer: '100000000000000003' }, /Not a 1v1 duel/],
-		[{ newLevel: 4 }, /two different results/],
+		[{ newLevel: 0 }, /No level on record: Alder/],
 		[{ noFiles: true }, /couldn't be sent to the DMs/],
 	];
 	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
 		for (const [problem, reason] of problems)
 		{
 			const { reply, rp, mech, dm, followUps, isClosed } = await closeDuel(t,
-				{ dev: false, setting: 'on', instead: 'abort', ...from, ...problem });
+				{ dev: false, instead: 'abort', ...from, ...problem });
 			assert.ok(reason.test(followUps.at(-1).embeds[0].description), followUps.at(-1).embeds[0].description);
 			assert.equal(reply.embeds[0].data.title, 'Duel Aborted');
 			assert.ok(reply.embeds[0].data.description.includes(`<@${ALDER}>`));
@@ -409,7 +419,7 @@ test('a duel with too little roleplay can be aborted', { skip: LOADED_IN_DEV }, 
 test('a duel that can\'t be closed stays open unless it is aborted', async (t) => {
 	for (const instead of ['leave', null])
 	{
-		const { reply, rp, mech } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, setting: 'on', newLevel: 4, instead });
+		const { reply, rp, mech } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, newLevel: 0, instead });
 		assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
 		assert.deepEqual([rp.length, mech.length], [0, 0]);
 	}
@@ -418,7 +428,7 @@ test('a duel that can\'t be closed stays open unless it is aborted', async (t) =
 /// A test must never post anything in the duel's channels, so it only says why: a test with approval, and DEV's private /duel.
 test('a test doesn\'t offer to abort', async (t) => {
 	const test = { dev: true, isPrivate: true, instead: 'abort' };
-	const { reply, rp, mech } = await closeDuel(t, { ...test, message: MESSAGE, closeAs: 'testApproval', setting: 'on', newLevel: 4 });
+	const { reply, rp, mech } = await closeDuel(t, { ...test, message: MESSAGE, closeAs: 'testApproval', newLevel: 0 });
 	assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
 	assert.deepEqual([rp.length, mech.length], [0, 0]);
 	await assert.rejects(closeDuel(t, { ...test, wolfPlayer: '100000000000000003' }), { message: /Not a 1v1 duel/ });
@@ -428,14 +438,12 @@ test('a test doesn\'t offer to abort', async (t) => {
 
 ///
 /// Close the sample duel, then click a button on the DMs' post, the way Discord would send it to /duel.
-/// The old daily cap is in the database, which is left out: from the Data link, each character gets everything they earned.
-/// Posts with a file use the cap record, kept in memory here.
-///   setting   "on" gives the post an award file, so the click goes to the new code
+/// The cap record is kept in memory here.
 ///   button    the button's id
 ///   change    if given, changes the award file before the click, for example its status
 ///   clicks    how many clicks arrive at once
 ///   then      a button clicked once more after those
-///   fails     an error that the old approval code throws
+///   fails     an error that approveDuel throws
 ///   rejectAs  what the DM picks in Reject's private menu: 'explain' (and types "Too little RP"), 'none', 'silent', 'cancel',
 ///             or null for no answer
 ///   logCutOff  sending the exp log post fails the first time, as if the bot restarted just before it
@@ -460,31 +468,28 @@ test('a test doesn\'t offer to abort', async (t) => {
 ///   role      the role of everyone who clicks. Staff if not given
 ///   meanwhile  changes the file while a pop-up is open, as another DM saving theirs would
 ///   whileOpen  a button that another DM clicks while the first of Reject's pop-ups is open
-/// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: the exp log posts
-///   (and the question for a reason: here every channel is the same one), what each clicking DM was told, the private menus they
-///   were shown, the award file afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals
-///   in progress, the ids of deleted posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the
-///   edits to the exp log post, and the text each pop-up, Note's, Explain's or Edit's, started with (null for an empty box)
+/// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: everything sent to a
+///   channel, which should only be exp log posts, what each clicking DM was told, the private menus they were shown, the award file
+///   afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals in progress, the ids of deleted
+///   posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the edits to the exp log post, and the text
+///   each pop-up, Note's, Explain's or Edit's, started with (null for an empty box)
 ///
-async function approve(t, { setting = 'on', button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
+async function approve(t, { button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
 	rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
 	dev = LOADED_IN_DEV, undoCutOff = false, noReactions = false, archived = false, finishCutOff = false,
 	status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
 	editAs = 'change', amountAs = '600', role = config.role.Staff, meanwhile = null, whileOpen = null, postGone = false } = {})
 {
-	t.mock.method(ExpUtils, 'updateDailyExp', async (side) => side);
 	t.mock.method(LedgerStore, 'mongoStore', () => store);
 	t.mock.method(StatusStore, 'mongoStatus', () => status);
-	// The answer to the question for a reason in the channel, which only posts without a file still ask
-	t.mock.method(Prompt, 'promptUserInput', async () => 'Too little RP');
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	if (fails)
 		t.mock.method(DuelUtils, 'approveDuel', async () => { throw fails; });
-	const { dm: [approval], debug } = await closeDuel(t, { dev: LOADED_IN_DEV, setting });
+	const { dm: [approval], debug } = await closeDuel(t, { dev: LOADED_IN_DEV });
 
 	// The DMs' post. Its file is kept as text, the way Discord keeps it, and each edit can replace it
-	let file = approval.files?.[0].attachment.toString() ?? null;
-	if (file && change)
+	let file = approval.files[0].attachment.toString();
+	if (change)
 	{
 		const award = JSON.parse(file);
 		change(award);
@@ -492,13 +497,13 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	}
 	const unknownMessage = () => Object.assign(new Error('Unknown Message'), { code: RESTJSONErrorCodes.UnknownMessage });
 	const log = [], edits = [], deleted = [], reactions = new Set(), logEdits = [], popups = [];
-	// Every exp log post gets the same id, and every question for a reason another. Once deleted, Discord no longer finds them.
+	// Every exp log post gets the same id. Once deleted, Discord no longer finds it.
 	// The exp log post shows what it was sent with, and keeps its edits apart
 	// With undoCutOff, deleting the exp log post fails once, as if the bot restarted
 	let cutOffUndo = undoCutOff;
 	const logPost = {
 		id: LOG_ID, channelId: '7', url: `https://discord.com/channels/1/7/${LOG_ID}`,
-		get embeds() { return log.findLast(post => post.embeds).embeds; },
+		get embeds() { return log.at(-1).embeds; },
 		edit: async (change) => { logEdits.push(change); },
 		delete: async () =>
 		{
@@ -510,7 +515,6 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 			deleted.push(LOG_ID);
 		},
 	};
-	const promptPost = { id: PROMPT_ID, channelId: '7', delete: async () => { deleted.push(PROMPT_ID); } };
 	// The initiative post, which the bot reacts to, and the thread it is in
 	const thread = { archived, isThread: () => true, setArchived: async (value) => { thread.archived = value; } };
 	const changeReactions = (change) =>
@@ -529,22 +533,21 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	// With logCutOff, the first exp log post fails to send
 	let cutOffLog = logCutOff;
 	const channel = {
-		// The question for a reason is plain text; the exp log post has an embed
 		send: async (post) =>
 		{
-			if (cutOffLog && typeof post !== 'string')
+			if (cutOffLog)
 			{
 				cutOffLog = false;
 				throw new Error('Restarted');
 			}
 			log.push(post);
-			return typeof post === 'string' ? promptPost : logPost;
+			return logPost;
 		},
 		messages: { fetch: async (id) =>
 		{
 			if (deleted.includes(id) || (postGone && id === postId))
 				throw unknownMessage();
-			return { [LOG_ID]: logPost, [PROMPT_ID]: promptPost, [postId]: message }[id] ?? initiative;
+			return { [LOG_ID]: logPost, [postId]: message }[id] ?? initiative;
 		} },
 	};
 	// The DMs' post shows the text of its latest edit. With finishCutOff, the first edit with a file fails
@@ -554,7 +557,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 		id: postId, channelId: DM_PING, url: 'https://example.com/approval', channel,
 		guild: { channels: { resolve: () => channel } }, client: { channels: { fetch: async () => channel } },
 		get embeds() { return [{ fields: embed.fields, toJSON: () => embed }]; },
-		get attachments() { return file ? [{ name: 'award.json', url: 'file' }] : []; },
+		attachments: [{ name: 'award.json', url: 'file' }],
 		fetch: async () => message,
 		edit: async (change) =>
 		{
@@ -591,7 +594,7 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	let edit = [];
 
 	// Reject's private menu, answered as rejectAs says, or Edit's, answered as editAs says. Explain's pop-up is sent with "Too
-	// little RP", the same reason as the question in the channel, and Edit's with "HP was late"
+	// little RP", and Edit's with "HP was late"
 	const menu = {
 		awaitMessageComponent: async () =>
 		{
@@ -683,88 +686,64 @@ async function approve(t, { setting = 'on', button = 'duel.approve', change = nu
 	await Promise.all(Array.from({ length: clicks }, () => click(button, { by: as, change: meanwhile })));
 	if (then)
 		await click(then);
-	return { log, replies, asked, file: file && JSON.parse(file), debug, edits, store, status, deleted, reactions, embed, logEdits,
+	return { log, replies, asked, file: JSON.parse(file), debug, edits, store, status, deleted, reactions, embed, logEdits,
 			 popups };
 }
 
-/// The id every exp log post gets in approve(), the id of every question for a reason, and the bot's own user id
+/// The id every exp log post gets in approve(), and the bot's own user id
 const LOG_ID = '700000000000000001';
-const PROMPT_ID = '700000000000000002';
 const BOT = '900000000000000001';
 
-/// The exp log posts as plain data, without what they say about the daily cap. The old and the new cap word that part
-/// differently: only the new one knows the day's total and when it resets, which it shows in a field of its own.
-/// `without` names more fields to leave out
-const withoutCap = (log, without = []) => JSON.parse(JSON.stringify(log, (key, value) =>
-{
-	if (key === 'fields')
-		return value.filter(field => !['Daily Cap', ...without].includes(field.name));
-	return key === 'value' && typeof value === 'string' ? value.replace('Gain: ', '').replace(/xp \[[^\n]*/, 'xp') : value;
-}));
-
 /// A field of the exp log post, by its name
-const logField = (log, name) => log.find(post => post.embeds).embeds[0].data.fields.find(field => field.name === name);
+const logField = (log, name) => log[0].embeds[0].data.fields.find(field => field.name === name);
 
 /// The exp line of each character in the exp log post: winner first
-const expLines = (log) => log.find(post => post.embeds).embeds[0].data.fields.slice(0, 2).map(field => field.value);
+const expLines = (log) => log[0].embeds[0].data.fields.slice(0, 2).map(field => field.value);
 
-/// Approving and rejecting from the file must give the same exp log post as from the Data link, apart from the cap part. Rejecting
-/// from the file asks in a private menu instead of the channel, and shows the reason as the note instead of a DM comment
-test('Approve and Reject give the same exp log post from the file as from the link', async (t) => {
-	const logPosts = (log) => log.filter(post => post.embeds);
-	const questions = (log) => log.filter(post => typeof post === 'string');
-	for (const button of ['duel.approve', 'duel.decline'])
-	{
-		const fromLink = await approve(t, { setting: 'off', button });
-		const fromFile = await approve(t, { button });
-		assert.equal(fromLink.file, null);
-		const rejecting = button === 'duel.decline';
-		const without = rejecting ? ['DM Comment', '📝 Note'] : [];
-		assert.deepEqual(withoutCap(logPosts(fromFile.log), without), withoutCap(logPosts(fromLink.log), without), button);
-		assert.equal(logPosts(fromFile.log).length, 1);
-		// From the link, Reject asks for a reason in the channel. From the file nothing does: Reject asks privately
-		assert.deepEqual([questions(fromLink.log).length, questions(fromFile.log).length], [rejecting ? 1 : 0, 0], button);
-		assert.equal(fromFile.asked.length, rejecting ? 1 : 0, button);
-	}
+/// The exp log post says who won and who lost with their exp, how much of the day's cap that uses, where to log it and when the cap
+/// resets. A rejection gives nobody exp, so it has only the first two
+test('the exp log post shows the result and both sides\' exp', async (t) => {
+	const names = (log) => log[0].embeds[0].data.fields.map(field => field.name);
+	const sides = ['👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)'];
+	const approved = await approve(t);
+	assert.equal(approved.log.length, 1);
+	assert.deepEqual(names(approved.log), [...sides, 'Log Your Rewards', 'Daily Cap']);
+	assert.deepEqual(expLines(approved.log),
+		[`<@${ALDER}>\n- Gain: \`450\`xp [Cap: ||\`450\` / \`500\`||]`, `<@${CORIN}>\n- Gain: \`150\`xp [Cap: ||\`150\` / \`600\`||]`]);
+
+	const rejected = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
+	assert.equal(rejected.log.length, 1);
+	assert.deepEqual(names(rejected.log), sides);
+	assert.deepEqual(expLines(rejected.log), [`<@${ALDER}>\n- \`0\`xp [of \`500\` cap]`, `<@${CORIN}>\n- \`0\`xp [of \`600\` cap]`]);
 });
 
-/// The four old buttons, which only posts without a file still have: [button, who is first on the exp log post with their exp, and who
-/// is second]
-const OLD_BUTTONS = [
-	['duel.winOnly',  [ALDER, 450], [CORIN, 0]],
-	['duel.lossOnly', [ALDER, 0],   [CORIN, 150]],
-	['duel.draw',     [ALDER, 300], [CORIN, 300]],
-	['duel.reverse',  [CORIN, 450], [ALDER, 150]],
-];
+/// The four buttons that Edit replaced, with how a duel approved with one was marked
+const OLD_BUTTONS = {
+	'duel.winOnly':  { emoji: '👑', reply: 'Duel Semi-Approved' },
+	'duel.lossOnly': { emoji: '💀', reply: 'Duel Semi-Approved' },
+	'duel.draw':     { emoji: '⚖️', reply: 'Draw Declared' },
+	'duel.reverse':  { emoji: '🔀', reply: 'Duel Reversed' },
+};
 
-/// On a post without a file, the old buttons still work: their amounts, and a reason asked in the channel, shown as the DM comment.
-/// Approve asks for none, so it has no comment
-test('a post without a file still has the old buttons\' results', async (t) => {
-	for (const [button, ...sides] of OLD_BUTTONS)
-	{
-		const { log } = await approve(t, { setting: 'off', button });
-		for (const [i, [user, xp]] of sides.entries())
-			assert.ok(expLines(log)[i].includes(`<@${user}>`) && expLines(log)[i].includes(`\`${xp}\`xp`), `${button}: ${expLines(log)[i]}`);
-		// Unlike a rejection, these say how far they reduced the exp
-		assert.equal(expLines(log).some(line => line.includes('Exp reduced to')), button !== 'duel.reverse', button);
-		assert.equal(logField(log, 'DM Comment').value, 'Too little RP', button);
-	}
-	assert.equal(logField((await approve(t, { setting: 'off' })).log, 'DM Comment'), undefined);
+/// Undo needs those marks, to take them off a duel that was approved with an old button
+test('the marks of the old buttons are still known, for Undo', () => {
+	for (const [button, label] of Object.entries(OLD_BUTTONS))
+		assert.deepEqual(DuelUtils.decisionLabel(button), label);
 });
 
-/// Posts with a file made before Edit replaced the old buttons still show them. A click on one decides nothing: it gives the post
+/// Posts made before Edit replaced the old buttons still show them. A click on one decides nothing: it gives the post
 /// the buttons and footer of today, and points to Edit. The award stays as it is, so it can be approved as usual afterwards
-test('an old button on a post with a file only brings its buttons up to date', async (t) => {
-	for (const [button] of OLD_BUTTONS)
+test('an old button only brings the post\'s buttons up to date', async (t) => {
+	for (const button of Object.keys(OLD_BUTTONS))
 	{
 		const { log, replies, file, edits, embed, status, store } = await approve(t, { button });
 		assert.ok(replies[0].startsWith('Nothing was decided. ✏️ Edit has replaced that button'), replies[0]);
 		assert.deepEqual([file.status, log.length, status.records.size, store.records.size], ['pending', 0, 0, 0], button);
 		assert.equal(edits.length, 1);
 		assert.equal(edits[0].files, undefined);
-		assert.deepEqual(buttonIds(edits[0]), buttonIds({ components: DuelUtils.getApprovalButtons(true) }));
+		assert.deepEqual(buttonIds(edits[0]), buttonIds({ components: DuelUtils.getApprovalButtons() }));
 		assert.ok(embed.footer.text.endsWith('✅ Approve | ❌ Reject (no exp)'), embed.footer.text);
-		assert.equal(embed.fields.length, 5);
+		assert.equal(embed.fields.length, 4);
 	}
 	assert.equal((await approve(t, { first: ['duel.winOnly'] })).file.status, 'approved');
 });
@@ -847,13 +826,10 @@ test('Break does nothing on the live bot', async (t) => {
 	assert.deepEqual([debug.length, replies.length], [0, 0]);
 });
 
-/// A post with a file has one row of buttons, and in DEV a second one for testing, which live doesn't have. A post without a file has
-/// the four old buttons instead of Edit and Note, and never DEV's row, which needs the file
-test('a post\'s buttons depend on its file, and DEV has a row of its own', () => {
-	assert.deepEqual(buttonIds({ components: DuelUtils.getApprovalButtons(true) }),
-		[['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])]);
+/// A waiting post has one row of buttons, and in DEV a second one for testing, which live doesn't have
+test('a waiting post has one row of buttons, and DEV has a second', () => {
 	assert.deepEqual(buttonIds({ components: DuelUtils.getApprovalButtons() }),
-		[['duel.approve', 'duel.decline'], ['duel.winOnly', 'duel.draw', 'duel.lossOnly', 'duel.reverse']]);
+		[['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])]);
 });
 
 /// A rejected duel uses none of the cap
@@ -887,24 +863,14 @@ test('a decision finished by another DM names the first one', async (t) => {
 	}
 });
 
-/// One of the old buttons can have been cut off just before the bot was updated. The cap may have counted its amounts already, so it is
-/// still finished with them: here 👑, which gives only the winner exp. Nothing is asked. The reason is kept if the exp log post that
-/// shows it was already sent, and there is none otherwise
-test('an old button cut off before the update is still finished', async (t) => {
-	const sent = { log: { channel: '7', id: PROMPT_ID }, reason: 'Too little RP' };
-	for (const [done, posts, reason] of [[null, 1, null], [sent, 0, 'Too little RP']])
-	{
-		const status = memoryStatus(), awardId = '600000000000000001';
-		await status.start({ awardId, action: 'winOnly', by: ALDER, at: 1 });
-		if (done)
-			await status.note(awardId, done);
-		const { log, replies, file } = await approve(t, { status });
-		assert.ok(replies[0].includes('`duel.winOnly`'), replies[0]);
-		assert.equal(log.length, posts);
-		assert.deepEqual([file.status, file.decision.button, file.decision.reason], ['approved', 'duel.winOnly', reason]);
-		assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 0]);
-		assert.equal(status.records.size, 0);
-	}
+/// A decision with an old button can have been cut off before Edit replaced it. Its amounts can't be worked out any more, so the click
+/// gives nobody exp and says why. The record stays, so nobody can approve the duel for other amounts by accident
+test('an old button that was cut off is refused, and gives nothing', async (t) => {
+	const status = memoryStatus(), awardId = '600000000000000001';
+	await status.start({ awardId, action: 'winOnly', by: ALDER, at: 1 });
+	const { log, replies, file, edits, store } = await approve(t, { status });
+	assert.match(replies[0], /cut off while being decided with `duel\.winOnly`/);
+	assert.deepEqual([log.length, edits.length, file.status, store.records.size, status.records.size], [0, 0, 'pending', 0, 1]);
 });
 
 /// A restart after the exp log post went out, before the post's last edit: the next click uses that exp log post instead of
@@ -955,7 +921,6 @@ test('reopen clears a leftover record, so approving afterwards starts afresh', a
 	const { file, status } = await approve(t, { status: memoryStatus({ removeFails: 1 }), first: ['duel.decline', 'duel.reopen'] });
 	assert.equal(file.status, 'approved');
 	assert.equal(file.decision.button, 'duel.approve');
-	assert.equal(file.decision.reason, null);
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.equal(status.records.size, 0);
 });
@@ -967,14 +932,14 @@ test('Day Back refuses a duel being approved', async (t) => {
 	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
 });
 
-/// The file then says what was decided: who, which button, the reason, the exp given, and where the exp log post is. A
-/// rejection's reason is the note instead
+/// The file then says what was decided: who, which button, the exp given, and where the exp log post is. A rejection's reason is the
+/// note
 test('the decision is saved in the file', async (t) => {
 	const approved = await approve(t);
 	assert.equal(approved.file.status, 'approved');
 	assert.deepEqual(approved.file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual({ ...approved.file.decision, at: 0 },
-		{ button: 'duel.approve', by: ALDER, at: 0, reason: null, log: { channel: '7', id: '700000000000000001' } });
+		{ button: 'duel.approve', by: ALDER, at: 0, log: { channel: '7', id: LOG_ID } });
 	assert.equal(approved.file.comments, undefined);
 
 	const rejected = await approve(t, { button: 'duel.decline' });
@@ -986,7 +951,7 @@ test('the decision is saved in the file', async (t) => {
 });
 
 /// The decision is saved in the same edit that changes the post's text, so the two can't disagree. An approved duel's post then
-/// has the Undo button and Note, and a rejected one Reopen and Note. A post without a file has no button, as before
+/// has the Undo button and Note, and a rejected one Reopen and Note
 test('an approved duel gets the Undo button, in the same edit as its file', async (t) => {
 	const approved = await approve(t);
 	// One edit: decided. What happened in between is in the approval's record, not the file
@@ -998,8 +963,6 @@ test('an approved duel gets the Undo button, in the same edit as its file', asyn
 
 	const rejected = await approve(t, { button: 'duel.decline' });
 	assert.deepEqual(rejected.edits.at(-1).components.map(row => row.components.map(button => button.custom_id)), [['duel.reopen', 'duel.note']]);
-	const fromLink = await approve(t, { setting: 'off' });
-	assert.deepEqual(fromLink.edits.map(edit => edit.components), [[]]);
 });
 
 /// A duel can only be decided once: a click on a decided one, or two clicks at once, give one exp log post.
@@ -1029,7 +992,7 @@ test('a fault keeps the approval\'s record, and says so', async (t) => {
 
 /// The reward post pings both players on live. DEV breaks the pings on purpose, as on the DMs' post.
 test('the reward post only pings players on live', async (t) => {
-	const { log: [post] } = await approve(t, { setting: 'off' });
+	const { log: [post] } = await approve(t);
 	const ping = LOADED_IN_DEV ? '~' : '@';
 	assert.ok(post.content.startsWith(`<${ping}${ALDER}> <${ping}${CORIN}>`), post.content);
 });
@@ -1039,11 +1002,8 @@ test('the reward post doesn\'t ping a player who got nothing', async (t) => {
 	const ping = LOADED_IN_DEV ? '~' : '@';
 	const zero = await approve(t, { first: ['duel.edit'], editAs: 'xp-0', amountAs: '0' });
 	assert.equal(zero.log[0].content, `<${ping}${CORIN}>`);
-	for (const setting of ['on', 'off'])
-	{
-		const rejected = await approve(t, { setting, button: 'duel.decline', rejectAs: 'none' });
-		assert.equal(rejected.log.find(post => post.embeds).content, '', setting);
-	}
+	const rejected = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
+	assert.equal(rejected.log[0].content, '');
 });
 
 // ── Rejecting ───────────────────────────────────────────────────────────
@@ -1054,9 +1014,9 @@ test('Reject asks privately, and the reason becomes the note', async (t) => {
 	const { log, asked, file, embed } = await approve(t, { button: 'duel.decline' });
 	assert.equal(asked.length, 1);
 	assert.match(asked[0].embeds[0].description, /this duel's rejection/);
-	assert.equal(log.filter(post => typeof post === 'string').length, 0);
+	// Only the exp log post was sent, and no question
+	assert.equal(log.length, 1);
 	assert.ok(logField(log, '📝 Note').value.endsWith('Too little RP'));
-	assert.equal(logField(log, 'DM Comment'), undefined);
 	assert.equal(noteText(embed).length, 1);
 	assert.ok(noteText(embed)[0].endsWith('Too little RP'));
 	assert.equal(embed.fields.at(-1).name, '❌ Duel Rejected');
@@ -1086,15 +1046,12 @@ test('None and Silent leave the note as it is', async (t) => {
 	}
 });
 
-/// None tells the players the duel was rejected, without a reason, and the file gets no note. There are no rewards to log either, and
-/// nothing says that the exp was reduced
+/// None tells the players the duel was rejected, without a reason, and the file gets no note. There are no rewards to log either
 test('None rejects without a reason', async (t) => {
 	const { log, file } = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
-	assert.equal(log.filter(post => post.embeds).length, 1);
-	assert.equal(logField(log, 'DM Comment'), undefined);
+	assert.equal(log.length, 1);
 	assert.equal(logField(log, '📝 Note'), undefined);
 	assert.equal(logField(log, 'Log Your Rewards'), undefined);
-	assert.ok(!expLines(log).some(line => line.includes('reduced')), expLines(log).join());
 	assert.equal(file.status, 'rejected');
 	assert.equal(file.comments, undefined);
 });
@@ -1215,7 +1172,7 @@ test('undo takes back an approval and puts the post back', async (t) => {
 	assert.ok(approved.embed.fields.at(-1).value.includes(LOG_ID));
 	// The footer and buttons of a waiting post
 	assert.ok(undone.embed.footer.text.includes('✅ Approve | ❌ Reject'), undone.embed.footer.text);
-	assert.deepEqual(buttonIds(undone.edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons(true) }));
+	assert.deepEqual(buttonIds(undone.edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons() }));
 });
 
 /// Approving again after Undo gives the same amounts, the same cap and the same exp log post as the first time
@@ -1309,7 +1266,7 @@ test('Reopen puts a rejected duel back up for approval', async (t) => {
 	// The rejection's field is gone, and the footer and buttons are a waiting post's
 	assert.ok(!embed.fields.some(field => field.name === '❌ Duel Rejected'));
 	assert.ok(embed.footer.text.includes('✅ Approve | ❌ Reject'), embed.footer.text);
-	assert.deepEqual(buttonIds(edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons(true) }));
+	assert.deepEqual(buttonIds(edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons() }));
 });
 
 /// A reopened duel is approved with the full amounts and its own button. The rejection's reason is still the note
@@ -1317,7 +1274,6 @@ test('reject, reopen, approve gives the full amounts', async (t) => {
 	const { file, reactions, store } = await approve(t, { first: ['duel.decline', 'duel.reopen'] });
 	assert.equal(file.status, 'approved');
 	assert.equal(file.decision.button, 'duel.approve');
-	assert.equal(file.decision.reason, null);
 	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual([...reactions], ['✅']);
@@ -1356,22 +1312,25 @@ test('a Reopen cut off by a restart is finished by the next click', async (t) =>
 /// The note in an embed, as its field's text: [] without one
 const noteText = (embed) => (embed.fields ?? embed.data?.fields ?? []).filter(field => field.name === '📝 Note').map(field => field.value);
 
-/// A waiting post gets the Note button only if it has an award file: the old code can't save a note
-test('a waiting post with a file has the Note button', async (t) => {
-	const ids = async (setting) => buttonIds((await closeDuel(t, { dev: false, setting })).dm[0]).flat();
-	assert.ok((await ids('on')).includes('duel.note'));
-	assert.ok(!(await ids('off')).includes('duel.note'));
+/// Posts from before Duel 13 also have a Data link after the transcript. The note goes after both, and before a decision's field
+test('the note goes after the Data link that older posts have', () => {
+	const award = { comments: [{ user: ALDER, text: 'Good fight', at: 1 }] };
+	for (const links of [['Start Links', 'Transcript', 'Data'], ['Start Links', 'Transcript']])
+	{
+		const embed = new EmbedBuilder({ fields: [...links, '✅ Duel Approved'].map(name => ({ name, value: 'x' })) });
+		assert.deepEqual(placeNote(embed, award, NOTE.AFTER).data.fields.map(field => field.name), [...links, '📝 Note', '✅ Duel Approved']);
+	}
 });
 
-/// The note is saved in the file with who wrote it and when, and shown on the DMs' post right after the Data link, in the same
-/// edit. The pop-up starts empty, and its answer is all the DM sees
+/// The note is saved in the file with who wrote it and when, and shown on the DMs' post right after its links, in the same edit. The
+/// pop-up starts empty, and its answer is all the DM sees
 test('the note is saved and shown on the DMs\' post', async (t) => {
 	const { file, embed, replies, edits, popups } = await approve(t, { button: 'duel.note' });
 	assert.deepEqual(file.comments.map(c => [c.user, c.text, Number.isFinite(c.at)]), [[ALDER, 'Good fight', true]]);
 	assert.equal(file.status, 'pending');
 	assert.deepEqual(popups, [null]);
 	const names = embed.fields.map(field => field.name);
-	assert.equal(names.indexOf('📝 Note'), names.indexOf('Data') + 1);
+	assert.equal(names.indexOf('📝 Note'), names.indexOf('Transcript') + 1);
 	assert.match(noteText(embed)[0], new RegExp(`^<@${ALDER}> <t:\\d+:d>\nGood fight$`));
 	// One edit, with the file, and the buttons stay as they were
 	assert.equal(edits.length, 1);
@@ -1497,7 +1456,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.equal(win.value, `<@${CORIN}>- \`375\`xp [of \`600\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`0\`/\`47\`>`);
 	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
 	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
-	assert.deepEqual(rest.map(field => field.name), ['Start Links', 'Transcript', 'Data']);
+	assert.deepEqual(rest.map(field => field.name), ['Start Links', 'Transcript']);
 	assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
@@ -1528,7 +1487,7 @@ test('changing the winner twice gives the first amounts back', async (t) => {
 	assert.deepEqual(results(file), AS_CLOSED);
 	assert.deepEqual(file.corrections.map(c => c.to), ['Corin Vale', 'Alder']);
 	assert.equal(embed.description.split(EDIT.MARK).length - 1, 1);
-	assert.equal(embed.fields.length, 5);
+	assert.equal(embed.fields.length, 4);
 });
 
 /// Undo and Reopen put the post back as it was before the decision, so with the change
@@ -1863,7 +1822,7 @@ test('Reverse takes back one change at a time', async (t) => {
 	assert.equal(twice.file.corrections, undefined);
 	assert.ok(twice.embed.fields[0].value.includes('`450`xp'));
 	assert.equal(twice.embed.description, LAYOUT.SPACER);
-	assert.equal(twice.embed.fields.length, 5);
+	assert.equal(twice.embed.fields.length, 4);
 	assert.deepEqual(twice.replies, []);
 });
 
@@ -1974,21 +1933,21 @@ test('Edit notices another change even if there are as many as before', async (t
 ///   customId   the button
 ///   withFile   whether the post has an award file
 ///   extra      actions to add for this click
+/// → { ran, deferred, replies }: which actions ran, how the click was answered first, and the replies sent straight to the click
 ///
 async function route(t, customId, { withFile = true, extra = {} } = {})
 {
-	const ran = [], deferred = [];
+	const ran = [], deferred = [], replies = [];
 	const saved = { ...command.fileActions };
 	for (const name of Object.keys(saved))
 		command.fileActions[name] = { ...saved[name], run: () => () => { ran.push(name); } };
 	Object.assign(command.fileActions, extra);
-	t.mock.method(DuelUtils, 'approveDuel', async () => { ran.push('approveDuel'); });
-	t.mock.method(DuelUtils, 'undoApproval', async () => { ran.push('undoApproval'); });
 	try
 	{
 		await command.button({
 			customId, message: { attachments: withFile ? [{ name: 'award.json' }] : [] },
 			deferReply: async (options) => { deferred.push(options ?? {}); }, deleteReply: async () => {},
+			reply: async (reply) => { replies.push(reply); },
 		});
 	}
 	finally
@@ -1997,11 +1956,11 @@ async function route(t, customId, { withFile = true, extra = {} } = {})
 			delete command.fileActions[name];
 		Object.assign(command.fileActions, saved);
 	}
-	return { ran, deferred };
+	return { ran, deferred, replies };
 }
 
-/// On a post with a file, each button runs its own action, and any other button decides. Each is answered privately first
-test('each button on a post with a file runs its own action, answered privately', async (t) => {
+/// Each button runs its own action, and any other button decides. Each is answered privately first
+test('each button on an approval post runs its own action, answered privately', async (t) => {
 	const cases = { 'duel.undo': 'duel.undo', 'duel.reopen': 'duel.reopen', 'duel.edit': 'duel.edit', 'duel.approve': 'decide', 'duel.decline': 'decide' };
 	for (const [customId, action] of Object.entries(cases))
 	{
@@ -2022,15 +1981,18 @@ test('an action that opens with a pop-up isn\'t answered first', async (t) => {
 
 /// Note is one: its pop-up is the click's first answer
 test('Note opens with its pop-up', async (t) => {
-	assert.deepEqual(await route(t, 'duel.note'), { ran: ['duel.note'], deferred: [] });
+	assert.deepEqual(await route(t, 'duel.note'), { ran: ['duel.note'], deferred: [], replies: [] });
 });
 
-/// Posts without a file keep the old code for Undo and the decision buttons. The buttons that need the file do nothing there
-test('a post without a file uses the old code, and ignores the buttons that need a file', async (t) => {
-	assert.deepEqual((await route(t, 'duel.undo', { withFile: false })).ran, ['undoApproval']);
-	assert.deepEqual((await route(t, 'duel.approve', { withFile: false })).ran, ['approveDuel']);
-	for (const customId of ['duel.reopen', 'duel.backdate', 'duel.break', 'duel.note', 'duel.edit'])
-		assert.deepEqual(await route(t, customId, { withFile: false }), { ran: [], deferred: [] }, customId);
+/// Posts from before Duel 5 have no award file, so none of their buttons can work. The DM is told so privately, and nothing runs
+test('a button on a post without a file only says that it is too old', async (t) => {
+	for (const customId of ['duel.approve', 'duel.winOnly', 'duel.undo', 'duel.note'])
+	{
+		const { ran, deferred, replies } = await route(t, customId, { withFile: false });
+		assert.deepEqual([ran, deferred, replies.length], [[], [], 1], customId);
+		assert.equal(replies[0].flags, MessageFlags.Ephemeral);
+		assert.match(replies[0].embeds[0].description, /too old/);
+	}
 });
 
 // ── Canceling ───────────────────────────────────────────────────────────
@@ -2047,15 +2009,13 @@ test('👎 answers with an embed and posts nothing', async (t) => {
 
 // ── What the players are told ───────────────────────────────────────────
 
-/// The 👍 / 👎 question shows each character's player and HP, and that the wolf was left out. The HP must not end up in
-/// the duel's data, because that is sent along with the approval post.
+/// The 👍 / 👎 question shows each character's player and HP, and that the wolf was left out.
 test('the confirmation shows the HP and who was left out', async (t) => {
-	const { followUps: [question], closed } = await closeDuel(t, { dev: false });
+	const { followUps: [question] } = await closeDuel(t, { dev: false });
 	const [win, loss, leftOut] = question.embeds[0].data.fields;
 	assert.ok(win.name.includes('Alder') && win.value.includes('HP: <`47`/`55`>'));
 	assert.ok(loss.name.includes('Corin Vale') && loss.value.includes('HP: <`0`/`47`>'));
 	assert.ok(leftOut.value.includes('`Wolf`') && leftOut.value.includes('!setup'));
-	assert.ok(!('hp' in closed.winner));
 	// A wrong winner or HP is for a DM to sort out
 	assert.ok(question.embeds[0].data.description.includes('tell a DM'));
 });
@@ -2096,12 +2056,17 @@ test('too little roleplay says how much is missing', { skip: LOADED_IN_DEV }, as
 
 // ── Both still standing ─────────────────────────────────────────────────
 
-/// Whoever is picked from the menu becomes the winner, and the other one the loser.
+/// Whoever is picked from the menu becomes the winner, and the other one the loser, on the DMs' post and in its award file.
 test('the picked character wins', async (t) => {
-	const first = await closeDuel(t, { dev: false, corinHp: 30, pick: '0' });
-	assert.deepEqual([first.closed.winner.char, first.closed.loser.char], ['Alder', 'Corin Vale']);
-	const second = await closeDuel(t, { dev: false, corinHp: 30, pick: '1' });
-	assert.deepEqual([second.closed.winner.char, second.closed.loser.char], ['Corin Vale', 'Alder']);
+	const cases = [['0', ['👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)'], [true, false]],
+				   ['1', ['👑 Win: Corin Vale (Level 6)', '💀 Loss: Alder (Level 5)'], [false, true]]];
+	for (const [pick, titles, wins] of cases)
+	{
+		const { dm: [post] } = await closeDuel(t, { dev: false, corinHp: 30, pick });
+		assert.deepEqual(post.embeds[0].data.fields.slice(0, 2).map(field => field.name), titles);
+		// Alder is always first in the file
+		assert.deepEqual(awardOf(post).participants.map(p => p.win), wins);
+	}
 });
 
 /// Cancel answers with the same embed as 👎 and posts nothing.
@@ -2111,8 +2076,8 @@ test('canceling the winner question closes nothing', async (t) => {
 	assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
 });
 
-/// Abort ends the duel: a scene break in both channels, so it isn't found again, and nothing else. No transcript, no summary,
-/// no post for the DMs, and nothing for shadow mode to compare.
+/// Abort ends the duel: a scene break in both channels, so it isn't found again, and nothing else. No transcript, no summary and no
+/// post for the DMs.
 test('aborting only posts the scene breaks', async (t) => {
 	const { reply, rp, mech, dm, isClosed } = await closeDuel(t, { dev: false, corinHp: 30, pick: 'abort' });
 	assert.equal(reply.embeds[0].data.title, 'Duel Aborted');
@@ -2134,7 +2099,7 @@ test('every duel embed has the duel picture', async (t) => {
 	const closed = await closeDuel(t, { dev: false, corinHp: 30 });
 	const declined = await closeDuel(t, { dev: false, answer: '👎' });
 	const aborted = await closeDuel(t, { dev: false, corinHp: 30, pick: 'abort' });
-	const refused = await closeDuel(t, { dev: false, setting: 'on', newLevel: 0 });
+	const refused = await closeDuel(t, { dev: false, newLevel: 0 });
 	const posts = [closed, declined, aborted, refused].flatMap(({ reply, rp, mech, dm, followUps }) => [reply, ...rp, ...mech, ...dm, ...followUps]);
 	// Some are plain data and some are builders, which turn into plain data as JSON
 	const embeds = JSON.parse(JSON.stringify(posts.flatMap(post => post.embeds ?? [])));

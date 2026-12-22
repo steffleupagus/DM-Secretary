@@ -1,7 +1,7 @@
 ///
 /// Reads a finished duel out of a mechanics channel: Avrae's initiative post, and what happened in each round. Also turns that
 /// into the transcript. Only looks: posts nothing and saves nothing.
-/// Used by /duel (funcsDuel.js) and by the award code (read.js), so the two can't read a duel differently.
+/// Used by /duel (funcsDuel.js). Each duel is read once: its award is made from the same data (award.js).
 /// Numbers from the messages stay strings here: rounds, round, hp and maxHp.
 ///
 const mod = process.env.mod || "";
