@@ -11,7 +11,7 @@ const ExpUtils = require(`./expUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
-const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
+const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial, askAbort } = require(`./awards/prompts.js`);
 const { addReaction } = require(`./awards/posts.js`);
 const { getDuelData, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
 
@@ -32,6 +32,7 @@ const ERROR_NO_MECH = "**No duel found**\n*Run this command in the associated Me
 const ERROR_NO_DUEL = "**No duel found**\nThe most recent duel may have already been processed.\n*If this is in error, please inform a DM on Duty.*"
 const ERROR_NO_RP = "**No roleplay found**\nThere is no RP found for the current duel.\n*If you need help, please ask a DM on Duty.*"
 const ERROR_PARTICIPANTS = "**Not a 1v1 duel**\nA duel needs exactly 2 characters with a known level, each with their own player."
+const ERROR_NOT_SENT = "The approval post couldn't be sent to the DMs."
 const ERROR_DM = "\n*If this is in error, please contact a DM on Duty.*"
 const LEFT_OUT_HELP = "Fine for companions, summons and monsters."
 const ERROR_SETUP = `\n${LEFT_OUT_HELP} If one of them is your character, run \`!setup\` and try again.`
@@ -102,7 +103,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
 	if (!duelData) return Mutex.unlock(mechChan, ERROR_NO_DUEL);
-	if (!rpData) return Mutex.unlock(mechChan, ERROR_NO_RP); 
+	//For a duel that can't be closed: says why, and offers to abort it instead. Gives the command's reply if it was aborted, or null
+	//if it is still open. A test never offers it, because aborting posts in the duel's channels
+	const offerAbort = async (problem) => isTest ? null : await abortInstead({interaction, rpChan, mechChan, duelData}, problem);
+	if (!rpData) return await offerAbort(ERROR_NO_RP) ?? Mutex.unlock(mechChan, ERROR_NO_RP); 
 	
 /*/ ^^^ Gathering all necessary data                    \*\
 |*| <<< TODO: Branch off here for informational output  |*|
@@ -116,13 +120,13 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	//Verify that there were exactly two participants. Even a mod can't force anything else, because only a 1v1 can be awarded
 	const participants = await verifyParticipants(duelData);	
 	if (participants !== true) 
-		return Mutex.unlock(mechChan, participants);
+		return await offerAbort(participants) ?? Mutex.unlock(mechChan, participants);
 	
 	//Verify that both participants put in sufficient effort in their roleplay
 	//Override / ignore this if the duel is being force-validated by a mod.
 	const rpValid = await verifyRoleplay(duelData);
 	if (null == message && rpValid !== true)
-		return Mutex.unlock(mechChan, rpValid);
+		return await offerAbort(rpValid) ?? Mutex.unlock(mechChan, rpValid);
 
 	//Determine the winner of the duel
 	const outcome = await determineWinner(duelData, interaction);
@@ -167,7 +171,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 
 	//Make the award while nothing has been posted yet. Without one, the duel stays open and can be closed again later
 	const {award, problem} = await makeAward(guild.client, cleanedData, {channel:rpChan.id, start:rpData.startId});
-	if (problem) return getStaysOpenReply(problem);
+	if (problem) return await offerAbort(problem) ?? getStaysOpenReply(problem);
 
 	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
 	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
@@ -178,7 +182,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 			award.sources[0].transcript = transcriptLink?.id ?? null;
 	}
 	const dmPost = await sendApprovalMessage(cleanedData, guild, duelData.characters, award, isTest);
-	if (!dmPost) return getStaysOpenReply("The approval post couldn't be sent to the DMs.");
+	if (!dmPost) return await offerAbort(ERROR_NOT_SENT) ?? getStaysOpenReply(ERROR_NOT_SENT);
 
 	//The scene break that marks the duel as closed. Only sent now, so that a duel is never closed without an approval post
 	if (!isTest)
@@ -275,6 +279,21 @@ async function showTestResult(interaction, duelData, {winner, loser})
 		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
 	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[embed]};
+}
+
+///
+/// Offer to abort a duel that can't be closed. For /duel, its players, whoever ran the command and staff can answer, as for the winner
+/// question. From the message menu, only the moderator who ran it
+/// @rpChan, @mechChan: The duel's two channels
+/// @problem: Why it can't be closed, in plain words
+/// → the command's reply if the duel was aborted, or null if it is still open
+///
+async function abortInstead({interaction, rpChan, mechChan, duelData}, problem)
+{
+	//A character's user is 0 if they never had a turn and aren't on record
+	const players = Object.values(duelData.characters).map(char => char.user).filter(Boolean);
+	const user = await askAbort(interaction, [...players, interaction.user.id], problem);
+	return user ? await abortDuel({rpChan, mechChan, isTest:false, user}) : null;
 }
 
 ///

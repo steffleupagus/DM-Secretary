@@ -2,10 +2,12 @@
 /// The messages are the made-up duel in data/tests: Alder beats Corin Vale in 2 rounds, with a wolf in the fight.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Collection } = require('discord.js');
 
 // The same config the reader picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const MsgUtils = require('../../utilities/messageUtils.js');
+const Utils = require('../../utilities/utilFuncs.js');
 const { getDuelData, parseInitiative, parseDuel, generateTranscriptFromData } = require('../../utilities/awards/types/duel/parse.js');
 const { THUMB } = require('../../utilities/awards/constants.js');
 const log = require('../../data/tests/duelMessages.json');
@@ -98,6 +100,32 @@ test('no duel is found after a scene break, or in an empty channel', async (t) =
 	{
 		t.mock.method(MsgUtils, 'findLastBreak', async () => found);
 		assert.equal(await getDuelData({}), null);
+	}
+});
+
+/// Between 500 and 1000 messages long: the sample duel with 700 messages of chat in it. Uses the real search on a stand-in channel, which
+/// gives at most 100 messages at a time, as Discord does. The duel must be found back from the newest message, and forward from its
+/// initiative post, up to the end of its combat.
+test('a duel of more than 500 messages is found', async (t) => {
+	t.mock.method(console, 'log', () => {});	// The search logs each step
+	t.mock.method(Utils, 'slowdown', async () => {});	// It also waits between requests
+	const [start, ...rest] = makeMessages();
+	const chat = Array.from({ length: 700 }, () => ({ ...rest[0], author: { id: ALDER }, content: 'Chat', embeds: [] }));
+	// Numbered again from the oldest, because the search goes by id
+	const messages = [start, ...chat, ...rest].map((message, i) => ({ ...message, id: String(1000 + i) }));
+	const channel = { messages: { fetch: async ({ limit, before, after }) =>
+	{
+		// After an id Discord gives the messages right behind it, and otherwise the newest. Always newest first
+		const found = messages.filter(m => (!before || Number(m.id) < Number(before)) && (!after || Number(m.id) > Number(after)));
+		const page = after ? found.slice(0, limit) : found.slice(-limit);
+		return new Collection(page.reverse().map(m => [m.id, m]));
+	} } };
+
+	for (const from of [null, messages[0]])
+	{
+		const duel = await getDuelData(channel, from);
+		assert.equal(duel?.startId, messages[0].id);
+		assert.equal(duel.events.at(-1).event, 'Combat ended.');
 	}
 });
 

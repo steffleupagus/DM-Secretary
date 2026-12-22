@@ -1387,6 +1387,12 @@ Three parts, each its own pull request.
     the approval post is deleted, so that the duel can't be awarded twice.
   - The 1v1 check (`verifyParticipants`) also holds from the message menu, and replaces `describeMissingPCs`. This refusal is only told to
     whoever closed the duel, as `/duel` always did, not to the debug channel.
+  - **Abort instead (decision 62).** `abortInstead` shows why the duel can't be closed and asks: Abort Duel or Leave Open (`askAbort` in
+    `prompts.js`). Offered when it isn't a 1v1, has no or too little roleplay, can't be awarded, or its approval post can't be sent. The same people
+    can answer as for the winner question (`answersFrom`): for `/duel` its players, whoever ran it and staff, and from the message menu only the
+    moderator. No answer leaves it open. Not offered for a test, or while the initiative is still active.
+  - **Search limit.** `parse.js` now searches 1,000 messages (`SEARCH_LIMIT`), back from the end or forward from the initiative post. Both
+    stopped at 500, because the 1,000 was passed in the wrong place. A longer duel was not found, or its transcript was cut short.
   - With the setting `off` or `shadow`, duels still get a post without a file, until part 3.
 - **Part 3 is the rest.**
 
@@ -2209,6 +2215,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 61. **A duel that can't be awarded stays open — decided (2026-12-21).** Once Duel 13 removes the old approval posts, a duel the new code
     refuses or fails on isn't closed: nothing is posted, whoever closed it is told why, and the debug channel gets the reason and the data
     gathered so far. It can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
+62. **A duel that can't be closed can be aborted — decided (2026-12-21).** Otherwise a group duel, or one that can't be awarded, would block the
+    channel. Its players (with `/duel`) and staff are told why, and can end it with no winner and no exp, or leave it open.
 
 ## 17. Risks
 

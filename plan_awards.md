@@ -314,12 +314,13 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
      unchanged from `funcsDuel.js` to `awards/types/duel/parse.js`. Nobody notices anything.
   2. **A duel that can't be awarded stays open (built 2026-12-21, not yet run on Replit),** as above. The approval post now goes out before the
      scene break, with its buttons already on it. If it can't be sent, the duel stays open too, though its transcript has been posted by then.
-     From the message menu, anything but a 1v1 is refused before anyone is asked who won, so a group duel can't be aborted there either.
+     Anything but a 1v1 is refused before anyone is asked who won, also from the message menu. A duel that can't be closed can be aborted
+     instead, by its players with /duel and by staff from the message menu (owner, 2026-12-21, decision 62). Also fixed: `/duel` searched 500 messages, not the 1,000 it was meant to.
   3. **Delete the old code:** the old approval buttons and their code, the Data link and shadow mode.
 - **Test part 1 in DEV:** close a duel with `/duel` and one from the message menu, on its initiative post and on a message in the middle. The
   transcript and the approval post must look as before.
 - **Test part 2 in DEV:** close a duel normally, from `/duel` and from the message menu; try the message menu on a fight with three characters
-  who have levels, which must be refused; take away the bot's right to attach files in the DMs' channel and close a duel, which must say "Duel Not
+  who have levels, which must say why it can't be closed: try Leave Open, then Abort Duel; take away the bot's right to attach files in the DMs' channel and close a duel, which must say "Duel Not
   Closed" and leave no scene break; give the right back and close the same duel.
 
 ### What DMs can see

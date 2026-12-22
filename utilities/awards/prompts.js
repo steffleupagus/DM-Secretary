@@ -68,6 +68,24 @@ async function ask(interaction, players, embed, components = [])
 }
 
 ///
+/// Decides which clicks on a question count as an answer, and responds to each click.
+/// @users: Ids of the people who may answer. Staff and Moderators always may
+/// → a function that Discord.js runs for every click. Only one that gives true counts
+///
+function answersFrom(users)
+{
+	return (choice) =>
+	{
+		const mayAnswer = users.includes(choice.user.id) || Utils.hasAnyRole(choice.member, STAFF);
+		// Discord shows an error for a choice that gets no response, so outsiders are told why nothing happened
+		const response = mayAnswer ? choice.deferUpdate()
+			: choice.reply({ content: 'Only the players in this duel and staff can answer this.', flags: MessageFlags.Ephemeral });
+		response.catch(console.error);
+		return mayAnswer;
+	};
+}
+
+///
 /// Ask who won a duel, with a menu of its characters. The first answer counts.
 /// @interaction: The command, already deferred
 /// @players: Ids of the people who may answer. Staff and Moderators always may
@@ -100,20 +118,9 @@ async function askWinner(interaction, players, characters)
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [menu]);
 
-	// Runs for every choice. Only one that returns true counts as the answer
-	const filter = (choice) =>
-	{
-		const mayAnswer = users.includes(choice.user.id) || Utils.hasAnyRole(choice.member, STAFF);
-		// Discord shows an error for a choice that gets no response, so outsiders are told why nothing happened
-		const response = mayAnswer ? choice.deferUpdate()
-			: choice.reply({ content: 'Only the players in this duel and staff can answer this.', flags: MessageFlags.Ephemeral });
-		response.catch(console.error);
-		return mayAnswer;
-	};
-
 	try
 	{
-		const choice = await message.awaitMessageComponent({ filter, time: Prompt.Time.Std });
+		const choice = await message.awaitMessageComponent({ filter: answersFrom(users), time: Prompt.Time.Std });
 		const [value] = choice.values;
 		if (value === 'cancel')
 			return { canceled: 'Winner selection was canceled.' };
@@ -147,7 +154,7 @@ async function askOfficial(interaction)
 		// DEV only: on the live bot, a DM could approve a test and give real exp
 		...(config.DEV ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: 'Test with Approval', custom_id: 'testApproval' }] : []),
 	]);
-	const { message } = await ask(interaction, [], {
+	const choice = await askButton(interaction, [], {
 		title: 'Close this duel for real?',
 		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
 			+ '**As a test:** shows the result and transcript only to you. The duel stays open.'
@@ -155,13 +162,46 @@ async function askOfficial(interaction)
 			+ `\n${LAYOUT.SPACER}`,
 		thumbnail: { url: THUMB.DUEL },
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
-	}, [buttons]);
+	}, buttons);
+	return choice?.customId ?? null;
+}
 
+///
+/// Say why a duel can't be closed, and offer to abort it instead. The first answer counts.
+/// @interaction: The command, already deferred. From the message menu its reply is private, so only the moderator is asked
+/// @players: Ids of the people who may answer. Staff and Moderators always may
+/// @problem: Why it can't be closed, in plain words
+/// → the id of whoever chose to abort it, or null. No answer leaves it open
+///
+async function askAbort(interaction, players, problem)
+{
+	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
+	const buttons = Prompt.createButtonRow([
+		{ style: ButtonStyle.Danger, emoji: '🛑', label: 'Abort Duel', custom_id: 'abort' },
+		{ style: ButtonStyle.Secondary, label: 'Leave Open', custom_id: 'leave' },
+	]);
+	const choice = await askButton(interaction, players, {
+		title: 'This duel can\'t be closed',
+		description: `${problem}\n\n**Abort Duel:** ends it with no winner and no exp, and posts the scene breaks, so a new duel can start.\n`
+			+ `**Leave Open:** changes nothing, so it can be closed later.\n${LAYOUT.SPACER}`,
+		thumbnail: { url: THUMB.DUEL },
+		footer: { text: 'Stays open after 30 seconds without an answer.' },
+	}, buttons);
+	return choice?.customId === 'abort' ? choice.user.id : null;
+}
+
+///
+/// Ask a question with buttons, and remove it afterwards. The first answer counts.
+/// @interaction, @players, @embed: As for ask
+/// @buttons: The question's row of buttons
+/// → the click, with its customId and user, or null if there was no answer
+///
+async function askButton(interaction, players, embed, buttons)
+{
+	const { message, users } = await ask(interaction, players, embed, [buttons]);
 	try
 	{
-		const choice = await message.awaitMessageComponent({ time: Prompt.Time.Std });
-		choice.deferUpdate().catch(console.error);
-		return choice.customId;
+		return await message.awaitMessageComponent({ filter: answersFrom(users), time: Prompt.Time.Std });
 	}
 	catch (error)
 	{
@@ -174,4 +214,4 @@ async function askOfficial(interaction)
 	}
 }
 
-module.exports = { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial };
+module.exports = { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial, askAbort };

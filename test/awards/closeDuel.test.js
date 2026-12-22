@@ -40,6 +40,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
 ///   pick        what is picked then: a character's place in the list, 'cancel' or 'abort'
 ///   closeAs     from the message menu: 'official', 'test', 'testApproval', or null for no answer
+///   instead     if the duel can't be closed: 'abort', 'leave', or null for no answer
 ///   rp          how much each player wrote
 ///   unknown     a character that has no level on record
 ///   setting     config.FEATURES.AWARDS.DUEL: "on" puts an award file on the DMs' post
@@ -56,7 +57,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 ///
 async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
 	rp = { posts: 10, length: 5000 }, unknown = null, setting = 'off', newLevel = 5, wolfPlayer = null, noFiles = false,
-	noBreak = false, deleted = [], pins = [], whileAsking = null })
+	noBreak = false, deleted = [], pins = [], whileAsking = null, instead = 'leave' })
 {
 	// Put the settings back afterwards: every test shares the config
 	const before = config.DEV, settingBefore = config.FEATURES.AWARDS.DUEL;
@@ -130,9 +131,10 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 			{
 				if (post.embeds[0].title === 'Who won the duel?')
 					return { values: [pick], user: { id: ALDER } };
-				if (!closeAs)
+				const button = post.embeds[0].title === 'This duel can\'t be closed' ? instead : closeAs;
+				if (!button)
 					throw new Error('time');
-				return { customId: closeAs, deferUpdate: async () => {} };
+				return { customId: button, user: { id: ALDER } };
 			} }; },
 	};
 	const reply = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
@@ -371,6 +373,55 @@ test('only a 1v1 can be closed, also from the message menu', async (t) => {
 	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
 		await assert.rejects(closeDuel(t, { dev: false, corinHp: 30, wolfPlayer: '100000000000000003', pick: '2', ...from }),
 							 { message: /Not a 1v1 duel[^]*`Wolf` \(3\)/ });
+});
+
+/// A duel that can't be closed can be aborted, by its players with /duel and by staff from the message menu: one with a third
+/// character, one that can't be awarded, and one whose approval post can't be sent. They are told why first. Only the scene breaks are
+/// posted, and nothing for the DMs.
+test('a duel that can\'t be closed can be aborted', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const problems = [
+		[{ wolfPlayer: '100000000000000003' }, /Not a 1v1 duel/],
+		[{ newLevel: 4 }, /two different results/],
+		[{ noFiles: true }, /couldn't be sent to the DMs/],
+	];
+	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
+		for (const [problem, reason] of problems)
+		{
+			const { reply, rp, mech, dm, followUps, isClosed } = await closeDuel(t,
+				{ dev: false, setting: 'on', instead: 'abort', ...from, ...problem });
+			assert.ok(reason.test(followUps.at(-1).embeds[0].description), followUps.at(-1).embeds[0].description);
+			assert.equal(reply.embeds[0].data.title, 'Duel Aborted');
+			assert.ok(reply.embeds[0].data.description.includes(`<@${ALDER}>`));
+			assert.ok(hasBreak(rp) && hasBreak(mech));
+			assert.deepEqual([dm.length, isClosed], [0, false]);
+		}
+});
+
+/// Too little roleplay only stops /duel, so its players can abort then too. DEV has no minimum, so there it can't be refused.
+test('a duel with too little roleplay can be aborted', { skip: LOADED_IN_DEV }, async (t) => {
+	const { reply, rp, mech } = await closeDuel(t, { dev: false, rp: { posts: 2, length: 500 }, instead: 'abort' });
+	assert.equal(reply.embeds[0].data.title, 'Duel Aborted');
+	assert.ok(hasBreak(rp) && hasBreak(mech));
+});
+
+/// Leave Open and no answer both leave the duel as it was, with the reason as the reply.
+test('a duel that can\'t be closed stays open unless it is aborted', async (t) => {
+	for (const instead of ['leave', null])
+	{
+		const { reply, rp, mech } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, setting: 'on', newLevel: 4, instead });
+		assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
+		assert.deepEqual([rp.length, mech.length], [0, 0]);
+	}
+});
+
+/// A test must never post anything in the duel's channels, so it only says why: a test with approval, and DEV's private /duel.
+test('a test doesn\'t offer to abort', async (t) => {
+	const test = { dev: true, isPrivate: true, instead: 'abort' };
+	const { reply, rp, mech } = await closeDuel(t, { ...test, message: MESSAGE, closeAs: 'testApproval', setting: 'on', newLevel: 4 });
+	assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
+	assert.deepEqual([rp.length, mech.length], [0, 0]);
+	await assert.rejects(closeDuel(t, { ...test, wolfPlayer: '100000000000000003' }), { message: /Not a 1v1 duel/ });
 });
 
 // ── Approving ───────────────────────────────────────────────────────────

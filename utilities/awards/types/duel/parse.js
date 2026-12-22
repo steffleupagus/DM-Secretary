@@ -25,6 +25,9 @@ const INIT_MATCH = /\-*COMBAT ENDED\-*/i;
 //second of two such lines in a row can end up in the transcript. Fixed in Duel 18
 const GROUP_REGEX = /.* (?:was )?added to (?:combat with initiative [0-9]+ as part of )?group .*\./gim;
 
+/// How many messages to search for a duel, from its end or from its initiative post
+const SEARCH_LIMIT = 1000;
+
 ///
 /// Find a duel in its mechanics channel and read it
 /// @mechChan: The mechanics channel
@@ -38,14 +41,14 @@ async function getDuelData(mechChan, message=null)
 	{
 		//The initiative post comes first, so only look ahead from it. From any other message, look both ways
 		if (parseInitiative(message))
-			duel = await MsgUtils.findNextBreak(mechChan, message)
+			duel = await MsgUtils.findNextBreak(mechChan, message, SEARCH_LIMIT)
 		else
 			duel = await MsgUtils.findFenceposts(mechChan, message, 5000)
 	}
 	else
 	{
 		//A closed duel is followed by the bot's scene break, which is found first and isn't an initiative post
-		duel = await MsgUtils.findLastBreak(mechChan, 1000);
+		duel = await MsgUtils.findLastBreak(mechChan, null, SEARCH_LIMIT);
 	}
 	if (!duel) return null;
 

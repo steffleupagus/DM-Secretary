@@ -326,11 +326,12 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if the ex
 
 ### types/duel/parse.js
 
-Moved unchanged from `funcsDuel.js` in Duel 13.
+Moved from `funcsDuel.js` in Duel 13.
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `PLAYER_MATCH`, `CHAR_MATCH`, `ROUND_MATCH`, `INIT_REGEX`, `INIT_MATCH`, `GROUP_REGEX` | Patterns for reading Avrae's posts: whose turn, a character's name and HP, the round, initiative, combat ended, groups | This file |
+| `SEARCH_LIMIT` | How many messages to search for a duel: 1000 | This file |
 | `getDuelData(mechChan, message)` | Finds the duel's messages and reads them | `processLockedDuel`, `generateTranscript`, `read.js` |
 | `parseInitiative(message)` | Reads the characters, HP and rounds from the initiative post | This file |
 | `parseDuel(messages)` | Reads each turn and action | This file |
@@ -365,6 +366,9 @@ Questions go through the command's interaction, so a private command asks privat
 | `describePlayer(character)` | The player and their HP | `funcsDuel.js`, this file | Duel 4 |
 | `ask(interaction, players, embed, components)` | Posts a question. Gives the message and who may answer | `funcsDuel.js`, this file | Duel 2 |
 | `askWinner(interaction, players, characters)` | The winner menu, with Cancel and Abort Duel. Gives `{ index }`, `{ aborted }` or `{ canceled }` | `funcsDuel.js` (`promptWinner`) | Duel 3 |
+| `askAbort(interaction, players, problem)` | Says why a duel can't be closed, and offers to abort it. Gives the id of whoever did, or `null` | `funcsDuel.js` (`abortInstead`) | Duel 13 |
+| `askButton(interaction, players, embed, buttons)` | Asks with buttons, and removes the question afterwards | `askOfficial`, `askAbort` | Duel 13 |
+| `answersFrom(users)` | Which clicks count: the given people and staff. Others are told they can't answer | `askWinner`, `askButton` | Duel 13 |
 | `askOfficial(interaction)` | From the message menu: close for real, as a test, or (DEV) as a test with approval | `funcsDuel.js` (`processLockedDuel`) | Duel 4 |
 
 ### store.js
@@ -571,6 +575,7 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `showTestResult(interaction, duelData, sides)` | Ends a test: shows the result to the person who ran it | `processLockedDuel` | New (4, 6) |
 | `abortDuel({ rpChan, mechChan, isTest, user })` | Ends a duel with no winner and no exp | `processLockedDuel` | New (3, 4, 6) |
 | `getCancelReply(reason)` | The "Duel Canceled" reply | `processLockedDuel` | New (2, 4, 6) |
+| `abortInstead({ interaction, rpChan, mechChan, duelData }, problem)` | Says why, and offers to abort a duel that can't be closed | `processLockedDuel` | New (13) |
 | `getStaysOpenReply(problem)` | The "Duel Not Closed" reply, for a duel that can't be awarded | `processLockedDuel` | New (13) |
 | `resetDuelButton(rpChan)` | Posts the scene break and the Start New Duel button | `processLockedDuel`, `abortDuel`, `cmd_DuelStart.js` | Same |
 
