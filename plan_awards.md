@@ -264,7 +264,7 @@ A new option in Edit's menu, which works the duel's exp out again.
   notice a wrong level only after the duel was closed. It corrects this duel only: the bot's own record of the level is still updated
   with `!xp`, as today. Exp set by hand is cleared for both characters, as it was meant for the old level (owner, 2026-12-21). Staff can
   set it again, and reversing the correction brings it back.
-- **A reminder (owner, 2026-12-21):** approving a duel with a corrected level tells that player in the exp log post to run `!xp`. Until they do,
+- **A reminder (owner, 2026-12-21):** approving a duel with a corrected level adds "Level overridden. Run `!xp`" under that character in the exp log post. Until they do,
   `/expcap` and their next duel still go by the old level.
 - **It needs a reason,** works on waiting posts only (undo or reopen a decided duel first), and can be taken back with Reverse Last Change
   and Clear All Changes.

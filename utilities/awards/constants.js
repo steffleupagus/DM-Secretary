@@ -170,11 +170,9 @@ const EDIT =
 	LABEL: 'Why? Only DMs see it, in the award file',
 	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
 	MARK: '✏️ *Manually updated by a DM*',
-	/// In the exp log post, for a player whose character's level was corrected: the field's name, and a line for each character.
+	/// In the exp log post, under the exp of a character whose level was corrected.
 	/// @channel: The id of the channel where Avrae's level posts update the bot's own record
-	REMINDER: '🎚️ Level Corrected',
-	RUN_XP: (user, char, level, channel) => `<@${user}> ${char.slice(0, 100)} was corrected to level ${level}, for this duel only. `
-		+ `Run \`!xp\` in <#${channel}>, or the next duel may use the wrong level again.`,
+	RUN_XP: (channel) => `- Level overridden. Run \`!xp\` in <#${channel}>`,
 };
 
 /// The small picture in the corner of an embed

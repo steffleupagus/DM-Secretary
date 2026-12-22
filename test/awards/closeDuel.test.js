@@ -1532,26 +1532,28 @@ test('an undone duel is approved with the corrected level', async (t) => {
 	assert.equal(second.file.participants[0].reward.xp.applied, 125);
 });
 
-/// The exp log post tells a player whose level was corrected to run !xp, because the bot's own record still has the old one. It is
-/// above the note and the last field. Nobody is told if no level was corrected, if it ended up as it was, or if the duel is rejected
+/// The exp log post reminds a player whose level was corrected to run !xp, because the bot's own record still has the old one. The line
+/// is the last one under that character, whoever won. There is none if no level was corrected, if it ended up as it was, or if the duel
+/// is rejected
 test('a corrected level reminds the player to run !xp', async (t) => {
-	const fieldsAfter = async (options) => (await approve(t, options)).log.at(-1).embeds[0].data.fields;
-	const fields = await fieldsAfter({ first: ['duel.edit', 'duel.note'], editAs: 'level-1', amountAs: '5' });
-	assert.deepEqual(fields.slice(-3).map(field => field.name), [EDIT.REMINDER, '📝 Note', 'Log Your Rewards']);
-	const { value } = fields.at(-3);
-	assert.ok(value.startsWith(`<@${CORIN}> Corin Vale was corrected to level 5`), value);
-	assert.ok(value.includes('`!xp`') && value.includes(`<#${config.chan.xpSpam}>`), value);
-	assert.ok(!value.includes('Alder'), value);
+	const line = `\n- Level overridden. Run \`!xp\` in <#${config.chan.xpSpam}>`;
+	// Whether the winner's and the loser's fields end with the line
+	const reminded = async (options) => {
+		const fields = (await approve(t, options)).log.at(-1).embeds[0].data.fields;
+		assert.ok(!fields.slice(2).some(field => field.value.includes('Level overridden')));
+		return fields.slice(0, 2).map(field => field.value.endsWith(line));
+	};
+	const twice = ['duel.edit', 'duel.edit'];
+	assert.deepEqual(await reminded({ first: ['duel.edit'], editAs: 'level-0', amountAs: '4' }), [true, false]);
+	assert.deepEqual(await reminded({ first: ['duel.edit'], editAs: 'level-1', amountAs: '5' }), [false, true]);
+	assert.deepEqual(await reminded({ first: twice, editAs: ['level-0', 'level-1'], amountAs: ['4', '5'] }), [true, true]);
+	// Corin Vale's level, and then Corin Vale as the winner
+	assert.deepEqual(await reminded({ first: twice, editAs: ['level-1', 'outcome-1'], amountAs: '5' }), [true, false]);
 
-	// Both characters' levels, a line for each
-	const both = await fieldsAfter({ first: ['duel.edit', 'duel.edit'], editAs: ['level-0', 'level-1'], amountAs: ['4', '5'] });
-	assert.deepEqual(both.find(field => field.name === EDIT.REMINDER).value.split('\n').map(line => line.split(' was ')[0]),
-		[`<@${ALDER}> Alder`, `<@${CORIN}> Corin Vale`]);
-
-	for (const options of [{}, { first: ['duel.edit'], editAs: 'xp-0' }, { first: ['duel.edit', 'duel.edit'], editAs: ['level-1', 'reverse'], amountAs: '5' },
-		{ first: ['duel.edit', 'duel.edit'], editAs: 'level-1', amountAs: ['5', '6'] },
+	for (const options of [{}, { first: ['duel.edit'], editAs: 'xp-0' }, { first: twice, editAs: ['level-1', 'reverse'], amountAs: '5' },
+		{ first: twice, editAs: 'level-1', amountAs: ['5', '6'] },
 		{ first: ['duel.edit'], editAs: 'level-1', amountAs: '5', button: 'duel.decline' }])
-		assert.ok(!(await fieldsAfter(options)).some(field => field.name === EDIT.REMINDER), JSON.stringify(options));
+		assert.deepEqual(await reminded(options), [false, false], JSON.stringify(options));
 });
 
 /// Exp set by hand was meant for the old level, so a correction clears it for both, whoever's level it is: here Alder's 600 and Corin

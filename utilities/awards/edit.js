@@ -8,7 +8,7 @@
 ///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
 ///   setLevel       Level Correction: sets one character's level for this duel, and works out what both earn again
 ///   placeMark      puts the "Manually updated" line in an embed, or takes it out: the approval post's, or the exp log post's
-///   placeReminder  tells players in the exp log post to run !xp, if their level was corrected
+///   placeReminder  adds a line to the exp log post for a character whose level was corrected: run !xp
 /// Taking changes back, also in Edit's menu, is in reverse.js.
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
@@ -351,22 +351,23 @@ function placeMark(embed, award)
 }
 
 ///
-/// Tell each player whose character's level was corrected to run !xp, in the exp log post. A correction only changes this duel, and
-/// the bot takes the level for the next one, and for /expcap, from its own record, which Avrae's answer to !xp updates.
-/// Nobody is told anything if the level ended up as it was when the duel was closed.
-/// @embed: The exp log post's embed. It isn't changed
-/// → a new embed, as an EmbedBuilder, with the reminder just above the last field, which says where to log the exp
+/// Remind a player whose character's level was corrected to run !xp, in a line under that character's exp in the exp log post. A
+/// correction only changes this duel, and the bot takes the level for the next one, and for /expcap, from its own record, which
+/// Avrae's answer to !xp updates. There is no line if the level ended up as it was when the duel was closed.
+/// @embed: The exp log post's embed. Its first two fields are the winner's and the loser's. It isn't changed
+/// → a new embed, as an EmbedBuilder
 ///
 function placeReminder(embed, award)
 {
 	const json = embed.toJSON();
-	// The first correction of a character's level says what it was when the duel was closed
-	const firstOf = (p) => award.corrections?.find(c => c.field === 'level' && c.char === p.char);
-	const corrected = award.participants.filter(p => firstOf(p) && firstOf(p).from !== p.level);
-	if (corrected.length === 0)
-		return new EmbedBuilder(json);
-	const value = corrected.map(p => EDIT.RUN_XP(p.user, p.char, p.level, config.chan.xpSpam)).join('\n');
-	return new EmbedBuilder({ ...json, fields: [...json.fields.slice(0, -1), { name: EDIT.REMINDER, value }, ...json.fields.slice(-1)] });
+	const fields = json.fields.map((field, i) =>
+	{
+		const p = i < 2 ? award.participants.find(one => one.win === (i === 0)) : null;
+		// The first correction of a character's level says what it was when the duel was closed
+		const first = p && award.corrections?.find(c => c.field === 'level' && c.char === p.char);
+		return first && first.from !== p.level ? { ...field, value: `${field.value}\n${EDIT.RUN_XP(config.chan.xpSpam)}` } : field;
+	});
+	return new EmbedBuilder({ ...json, fields });
 }
 
 module.exports = { editDuel, placeMark, placeReminder };
