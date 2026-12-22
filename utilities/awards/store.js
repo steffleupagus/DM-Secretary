@@ -7,7 +7,7 @@ const { checkAward } = require('./record.js');
 /// The file's name. It is how a post with an award is recognized
 const FILE = 'award.json';
 
-/// The file's name in the debug channel when there is no award yet, only the live bot's duel
+/// The file's name in the debug channel when there is no award yet, only the duel as funcsDuel.js worked it out
 const DATA_FILE = 'data.json';
 
 /// An award as a file to attach to a message. It is made in memory, so nothing is written to disk.
@@ -18,7 +18,7 @@ function toFile(award, name = FILE)
 	return { name, attachment: Buffer.from(JSON.stringify(award, null, 2)) };
 }
 
-/// Whether a post has an award file. Posts made by the old code don't
+/// Whether a post has an award file. Every approval post does, except those from before Duel 5
 function hasAward(message)
 {
 	return message.attachments.some(file => file.name === FILE);

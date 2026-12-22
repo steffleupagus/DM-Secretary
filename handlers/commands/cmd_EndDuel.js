@@ -4,6 +4,8 @@ const Utils		= require(`../../utilities/utilFuncs.js`)
 //const Log		= require(`../../utilities/loggerUtils.js`)
 const mod		= process.env.mod || "";
 const config	= require(`../../config/${mod}_config.json`);
+const { hasAward } = require(`../../utilities/awards/store.js`)
+const { LAYOUT, THUMB } = require(`../../utilities/awards/constants.js`)
 const util		= require('util')
 
 async function execute(interaction, message=null) {
@@ -13,10 +15,8 @@ async function execute(interaction, message=null) {
 	const ephemeral	= isPrivate ? {flags:MessageFlags.Ephemeral} : {}
 	const reply		= await interaction.deferReply({withResponse:true, ...ephemeral})
 
-	// Filled in only if the duel went through to the DMs
-	let closed = null;
 	try {
-		const response = await DuelUtils.processDuel(interaction, message, data => { closed = data; });
+		const response = await DuelUtils.processDuel(interaction, message);
 		if (response !== true)
 			await interaction.editReply(response);
 		else if (interaction.ephemeral)
@@ -25,29 +25,6 @@ async function execute(interaction, message=null) {
 			await interaction.deleteReply();
 	} catch (error) {
 		throw error.message
-	}
-
-	// The duel is closed and answered by now, so this can't hold it up
-	if (closed)
-		await runShadow(interaction.client, closed);
-}
-
-///
-/// Shadow mode: compare this duel with what the new award code makes of it (utilities/awards/shadow.js).
-/// config.FEATURES.AWARDS.DUEL picks what the new code does. Restart after changing it:
-///   "off"      nothing
-///   "shadow"   this comparison
-///   "on"       the approval post gets an award file, made before the duel is closed (makeAward in funcsDuel.js)
-///
-async function runShadow(client, closed) {
-	try {
-		if (config.FEATURES.AWARDS.DUEL !== "shadow")
-			return;
-		// Loaded here rather than at the top of the file, so that a problem in the new code can't stop /duel from loading
-		const { shadowDuel } = require(`../../utilities/awards/shadow.js`);
-		await shadowDuel(client, closed);
-	} catch (error) {
-		console.error("Shadow mode failed:", error);
 	}
 }
 
@@ -64,41 +41,21 @@ async function button(interaction) {
 		client.commands.get('startduel').execute(interaction)
 		return;
 	}
-	else if ("duel.transcript" == subCommand) {
-		await interaction.deferReply({ephemeral:true});
-		const transcript = await DuelUtils.generateTranscriptFromLog(interaction.message);
-		await interaction.editReply({embeds:[...transcript]});
+	// Every other button is on an approval post, and works from its award file. Only posts from before Duel 5 have none
+	if (!hasAward(interaction.message)) {
+		await interaction.reply({embeds:[{description:`${NO_FILE}\n${LAYOUT.SPACER}`, thumbnail:{url:THUMB.DUEL}}], flags:MessageFlags.Ephemeral});
 		return;
 	}
-	// A post with an award file is handled from the file, by the action its button names
-	if (hasAwardFile(interaction.message)) {
-		await runFileAction(interaction, fileActions[subCommand] ?? fileActions.decide);
-		return;
-	}
-
-	// Posts without a file use their Data link. Only Undo and the decision buttons are on them: Reopen, Edit, Note, Break and Day
-	// Back are only for posts with a file, so a click on one here does nothing
-	if ("duel.undo" == subCommand) {
-		await interaction.deferReply();
-		await DuelUtils.undoApproval(interaction.message, interaction.client)
-		await interaction.deleteReply();
-		return;
-	}
-	if (fileActions[subCommand])
-		return;
-
-	await interaction.deferReply();
-	const confirmResult = await DuelUtils.approveDuel(interaction.message,
-													  interaction.user,
-													  subCommand)
-	await interaction.deleteReply();
+	await runFileAction(interaction, fileActions[subCommand] ?? fileActions.decide);
 }
 
+/// What a DM is told who clicks a button on a post without an award file
+const NO_FILE = "This post is too old for its buttons to work: it has no award file. Nothing was changed."
+
 ///
-/// What each button on a post with an award file does, by its customId. `decide` is for every other button: Approve, Reject, and
-/// the four old buttons that older posts still show. Each action:
-///   run     gives the function that does it. It is loaded on the click, so that a problem in the new code can't stop /duel
-///           from loading
+/// What each button on an approval post does, by its customId. `decide` is for every other button: Approve, Reject, and the four old
+/// buttons that posts from before Edit can still show, which only bring the post's buttons up to date. Each action:
+///   run     gives the function that does it. It is loaded on the click, so that a problem in it can't stop /duel from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
 ///           The action must then answer the click itself, as Note does
 ///   dev     DEV only: the live bot ignores the click
@@ -117,7 +74,7 @@ const fileActions = {
 };
 
 ///
-/// Run one of the actions above for a click on a post with an award file.
+/// Run one of the actions above for a click on an approval post.
 ///
 async function runFileAction(interaction, action) {
 	// A DEV-only button does nothing on the live bot
@@ -127,20 +84,6 @@ async function runFileAction(interaction, action) {
 	if (!action.popup)
 		await interaction.deferReply({flags:MessageFlags.Ephemeral});
 	await action.run()(interaction);
-}
-
-///
-/// Whether an approval post has an award file. Posts made before Duel 5, or while the setting was off, don't: those still use
-/// their Data link
-///
-function hasAwardFile(message) {
-	try {
-		// Loaded here, so that a problem in the new code can't stop /duel from loading. The post still has its Data link then
-		return require(`../../utilities/awards/store.js`).hasAward(message);
-	} catch (error) {
-		console.error("Could not check for an award file:", error);
-		return false;
-	}
 }
 
 const data = new SlashCommandBuilder()

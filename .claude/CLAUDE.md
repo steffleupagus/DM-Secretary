@@ -38,9 +38,11 @@ RPP awards that DMs approve.
 
 ## Code map (awards)
 
-- **New code:** `utilities/awards/`. `shadow.js` is the way in, called by `handlers/commands/cmd_EndDuel.js`.
-  - `types/duel/parse.js` finds a duel and reads Avrae's messages (live, used by `funcsDuel.js` and `read.js`).
+- **Award code:** `utilities/awards/`, live for duels.
+  - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `awardDuel` before a duel is closed. Without an award, the duel stays open.
+  - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js` and `read.js`).
   - `types/duel/read.js` turns that into an award, `types/duel/calc.js` works out what it earns, with the sums in `rules/`.
+  - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `prompts.js` asks the questions while a duel is closed (live, used by `funcsDuel.js`).
   - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
 - **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`

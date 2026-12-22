@@ -269,14 +269,14 @@ test('only the players and staff can pick the winner', async () => {
 
 // ── Clicks ──────────────────────────────────────────────────────────────
 
-/// A click on 👍 also reaches /duel's own button code, which takes anything it doesn't know for a DM's approval. It must
+/// A click on 👍 also reaches /duel's own button code, which takes anything it doesn't know for a DM's decision. It must
 /// ignore the answers to a question, and still pass on the DM's buttons.
 test('answers to a question are never taken for a DM\'s approval', async (t) => {
 	const approved = [];
-	t.mock.method(DuelUtils, 'approveDuel', async (message, user, id) => { approved.push(id); });
-	// The approval post has no award file, so a DM's click goes to the old approval code
-	const message = { attachments: [] };
-	const click = (customId) => command.button({ customId, message, deferReply: async () => {}, deleteReply: async () => {} });
+	// What decides a duel is swapped for a stand-in that only notes the button
+	t.mock.method(command.fileActions.decide, 'run', () => async ({ customId }) => { approved.push(customId); });
+	const message = { attachments: [{ name: 'award.json' }] };
+	const click = (customId) => command.button({ customId, message, deferReply: async () => {} });
 
 	await click('👍');
 	await click('👎');

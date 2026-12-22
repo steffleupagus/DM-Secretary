@@ -1266,7 +1266,7 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
   - A waiting post with a file from before this still shows the old buttons, and may have no Edit button. A click on an old one decides
     nothing: it gives the post today's buttons and footer, and points to Edit (`replaceButtons` in `approval.js`).
   - An old button whose decision was cut off before the update is still finished with its own amounts, as the cap may have counted them
-    already. Its reason isn't asked again.
+    already. Its reason isn't asked again. (Until Duel 13, which refuses it.)
 
 Override is in §9 and §8.2. It has no mult for duels (decision 29).
 Where this says gold, it applies from Duel 22 on.
@@ -1394,7 +1394,20 @@ Three parts, each its own pull request.
   - **Search limit.** `parse.js` now searches 1,000 messages (`SEARCH_LIMIT`), back from the end or forward from the initiative post. Both
     stopped at 500, because the 1,000 was passed in the wrong place. A longer duel was not found, or its transcript was cut short.
   - With the setting `off` or `shadow`, duels still get a post without a file, until part 3.
-- **Part 3 is the rest.**
+- **Part 3: the old code goes (built 2026-12-22).** The points below the next one. How it turned out:
+  - **`shadow.js` is gone.** `awardDuel` is now in `types/duel/award.js`, without the comparison. Scene 1 can take the comparison from the last
+    version, `git show 85f7215:utilities/awards/shadow.js` (`compare`, `post`).
+  - **Amounts come from one place,** `duelExp` in `rules/exp.js`, for the award and for the posts (`calculateExp` in `funcsDuel.js`). What the
+    comparison also caught, a level that changed while the players were asked, is now a refusal of its own: `DUEL_CHANGED` (`checkConfirmed`).
+  - **`onClosed` and `makeAward` are gone,** as only shadow mode and the setting needed them.
+  - **The setting is still in both configs, unread.** `/expcap` always takes duels from the cap record.
+  - **Posts without a file:** any button answers privately that the post is too old (`NO_FILE` in `cmd_EndDuel.js`).
+  - **Kept on purpose, for posts with a file:** the four old buttons in `decisionLabel`, as Undo must recognize a duel approved with one, and
+    `replaceButtons`, for a post still waiting from before Edit. New: a decision with an old button that was cut off part way can't be finished any
+    more, as its amounts are gone. The click says so and gives nobody exp (`UNFINISHED` in `approval.js`).
+  - **The note** goes after the transcript, or after the Data link on older posts (`NOTE.AFTER`).
+  - An approval's `decision` in `award.json` has no `reason` any more. It was always null, except with an old button.
+  - From `promptUtils.js`: `promptUserInput`, `promptUserInputOption` and `promptUserReaction` are gone.
 
 - **First, a duel that can't be awarded stays open (decision 61).** `processLockedDuel` posts the transcript and the scene break before
   `sendWithAward` makes the award, so a failure there would leave a closed duel that nobody can approve. Make the award first, and stop
@@ -1407,7 +1420,9 @@ Three parts, each its own pull request.
   deletion PR.
 - The exp log's "DM Comment" field and "Exp reduced to …% pre-cap" lines go too, with the four old buttons that are the only ones to show
   them. A DM's reason is the note (decision 48) or is kept in the file (Edit).
-- `PARITY` in `constants.js` stays: it is the new code's exp table. Its old copy in `expUtils.js` goes with the old maths.
+- The exp table goes, both the old copy in `expUtils.js` and `PARITY` in `constants.js` (owner, 2026-12-22). Every row was 75% and 25% of the
+  limit for the loser's level, so `duelExp` now works it out from `CAP.DUEL.EXP` and `SHARE.VICTOR`, as gold does. The winner's part is rounded
+  and the loser gets the rest. Nobody's exp changes: `duelMaths.test.js` has the amounts written out (`PAID`).
 - Shadow mode for duels goes too. The settings and shared leftovers go in Finish 1.
 
 ### Duel 14 — Warnings for DMs
@@ -1787,7 +1802,7 @@ With everything duels and scenes already have: cap record, Undo, RPP, choices, e
 
 ### Finish 1 — Remove the settings and shadow mode
 
-- **Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers.
+- **Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers. For duels only the unread flag is left (Duel 13).
 
 ### Finish 2 — Remove the old cap store
 

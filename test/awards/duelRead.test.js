@@ -26,7 +26,7 @@ function makeMessages()
 }
 
 ///
-/// The duel's channel after the live bot has closed the duel, so with a scene break at the end.
+/// The duel's channel, with a scene break at the end.
 ///   hp       Corin Vale's remaining HP
 ///   levels   the level on record for each character; anyone else has none
 ///   owners   who plays each character
@@ -82,15 +82,14 @@ test('a finished duel becomes an award', async (t) => {
 
 // ── Who won ─────────────────────────────────────────────────────────────
 
-/// Corin Vale is at 0 HP, but the live bot is said to have picked them as the winner. The new code must go by the HP
-/// and give it to Alder.
-test('the HP decides who won, even if the live bot says otherwise', async (t) => {
-	// Shadow mode is there to notice exactly this kind of difference
+/// Corin Vale is at 0 HP, but is said to be the confirmed winner. The HP must decide, and give it to Alder. awardDuel then refuses the
+/// duel, because that isn't what was confirmed (awardDuel.test.js).
+test('the HP decides who won, even if another winner was confirmed', async (t) => {
 	const award = await readDuel({ channel: setup(t), startId: START, knownWinner: { user: CORIN, char: 'Corin Vale' } });
 	assert.deepEqual(resultsOf(award), [['Alder', true], ['Corin Vale', false]]);
 });
 
-/// Corin Vale has 12 HP left, so the HP can't decide. The winner that the live bot used must win instead.
+/// Corin Vale has 12 HP left, so the HP can't decide. The confirmed winner must win instead.
 test('when both are standing, the known winner is used', async (t) => {
 	const award = await readDuel({ channel: setup(t, { hp: 12 }), startId: START, knownWinner: { user: CORIN, char: 'Corin Vale' } });
 	assert.deepEqual(resultsOf(award), [['Alder', false], ['Corin Vale', true]]);

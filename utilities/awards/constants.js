@@ -2,8 +2,6 @@
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
 /// the progress texts, what DMs are asked when deciding or changing an award, the Note and Edit buttons, and the picture and
 /// spacer on every duel post.
-/// The exp tables are copies of the ones in expUtils.js, which the live bot still uses.
-/// test/awards/duelMaths.test.js fails if the two ever differ.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
@@ -12,10 +10,10 @@ const CAP =
 {
 	DUEL:
 	{
-		/// Exp limit (expUtils.getDuelExpCap)
+		/// Exp limit
 		//		 0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20
 		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
-		/// Gold limit. The live bot awards no gold yet, so there is nothing to keep this in step with.
+		/// Gold limit. It is worked out and kept in the award file, but no gold is given yet
 		GP:		[0,    0,    0,    4,    8,   16,   24,   32,   40,   48,   56,   72,   88,  104,  120,  136,  152,  184,  216,  248,  280],
 		/// How much a character can earn from duels in one day, as a part of the limit above: 1 is one full limit
 		DAY_MULT: 1,
@@ -40,22 +38,7 @@ const TIME =
 	OFFSET: -6 * 60 * 60 * 1000,
 };
 
-/// Exp for each side of a duel, by the LOSER's level: [winner, loser] (expUtils.getDuelExp)
-const PARITY =
-{
-	DUEL:
-	[
-		[0, 0],			[0, 0],			[0, 0],			//  0,  1,  2
-		[113, 37],		[188, 62],		[375, 125],		//  3,  4,  5
-		[450, 150],		[563, 187],		[675, 225],		//  6,  7,  8
-		[825, 275],		[900, 300],		[1200, 400],	//  9, 10, 11
-		[1500, 500],	[1650, 550],	[1875, 625],	// 12, 13, 14
-		[2100, 700],	[2400, 800],	[2925, 975],	// 15, 16, 17
-		[3150, 1050],	[3675, 1225],	[4275, 1425],	// 18, 19, 20
-	],
-};
-
-/// Each side's part of the duel's gold
+/// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out
 const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 
 /// Where an award is between being posted and being decided by a DM. An award being decided stays PENDING in its file, with a
@@ -100,19 +83,21 @@ const REJECT =
 /// The Note button, its pop-up, and the field that shows the note (notes.js)
 const NOTE =
 {
-	/// On every approval post with an award file, whatever its status. In Discord's own shape, so any code can add it to a row
+	/// On every approval post, whatever its status. In Discord's own shape, so any code can add it to a row
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '📝' }, label: 'Note', custom_id: 'duel.note' },
 	/// The pop-up: its title, and the label above the box (45 characters at most each)
 	TITLE: 'Note',
 	LABEL: 'For DMs and players. Empty removes it',
 	/// The name of the field that shows the note, on the approval post and in the exp log post
 	FIELD: '📝 Note',
+	/// The approval post's fields that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
+	AFTER: ['Transcript', 'Data'],
 };
 
 /// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askEdit in ask.js)
 const EDIT =
 {
-	/// On every waiting approval post with an award file. In Discord's own shape, as NOTE.BUTTON
+	/// On every waiting approval post. In Discord's own shape, as NOTE.BUTTON
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '✏️' }, label: 'Edit', custom_id: 'duel.edit' },
 	/// The first menu: what kind of change. The first three kinds have the words above the second menu, which asks for the character.
 	/// PLACEHOLDER is what a menu says before anything is picked, unless its kind has its own
@@ -188,4 +173,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CAP, EDIT, LAYOUT, LEDGER, LIMIT, NOTE, PARITY, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CAP, EDIT, LAYOUT, LEDGER, LIMIT, NOTE, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };

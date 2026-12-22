@@ -13,7 +13,7 @@ const VERSION = 1;
 /// A new award with nobody in it yet.
 ///   type      the kind of session: 'duel'
 ///   sources   the channels it was read from: [{ channel, start }], both ids. `start` is the message it begins at.
-///             shadow.js adds where a duel's roleplay and transcript are
+///             types/duel/award.js adds where a duel's roleplay and transcript are
 ///
 function createAward({ type, sources = [] })
 {

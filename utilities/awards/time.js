@@ -2,9 +2,9 @@
 /// Days for the daily cap. A day ends at midnight on the cap's clock: UTC moved by TIME.OFFSET. It is a fixed offset, so the host's
 /// time zone can't move the reset. This is the only file that works days out.
 ///
-/// The new code keeps real times, in milliseconds. The old duel code keeps times moved onto its own server clock instead
-/// (logDate, from Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that
-/// clock is the same as the cap's.
+/// The award code keeps real times, in milliseconds. funcsDuel.js keeps times moved onto its own server clock instead (logDate, from
+/// Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that clock is the same
+/// as the cap's.
 ///
 const { TIME } = require('./constants.js');
 const Utils = require('../utilFuncs.js');
@@ -21,13 +21,13 @@ function checkMs(ms)
 	return ms;
 }
 
-/// A real time moved onto the old code's server clock: its date and hours read the server's time of day
+/// A real time moved onto funcsDuel.js's server clock: its date and hours read the server's time of day
 function toServerClock(ms)
 {
 	return Utils.getDate(checkMs(ms)).getTime();
 }
 
-/// A time on the old code's server clock back to the real time, for times it made (logDate)
+/// A time on funcsDuel.js's server clock back to the real time, for times it made (logDate)
 function fromServerClock(serverMs)
 {
 	// How far the server clock is from the real time. It is the same all day, except when the clocks change

@@ -24,81 +24,8 @@ const Time = {
 }
 
 const PROMPT_TIME = Time.Std;
-const REACT_TIME = Time.Std;
 const INTERACT_TIME = Time.Std;
 const MODAL_INPUT_TIME = Time.Extended;
-
-////// Prompt the user for message input that match a numeric filter
-//@channel the prompt should be sent to
-//@prompt displayed to the users
-//@users array of user IDs that can respond to this prompt
-//@defaultOption selected if it times out
-//@time to wait for the user input
-async function promptUserInputOption(channel, prompt, users, defaultOption=null, time = PROMPT_TIME) {
-	var response = defaultOption;
-	var responses = ["cancel","c","skip","s"]
-	const filter = (m) => {
-		const userId = m.author.id
-		//Check if the author of the message is a mod or DM
-		const member = m.member;
-		const modDM = Utils.hasAnyRole(member, dmRoles)
-		//Check if the author of the message is one of the users this prompt is listening for
-		const user  = users.includes(userId);
-		//Check if the message content is a number
-		const isNum = m.content.replace(/\D/g,'').length > 0
-		//Make sure the message is a number or one of the non-numeric responses
-		const valid = isNum || responses.includes(m.content.toLowerCase())
-		return (valid && (modDM || user));
-	};
-
-	await channel.awaitMessages({ filter, max: 1, time: time, errors: ['time'] })
-	.then(collected => {
-		collected = collected.first();
-		response = collected.content;
-		collected.delete();
-	})
-	.catch(collected => {
-		channel.send('Timeout waiting for response.')
-		.then(msg => { setTimeout(() => { if (msg && !msg.deleted){ msg.delete() } }, 30000) });
-	});
-
-	return response;
-}
-
-////// Prompt the user for message input
-//@channel			- the prompt should be sent to
-//@prompt			- displayed to the users
-//@users			- array of user IDs that can respond to this prompt
-//@defaultResponse	- selected if it times out
-//@time 			- time (in seconds) to wait for the user input
-async function promptUserInput(channel, prompt=null, users=[],
-								defaultResponse=null, time=PROMPT_TIME)
-{
-	var response = defaultResponse;
-	const filter = (m) =>
-	{
-		const userId = m.author.id
-		const member = m.member
-		const modDM = Utils.hasAnyRole(member, dmRoles)
-		const user  = users.includes(userId);
-		return (modDM || user);
-	};
-
-	await channel.awaitMessages({ filter, max: 1, time: time, errors: ['time'] })
-	.then(collected =>
-	{
-		collected = collected.first();
-		response = collected.content;
-		collected.delete();
-	})
-	.catch(collected =>
-	{
-		channel.send('Timeout waiting for response.')
-		.then(msg => { setTimeout(() => { if (msg && !msg.deleted){ msg.delete() } }, 30000) });
-	});
-
-	return response;
-}
 
 ////
 // Prompt the user to ping another user
@@ -166,70 +93,6 @@ async function promptUserPing(channel, prompt, users=[], time=PROMPT_TIME)
 	});
 
 	return response;
-}
-
-// Prompt the user to react to the prompt message
-//@channel			- the prompt should be sent to
-//@prompt			- displayed to the users
-//@users			- array of user IDs that can respond to this prompt
-//@options			- react options to attach to the given message
-//@defaultOption	- returned if it times out 
-//@failOptions		- early-exit options will return immediately if any are selected
-//@returnFirst 		- return after the first reaction if true, if false, wait for all @users to react
-//@time 			- time (in seconds) to wait for the user input
-async function promptUserReaction(channel, prompt, users, options,
-								  defaultOption=null, failOptions=null,
-								  returnFirst=false, time=REACT_TIME) {
-	//Sort the users so we can compare the lists easily later
-	users.sort();
-
-	//Set up a default option if one isn't specified
-	if (!defaultOption) defaultOption = options[0];
-
-	// //Send the prompt, and then apply all the reaction options 
-	// prompt = await channel.send({embeds:[prompt]});
-	//Add the initial reactions for the users
-	var reactPromises = [];
-	for (const option of options)
-		reactPromises.push(prompt.react(option));
-	await Promise.all(reactPromises);
-
-	const filter = (reaction, user) => {
-		const msg = reaction.message.id == prompt.id;
-		const valid = options.includes(reaction.emoji.name);
-		const member = channel.guild.members.resolve(user.id);
-		const modDM = Utils.hasAnyRole(member, dmRoles) && !user.bot;
-		const validUser = users.includes(user.id);
-		return (msg && valid && (modDM || validUser));
-	};
-
-	var reactedUsers = [];
-	return new Promise((resolve, reject) => {
-		const collector = prompt.createReactionCollector({
-			filter, time: time, errors: ['time']
-		});
-		collector.on('collect', (reaction, user) => {
-			const member = channel.guild.members.resolve(user.id);
-			const modDM = Utils.hasAnyRole(member, dmRoles) && !user.bot;
-
- 			if (modDM || returnFirst || failOptions.includes(reaction.emoji.name)) {
-				const idx = options.indexOf(reaction.emoji.name);
- 				resolve({react:reaction.emoji.name, idx: idx, user:user});
- 				collector.stop();
-			}
-			else if (!reactedUsers.includes(user.id)) {
-				reactedUsers.push(user.id);
-				reactedUsers.sort();
-				if (Utils.isEqual(reactedUsers, users))
-					collector.stop();
-			}
-		});
-
-		collector.once('end', (reactions, reason) => {
-			const idx = options.indexOf(defaultOption);
-			resolve({react:defaultOption, idx:idx});
-		});
-	});
 }
 
 ////
@@ -840,14 +703,8 @@ async function promptModal(interaction, title="Modal", customId="modal", inputs 
 }
 
 module.exports = {
-	promptUserReaction,			//<-- funcsDuels: (Deprecated) Use reacts for prompting winner/confirmation.
-	promptUserInputOption,		//<-- funcsDuels: Prompt them for which person won. TODO: Swap with Select with options
-
-
-
 	promptUserPing,				//<-- funcsScene: Used to ping player of unknown tupper messages
-	promptUserInput,			//<-- funcsDuels: Used to prompt for reason for denying exp. TODO: Swap with Modal for general comments
-	promptUserButton,			//<-- funcsDuels: Use buttons for prompting winner/confirmation. Replaces reacts
+	promptUserButton,			//<-- funcsDuels: Use buttons for confirming a duel
 	promptModal,				//<-- cmdGuild: Prompt for character name
 	collectSelectInteractions,	//<-- cmdGuild: Prompt for character from list in main interaction reply
 	collectButtonInteractions,	//<-- cmdGuild

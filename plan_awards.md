@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12, with the fixes after them · **Now:** Duel 13, parts 1 and 2 (built, not merged) · **Next:** Duel 13, part 3
+**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-12, and Duel 13 parts 1 and 2 · **Now:** Duel 13, part 3 (built, not merged) · **Next:** Duel 14
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -46,7 +46,7 @@ publish → watch it live → next piece.
 | **Duel 10** | DMs can correct the winner or the amounts | **Live on `main`** (PR 270, 2026-12-19) |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Live on `main`** (PR 271, 2026-12-21) |
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
-| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Parts 1 and 2 of 3 are built |
+| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Parts 1 and 2 of 3 are live (PR 275, 2026-12-22), part 3 is built |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
@@ -85,7 +85,7 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 #### Duel 1: Shadow mode (live on `main`)
 
 After `/duel` closes a duel, the new code works it out again and posts a comparison in the duel debug channel. It saves and
-pays nothing. Turn it off with `FEATURES.AWARDS.DUEL: "off"` in the config and a restart.
+pays nothing. (Duel 5 replaced the comparison with the award file, and Duel 13 removed it, with the setting that turned it off.)
 
 - **Finished when:** 10 to 20 real duels show no unexplained differences, including companions or summons, big level gaps,
   long fights and unusual names.
@@ -310,18 +310,27 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
 - **Starts after:** the fixes above are merged and live (done, 2026-12-21). The other checks are done too (owner, 2026-12-21): no errors in the debug channel, and no
   old-style posts waiting for approval.
 - **Three parts,** each its own pull request:
-  1. **Move the reader (built 2026-12-21; tests and DEV check passed).** The code that reads a duel out of Avrae's messages, and makes its transcript, moves
+  1. **Move the reader (live, 2026-12-22).** The code that reads a duel out of Avrae's messages, and makes its transcript, moves
      unchanged from `funcsDuel.js` to `awards/types/duel/parse.js`. Nobody notices anything.
-  2. **A duel that can't be awarded stays open (built 2026-12-21, not yet run on Replit),** as above. The approval post now goes out before the
+  2. **A duel that can't be awarded stays open (live, 2026-12-22),** as above. The approval post now goes out before the
      scene break, with its buttons already on it. If it can't be sent, the duel stays open too, though its transcript has been posted by then.
      Anything but a 1v1 is refused before anyone is asked who won, also from the message menu. A duel that can't be closed can be aborted
      instead, by its players with /duel and by staff from the message menu (owner, 2026-12-21, decision 62). Also fixed: `/duel` searched 500 messages, not the 1,000 it was meant to.
-  3. **Delete the old code:** the old approval buttons and their code, the Data link and shadow mode.
+  3. **Delete the old code (built 2026-12-22, not yet run on Replit):** the old approval buttons and their code, the Data link, shadow mode, the old exp
+     tables and the prompts nothing uses any more. Three things change besides:
+     - A post without an award file can't be used any more. Its buttons say that it is too old. **Check that none is waiting before publishing.**
+     - The setting `FEATURES.AWARDS.DUEL` no longer does anything: duels always use the award file and the cap record. It goes in Finish 1.
+     - There is only one calculation, so there are no two results to compare. Instead the duel must still be what the players confirmed: the
+       same characters, levels and winner. A level updated with `!xp` meanwhile keeps the duel open, as before.
+- **Way back for part 3:** revert the pull request. Posts made meanwhile have no Data link, but the old code only used that without a file.
 - **Test part 1 in DEV:** close a duel with `/duel` and one from the message menu, on its initiative post and on a message in the middle. The
   transcript and the approval post must look as before.
 - **Test part 2 in DEV:** close a duel normally, from `/duel` and from the message menu; try the message menu on a fight with three characters
   who have levels, which must say why it can't be closed: try Leave Open, then Abort Duel; take away the bot's right to attach files in the DMs' channel and close a duel, which must say "Duel Not
   Closed" and leave no scene break; give the right back and close the same duel.
+- **Test part 3 in DEV:** close a duel and look at the approval post (no Data link; Approve, Reject, Edit, Note and the DEV row). Add a note, edit the
+  winner, approve, check the exp log post, undo, reject, reopen. Then the same buttons on a post that was already waiting before the update, and
+  Undo on one that was already approved. `/expcap` shows the duel. If there is still a post from before Duel 5, click a button on it.
 
 ### What DMs can see
 

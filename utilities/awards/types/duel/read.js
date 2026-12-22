@@ -9,12 +9,12 @@ const { lastStanding } = require('./calc.js');
 const Parse = require('./parse.js');
 
 ///
-/// Read a duel that the live bot has already closed. Only looks: posts nothing and saves nothing.
+/// Read a duel that is about to be closed. Only looks: posts nothing and saves nothing.
 /// Works in four steps: find the duel's messages, sort the characters from everyone else, check that it was a 1v1, then
 /// mark who won.
 /// @channel: The duel's mechanics channel
 /// @startId: The id of the initiative post it starts with
-/// @knownWinner: { user, char } of the winner the live bot settled on. Only used if the HP doesn't show who won
+/// @knownWinner: { user, char } of the winner that was confirmed. Only used if the HP doesn't show who won
 /// → an award with both characters, but no rewards yet. Throws a Refusal if the duel can't be awarded
 ///
 async function readDuel({ channel, startId, knownWinner })
