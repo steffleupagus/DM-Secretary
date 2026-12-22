@@ -37,7 +37,7 @@ async function execute(interaction, message=null) {
 /// config.FEATURES.AWARDS.DUEL picks what the new code does. Restart after changing it:
 ///   "off"      nothing
 ///   "shadow"   this comparison
-///   "on"       the approval post gets an award file, made while the duel is closed (postApproval in funcsDuel.js)
+///   "on"       the approval post gets an award file, made before the duel is closed (makeAward in funcsDuel.js)
 ///
 async function runShadow(client, closed) {
 	try {

@@ -2,7 +2,8 @@
 /// Works a duel out with the new code and compares it with the live bot's result. Used in two ways, picked by
 /// config.FEATURES.AWARDS.DUEL:
 ///   "shadow"   after a duel is closed, post how the two compare in the debug channel. Players and DMs see nothing
-///   "on"       before the approval post is sent, make the award for its file. The debug channel only hears of problems
+///   "on"       before a duel is closed, make the award for the approval post's file. Without one, the duel stays open. The debug
+///              channel only hears of problems
 ///
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
@@ -22,6 +23,12 @@ const RESULT = {
 	null: { icon: null, text: 'unknown' },
 };
 
+/// What whoever closes a duel is told when there is no award. A refusal has its own reason
+const PROBLEM = {
+	DIFFERENT: 'The bot worked this duel out twice and got two different results.',
+	FAULT: 'Something went wrong while working out the exp.',
+};
+
 ///
 /// Compare a duel that has been closed, and post the result.
 /// @client: The Discord client
@@ -33,11 +40,12 @@ async function shadowDuel(client, closed)
 }
 
 ///
-/// Make the award for a duel that is about to be sent to the DMs.
+/// Make the award for a duel that is about to be closed. Nothing has been posted in its channels yet.
 /// @client: The Discord client
 /// @closed: The duel as funcsDuel.js worked it out: { channel, id, logDate, winner, loser }
-/// @details: What the new code doesn't read itself: { rp, roleplay, transcript }, see addDetails
-/// → the award, or null if the new code refuses the duel, breaks, or gets another result than the live bot
+/// @details: What the new code doesn't read itself: { rp, roleplay }, see addDetails
+/// → { award }, or { problem } if the new code refuses the duel, breaks, or gets another result than the live bot: why, in plain
+///   words for whoever closed it. The debug channel has been told more by then
 ///
 async function awardDuel(client, closed, details)
 {
@@ -45,11 +53,11 @@ async function awardDuel(client, closed, details)
 }
 
 ///
-/// Work a duel out and compare it. Never throws, because the live bot's result stands whatever happens here.
+/// Work a duel out and compare it. Never throws: whatever goes wrong is posted in the debug channel.
 /// Works in three steps: read the duel's messages, work out the exp and gold, then post the comparison. If one breaks,
 /// the error post says which step it was.
 /// @details: Only given when the award is for an approval post. Nothing is posted then if both results are the same
-/// → the award if both results are the same, otherwise null
+/// → { award } if both results are the same, otherwise { problem }
 ///
 async function checkDuel(client, closed, details = null)
 {
@@ -72,17 +80,19 @@ async function checkDuel(client, closed, details = null)
 		const result = compare(old, award);
 		if (!details || !result.same)
 			await post(client, closed, { ...result, award });
-		return result.same ? award : null;
+		return result.same ? { award } : { problem: PROBLEM.DIFFERENT };
 	}
 	catch (error)
 	{
 		// The duel breaks one of the new code's rules. Nothing broke, so there is no call stack to show, only the reason
 		if (error instanceof Refusal)
+		{
 			await postRefusal(client, closed, error);
+			return { problem: error.message };
+		}
 		// Anything else means that something broke
-		else
-			await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award, data: closed });
-		return null;
+		await reportFault(error, { client, type: 'duel', channel: closed.channel, step, award, data: closed });
+		return { problem: PROBLEM.FAULT };
 	}
 }
 
@@ -92,13 +102,13 @@ async function checkDuel(client, closed, details = null)
 ///                        clock, and the award keeps it as the real time
 ///   details.rp           how much each player wrote, by player id: { posts, length }
 ///   details.roleplay     where the roleplay starts: { channel, start }, both ids
-///   details.transcript   the id of the transcript's first post, or null if there is none
+/// The transcript isn't posted yet. funcsDuel.js fills in the id of its first post afterwards. It stays null for a test
 /// → the same award
 ///
-function addDetails(award, closed, { rp, roleplay, transcript })
+function addDetails(award, closed, { rp, roleplay })
 {
 	award.loggedAt = time.fromServerClock(closed.logDate);
-	Object.assign(award.sources[0], { roleplay, transcript });
+	Object.assign(award.sources[0], { roleplay, transcript: null });
 	for (const p of award.participants)
 		p.rp = rp[p.user] ?? null;
 	return award;
@@ -177,15 +187,14 @@ async function post(client, closed, { same, fields, award })
 	});
 }
 
-/// The first line of a post in the debug channel: the duel's channel, and its approval post. There is no approval post to link to yet
-/// if this is about its file
+/// The first line of a post in the debug channel: the duel's channel, and its approval post. Without one, the duel wasn't closed
 function whichDuel(closed)
 {
-	return `<#${closed.channel}> · ${closed.link ? `[Approval post](${closed.link})` : 'The approval post gets no award file'}`;
+	return `<#${closed.channel}> · ${closed.link ? `[Approval post](${closed.link})` : 'Not closed: the duel stays open'}`;
 }
 
 ///
-/// Post an error that the new code refused a duel the live bot accepted: the reason, and everything known up to then. If that fails
+/// Post an error that the new code refused a duel the old code accepted: the reason, and everything known up to then. If that fails
 /// too, report it.
 /// @refusal: Its code, its reason, and the award as far as it got, or null if it was refused before there was one
 /// Attaches that award as award.json, and the live bot's duel as data.json

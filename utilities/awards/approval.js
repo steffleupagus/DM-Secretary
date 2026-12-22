@@ -19,7 +19,6 @@ const { noteOf, placeNote, setNote } = require('./notes.js');
 const { REFUSAL: COMMON, addReaction, fetchMessage, tell } = require('./posts.js');
 const { effective } = require('./record.js');
 const { reportFault } = require('./report.js');
-const { awardDuel } = require('./shadow.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('./statusStore.js');
 const { toFile, hasAward, readAward, saveAward } = require('./store.js');
@@ -59,38 +58,25 @@ const REFUSAL =
 };
 
 ///
-/// Send the approval post with the award file on it. Never throws: the duel is already closed by now, so the post has to reach
-/// the DMs either way.
-/// Works in two steps: work out the award, then send the post with its file, and the footer for a post with one.
-/// @channel: The DMs' channel
-/// @post: The post as the live bot wrote it. It is not changed, as it is sent without a file if this fails
-/// @closed, @details: The duel, see awardDuel in shadow.js
-/// → the sent message, or null if it couldn't be sent with a file. The live bot then sends the post without one
+/// Send the approval post with the award file on it. Never throws: a failure is reported in the debug channel.
+/// @dmChannel: The DMs' channel
+/// @post: The post as funcsDuel.js wrote it
+/// @channel: The id of the duel's mechanics channel, for the report
+/// @award: The award, from awardDuel in shadow.js
+/// → the sent message, or null if it couldn't be sent. The duel then stays open
 ///
-async function sendWithAward(channel, post, { client, closed, details })
+async function sendWithAward(dmChannel, post, { client, channel, award })
 {
-	// If there is none, awardDuel has already told the debug channel why
-	const award = await awardDuel(client, closed, details);
-	if (!award)
-		return null;
 	try
 	{
-		const embeds = post.embeds.map(embed => withFooter(embed, closed.logDate));
-		return await channel.send({ ...post, embeds, files: [toFile(award)] });
+		return await dmChannel.send({ ...post, files: [toFile(award)] });
 	}
 	catch (error)
 	{
 		// For example, the bot isn't allowed to attach files in that channel
-		await reportFault(error, { client, type: 'duel', channel: closed.channel, step: 'send', award });
+		await reportFault(error, { client, type: 'duel', channel, step: 'send', award });
 		return null;
 	}
-}
-
-/// A copy of an approval post's embed, with the footer of a waiting post that has an award file
-/// @logDate: When the duel was closed, on the server clock
-function withFooter(embed, logDate)
-{
-	return EmbedBuilder.from(embed).setFooter({ text: DuelUtils.approvalFooter(logDate, true) });
 }
 
 ///
@@ -264,8 +250,8 @@ async function decideLocked(interaction, { answer = null, seenAt = null } = {})
 /// Give a waiting post from before Edit replaced 👑 ⏸️ 💀 🔀 the buttons and the footer that posts get now. Its award stays as it is
 async function replaceButtons(message, award)
 {
-	const embeds = [withFooter(message.embeds[0], time.toServerClock(award.loggedAt))];
-	await message.edit({ embeds, components: DuelUtils.getApprovalButtons(true) });
+	const text = DuelUtils.approvalFooter(time.toServerClock(award.loggedAt), true);
+	await message.edit({ embeds: [EmbedBuilder.from(message.embeds[0]).setFooter({ text })], components: DuelUtils.getApprovalButtons(true) });
 }
 
 ///

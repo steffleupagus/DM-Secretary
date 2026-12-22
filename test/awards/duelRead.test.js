@@ -1,5 +1,5 @@
 /// Duel reader tests, on a made-up duel: level 5 Alder (47 HP left) beats level 6 Corin Vale (0 HP), with a wolf in the fight.
-/// The live bot's own reader is used for real. Discord and the level database are stand-ins.
+/// The reader that /duel uses (parse.js) runs for real. Discord and the level database are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Collection } = require('discord.js');
