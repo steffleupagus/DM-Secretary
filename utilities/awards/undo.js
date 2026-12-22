@@ -6,7 +6,8 @@
 /// and put the approval post back as it was before the decision, with its buttons and a waiting file, so a DM can decide again.
 ///
 /// Neither keeps a rewardStatus record (decided in Duel 7): until the last edit the file still says decided and keeps its button,
-/// and every step does nothing the second time, so a click after a restart starts again from the top and finishes it.
+/// and every step does nothing the second time, so a click after a restart starts again from the top and finishes it. A reaction that
+/// can't be taken off is only logged, so it can't keep a duel from being undone.
 ///
 const { EmbedBuilder } = require('discord.js');
 const Mutex = require('../mutexUtils.js');

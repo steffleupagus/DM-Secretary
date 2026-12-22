@@ -16,7 +16,7 @@ const { askRejection } = require('./ask.js');
 const { placeMark, placeReminder } = require('./edit.js');
 const { createLedger } = require('./ledger.js');
 const { noteOf, placeNote, setNote } = require('./notes.js');
-const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
+const { REFUSAL: COMMON, addReaction, fetchMessage, tell } = require('./posts.js');
 const { effective } = require('./record.js');
 const { reportFault } = require('./report.js');
 const { awardDuel } = require('./shadow.js');
@@ -51,7 +51,8 @@ const REFUSAL =
 	DECIDED: 'This duel has already been decided.',
 	AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 	CARRIED_ON: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,
-	NOT_REJECTED: 'Nothing was rejected: the duel is still waiting for a DM.',
+	NOT_REJECTED: 'Nothing was rejected.',
+	NOTE_CHANGED: 'Someone else changed the note while you were writing. Click Reject again to see it.',
 	REPLACED: 'Nothing was decided. ✏️ Edit has replaced that button, and the post now has the new buttons. Staff, Moderators and Builders '
 		+ 'can use Edit to change who won, make it a draw, or set someone\'s exp. Then approve the duel.',
 	GONE: 'The approval post was deleted meanwhile, so this can\'t be finished. Check the exp log for what was already given.',
@@ -93,22 +94,79 @@ function withFooter(embed, logDate)
 }
 
 ///
-/// Approve or reject a duel from the award file on its post. The old code makes the exp log post and the reaction. This adds what
-/// the file needs: one click at a time, the file read fresh, Reject's private menu (ask.js), whose reason becomes the duel's note
-/// (notes.js), the daily cap from the cap record, and the decision saved, with an Undo button on an approved duel.
-/// Works in four steps: check that the duel is still waiting, start a rewardStatus record with this button's action (for Reject,
-/// once the DM has answered the menu, and with the answer), decide it, then save the result in the post's last edit
-/// (finishDecision) and delete the record. The file is edited only that once. Once the exp log post is sent, the record notes it,
-/// so if it is cut off, for example by a restart, the next click carries it on with the same button and doesn't post twice. A
-/// rejection already has its answer. That is safe because the cap record counts a duel only once.
+/// A click on Approve or Reject, or on one of the four old buttons. Reject first asks how to explain it (askFirst). Asking happens
+/// before the lock, so it holds up nobody, even if the DM leaves the pop-up open. Then the duel is decided (decideLocked).
 /// @interaction: The click, already answered privately (deferReply)
 ///
 async function decideDuel(interaction)
 {
+	if (interaction.customId !== REJECT)
+		return await decideLocked(interaction);
+	const asked = await askFirst(interaction);
+	if (asked)
+		await decideLocked(interaction, asked);
+}
+
+///
+/// Ask the DM who clicked Reject how to explain it (askRejection in ask.js). Changes nothing, so Cancel or no answer leaves the duel
+/// as it was. Nothing is asked if the duel is decided already, or a decision was cut off part way: decideLocked deals with those.
+/// @interaction: The click on Reject
+/// → { answer, seenAt }: the DM's answer, or null if nothing was asked, and when the note shown in the pop-up was saved, or null if
+///   there was none. null if there is nothing left to do, and the DM has been told why
+///
+async function askFirst(interaction)
+{
 	const { message, client } = interaction;
+	// Don't let a DM type a reason while another click is deciding the duel
+	if (Mutex.test(message.id))
+	{
+		await tell(interaction, REFUSAL.BUSY);
+		return null;
+	}
+	// Kept outside the try, so that an error report can attach it
+	let award = null;
+	try
+	{
+		award = await readAward(message);
+		const note = noteOf(award);
+		const seenAt = note?.at ?? null;
+		if (award.status !== STATUS.PENDING || await StatusStore.mongoStatus().get(message.id))
+			return { answer: null, seenAt };
+
+		const answer = await askRejection(interaction, 'duel', note?.text ?? null);
+		if (answer)
+			return { answer, seenAt };
+		await tell(interaction, REFUSAL.NOT_REJECTED);
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'reject', award });
+		await tell(interaction, REFUSAL.FAILED);
+	}
+	return null;
+}
+
+///
+/// Approve or reject a duel from the award file on its post. The old code makes the exp log post and the reaction. This adds what
+/// the file needs: one click at a time, the file read fresh, a rejection's reason as the duel's note (notes.js), the daily cap from
+/// the cap record, and the decision saved, with an Undo button on an approved duel.
+/// Works in four steps: check that the duel is still waiting, start a rewardStatus record with this button's action (for Reject,
+/// with the DM's answer), decide it, then save the result in the post's last edit (finishDecision) and delete the record. The file
+/// is edited only that once. Once the exp log post is sent, the record notes it, so if it is cut off, for example by a restart, the
+/// next click carries it on with the same button and doesn't post twice. A rejection already has its answer. That is safe because
+/// the cap record counts a duel only once.
+/// @interaction: The click, already answered privately (deferReply)
+/// @answer, @seenAt: For Reject, what askFirst gave back
+///
+async function decideLocked(interaction, { answer = null, seenAt = null } = {})
+{
+	const { message, client } = interaction;
+	// Whether the record is this click's own. If not, a reason the DM typed isn't used, so they get it back to copy
+	let isOwn = false;
+	const reply = (text) => tell(interaction, answer?.reason && !isOwn ? `${text}\n\n${REFUSAL.COPY('reason', answer.reason)}` : text);
 	// One click on a post at a time. Two quick clicks would otherwise count the exp twice
 	if (Mutex.test(message.id))
-		return await tell(interaction, REFUSAL.BUSY);
+		return await reply(REFUSAL.BUSY);
 	Mutex.lock(message.id);
 	const status = StatusStore.mongoStatus();
 	// Kept outside the try, so that an error report can attach the award, and the DM can be told whether a record was started
@@ -122,7 +180,7 @@ async function decideDuel(interaction)
 		{
 			if (record)
 				await finishLeftover(client, award, record, status);
-			return await tell(interaction, REFUSAL.DECIDED);
+			return await reply(REFUSAL.DECIDED);
 		}
 		// Started before anything happens, so that a restart can't leave a half-approved duel looking untouched
 		if (!record)
@@ -133,12 +191,15 @@ async function decideDuel(interaction)
 				await replaceButtons(message, award);
 				return await tell(interaction, REFUSAL.REPLACED);
 			}
-			// Reject asks first how to explain it. Asking changes nothing, so Cancel or no answer leaves no record behind
-			const answer = interaction.customId === REJECT ? await askRejection(interaction, 'duel', noteOf(award)?.text ?? null) : {};
-			if (!answer)
-				return await tell(interaction, REFUSAL.NOT_REJECTED);
+			// The decision that kept askFirst from asking has just been finished or undone, so another click can start afresh
+			if (interaction.customId === REJECT && !answer)
+				return await reply(REFUSAL.BUSY);
+			// The typed reason replaces the note, which must still be the one the pop-up showed. Otherwise it would be lost unseen
+			if (answer?.reason && (noteOf(award)?.at ?? null) !== seenAt)
+				return await reply(REFUSAL.NOTE_CHANGED);
 			const action = interaction.customId.slice(PREFIX.length);
 			record = await status.start({ awardId: message.id, action, by: interaction.user.id, at: Date.now(), ...answer });
+			isOwn = true;
 		}
 
 		// The button of the first click, which may be an earlier one that was cut off. That can even be one of the four old buttons,
@@ -168,28 +229,31 @@ async function decideDuel(interaction)
 				return placeNote(rejecting ? marked : placeReminder(marked, award), award);
 			},
 		};
-		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
+		// The post names the DM whose decision it is, as the file does, also when someone else's click finishes it
+		const result = await DuelUtils.approveDuel(message, { id: record.by }, button, toLiveData(award),
 			(winner, loser) => capSides(award, message.id, button, [winner, loser]),
 			(view, duelData, logPost) => finishDecision(message, award, { button, by: record.by, at: record.at }, view,
 				{ duelData, logPost }),
 			progress);
 		if (!result)
 			throw new Error('The daily cap could not be updated');
-		// The file says it all now, reaction included
-		await status.remove(message.id);
+		// The duel is decided and saved now. If the record can't be deleted, that is only reported: telling the DM to click again would
+		// be wrong, as the post now has Undo. A record left over does no harm: Note ignores it, and Undo and Reopen delete it
+		await status.remove(message.id).catch(error =>
+			reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'tidy', award }));
 
-		// Only say something if this click went another way than it asked for
-		if (button !== interaction.customId)
-			await tell(interaction, REFUSAL.CARRIED_ON(button));
+		// Only say something if this click went another way than it asked for, or its reason wasn't used
+		if (button !== interaction.customId || (answer?.reason && !isOwn))
+			await reply(REFUSAL.CARRIED_ON(button));
 		else
 			await interaction.deleteReply();
 	}
 	catch (error)
 	{
 		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'approve', award });
-		// If it got as far as starting a record, say that another click finishes it, unless there is no post left to click
-		const next = !record ? '' : await forgetIfGone(client, message, status) ? `\n${REFUSAL.GONE}` : `\n${REFUSAL.AGAIN}`;
-		await tell(interaction, REFUSAL.FAILED + next);
+		// If the post is gone, say so. Otherwise, if it got as far as starting a record, say that another click finishes it
+		const next = await forgetIfGone(client, message, status) ? `\n${REFUSAL.GONE}` : record ? `\n${REFUSAL.AGAIN}` : '';
+		await reply(REFUSAL.FAILED + next);
 	}
 	finally
 	{
@@ -205,9 +269,9 @@ async function replaceButtons(message, award)
 }
 
 ///
-/// After a decision failed: delete its record if the approval post is gone. handlers/message/approvalPostMsg.js does that when a
-/// post is deleted, but a record can be started just after, such as by a DM still answering Reject's menu. Never throws.
-/// → whether the post is gone and its record deleted
+/// After a decision failed: delete its record, if it has one, if the approval post is gone. handlers/message/approvalPostMsg.js does
+/// that when a post is deleted, but a record can be started just after, by a click that was already running. Never throws.
+/// → whether the post is gone and no record is left
 ///
 async function forgetIfGone(client, message, status)
 {
@@ -234,8 +298,7 @@ async function forgetIfGone(client, message, status)
 async function finishLeftover(client, award, record, status)
 {
 	const [{ channel, start }] = award.sources;
-	const initiative = await fetchMessage(client, { channel, id: start });
-	await initiative?.react(DuelUtils.decisionLabel(PREFIX + record.action).emoji);
+	await addReaction(client, { channel, id: start }, DuelUtils.decisionLabel(PREFIX + record.action).emoji);
 	await status.remove(record.awardId);
 }
 

@@ -51,7 +51,7 @@ const PARITY =
 		[825, 275],		[900, 300],		[1200, 400],	//  9, 10, 11
 		[1500, 500],	[1650, 550],	[1875, 625],	// 12, 13, 14
 		[2100, 700],	[2400, 800],	[2925, 975],	// 15, 16, 17
-		[3150, 1050],	[3675, 1125],	[4275, 1425],	// 18, 19, 20
+		[3150, 1050],	[3675, 1225],	[4275, 1425],	// 18, 19, 20
 	],
 };
 
@@ -154,6 +154,8 @@ const EDIT =
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
+	/// Set Exp's option for a character whose level can't earn exp from duels
+	NO_EXP: (level) => `Not possible: level ${level} can't earn exp from duels`,
 	/// Level Correction's options, one for each character
 	LEVEL_OF: (char, level) => ({ label: char.slice(0, 100), description: `Currently: level ${level}` }),
 	/// Change Outcome's and Set Exp's menus can also start the duel over, below the characters

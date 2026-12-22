@@ -62,8 +62,10 @@ async function identify({ name, user, hp, maxHp })
 }
 
 /// Refuse anything but two characters with a player each, because the duel maths only covers 1v1
-function checkParticipants({ participants, meta })
+/// @award: The award so far. It goes along with the refusal, so the debug channel shows who was found
+function checkParticipants(award)
 {
+	const { participants, meta } = award;
 	// Counts each player once, so one player with both characters counts as 1
 	const players = new Set(participants.map(p => p.user));
 	if (participants.length === 2 && players.size === 2)
@@ -71,7 +73,7 @@ function checkParticipants({ participants, meta })
 	// Say who was found and who wasn't, so the reason shows what to fix
 	const found = participants.map(p => `${p.char} (${p.level}, <@${p.user}>)`).join(', ') || 'nobody';
 	throw new Refusal('DUEL_PARTICIPANTS', 'A duel needs exactly 2 characters, played by 2 different players.\n'
-		+ `Found: ${found}\nNo level on record: ${meta.leftOut.join(', ') || 'nobody'}`);
+		+ `Found: ${found}\nNo level on record: ${meta.leftOut.join(', ') || 'nobody'}`, award);
 }
 
 ///

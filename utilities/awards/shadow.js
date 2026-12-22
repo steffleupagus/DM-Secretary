@@ -76,7 +76,7 @@ async function checkDuel(client, closed, details = null)
 	}
 	catch (error)
 	{
-		// The live bot accepted this duel, so a refusal is a difference, not a fault
+		// The duel breaks one of the new code's rules. Nothing broke, so there is no call stack to show, only the reason
 		if (error instanceof Refusal)
 			await postRefusal(client, closed, error);
 		// Anything else means that something broke
@@ -160,31 +160,51 @@ function compare(old, award)
 	return { same, fields };
 }
 
-/// Post the comparison, with the award attached if there is something to look into. Without one, the live bot's duel is attached.
-/// Refusals are posted through here too. Faults are not: those go through reportFault.
+/// Post the comparison, with the award attached if there is something to look into. Refusals go through postRefusal, and faults
+/// through reportFault.
 async function post(client, closed, { same, fields, award })
 {
 	const channel = await client.channels.fetch(config.debug.duel);
-	// There is no approval post to link to yet if this is about its file
-	const about = closed.link ? `[Approval post](${closed.link})` : 'The approval post gets no award file';
 	await channel.send({
 		embeds: [{
 			title: `Duel shadow: ${same ? 'no differences' : 'different'}`,
 			thumbnail: { url: THUMB.DUEL },
-			description: `<#${closed.channel}> · ${about}`,
+			description: whichDuel(closed),
 			fields,
 		}],
-		files: same ? [] : [award ? toFile(award) : toFile(closed, DATA_FILE)],
+		files: same ? [] : [toFile(award)],
 		allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 	});
 }
 
-/// Post that the new code turned down a duel the live bot accepted. If that fails too, report it.
-async function postRefusal(client, closed, { code, message })
+/// The first line of a post in the debug channel: the duel's channel, and its approval post. There is no approval post to link to yet
+/// if this is about its file
+function whichDuel(closed)
 {
-	// There is no award to compare, so the reason takes the place of the characters
-	const fields = [{ name: `${config.emoji.warn} Refused: ${code}`, value: message }];
-	try { await post(client, closed, { same: false, fields, award: null }); }
+	return `<#${closed.channel}> · ${closed.link ? `[Approval post](${closed.link})` : 'The approval post gets no award file'}`;
+}
+
+///
+/// Post an error that the new code refused a duel the live bot accepted: the reason, and everything known up to then. If that fails
+/// too, report it.
+/// @refusal: Its code, its reason, and the award as far as it got, or null if it was refused before there was one
+/// Attaches that award as award.json, and the live bot's duel as data.json
+///
+async function postRefusal(client, closed, { code, message, award })
+{
+	try
+	{
+		const channel = await client.channels.fetch(config.debug.duel);
+		await channel.send({
+			embeds: [{
+				title: `${config.emoji.no} Duel refused: ${code}`,
+				thumbnail: { url: THUMB.DUEL },
+				description: `${whichDuel(closed)}\n\n${message}`,
+			}],
+			files: [...(award ? [toFile(award)] : []), toFile(closed, DATA_FILE)],
+			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
+		});
+	}
 	catch (error) { await reportFault(error, { client, type: 'duel', channel: closed.channel, step: 'post', data: closed }); }
 }
 

@@ -46,6 +46,8 @@ const REFUSAL =
 	CHANGED: 'Someone else changed this duel while you were answering. Click Edit again to see it.',
 	BAD_AMOUNT: 'That isn\'t an amount of exp, so nothing was changed. Type a whole number up to 99,999, such as `450`.',
 	BAD_LEVEL: `That isn't a level, so nothing was changed. Type a whole number from 1 to ${MAX_LEVEL}.`,
+	NO_EXP: 'That character\'s level can\'t earn exp from duels, so nothing was changed. If the level is wrong, fix it with Level '
+		+ 'Correction first.',
 	SAME: 'That is what it was already, so nothing was changed.',
 	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
 		+ 'Change Outcome instead.',
@@ -81,6 +83,10 @@ async function editDuel(interaction)
 			return await tell(interaction, REFUSAL.UNCHANGED);
 		if (answer.who === EDIT.RECALCULATE().value && !lastStanding(award.participants))
 			return await tell(interaction, REFUSAL.UNSETTLED);
+		// Set Exp for a character who can't earn any. Recalculate, in the same menu, isn't for one character, so it finds nobody here
+		const person = answer.what === EDIT.EXP.value ? award.participants[Number(answer.who)] : null;
+		if (person && !canEarn(person))
+			return await tell(interaction, REFUSAL.NO_EXP);
 		// The changes that would be taken back: the latest, all of them, or none for any other choice
 		const undone = answer.what === EDIT.REVERSE.value ? award.corrections.slice(-1)
 			: answer.what === EDIT.CLEAR.value ? award.corrections : [];
@@ -164,6 +170,12 @@ function makeChange(award, { what, who, reason }, amount, user)
 		? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
 }
 
+/// Whether a character's level can earn exp from duels. Levels 0-2 have a limit of 0, so approving would cut any exp set for them to 0
+function canEarn({ level })
+{
+	return CAP.DUEL.EXP[level] > 0;
+}
+
 ///
 /// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. Then
 /// Level Correction, with only the characters. A character's value is their place in the award
@@ -177,7 +189,9 @@ function kindsFor(award)
 		const { calc, override } = p.reward.xp;
 		// The box starts with the amount set by hand, if there is one. Emptying it goes back to the calculated one
 		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
-		return { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
+		const option = { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
+		// For a level that can't earn any, the menu says so, and nothing more is asked
+		return canEarn(p) ? option : { ...option, description: EDIT.NO_EXP(p.level), blocked: true };
 	});
 	// The box starts with the level as it is
 	const levels = award.participants.map((p, i) => ({ ...EDIT.LEVEL_OF(p.char, p.level), value: String(i),

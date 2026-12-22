@@ -168,7 +168,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Buttons greyed out while a click is handled; the post put back after an error | Duel 5 (§9) |
 | Who decided, when, and a link to the exp log | Live today; kept |
 | Undo: gives back the cap, deletes the log post, removes the reaction | Duel 7 |
-| Reaction on the initiative post | Live today; kept |
+| Reaction on the initiative post | Live today; kept. If it fails, that is only logged. An archived thread is opened first |
 | Exp log: notes, how to record the reward, links | A note is live today. More notes: Duel 9. The rest: Duel 22 |
 | Exp log: pings only players who got something | Duel 22 |
 | Exp log: when the daily cap resets | Duel 6 |
@@ -1011,7 +1011,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
-     - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+     - The exp log post shows the reset once, in a "Daily Cap" field (the last one, below "Log Your Rewards"), and the DM Comment field only when there is a comment (old posts too).
        A duel approved after its day has ended still shows that day's reset, now in the past, with a line under it: "Approved after this
        reset, so it counts on the cap of the day it was closed (Dec 14)." (found in DEV after the merge, decided 2026-12-15). The day is
        plain text, so every time zone reads the same day.
@@ -1155,7 +1155,7 @@ keeps it. What this section says about a `reject: true` comment is how Duel 8 wa
      and `askText` (one text box; title, label, length and starting text passed in; the pop-up's own answer is left to the caller, so
      Note can reply privately). The texts and choices are `REJECT` in `constants.js`, with `LIMIT.NOTE` and how long a DM has to
      answer (`ASK`: 4 minutes for the menu, 10 for the pop-up, under Discord's 15 for a click). Nothing on the live bot uses it yet.
-  2. *Reject asks with them (built, committed, tests pass on Replit):* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves
+  2. *Reject asks with them (built, committed, tests pass on Replit):* `decideDuel` asks before it locks the post (since 2026-12-21, `askFirst`) and starts the `rewardStatus` record, so Cancel or no answer leaves
      nothing behind, and the record keeps the answer (`reason`, and `silent`, a new field), so a resume doesn't ask again. `approveDuel`
      uses a known reason (`progress.reason`, `undefined` while unknown) instead of asking in the channel. Silent sends no exp log post,
      and the post's decision field then has no link (`decision.log` is null); the ❌ on the initiative post stays. The reason is
@@ -1202,7 +1202,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
     `{ user, text, at }` from whoever saved it, or removed when the box was empty. `checkAward` refuses a file with two. The
     approval post gets a "📝 Note" field after Data, with who saved it, the date and the text, in the same edit as the file; an exp
     log post that is already there is edited. A new exp log post gets the note when it is sent (`showNote` in `approveDuel`'s
-    progress), above "Log Your Rewards". Undo and Reopen keep it.
+    progress), above "Log Your Rewards", or last on a rejection, which doesn't have that field (owner, 2026-12-21). Undo and Reopen keep it.
   - **Refused, with the typed text given back to copy:** another click is being handled; a decision was cut off part way (a
     `rewardStatus` record is there, and finishing it wouldn't show the note); or someone else saved the note while the pop-up was
     open (its time differs from the one shown), so it isn't overwritten unseen. Closing the pop-up changes nothing.
@@ -1244,7 +1244,7 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
     handled, the duel is decided, a decision was cut off part way, or someone else changed the duel since the menu was shown. Undo and
     Reopen keep the change.
   - The Data link still has the first result. Only posts without a file are decided from it.
-- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason.
+- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason. Refused for levels 0-2, which can't earn exp from duels.
   - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
     several winners.
   - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
@@ -1345,7 +1345,7 @@ reverse another DM's override, while a Builder and a Moderator each can; only th
 After Duel 10. Waiting awards only. Adds one option to Edit's first menu. Skip was here, and is now Duel 25 (decision 57). Raw was
 here too, and is left out (decision 59).
 
-One part, as built (2026-12-21; tests pass on Replit, except for the `!xp` reminder, added afterwards; being tried in DEV):
+One part, as built (PR 272, live 2026-12-21):
 
 - **Level Correction** (Staff, Moderators and Builders, decisions 51 and 58):
   - Asks for a reason, and adds one line to `corrections`, with what is needed to take it back. Reverse and Clear All (Duel 11) cover it.
@@ -1373,9 +1373,18 @@ On the shelf: D1a (see "Finished on the shelf").
 
 The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.js` (its own pull request).
 
+- **First, a duel that can't be awarded stays open (decision 61).** `processLockedDuel` posts the transcript and the scene break before
+  `sendWithAward` makes the award, so a failure there would leave a closed duel that nobody can approve. Make the award first, and stop
+  before anything is posted if it is refused or breaks. The transcript's id is only known once it is posted, so it is added to the award
+  afterwards. Check for a 1v1 before asking who won: picking the third of three characters crashes today. If the file can't be attached, there
+  is no post without one to fall back on, so the approval post has to be sent before the scene break. *Done when:* a refused duel posts
+  nothing in its channels, the debug channel has the reason, and closing it again works once the cause is fixed.
 - **Delete old duel approval code.** After a week `on`, remove the
   old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
+- The exp log's "DM Comment" field and "Exp reduced to …% pre-cap" lines go too, with the four old buttons that are the only ones to show
+  them. A DM's reason is the note (decision 48) or is kept in the file (Edit).
+- `PARITY` in `constants.js` stays: it is the new code's exp table. Its old copy in `expUtils.js` goes with the old maths.
 - Shadow mode for duels goes too. The settings and shared leftovers go in Finish 1.
 
 ### Duel 14 — Warnings for DMs
@@ -2180,6 +2189,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 60. **The right player for a shared name — decided (2026-12-21).** Raw stays out of duels: a duel whose players aren't found is refused at
     closing, before there is a post to edit. Instead, the bot finds the player better when closing: from their turn, then from who wrote the
     roleplay, then by asking. Built in Duel 18, where characters without a turn and shared names are more likely.
+61. **A duel that can't be awarded stays open — decided (2026-12-21).** Once Duel 13 removes the old approval posts, a duel the new code
+    refuses or fails on isn't closed: nothing is posted, whoever closed it is told why, and the debug channel gets the reason and the data
+    gathered so far. It can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
 ## 17. Risks
 

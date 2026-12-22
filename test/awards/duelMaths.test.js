@@ -36,6 +36,17 @@ test('the copied exp tables match the live ones', () => {
 	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length, PARITY.DUEL.length], [21, 21, 21]);
 });
 
+/// A duel's prize is the limit for the loser's level: about three quarters to the winner and the rest to the loser, in whole exp.
+/// Catches a typo that is in both tables, which comparing them can't
+test('both sides together get the limit for the loser\'s level', () => {
+	for (const level of LEVELS)
+	{
+		const [won, lost] = PARITY.DUEL[level], cap = CAP.DUEL.EXP[level];
+		assert.equal(won + lost, cap, `level ${level}`);
+		assert.ok(Math.abs(lost - cap / 4) < 1, `loser's part at level ${level}`);
+	}
+});
+
 /// Works out the exp for all 441 pairings of levels 0 to 20, and checks both sides against the live bot's rule.
 test('exp follows the live rule for every pair of levels', () => {
 	for (const w of LEVELS)

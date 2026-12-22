@@ -13,6 +13,7 @@ const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
 const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
+const { addReaction } = require(`./awards/posts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -63,20 +64,22 @@ const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 async function processDuel(interaction, message, onClosed=null)
 {
 	const channel = interaction.channel;
+	//A refusal here only throws. This command holds no lock yet, so unlocking would release another command's: a duel or a scene
+	//being closed at the same time
 	//Resolve the RP/Mech pair into actual channels
 	var channelPair = ChanUtils.getDuelChannelPair(channel)	
-	if (!channelPair) return Mutex.unlock(channel, ERROR_WRONG_CHANNEL)
+	if (!channelPair) throw new Error(ERROR_WRONG_CHANNEL);
 	
 	const guild = channel.guild
 	const rpChan = guild.channels.resolve(channelPair.RP);
 	const mechChan = guild.channels.resolve(channelPair.MECHANICS);
 	
-	if (!mechChan) return Mutex.unlock(rpChan, ERROR_NO_MECH);
-	if (channelPair.RP == channel.id) return Mutex.unlock(mechChan, ERROR_RP_CHANNEL);
+	if (!mechChan) throw new Error(ERROR_NO_MECH);
+	if (channelPair.RP == channel.id) throw new Error(ERROR_RP_CHANNEL);
 
 	//Check pinned messages and early exit if there's an active init
 	const pins = await mechChan.messages.fetchPins()
-	if (pins.items.length > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
+	if (pins.items.length > 0) throw new Error(ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
@@ -1055,7 +1058,7 @@ function getWinLossRatio(subCommand)
 /// Approve or reject a duel from its DM approval post: apply the daily cap, ask for a reason if the amounts change, then post
 /// the exp log and mark the approval post as decided
 /// @duelLogMessage: The DM approval post
-/// @user: The DM who clicked
+/// @user: The DM whose decision it is. Only the id is used
 /// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse. Posts with an award
 ///             file only have the first two
 /// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file
@@ -1154,8 +1157,6 @@ function decisionLabel(subCommand)
 ///
 async function postApprovedExp(message, duelData, user, finish = null, progress = null)
 {
-	const guild 	= message.guild;
-	const channel	= await guild?.channels.resolve(duelData.channel);	
 	const date      = new Date(duelData.logDate);
 	const veriDate  = Utils.formatDate(Utils.getDate(), "DD MMMM YYYY [ hh:mmpm ]")
 	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
@@ -1163,10 +1164,13 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	const winRatio  = duelData.winner.ratio;
 	const lossRatio = duelData.loser.ratio;
 	
+	//How much one of the four old buttons reduced a side's exp. A rejection gives none, so there is nothing to explain
+	const rejected  = duelData.subCommand == "duel.decline";
+	const reduced   = (ratio) => (rejected || ratio==1)?"":`\n*Exp reduced to ${ratio * 100}% pre-cap*`
 	const win       = getExpField(duelData.winner, true, false, true)
-	const winNote   = (winRatio==1)?"":`\n*Exp reduced to ${winRatio * 100}% pre-cap*`
+	const winNote   = reduced(winRatio)
 	const loss      = getExpField(duelData.loser, true, false, true)
-	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
+	const lossNote  = reduced(lossRatio)
 
 	const {emoji, reply} = decisionLabel(duelData.subCommand);
 	const [winTitle, lossTitle] = sideTitles(duelData.winner, duelData.loser, duelData.draw);
@@ -1186,6 +1190,15 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 			{name:lossTitle, value: loss + lossNote},
 		]);
 
+	//Only shown when the DM gave a reason
+	if (duelData.comment)
+		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
+
+	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
+	//A rejected duel has none to log
+	if (!rejected)
+		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+
 	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.
 	//A duel approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line under it saying why
 	const { reset } = duelData.winner.xp;
@@ -1198,13 +1211,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 		logEmbed.addFields([{name:"Daily Cap", value}]);
 	}
 
-	//Only shown when the DM gave a reason
-	if (duelData.comment)
-		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
-
-	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
-	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-	//The DMs' note above that field, and a line if a DM changed the duel, for posts with an award file (awards/notes.js, awards/edit.js)
+	//The DMs' note above "Log Your Rewards" (or last without it), and a line if a DM changed the duel, for posts with an award file
+	//(awards/notes.js, awards/edit.js)
 	logEmbed = progress?.showNote?.(logEmbed) ?? logEmbed;
 
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
@@ -1240,9 +1248,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	else
 		await message.edit(view);
 
-	//Add a react to the original initiative post when approved by a DM
-	const initMsg = await channel?.messages.fetch(duelData.id);
-	await initMsg?.react(emoji);
+	//Add a react to the original initiative post when decided by a DM. The decision is saved by now, so this never throws
+	await addReaction(message.client, {channel:duelData.channel, id:duelData.id}, emoji);
 	return msg;
 }
 
