@@ -1058,7 +1058,7 @@ function getWinLossRatio(subCommand)
 /// Approve or reject a duel from its DM approval post: apply the daily cap, ask for a reason if the amounts change, then post
 /// the exp log and mark the approval post as decided
 /// @duelLogMessage: The DM approval post
-/// @user: The DM who clicked
+/// @user: The DM whose decision it is. Only the id is used
 /// @subCommand: The button: duel.approve, duel.decline, duel.winOnly, duel.lossOnly, duel.draw or duel.reverse. Posts with an award
 ///             file only have the first two
 /// @duelData: The duel. Read from the post's Data link if not given. Posts with an award file pass it from the file

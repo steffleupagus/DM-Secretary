@@ -291,12 +291,20 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. The tests are
   as it got (`award.json`) and the live bot's duel (`data.json`). It still gets an approval post without a file, until Duel 13.
 - **Corrected (owner, 2026-12-21):** the level 19 loser's exp is 1,225, not 1,125, in both the old and the new table. Posts already waiting
   keep the amount in their file.
-- **Test in DEV:** approve, undo, reject and reopen a duel whose thread is archived; approve one whose initiative post was deleted; reject
+- **Fixed: Set Exp is refused for levels 0-2.** They can't earn exp from duels, so any amount was paid as 0 without a word. The menu now
+  says so. Level Correction and Recalculate still work.
+- **Fixed: one DM's name on a decision.** If another DM's click finishes a decision that was cut off, the post names the first DM, as the
+  file does.
+- **Test in DEV:** correct a level to 2 and try Set Exp on that character; approve, undo, reject and reopen a duel whose thread is archived; approve one whose initiative post was deleted; reject
   one and check its exp log post; close Reject's pop-up and approve straight away; run `/duel` in the RP channel while another waits for 👍.
 
 #### Duel 13: Remove the old code
 
-Deletes the old duel approval code, the data link and shadow mode. Only deletions.
+Deletes the old duel approval code, the data link and shadow mode. Not only deletions: one thing changes first.
+
+- **A duel the new code can't award stays open (owner, 2026-12-21, decision 61).** Today it is closed with an old-style post, which goes away
+  here. Instead, the award is made before anything is posted. If that fails, nothing is posted, whoever closed it is told why, the debug
+  channel gets the reason and the data, and the duel can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
 - **Starts after:** a week without needing the way back, and no old-style posts waiting for approval.
 

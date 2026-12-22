@@ -774,6 +774,17 @@ test('an approval cut off by a restart is finished by the next click', async (t)
 	assert.equal(status.records.size, 0);
 });
 
+/// If another DM's click finishes a decision, it is still the first DM's. The file and both places on the post name them
+test('a decision finished by another DM names the first one', async (t) => {
+	for (const button of ['duel.approve', 'duel.decline'])
+	{
+		const { file, embed } = await approve(t, { logCutOff: true, first: [{ button, by: CORIN }], button: 'duel.approve', as: ALDER });
+		assert.equal(file.decision.by, CORIN, button);
+		assert.ok(embed.fields.at(-1).value.startsWith(`<@${CORIN}>`), embed.fields.at(-1).value);
+		assert.ok(embed.footer.text.endsWith(`by ${CORIN}`), embed.footer.text);
+	}
+});
+
 /// One of the old buttons can have been cut off just before the bot was updated. The cap may have counted its amounts already, so it is
 /// still finished with them: here 👑, which gives only the winner exp. Nothing is asked. The reason is kept if the exp log post that
 /// shows it was already sent, and there is none otherwise
@@ -1495,6 +1506,20 @@ test('an empty amount goes back to the calculated exp', async (t) => {
 	assert.deepEqual(exp(file), [[450, null], [150, null]]);
 	assert.deepEqual(file.corrections.map(c => [c.from, c.to]), [[null, 600], [600, null]]);
 	assert.ok(embed.fields[0].value.includes('`450`xp'));
+});
+
+/// Levels 0-2 can't earn exp from duels, so approving would cut any amount to 0. Set Exp says so in its menu and asks for nothing. The
+/// other character's exp can still be set
+test('Set Exp is refused for a level that can\'t earn exp', async (t) => {
+	const low = await approve(t, { ...editTimes(2), editAs: ['level-0', 'xp-0'], amountAs: ['2', '600'] });
+	assert.ok(low.replies[0].includes('can\'t earn exp from duels'), low.replies[0]);
+	// Only Level Correction opened a pop-up and changed the post
+	assert.deepEqual([low.popups.length, low.edits.length, low.file.corrections.length], [1, 1, 1]);
+	const [option] = low.asked.at(-1).components[0].toJSON().components[0].options;
+	assert.equal(option.description, 'Not possible: level 2 can\'t earn exp from duels');
+
+	const other = await approve(t, { ...editTimes(2), editAs: ['level-0', 'xp-1'], amountAs: ['2', '300'] });
+	assert.equal(exp(other.file)[1][1], 300);
 });
 
 /// A comma between thousands is fine. Anything that isn't a whole number, or could mean two things, changes nothing, and neither

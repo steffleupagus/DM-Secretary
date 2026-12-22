@@ -229,7 +229,8 @@ async function decideLocked(interaction, { answer = null, seenAt = null } = {})
 				return placeNote(rejecting ? marked : placeReminder(marked, award), award);
 			},
 		};
-		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
+		// The post names the DM whose decision it is, as the file does, also when someone else's click finishes it
+		const result = await DuelUtils.approveDuel(message, { id: record.by }, button, toLiveData(award),
 			(winner, loser) => capSides(award, message.id, button, [winner, loser]),
 			(view, duelData, logPost) => finishDecision(message, award, { button, by: record.by, at: record.at }, view,
 				{ duelData, logPost }),

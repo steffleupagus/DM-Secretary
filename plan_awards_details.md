@@ -1244,7 +1244,7 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
     handled, the duel is decided, a decision was cut off part way, or someone else changed the duel since the menu was shown. Undo and
     Reopen keep the change.
   - The Data link still has the first result. Only posts without a file are decided from it.
-- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason.
+- **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason. Refused for levels 0-2, which can't earn exp from duels.
   - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
     several winners.
   - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
@@ -1373,6 +1373,12 @@ On the shelf: D1a (see "Finished on the shelf").
 
 The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.js` (its own pull request).
 
+- **First, a duel that can't be awarded stays open (decision 61).** `processLockedDuel` posts the transcript and the scene break before
+  `sendWithAward` makes the award, so a failure there would leave a closed duel that nobody can approve. Make the award first, and stop
+  before anything is posted if it is refused or breaks. The transcript's id is only known once it is posted, so it is added to the award
+  afterwards. Check for a 1v1 before asking who won: picking the third of three characters crashes today. If the file can't be attached, there
+  is no post without one to fall back on, so the approval post has to be sent before the scene break. *Done when:* a refused duel posts
+  nothing in its channels, the debug channel has the reason, and closing it again works once the cause is fixed.
 - **Delete old duel approval code.** After a week `on`, remove the
   old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
@@ -2181,6 +2187,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 60. **The right player for a shared name — decided (2026-12-21).** Raw stays out of duels: a duel whose players aren't found is refused at
     closing, before there is a post to edit. Instead, the bot finds the player better when closing: from their turn, then from who wrote the
     roleplay, then by asking. Built in Duel 18, where characters without a turn and shared names are more likely.
+61. **A duel that can't be awarded stays open — decided (2026-12-21).** Once Duel 13 removes the old approval posts, a duel the new code
+    refuses or fails on isn't closed: nothing is posted, whoever closed it is told why, and the debug channel gets the reason and the data
+    gathered so far. It can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
 ## 17. Risks
 
