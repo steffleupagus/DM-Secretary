@@ -113,14 +113,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	//Noted now, because verifyParticipants removes them
 	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
 	
-	//Verify that there were exactly two participants
+	//Verify that there were exactly two participants. Even a mod can't force anything else, because only a 1v1 can be awarded
 	const participants = await verifyParticipants(duelData);	
-	if (null == message && participants !== true) 
+	if (participants !== true) 
 		return Mutex.unlock(mechChan, participants);
-	//Even a mod can't force a duel without a winner and a loser to award
-	const missing = describeMissingPCs(duelData);
-	if (missing)
-		return Mutex.unlock(mechChan, missing);
 	
 	//Verify that both participants put in sufficient effort in their roleplay
 	//Override / ignore this if the duel is being force-validated by a mod.
@@ -169,24 +165,26 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 		duel:duelData.start
 	}
 
+	//Make the award while nothing has been posted yet. Without one, the duel stays open and can be closed again later
+	const {award, problem} = await makeAward(guild.client, cleanedData, {channel:rpChan.id, start:rpData.startId});
+	if (problem) return getStaysOpenReply(problem);
+
 	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
 	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
 	if (!isTest)
 	{
 		cleanedData.transcript = transcriptLink?.url
-		//The scene break that marks the duel as closed
-		mechChan.send("``` ```");
+		if (award)
+			award.sources[0].transcript = transcriptLink?.id ?? null;
 	}
-	//What the new code can't read from the duel itself, for the award file
-	const details = {
-		rp:{[cleanedData.winner.uid]:cleanedData.winner.rp, [cleanedData.loser.uid]:cleanedData.loser.rp},
-		roleplay:{channel:rpChan.id, start:rpData.startId},
-		transcript:isTest ? null : transcriptLink?.id ?? null
-	}
-	const dmEmbed = await sendApprovalMessage(cleanedData, guild, duelData.characters, details, isTest);
-	await attachButtons(dmEmbed);
+	const dmPost = await sendApprovalMessage(cleanedData, guild, duelData.characters, award, isTest);
+	if (!dmPost) return getStaysOpenReply("The approval post couldn't be sent to the DMs.");
 
-	cleanedData.link = dmEmbed.url;
+	//The scene break that marks the duel as closed. Only sent now, so that a duel is never closed without an approval post
+	if (!isTest)
+		await closeMechanics(mechChan, dmPost);
+
+	cleanedData.link = dmPost.url;
 	const playerEmbed = await closeScene(cleanedData, duelData.characters);
 
 	//The summary, and the scene break with the Start New Duel button
@@ -200,6 +198,36 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, onClos
 	onClosed?.(cleanedData);
 	//The empty content clears what showProgress wrote
 	return {content:"", embeds:[playerEmbed]}
+}
+
+///
+/// Make the award for the approval post's file, if config.FEATURES.AWARDS.DUEL is "on". Posts nothing in the duel's channels
+/// @duelData: The finished duel, with a winner and a loser
+/// @roleplay: Where the roleplay starts: { channel, start }, both ids
+/// → { award } or { problem }: why there is none, in plain words. Without the setting, neither
+///
+async function makeAward(client, duelData, roleplay)
+{
+	if (config.FEATURES.AWARDS.DUEL !== "on")
+		return {};
+	const { winner, loser } = duelData;
+	const { awardDuel } = require(`./awards/shadow.js`);
+	return await awardDuel(client, duelData, {rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp}, roleplay});
+}
+
+///
+/// Send the scene break that marks a duel as closed. If that fails, the duel is still open, so its approval post is deleted again:
+/// otherwise the duel could be closed a second time and awarded twice
+/// @dmPost: The duel's approval post
+///
+async function closeMechanics(mechChan, dmPost)
+{
+	try {
+		await mechChan.send("``` ```");
+	} catch (error) {
+		await dmPost.delete();
+		throw error;
+	}
 }
 
 ///
@@ -290,6 +318,21 @@ function getCancelReply(reason)
 }
 
 ///
+/// The reply when a duel can't be awarded. It isn't closed, so it can be tried again
+/// @problem: Why, in plain words
+///
+function getStaysOpenReply(problem)
+{
+	const embed = new EmbedBuilder()
+		.setTitle("Duel Not Closed")
+		.setThumbnail(THUMB.DUEL)
+		.setDescription(`${problem}\n\nPlease tell a DM on Duty. The bot's debug channel has the details.\n${LAYOUT.SPACER}`)
+		.setFooter({text:"No exp was awarded, and the duel is still open. Once this is fixed, run the command again."});
+	//The empty content clears what showProgress wrote
+	return {content:"", embeds:[embed]};
+}
+
+///
 ///
 ///
 async function resetDuelButton(rpChan)
@@ -352,7 +395,10 @@ async function consolidateData(duelData, rpData)
 }
 
 ///
-/// Check for number of player/PC participants (should be exactly 2)
+/// Check that this was a 1v1: exactly 2 characters with a known level, each with their own player. A combatant only counts as a
+/// character if consolidateData found its level, so the usual reason for a refusal is a name that isn't in the level database.
+/// Also removes everyone else (companions, summons and monsters) from the duel
+/// → true, or the refusal as text
 ///
 function verifyParticipants(duelData)
 {
@@ -362,6 +408,8 @@ function verifyParticipants(duelData)
 	const pcs = characters.filter(char => duelData.characters[char].pc);
 	const pcCount = pcs.length;
 
+	if (characters.length == 0)
+		return "**No combatants found**\nNo names could be read from the initiative post.";
 	if ((playerCount != 2)||(pcCount != 2))
 	{	//Too few usually means that a character never got registered
 		return `${ERROR_PARTICIPANTS}\n${listCombatants(Object.values(duelData.characters))}${ERROR_DM}`;
@@ -399,21 +447,6 @@ function listCombatants(chars)
 	if (unknown.length > 0)
 		list += `\n**No level on record (${unknown.length}):**\n${toList(unknown)}${ERROR_SETUP}`;
 	return list;
-}
-
-///
-/// Explain why there aren't two player characters to award, or return null if there are.
-/// A combatant only counts as one if consolidateData found its level, so the usual reason is a name that isn't in the
-/// level database. Companions and monsters are listed too, because nothing tells them apart from an unknown character.
-///
-function describeMissingPCs(duelData)
-{
-	const chars = Object.values(duelData.characters);
-	if (chars.filter(char => char.pc).length >= 2) return null;
-	if (chars.length == 0)
-		return "**No combatants found**\nNo names could be read from the initiative post.";
-
-	return `${ERROR_PARTICIPANTS}\n${listCombatants(chars)}${ERROR_DM}`;
 }
 
 ///
@@ -660,14 +693,14 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 }
 
 ///
-/// Send the finished duel to the DM channel for approval
+/// Send the finished duel to the DM channel for approval, with its buttons, and the award file if there is one
 /// @duelData: The finished duel, with a winner and a loser. Goes along in the post's Data link
 /// @characters: The duel's characters by name, for their HP. Only shown, not kept in the link, which has limited room
-/// @details: For the award file, see postApproval
+/// @award: The award, from makeAward. Without the setting there is none, and the post gets the old buttons
 /// @isTest: True if the duel stays open (a test with approval). The post then says so
-/// → the sent message
+/// → the sent message, or null if a post with a file couldn't be sent
 ///
-async function sendApprovalMessage(duelData, guild, characters, details, isTest)
+async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 {
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
@@ -692,13 +725,18 @@ async function sendApprovalMessage(duelData, guild, characters, details, isTest)
 			{name: "Transcript", value: transcript, inline: true},
 			{name: "Data",value:"[Data]("+(JSONURL+encoded)+")",inline: true}
 		])
-		.setFooter({text:approvalFooter(duelData.logDate)});
+		.setFooter({text:approvalFooter(duelData.logDate, Boolean(award))});
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed]}
-	return await postApproval(dmChan, post, guild.client, duelData, details);
+	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed],
+				  components:getApprovalButtons(Boolean(award))}
+	if (!award)
+		return await dmChan.send(post);
+	//Loaded here, because approval.js loads this file
+	const { sendWithAward } = require(`./awards/approval.js`);
+	return await sendWithAward(dmChan, post, {client:guild.client, channel:duelData.channel, award});
 }
 
 ///
@@ -737,30 +775,6 @@ function approvalFooter(logDate, withFile = false)
 	const footer = `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)`
 	return withFile ? footer : `${footer}\n👑 Winner exp only | ⏸️ 50% to each | 💀 Loser exp only`
 }
-
-///
-/// Send the approval post, with the award file on it if config.FEATURES.AWARDS.DUEL is "on". Without the setting, or if the
-/// file can't be made, the post is sent as it is.
-/// @duelData: The finished duel
-/// @details: What the new code can't read from the duel itself: { rp, roleplay, transcript }
-/// → the sent message
-///
-async function postApproval(dmChan, post, client, duelData, details)
-{
-	if (config.FEATURES.AWARDS.DUEL === "on")
-	{
-		try {
-			//Loaded here, so that a problem in the new code can't stop the bot from closing duels
-			const { sendWithAward } = require(`./awards/approval.js`);
-			const sent = await sendWithAward(dmChan, post, {client, closed:duelData, details});
-			if (sent) return sent;
-		} catch (error) {
-			console.error("Award file failed:", error);
-		}
-	}
-	return await dmChan.send(post);
-}
-
 
 ///
 /// Build the Duel Complete summary, for the RP channel and the command's reply
@@ -819,22 +833,6 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 	if (includeRP && record.rp)
 		ret += `\nRP: \`${record.rp.posts}\` Posts, \`${record.rp.length}\` Chars`;	
 	return ret;
-}
-
-///
-/// Attach the buttons to the DM 
-///
-async function attachButtons(embed)
-{
-	//A post with an award file gets other buttons. Loaded here, so that a problem in the new code can't stop the post's buttons
-	let withFile = false;
-	try {
-		withFile = require(`./awards/store.js`).hasAward(embed);
-	} catch (error) {
-		console.error("Could not check for an award file:", error);
-	}
-	const rows = getApprovalButtons(withFile);
-	await embed.edit({ components:rows })
 }
 
 ///

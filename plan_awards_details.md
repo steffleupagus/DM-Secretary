@@ -936,7 +936,7 @@ either, yes after 30 seconds, and staff can decide for everyone.
 - **The Duel Complete summary, the approval post and a test's result** show the HP left too.
 - **Warnings for players.** A character left out because it has no level, with what to do below it: fine for companions, summons and
   monsters, otherwise run `!setup` and try again. That is the one
-  players can fix. The closing code already knows who was left out (`describeMissingPCs`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
+  players can fix. The closing code already knows who was left out (`listCombatants`), so this doesn't wait for the DMs' warnings (Duel 14); from then on
   `DUEL.INVALID_CHARS` has the audience `all`. Warnings only useful to DMs stay off.
 - **No amounts,** as today: they can still change before approval.
 - **After 👎:** today's text about refreshing a wrong level with `!xp`.
@@ -1377,7 +1377,18 @@ Three parts, each its own pull request.
   `types/duel/parse.js`, unchanged. `funcsDuel.js` and `read.js` both use it from there, so `read.js` no longer needs `funcsDuel.js`.
   `generateTranscript` and `generateTranscriptFromLog` stayed behind: only the `duel.transcript` button uses them, and no post shows it, so
   they are deleted in part 3. Tests are in `duelParse.test.js`.
-- **Part 2 is the next point, and part 3 is the rest.**
+- **Part 2: a duel that can't be awarded stays open (built 2026-12-21).** It is the next point below. How it works:
+  - `makeAward` in `funcsDuel.js` calls `awardDuel` (`shadow.js`) after the last question and before anything is posted. `awardDuel` now gives
+    `{ award }` or `{ problem }`, the reason in plain words. With a problem, the reply is "Duel Not Closed" and nothing is posted.
+  - The live result and the new one giving different amounts counts as a problem too, until part 3 removes the old maths.
+  - Then: the transcript, its id put in the award, the approval post, and only then the scene break. The approval post is sent with its buttons,
+    in one go (`attachButtons` and `postApproval` are gone).
+  - If the approval post can't be sent, the duel stays open, with a transcript that is posted again next time. If the scene break can't be sent,
+    the approval post is deleted, so that the duel can't be awarded twice.
+  - The 1v1 check (`verifyParticipants`) also holds from the message menu, and replaces `describeMissingPCs`. This refusal is only told to
+    whoever closed the duel, as `/duel` always did, not to the debug channel.
+  - With the setting `off` or `shadow`, duels still get a post without a file, until part 3.
+- **Part 3 is the rest.**
 
 - **First, a duel that can't be awarded stays open (decision 61).** `processLockedDuel` posts the transcript and the scene break before
   `sendWithAward` makes the award, so a failure there would leave a closed duel that nobody can approve. Make the award first, and stop

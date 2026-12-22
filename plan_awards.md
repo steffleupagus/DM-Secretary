@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12, with the fixes after them · **Now:** Duel 13, part 1 (built, not merged) · **Next:** Duel 13, part 2
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12, with the fixes after them · **Now:** Duel 13, parts 1 and 2 (built, not merged) · **Next:** Duel 13, part 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -46,7 +46,7 @@ publish → watch it live → next piece.
 | **Duel 10** | DMs can correct the winner or the amounts | **Live on `main`** (PR 270, 2026-12-19) |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Live on `main`** (PR 271, 2026-12-21) |
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
-| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Part 1 of 3 is built |
+| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Parts 1 and 2 of 3 are built |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
@@ -279,7 +279,7 @@ A new option in Edit's menu, which works the duel's exp out again.
 
 #### Fixes before Duel 13 (live on `main`)
 
-From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and deployed 2026-12-21 (PR 274). Whether their tests were run on Replit is not noted, so run them with part 1.
+From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and deployed 2026-12-21 (PR 274).
 
 - **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
   opened first, so that the reaction works.
@@ -303,19 +303,24 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and de
 
 Deletes the old duel approval code, the data link and shadow mode. Not only deletions: one thing changes first.
 
-- **A duel the new code can't award stays open (owner, 2026-12-21, decision 61).** Today it is closed with an old-style post, which goes away
+- **A duel the new code can't award stays open (owner, 2026-12-21, decision 61).** It used to be closed with an old-style post, which goes away
   here. Instead, the award is made before anything is posted. If that fails, nothing is posted, whoever closed it is told why, the debug
   channel gets the reason and the data, and the duel can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
 - **Starts after:** the fixes above are merged and live (done, 2026-12-21). The other checks are done too (owner, 2026-12-21): no errors in the debug channel, and no
   old-style posts waiting for approval.
 - **Three parts,** each its own pull request:
-  1. **Move the reader (built 2026-12-21, not yet run on Replit).** The code that reads a duel out of Avrae's messages, and makes its transcript, moves
+  1. **Move the reader (built 2026-12-21; tests and DEV check passed).** The code that reads a duel out of Avrae's messages, and makes its transcript, moves
      unchanged from `funcsDuel.js` to `awards/types/duel/parse.js`. Nobody notices anything.
-  2. **A duel that can't be awarded stays open,** as above.
+  2. **A duel that can't be awarded stays open (built 2026-12-21, not yet run on Replit),** as above. The approval post now goes out before the
+     scene break, with its buttons already on it. If it can't be sent, the duel stays open too, though its transcript has been posted by then.
+     From the message menu, anything but a 1v1 is refused before anyone is asked who won, so a group duel can't be aborted there either.
   3. **Delete the old code:** the old approval buttons and their code, the Data link and shadow mode.
 - **Test part 1 in DEV:** close a duel with `/duel` and one from the message menu, on its initiative post and on a message in the middle. The
   transcript and the approval post must look as before.
+- **Test part 2 in DEV:** close a duel normally, from `/duel` and from the message menu; try the message menu on a fight with three characters
+  who have levels, which must be refused; take away the bot's right to attach files in the DMs' channel and close a duel, which must say "Duel Not
+  Closed" and leave no scene break; give the right back and close the same duel.
 
 ### What DMs can see
 
