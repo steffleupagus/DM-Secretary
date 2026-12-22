@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (Level Correction; built, being tried in DEV; tests to run again on Replit for the `!xp` reminder) · **Next:** Duel 13
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12 · **Now:** fixes before Duel 13 · **Next:** Duel 13
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -42,10 +42,10 @@ publish → watch it live → next piece.
 | **Duel 7** | DMs can undo an approved duel | **Live on `main`** |
 | *What DMs can change* | | |
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Live on `main`** |
-| **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
-| **Duel 10** | DMs can correct the winner or the amounts | **Merged into `main`** (PR 270, 2026-12-19), to deploy |
-| **Duel 11** | DMs can reverse a correction, or clear them all | **Merged into `main`** (PR 271, 2026-12-21) |
-| **Duel 12** | DMs can correct a character's level | **Being built** on `duel_interaction`: built, being tried in DEV; tests to run again on Replit for the `!xp` reminder |
+| **Duel 9** | DMs can add, edit and remove a duel's one note | **Live on `main`** |
+| **Duel 10** | DMs can correct the winner or the amounts | **Live on `main`** (PR 270, 2026-12-19) |
+| **Duel 11** | DMs can reverse a correction, or clear them all | **Live on `main`** (PR 271, 2026-12-21) |
+| **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
@@ -276,6 +276,23 @@ A new option in Edit's menu, which works the duel's exp out again.
 - **Test in DEV:** correct the winner's level, then the loser's, and check both amounts and the levels on the post; type a level that doesn't
   exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve, and check the reminder in the exp log post; run `!xp` and check `/expcap`; undo an approved duel, correct it
   and approve it again.
+
+#### Fixes before Duel 13
+
+From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. The tests are written, but not yet run on Replit.
+
+- **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
+  opened first, so that the reaction works.
+- **Changed (owner, 2026-12-21):** a rejected duel's exp log post no longer has "Log Your Rewards".
+- **Fixed: closing Reject's pop-up no longer blocks the post.** Reject asks first and locks only to save, as Edit does. If another DM
+  decided the duel or changed the note meanwhile, nothing is rejected, and the typed reason is given back to copy.
+- **Fixed: the same duel can't be closed twice.** A `/duel` that is refused no longer releases the lock of another one.
+- **Changed (owner, 2026-12-21):** a duel the new code refuses is posted to the debug channel as an error, with the reason, the award as far
+  as it got (`award.json`) and the live bot's duel (`data.json`). It still gets an approval post without a file, until Duel 13.
+- **Corrected (owner, 2026-12-21):** the level 19 loser's exp is 1,225, not 1,125, in both the old and the new table. Posts already waiting
+  keep the amount in their file.
+- **Test in DEV:** approve, undo, reject and reopen a duel whose thread is archived; approve one whose initiative post was deleted; reject
+  one and check its exp log post; close Reject's pop-up and approve straight away; run `/duel` in the RP channel while another waits for 👍.
 
 #### Duel 13: Remove the old code
 

@@ -1,7 +1,7 @@
 ///
-/// Small helpers for the Discord messages around a duel's approval post, shared by approval.js (deciding) and undo.js (Undo and
-/// Reopen): finding a message that may be gone, deleting one, taking the bot's reaction off one, and telling the clicking DM
-/// something privately.
+/// Small helpers for the Discord messages around a duel's approval post, shared by the files that handle its buttons and by
+/// funcsDuel.js: finding a message that may be gone, deleting one, putting the bot's reaction on one or taking it off, and telling
+/// the clicking DM something privately.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
 const { LAYOUT, THUMB } = require('./constants.js');
@@ -11,6 +11,9 @@ const REFUSAL =
 {
 	BUSY: 'Another click on this duel is being handled. Try again in a moment.',
 	FAILED: 'Something went wrong, and the debug channel has the details.',
+	// What the DM typed when it wasn't saved, so it isn't lost. `what` is what it was: a note or a reason. ``` inside the text would
+	// end the code block early
+	COPY: (what, text) => `Your ${what} wasn't saved. Here it is, to copy:\n\`\`\`\n${text.replaceAll('```', "'''")}\n\`\`\``,
 };
 
 ///
@@ -39,11 +42,40 @@ async function deleteMessage(client, where)
 	await found?.delete();
 }
 
-/// Take the bot's own reaction off a message. Nothing happens if it isn't there, or if the message is gone
+/// Put the bot's reaction on a message. See changeReaction
+async function addReaction(client, where, emoji)
+{
+	await changeReaction(client, where, (found) => found.react(emoji));
+}
+
+/// Take the bot's own reaction off a message, if it is there. See changeReaction
 async function removeReaction(client, where, emoji)
 {
-	const found = await fetchMessage(client, where);
-	await found?.reactions.resolve(emoji)?.users.remove(client.user.id);
+	await changeReaction(client, where, (found) => found.reactions.resolve(emoji)?.users.remove(client.user.id));
+}
+
+///
+/// Change the reactions on a message. Never throws: a reaction is only for show, so a failure is logged, and what the DM clicked
+/// still goes through. Nothing happens if the message is gone.
+/// @where: { channel, id }, both ids
+/// @change: Gets the message, and does the change
+///
+async function changeReaction(client, where, change)
+{
+	try
+	{
+		const found = await fetchMessage(client, where);
+		if (!found)
+			return;
+		// Discord allows no changes in an archived thread, so open it first. It archives itself again later
+		if (found.channel.isThread() && found.channel.archived)
+			await found.channel.setArchived(false);
+		await change(found);
+	}
+	catch (error)
+	{
+		console.error(`Could not change the reaction on message ${where.id}:`, error);
+	}
 }
 
 /// Tell the DM who clicked why nothing happened, or what happened instead
@@ -52,4 +84,4 @@ async function tell(interaction, text)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }] });
 }
 
-module.exports = { REFUSAL, fetchMessage, deleteMessage, removeReaction, tell };
+module.exports = { REFUSAL, fetchMessage, deleteMessage, addReaction, removeReaction, tell };

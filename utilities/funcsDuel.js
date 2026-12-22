@@ -13,6 +13,7 @@ const Mutex = require(`./mutexUtils.js`);
 const Embed = require(`./EmbedPaginator.js`)
 const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial } = require(`./awards/prompts.js`);
+const { addReaction } = require(`./awards/posts.js`);
 
 const DEBUG = config.DEV;
 const DELETE_ON_UNDO = true
@@ -63,20 +64,22 @@ const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 async function processDuel(interaction, message, onClosed=null)
 {
 	const channel = interaction.channel;
+	//A refusal here only throws. This command holds no lock yet, so unlocking would release another command's: a duel or a scene
+	//being closed at the same time
 	//Resolve the RP/Mech pair into actual channels
 	var channelPair = ChanUtils.getDuelChannelPair(channel)	
-	if (!channelPair) return Mutex.unlock(channel, ERROR_WRONG_CHANNEL)
+	if (!channelPair) throw new Error(ERROR_WRONG_CHANNEL);
 	
 	const guild = channel.guild
 	const rpChan = guild.channels.resolve(channelPair.RP);
 	const mechChan = guild.channels.resolve(channelPair.MECHANICS);
 	
-	if (!mechChan) return Mutex.unlock(rpChan, ERROR_NO_MECH);
-	if (channelPair.RP == channel.id) return Mutex.unlock(mechChan, ERROR_RP_CHANNEL);
+	if (!mechChan) throw new Error(ERROR_NO_MECH);
+	if (channelPair.RP == channel.id) throw new Error(ERROR_RP_CHANNEL);
 
 	//Check pinned messages and early exit if there's an active init
 	const pins = await mechChan.messages.fetchPins()
-	if (pins.items.length > 0) return Mutex.unlock(mechChan, ERROR_ACTIVE_DUEL);
+	if (pins.items.length > 0) throw new Error(ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
@@ -1154,8 +1157,6 @@ function decisionLabel(subCommand)
 ///
 async function postApprovedExp(message, duelData, user, finish = null, progress = null)
 {
-	const guild 	= message.guild;
-	const channel	= await guild?.channels.resolve(duelData.channel);	
 	const date      = new Date(duelData.logDate);
 	const veriDate  = Utils.formatDate(Utils.getDate(), "DD MMMM YYYY [ hh:mmpm ]")
 	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
@@ -1202,9 +1203,12 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	if (duelData.comment)
 		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
 
-	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show
-	logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-	//The DMs' note above that field, and a line if a DM changed the duel, for posts with an award file (awards/notes.js, awards/edit.js)
+	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
+	//A rejected duel has none to log
+	if (duelData.subCommand != "duel.decline")
+		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+	//The DMs' note above that field (or last without it), and a line if a DM changed the duel, for posts with an award file
+	//(awards/notes.js, awards/edit.js)
 	logEmbed = progress?.showNote?.(logEmbed) ?? logEmbed;
 
 	var pingChan = message.guild.channels.resolve(config.chan.xpLog);
@@ -1240,9 +1244,8 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	else
 		await message.edit(view);
 
-	//Add a react to the original initiative post when approved by a DM
-	const initMsg = await channel?.messages.fetch(duelData.id);
-	await initMsg?.react(emoji);
+	//Add a react to the original initiative post when decided by a DM. The decision is saved by now, so this never throws
+	await addReaction(message.client, {channel:duelData.channel, id:duelData.id}, emoji);
 	return msg;
 }
 

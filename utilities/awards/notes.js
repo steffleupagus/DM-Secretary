@@ -10,7 +10,7 @@
 ///
 const { EmbedBuilder, MessageFlags } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
-const { LAYOUT, NOTE, THUMB } = require('./constants.js');
+const { LAYOUT, NOTE, STATUS, THUMB } = require('./constants.js');
 const { askText } = require('./ask.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
 const { reportFault } = require('./report.js');
@@ -19,7 +19,7 @@ const StatusStore = require('./statusStore.js');
 const { peekAward, readAward, saveAward } = require('./store.js');
 
 /// The exp log post's last field, which tells players how to log their rewards (postApprovedExp in funcsDuel.js). The note goes
-/// above it
+/// above it. A rejection's post doesn't have it, so the note goes last there
 const LOG_LAST = 'Log Your Rewards';
 
 /// What the clicking DM is told when the note wasn't saved. Only they see it, with what they typed to copy, so it isn't lost
@@ -29,8 +29,6 @@ const REFUSAL =
 	UNREADABLE: 'The note couldn\'t be read just now. Try again in a moment.',
 	DECIDING: 'This duel was cut off while being decided. Click any of its buttons to finish that, then try again.',
 	CHANGED: 'Someone else changed the note while you were writing. Click Note again to see it.',
-	// ``` inside the note would end the code block early
-	COPY: (text) => `Your note wasn't saved. Here it is, to copy:\n\`\`\`\n${text.replaceAll('```', "'''")}\n\`\`\``,
 };
 
 ///
@@ -76,7 +74,7 @@ async function noteClick(interaction)
 async function saveNote(click, answer, text, seenAt)
 {
 	const { message, client, user } = click;
-	const refuse = (why) => tell(answer, text ? `${why}\n\n${REFUSAL.COPY(text)}` : why);
+	const refuse = (why) => tell(answer, text ? `${why}\n\n${REFUSAL.COPY('note', text)}` : why);
 
 	// One click on a post at a time, as for every other button
 	if (Mutex.test(message.id))
@@ -87,8 +85,9 @@ async function saveNote(click, answer, text, seenAt)
 	try
 	{
 		award = await readAward(message);
-		// A decision cut off part way. Its exp log post may already be sent, and finishing it wouldn't show the note as it is now
-		if (await StatusStore.mongoStatus().get(message.id))
+		// A decision cut off part way. Its exp log post may already be sent, and finishing it wouldn't show the note as it is now.
+		// On a decided duel a record is only a leftover (decideDuel in approval.js), so it doesn't matter there
+		if (award.status === STATUS.PENDING && await StatusStore.mongoStatus().get(message.id))
 			return await refuse(REFUSAL.DECIDING);
 		if ((noteOf(award)?.at ?? null) !== seenAt)
 			return await refuse(REFUSAL.CHANGED);

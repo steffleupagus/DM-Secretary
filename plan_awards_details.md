@@ -168,7 +168,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Buttons greyed out while a click is handled; the post put back after an error | Duel 5 (§9) |
 | Who decided, when, and a link to the exp log | Live today; kept |
 | Undo: gives back the cap, deletes the log post, removes the reaction | Duel 7 |
-| Reaction on the initiative post | Live today; kept |
+| Reaction on the initiative post | Live today; kept. If it fails, that is only logged. An archived thread is opened first |
 | Exp log: notes, how to record the reward, links | A note is live today. More notes: Duel 9. The rest: Duel 22 |
 | Exp log: pings only players who got something | Duel 22 |
 | Exp log: when the daily cap resets | Duel 6 |
@@ -1155,7 +1155,7 @@ keeps it. What this section says about a `reject: true` comment is how Duel 8 wa
      and `askText` (one text box; title, label, length and starting text passed in; the pop-up's own answer is left to the caller, so
      Note can reply privately). The texts and choices are `REJECT` in `constants.js`, with `LIMIT.NOTE` and how long a DM has to
      answer (`ASK`: 4 minutes for the menu, 10 for the pop-up, under Discord's 15 for a click). Nothing on the live bot uses it yet.
-  2. *Reject asks with them (built, committed, tests pass on Replit):* `decideDuel` asks before it starts the `rewardStatus` record, so Cancel or no answer leaves
+  2. *Reject asks with them (built, committed, tests pass on Replit):* `decideDuel` asks before it locks the post (since 2026-12-21, `askFirst`) and starts the `rewardStatus` record, so Cancel or no answer leaves
      nothing behind, and the record keeps the answer (`reason`, and `silent`, a new field), so a resume doesn't ask again. `approveDuel`
      uses a known reason (`progress.reason`, `undefined` while unknown) instead of asking in the channel. Silent sends no exp log post,
      and the post's decision field then has no link (`decision.log` is null); the ❌ on the initiative post stays. The reason is
@@ -1202,7 +1202,7 @@ it, whoever wrote it, and sending it empty removes it. It shows on the approval 
     `{ user, text, at }` from whoever saved it, or removed when the box was empty. `checkAward` refuses a file with two. The
     approval post gets a "📝 Note" field after Data, with who saved it, the date and the text, in the same edit as the file; an exp
     log post that is already there is edited. A new exp log post gets the note when it is sent (`showNote` in `approveDuel`'s
-    progress), above "Log Your Rewards". Undo and Reopen keep it.
+    progress), above "Log Your Rewards", or last on a rejection, which doesn't have that field (owner, 2026-12-21). Undo and Reopen keep it.
   - **Refused, with the typed text given back to copy:** another click is being handled; a decision was cut off part way (a
     `rewardStatus` record is there, and finishing it wouldn't show the note); or someone else saved the note while the pop-up was
     open (its time differs from the one shown), so it isn't overwritten unseen. Closing the pop-up changes nothing.
@@ -1345,7 +1345,7 @@ reverse another DM's override, while a Builder and a Moderator each can; only th
 After Duel 10. Waiting awards only. Adds one option to Edit's first menu. Skip was here, and is now Duel 25 (decision 57). Raw was
 here too, and is left out (decision 59).
 
-One part, as built (2026-12-21; tests pass on Replit, except for the `!xp` reminder, added afterwards; being tried in DEV):
+One part, as built (PR 272, live 2026-12-21):
 
 - **Level Correction** (Staff, Moderators and Builders, decisions 51 and 58):
   - Asks for a reason, and adds one line to `corrections`, with what is needed to take it back. Reverse and Clear All (Duel 11) cover it.
@@ -1376,6 +1376,7 @@ The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.
 - **Delete old duel approval code.** After a week `on`, remove the
   old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
+- `PARITY` in `constants.js` stays: it is the new code's exp table. Its old copy in `expUtils.js` goes with the old maths.
 - Shadow mode for duels goes too. The settings and shared leftovers go in Finish 1.
 
 ### Duel 14 — Warnings for DMs

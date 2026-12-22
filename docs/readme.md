@@ -276,7 +276,7 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if the ex
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `class Refusal` | An error for a duel that breaks a rule. Has a short `code` and a plain `message`. Any other error counts as a fault | Thrown by `read.js`, caught by `shadow.js` |
+| `class Refusal` | An error for a duel that breaks a rule. Has a short `code`, a plain `message`, and the `award` as far as it got. Any other error counts as a fault | Thrown by `read.js`, caught by `shadow.js` |
 
 ### record.js
 
@@ -306,7 +306,8 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if the ex
 | `fromLive(side, win)` | Puts one side of the live result in the award's terms | This file |
 | `compare(old, award)` | Compares players, levels, winner and exp. Gives `{ same, fields }` | This file. Also exported, but nothing imports it |
 | `post(client, closed, result)` | Posts the comparison. If something differs, the award is attached, or without one the live bot's duel | This file |
-| `postRefusal(client, closed, refusal)` | Posts that the new code turned the duel down | This file |
+| `whichDuel(closed)` | The first line of a debug post: the duel's channel and approval post | This file |
+| `postRefusal(client, closed, refusal)` | Posts that the new code turned the duel down, with the award so far and the live bot's duel | This file |
 
 ### rules/exp.js
 
@@ -375,7 +376,9 @@ Questions go through the command's interaction, so a private command asks privat
 | `REFUSAL` | What the DM is told when a click can't go through | This file |
 | `buttonRow(label, custom_id)` | Makes a row with one ↩️ button and Note | This file |
 | `sendWithAward(channel, post, { client, closed, details })` | Sends the approval post with its file. Gives `null` if it can't, so the live bot sends it without | `funcsDuel.js` (`postApproval`) |
-| `decideDuel(interaction)` | Approves or rejects. Keeps a progress record, so a restart can't post or count twice | `cmd_EndDuel.js` (`fileActions`) |
+| `decideDuel(interaction)` | Approve and Reject. Reject asks first (`askFirst`), then the duel is decided (`decideLocked`) | `cmd_EndDuel.js` (`fileActions`) |
+| `askFirst(interaction)` | Asks how to explain a rejection, before the post is locked. Gives `null` if there is nothing left to do | This file (`decideDuel`) |
+| `decideLocked(interaction, { answer, seenAt })` | Approves or rejects under the lock. Keeps a progress record, so a restart can't post or count twice | This file (`decideDuel`) |
 | `finishLeftover(client, award, record, status)` | Finishes an approval that stopped right after its last edit | This file |
 | `backdateDuel(interaction)` | DEV only: moves a waiting duel's closing time back a day | `cmd_EndDuel.js` (`fileActions`) |
 | `capSides(award, awardId, button, sides)` | Counts both sides against the cap record, and lowers their exp to what fits. A rejection counts nothing | This file |
@@ -399,8 +402,8 @@ Questions go through the command's interaction, so a private command asks privat
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `LOG_LAST` | The exp log's last field, "Log Your Rewards". The note goes above it | This file |
-| `REFUSAL` | What the DM is told when a note isn't saved. `COPY` gives their text back | This file |
+| `LOG_LAST` | The exp log's last field, "Log Your Rewards". The note goes above it. A rejection's post doesn't have it, so the note goes last there | This file |
+| `REFUSAL` | What the DM is told when a note isn't saved | This file |
 | `noteClick(interaction)` | The Note button: shows the note in a pop-up, then saves what is sent | `cmd_EndDuel.js` (`fileActions`) |
 | `saveNote(click, answer, text, seenAt)` | Saves the note on the approval post and the exp log post. Refuses if someone else changed it meanwhile | This file |
 | `noteOf(award)` | The note, or `undefined` | `approval.js`, this file |
@@ -411,17 +414,19 @@ Questions go through the command's interaction, so a private command asks privat
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `askRejection(interaction, type, note)` | The private reject menu. Gives `{ reason, silent }`, or `null` if cancelled or not answered | `approval.js` (`decideDuel`) |
+| `askRejection(interaction, type, note)` | The private reject menu. Gives `{ reason, silent }`, or `null` if cancelled or not answered | `approval.js` (`askFirst`) |
 | `askText(from, { title, label, max, value, required })` | A pop-up with one text box. Gives `{ interaction, text }`, or `null` | `notes.js`, this file |
 
 ### posts.js
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `REFUSAL` | Messages every button shares: `BUSY` and `FAILED` | `approval.js`, `undo.js`, `notes.js` |
+| `REFUSAL` | Messages every button shares: `BUSY`, `FAILED`, and `COPY`, which gives back what the DM typed | `approval.js`, `undo.js`, `notes.js` |
 | `fetchMessage(client, { channel, id })` | Gets a message, or `null` if it was deleted | `approval.js`, `notes.js`, this file |
 | `deleteMessage(client, where)` | Deletes a message, if it is still there | `undo.js` |
+| `addReaction(client, where, emoji)` | Puts the bot's reaction on a message | `funcsDuel.js`, `approval.js` |
 | `removeReaction(client, where, emoji)` | Takes the bot's reaction off a message | `undo.js` |
+| `changeReaction(client, where, change)` | The work behind both: opens an archived thread first, and only logs a failure | This file |
 | `tell(interaction, text)` | Answers the DM who clicked | `approval.js`, `undo.js`, `notes.js` |
 
 ### ledger.js

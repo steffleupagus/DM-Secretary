@@ -110,16 +110,28 @@ test('a character that only one side has is listed once for each', async (t) => 
 	assert.deepEqual(sent[0].embeds[0].fields.slice(1).map(f => f.value), ['Only in the live result', 'Only in the new result']);
 });
 
-/// Corin Vale has no level on record, so the new code refuses a duel that the live bot closed. That counts as a
-/// difference, and the post must say why, with the live bot's duel attached.
-test('a duel the new code refuses is a difference, with the reason', async (t) => {
+/// Corin Vale has no level on record, so the new code refuses a duel that the live bot closed. The post must say why, with the award
+/// as far as it got, which has Alder and says who was left out, and the live bot's duel.
+test('a duel the new code refuses is posted with the reason and the data so far', async (t) => {
 	const { client, sent } = setup(t, { levels: { 'Alder': 5 } });
 	await shadowDuel(client, makeClosed());
 	const [{ embeds: [embed], files }] = sent;
-	assert.equal(embed.title, 'Duel shadow: different');
-	assert.deepEqual(files.map(f => f.name), ['data.json']);
-	assert.ok(embed.fields[0].name.includes('DUEL_PARTICIPANTS'));
-	assert.ok(embed.fields[0].value.includes('Corin Vale'));
+	assert.ok(embed.title.endsWith('Duel refused: DUEL_PARTICIPANTS'), embed.title);
+	assert.ok(embed.description.includes('No level on record: Corin Vale'), embed.description);
+	assert.deepEqual(files.map(f => f.name), ['award.json', 'data.json']);
+	const [award, live] = files.map(f => JSON.parse(f.attachment.toString()));
+	assert.deepEqual(award.participants.map(p => p.char), ['Alder']);
+	assert.ok(award.meta.leftOut.includes('Corin Vale'));
+	assert.deepEqual(live, makeClosed());
+});
+
+/// A duel can also be refused before there is an award: here its combat never ended. Then only the live bot's duel is attached
+test('a duel refused before there is an award has only the live data', async (t) => {
+	const { client, sent } = setup(t);
+	t.mock.method(DuelUtils, 'getDuelData', async () => null);
+	await shadowDuel(client, makeClosed());
+	assert.ok(sent[0].embeds[0].title.endsWith('Duel refused: DUEL_NONE'), sent[0].embeds[0].title);
+	assert.deepEqual(sent[0].files.map(f => f.name), ['data.json']);
 });
 
 /// Reading the duel breaks with an error. One error post must be sent in place of the comparison, and nothing may be

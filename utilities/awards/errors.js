@@ -7,11 +7,13 @@ class Refusal extends Error
 {
 	/// @code: Short name for the reason, like 'DUEL_PARTICIPANTS', for tests and reports
 	/// @message: The reason in plain words
-	constructor(code, message)
+	/// @award: Optionally, the award as far as it got, for the debug channel
+	constructor(code, message, award = null)
 	{
 		super(message);
 		this.name = 'Refusal';
 		this.code = code;
+		this.award = award;
 	}
 }
 
