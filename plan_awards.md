@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-19 · **Live on `main`:** Duels 1-8, and Duels 9 and 10 merged, to deploy · **Now:** Duel 11 (reverse corrections; built, tests to run on Replit) · **Next:** Duel 12
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (Level Correction; built, being tried in DEV; tests to run again on Replit for the `!xp` reminder) · **Next:** Duel 13
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -44,8 +44,8 @@ publish → watch it live → next piece.
 | **Duel 8** | DMs choose how a rejection is explained, and can reopen it | **Live on `main`** |
 | **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
 | **Duel 10** | DMs can correct the winner or the amounts | **Merged into `main`** (PR 270, 2026-12-19), to deploy |
-| **Duel 11** | DMs can reverse a correction, or clear them all | **Being built** on `duel_interaction`: built in one part, tests to run on Replit, then to try in DEV |
-| **Duel 12** | DMs can leave a character out, or edit one directly | |
+| **Duel 11** | DMs can reverse a correction, or clear them all | **Merged into `main`** (PR 271, 2026-12-21) |
+| **Duel 12** | DMs can correct a character's level | **Being built** on `duel_interaction`: built, being tried in DEV; tests to run again on Replit for the `!xp` reminder |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
@@ -58,6 +58,8 @@ publish → watch it live → next piece.
 | **Duel 22** | Duels award gold | |
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
 | **Duel 24** | Staff can let one award go past the daily cap | |
+| *More that DMs can change* | | |
+| **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
 | **Scenes 1-10** | Scenes move to the new code, with NPC and Level 20 choices | |
 | **Scenes 11-13** | One scene across paired channels | |
@@ -75,7 +77,8 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 - Duels 10 and 14 before 17: an auto-closed duel without a clear winner needs a warning and a way to set it.
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
-- Duel 12 before Scene 7.
+- Duels 18 to 21 before 25: with only two characters there is nobody to leave out or add.
+- Duel 25 before Scene 7.
 
 ## Duels
 
@@ -253,11 +256,26 @@ left (decision 56).
   other winner, and reverse that; Clear all, also with both
   characters standing; another DM's correction as Staff and as a Moderator.
 
-#### Duel 12: Skip and Raw
+#### Duel 12: Level Correction
 
-Staff, Moderators and Builders can leave a character out and bring them back. Builders, and nobody else (decision 50), can edit a character's data or add a missing one.
+A new option in Edit's menu, which works the duel's exp out again.
 
-- **Test in DEV:** skip and bring back; a corrected level changes the exp; a DM who isn't a Builder can't use Raw.
+- **What it does (owner, 2026-12-21, decision 58):** Staff, Moderators and Builders pick a character and type the right level. Players often
+  notice a wrong level only after the duel was closed. It corrects this duel only: the bot's own record of the level is still updated
+  with `!xp`, as today. Exp set by hand is cleared for both characters, as it was meant for the old level (owner, 2026-12-21). Staff can
+  set it again, and reversing the correction brings it back.
+- **A reminder (owner, 2026-12-21):** approving a duel with a corrected level adds "Level overridden. Run `!xp`" under that character in the exp log post. Until they do,
+  `/expcap` and their next duel still go by the old level.
+- **It needs a reason,** works on waiting posts only (undo or reopen a decided duel first), and can be taken back with Reverse Last Change
+  and Clear All Changes.
+- **One part,** as it is small (built 2026-12-21).
+- **Moved out (owner, 2026-12-21, decision 57):** Skip, and adding a missing character, are now Duel 25.
+- **Left out (owner, 2026-12-21, decision 59):** Raw, for editing a character's data directly. HP, players and names can't be edited in duels.
+  To be looked at again in Scene 7, in case scenes need it.
+- **Way back:** revert the pull request.
+- **Test in DEV:** correct the winner's level, then the loser's, and check both amounts and the levels on the post; type a level that doesn't
+  exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve, and check the reminder in the exp log post; run `!xp` and check `/expcap`; undo an approved duel, correct it
+  and approve it again.
 
 #### Duel 13: Remove the old code
 
@@ -280,7 +298,7 @@ Their own steps and tests are written here just before each is built.
 
 | Piece | What it does |
 |---|---|
-| **Duel 18: Reading group duels** | The reader understands fights with more than two characters |
+| **Duel 18: Reading group duels** | The reader understands fights with more than two characters. It also finds the right player when two have characters with the same name (decision 60) |
 | **Duel 19: Teams** | Exp is shared out between teams, including partial victories. Gold for teams comes with Duel 22 |
 | **Duel 20: Group maths view** | Calcs for teams |
 | **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
@@ -315,6 +333,15 @@ reconsidering, because players might exploit it. It is settled together with gol
 
 Staff can let one character's award past the daily cap, fully or in part, without freeing the cap for other duels that day.
 
+### More that DMs can change
+
+#### Duel 25: Skip, and adding a character
+
+Staff, Moderators and Builders can leave a character out and bring them back. Builders can add a missing one. Moved here from
+Duel 12 (owner, 2026-12-21, decision 57), because it only makes sense once a duel can have more than two characters.
+
+- **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo.
+
 ## Scenes
 
 Each gets its own steps and tests written here, as the duels have, just before it is built.
@@ -327,7 +354,7 @@ Each gets its own steps and tests written here, as the duels have, just before i
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset. Undo marks an award as being undone first, so that a choice or the job can't act on a half-undone one (review with the owner whether that is truly needed before building it) |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
-| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out |
+| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out. Also decide with the owner whether scenes need Raw, which duels don't have (decision 59) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live |
@@ -362,7 +389,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 16. This is the short version. All 45 are in full in §16 of
+Settled with the owner between 2026-12-10 and 16. This is the short version. All of them are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**

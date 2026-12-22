@@ -4,7 +4,7 @@
 ///   mayReverse     who may: Staff only their own changes, Moderators and Builders anyone's
 ///   reverseLatest  Reverse: takes back the latest change. Again takes back the one before it
 ///   clearAll       Clear All: takes back every change, so that the duel is as it was closed
-/// Only the latest change can be taken back, because a new winner also clears exp set by hand: an older change may be part of a
+/// Only the latest change can be taken back, because a new winner or level also clears exp set by hand: an older change may be part of a
 /// later one. A change that is taken back is deleted from the award's corrections, which keeps the file small.
 ///
 const mod = process.env.mod || "";
@@ -31,12 +31,14 @@ function reverseKinds(award)
 
 ///
 /// What taking back a change does, in a few words. For exp, the amount it goes back to, such as "Alder's exp back to 450
-/// (calculated), not 600". For a change of winner, only that it is taken back
+/// (calculated), not 600". For a level, the level it goes back to. For a change of winner, only that it is taken back
 /// @change: One line of the award's corrections
 ///
 function afterReverse({ field, char, calc, from, to })
 {
-	return field === 'xp' ? EDIT.UNDO.EXP(char, from, to, calc) : EDIT.UNDO.OUTCOME;
+	if (field === 'xp')
+		return EDIT.UNDO.EXP(char, from, to, calc);
+	return field === 'level' ? EDIT.UNDO.LEVEL(char, from, to) : EDIT.UNDO.OUTCOME;
 }
 
 ///
@@ -51,20 +53,26 @@ function mayReverse(member, userId, changes)
 
 ///
 /// Take back the latest change, and delete it from the award's corrections. Changes the award it is given, which must have one.
-/// Set Exp: the character gets the exp from before it. A new outcome, or Recalculate: the outcome from before it is put back and
-/// worked out again, and then the exp set by hand that it cleared.
+///   Set Exp                      the character gets the exp from before it
+///   Level Correction             the character gets the level from before it, and both sides' exp is worked out again
+///   a new outcome, Recalculate   the outcome from before it is put back, and both sides' exp is worked out again
+/// The last two also bring back the exp set by hand that they cleared.
 ///
 function reverseLatest(award)
 {
 	const change = award.corrections.pop();
 	if (change.field === 'xp')
 		setOverride(find(award, change.char), change.from);
-	else
+	else if (change.field === 'level')
 	{
-		restoreOutcome(award, change.from);
-		for (const { char, xp } of change.cleared ?? [])
-			setOverride(find(award, char), xp);
+		find(award, change.char).level = change.from;
+		calculate(award);
 	}
+	else
+		restoreOutcome(award, change.from);
+	// Set Exp never clears anything
+	for (const { char, xp } of change.cleared ?? [])
+		setOverride(find(award, char), xp);
 	// A duel nobody changed has no list, and its post doesn't say "Manually updated"
 	if (award.corrections.length === 0)
 		delete award.corrections;

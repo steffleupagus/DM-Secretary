@@ -52,7 +52,7 @@ function lastStanding(participants)
 
 /// Write one character's amounts.
 /// Every calculated amount goes through here, so clearing and filling in always cover the same three values. An amount set by
-/// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner changes.
+/// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner or a level changes.
 function setReward(p, mult, xp, gp)
 {
 	p.mult = mult;

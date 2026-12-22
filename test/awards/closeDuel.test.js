@@ -312,10 +312,11 @@ test('if the file can\'t be made or sent, the DMs get the post without it', asyn
 ///   noteAs    what a DM sends in Note's pop-up, or null to close it
 ///   as        who makes the clicks that come at once: Alder's player if not given
 ///   editAs    what is picked in Edit's two private menus: 'outcome-0' makes Alder the winner and 'outcome-1' Corin Vale, 'xp-0' and
-///             'xp-1' set their exp, 'outcome-draw' makes it a draw, 'outcome-recalculate' or 'xp-recalculate' starts it over, and
+///             'xp-1' set their exp, 'outcome-draw' makes it a draw, 'outcome-recalculate' or 'xp-recalculate' starts it over, 'level-0' and
+///             'level-1' correct their level, and
 ///             'change' makes whoever lost the winner. 'reverse' takes back the latest change, and 'clear' all of them, without a
 ///             second menu or a reason. 'cancel' or null (no answer) for the first menu, 'xp-cancel' for the second. "HP was late" is typed as the reason. A list answers one Edit after another
-///   amountAs  the exp typed in Edit's pop-up, or a list, as editAs
+///   amountAs  the exp or the level typed in Edit's pop-up, or a list, as editAs
 ///   role      the role of everyone who clicks. Staff if not given
 ///   meanwhile  changes the file while Note's or Edit's pop-up is open, as another DM saving theirs would
 /// → { log, replies, asked, file, debug, edits, store, status, deleted, reactions, embed, logEdits, popups }: the exp log posts
@@ -1485,6 +1486,103 @@ test('undo keeps exp set by hand', async (t) => {
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [200, 150]);
 });
 
+// ── Edit: correcting a level ─────────────────────────────────────────────
+
+/// Alder (5) beat Corin Vale (6). The loser's level decides both sides' exp, and each side's own level limits theirs: a level 3 can't
+/// get more than 150, and a level 5 not more than 500. The box starts with the level as it is. The winner stays, and the file says
+/// what the level was
+test('Edit corrects a level, and both sides\' exp with it', async (t) => {
+	for (const [editAs, amountAs, amounts, before] of [['level-1', '5', [375, 125], 6], ['level-1', ' 7 ', [500, 187], 6],
+		['level-0', '3', [150, 150], 5]])
+	{
+		const { file, embed, popups } = await approve(t, { button: 'duel.edit', editAs, amountAs });
+		const place = Number(editAs.at(-1)), level = Number(amountAs);
+		assert.equal(file.participants[place].level, level);
+		assert.deepEqual(results(file), [['Alder', true, amounts[0]], ['Corin Vale', false, amounts[1]]]);
+		assert.deepEqual(popups, [String(before)]);
+		const [{ user, field, char, from, to, reason }] = file.corrections;
+		assert.deepEqual([user, field, char, from, to, reason],
+			[ALDER, 'level', ['Alder', 'Corin Vale'][place], before, level, 'HP was late']);
+		assert.ok(embed.fields[place].name.endsWith(`(Level ${level})`), embed.fields[place].name);
+		amounts.forEach((amount, i) => assert.ok(embed.fields[i].value.includes(`\`${amount}\`xp`), embed.fields[i].value));
+		assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	}
+});
+
+/// Only 1 to 20 is a level. Anything else changes nothing, and neither does the level that is there already
+test('only a level from 1 to 20 is taken', async (t) => {
+	for (const amountAs of ['0', '21', '-5', '5.5', 'six', ''])
+	{
+		const { file, replies, edits } = await approve(t, { button: 'duel.edit', editAs: 'level-1', amountAs });
+		assert.ok(replies[0].startsWith('That isn\'t a level'), amountAs);
+		assert.deepEqual([file.participants[1].level, file.corrections, edits.length], [6, undefined, 0], amountAs);
+	}
+	const same = await approve(t, { button: 'duel.edit', editAs: 'level-1', amountAs: '6' });
+	assert.deepEqual([same.replies, same.edits.length], [['That is what it was already, so nothing was changed.'], 0]);
+});
+
+/// A level corrected after the duel was approved, which has to be undone first. The new approval gives and logs the corrected amounts,
+/// and the cap counts only those: 375 of Alder's 500, so a second duel that day has 125 left
+test('an undone duel is approved with the corrected level', async (t) => {
+	const store = memoryStore();
+	const { file, log } = await approve(t, { store, first: ['duel.approve', 'duel.undo', 'duel.edit'], editAs: 'level-1', amountAs: '5' });
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [375, 125]);
+	assert.ok(log.at(-1).embeds[0].data.fields[1].name.endsWith('(Level 5)'), log.at(-1).embeds[0].data.fields[1].name);
+	const second = await approve(t, { store, postId: '600000000000000002' });
+	assert.equal(second.file.participants[0].reward.xp.applied, 125);
+});
+
+/// The exp log post reminds a player whose level was corrected to run !xp, because the bot's own record still has the old one. The line
+/// is the last one under that character, whoever won. There is none if no level was corrected, if it ended up as it was, or if the duel
+/// is rejected
+test('a corrected level reminds the player to run !xp', async (t) => {
+	const line = `\n- Level overridden. Run \`!xp\` in <#${config.chan.xpSpam}>`;
+	// Whether the winner's and the loser's fields end with the line
+	const reminded = async (options) => {
+		const fields = (await approve(t, options)).log.at(-1).embeds[0].data.fields;
+		assert.ok(!fields.slice(2).some(field => field.value.includes('Level overridden')));
+		return fields.slice(0, 2).map(field => field.value.endsWith(line));
+	};
+	const twice = ['duel.edit', 'duel.edit'];
+	assert.deepEqual(await reminded({ first: ['duel.edit'], editAs: 'level-0', amountAs: '4' }), [true, false]);
+	assert.deepEqual(await reminded({ first: ['duel.edit'], editAs: 'level-1', amountAs: '5' }), [false, true]);
+	assert.deepEqual(await reminded({ first: twice, editAs: ['level-0', 'level-1'], amountAs: ['4', '5'] }), [true, true]);
+	// Corin Vale's level, and then Corin Vale as the winner
+	assert.deepEqual(await reminded({ first: twice, editAs: ['level-1', 'outcome-1'], amountAs: '5' }), [true, false]);
+
+	for (const options of [{}, { first: ['duel.edit'], editAs: 'xp-0' }, { first: twice, editAs: ['level-1', 'reverse'], amountAs: '5' },
+		{ first: twice, editAs: 'level-1', amountAs: ['5', '6'] },
+		{ first: ['duel.edit'], editAs: 'level-1', amountAs: '5', button: 'duel.decline' }])
+		assert.deepEqual(await reminded(options), [false, false], JSON.stringify(options));
+});
+
+/// Exp set by hand was meant for the old level, so a correction clears it for both, whoever's level it is: here Alder's 600 and Corin
+/// Vale's 200. The log keeps it, and reversing brings it back with the old level. Without any, the log says nothing about it. It can
+/// be set again afterwards
+test('a corrected level clears exp set by hand, and reversing brings it back', async (t) => {
+	const byHand = { editAs: ['xp-0', 'xp-1', 'level-1', 'reverse'], amountAs: ['600', '200', '5'] };
+	const { file, embed } = await approve(t, { ...editTimes(3), ...byHand });
+	assert.deepEqual(exp(file), [[375, null], [125, null]]);
+	assert.deepEqual(file.corrections[2].cleared, [{ char: 'Alder', xp: 600 }, { char: 'Corin Vale', xp: 200 }]);
+	assert.ok(embed.fields[0].value.includes('`375`xp') && embed.fields[1].value.includes('`125`xp'));
+
+	const reversed = await approve(t, { ...editTimes(4), ...byHand });
+	assert.deepEqual(exp(reversed.file), [[450, 600], [150, 200]]);
+	assert.deepEqual([reversed.file.participants[1].level, reversed.file.corrections.length], [6, 2]);
+	assert.equal(reversed.embed.fields[1].name, '💀 Loss: Corin Vale (Level 6)');
+
+	const again = await approve(t, { ...editTimes(2), editAs: ['level-1', 'xp-0'], amountAs: ['5', '300'] });
+	assert.deepEqual(exp(again.file), [[375, 300], [125, null]]);
+	assert.ok(!('cleared' in again.file.corrections[0]));
+});
+
+/// A draw stays a draw. Its exp goes by the loser's level, so both amounts change, and reversing gives the ones from before
+test('a corrected level keeps a draw', async (t) => {
+	const draw = { editAs: ['outcome-draw', 'level-1', 'reverse'], amountAs: '5' };
+	assert.deepEqual(exp((await approve(t, { ...editTimes(2), ...draw })).file), [[250, null], [250, null]]);
+	assert.deepEqual(exp((await approve(t, { ...editTimes(3), ...draw })).file), [[300, null], [300, null]]);
+});
+
 // ── Edit: taking changes back ───────────────────────────────────────────
 
 /// Several edits one after another, with the answers to each in editAs. The last one is the click that counts in the results
@@ -1542,9 +1640,9 @@ test('Clear All puts the duel back as it was closed', async (t) => {
 	{
 		const change = (award) => { award.participants.forEach((p, i) => { p.hp = hp[i]; }); };
 		const closed = await approve(t, { change, button: 'duel.edit', editAs: 'cancel' });
-		const editAs = ['xp-0', 'outcome-draw', 'outcome-1', 'xp-1', 'clear'];
-		const { first, button } = editTimes(5);
-		const { file, embed } = await approve(t, { change, first: ['duel.note', ...first], button, editAs });
+		const editAs = ['xp-0', 'level-1', 'outcome-draw', 'outcome-1', 'level-0', 'xp-1', 'clear'];
+		const { first, button } = editTimes(7);
+		const { file, embed } = await approve(t, { change, first: ['duel.note', ...first], button, editAs, amountAs: ['600', '5', '4', '600'] });
 		assert.deepEqual(file.participants, closed.file.participants);
 		assert.deepEqual([file.meta, file.corrections], [closed.file.meta, undefined]);
 		assert.equal(file.comments.length, 1);
@@ -1581,16 +1679,17 @@ test('Staff can only take back their own changes', async (t) => {
 	}
 });
 
-/// The first menu offers both only once there is something to take back. Reverse gives the amount exp goes back to, and for every
-/// change of winner, a draw and Recalculate included, only that it is taken back
+/// The first menu offers both only once there is something to take back. Reverse gives the exp or the level it goes back to, and
+/// for every change of winner, a draw and Recalculate included, only that it is taken back
 test('the menu says what taking back would do', async (t) => {
-	const offered = async (editAs) => {
-		const { asked } = await approve(t, { ...editTimes(editAs.length), editAs });
-		return asked.at(-1).components[0].toJSON().components[0].options.slice(2, -1).map(o => [o.value, o.description]);
+	const offered = async (editAs, amountAs = '600') => {
+		const { asked } = await approve(t, { ...editTimes(editAs.length), editAs, amountAs });
+		return asked.at(-1).components[0].toJSON().components[0].options.slice(3, -1).map(o => [o.value, o.description]);
 	};
 	assert.deepEqual(await offered(['cancel']), []);
 	assert.deepEqual(await offered(['xp-0', 'cancel']), [['reverse', 'Alder\'s exp back to 450 (calculated), not 600.'],
 		['clear', 'Back to how the duel was closed. Reverses 1 change']]);
+	assert.equal((await offered(['level-1', 'cancel'], '5'))[0][1], 'Corin Vale\'s level back to 6, not 5.');
 	for (const editAs of [['outcome-1'], ['outcome-draw'], ['outcome-draw', 'outcome-1'], ['xp-1', 'outcome-recalculate']])
 		assert.equal((await offered([...editAs, 'cancel']))[0][1], 'Undo winner override', editAs.join(', '));
 	assert.equal((await offered(['outcome-1', 'xp-0', 'cancel']))[1][1], 'Back to how the duel was closed. Reverses 2 changes');
