@@ -1,5 +1,5 @@
 {
-  "note": "Made up, not captured: a 1 v 1 as Avrae logs it, oldest first. Written to fit the patterns in utilities/funcsDuel.js. 'avrae' stands for Avrae's id in the config.",
+  "note": "Made up, not captured: a 1 v 1 as Avrae logs it, oldest first. Written to fit the patterns in utilities/awards/types/duel/parse.js. 'avrae' stands for Avrae's id in the config.",
   "guild": "400000000000000001",
   "channel": "200000000000000002",
   "messages": [

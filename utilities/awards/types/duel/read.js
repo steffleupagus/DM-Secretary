@@ -1,12 +1,12 @@
 ///
 /// Reads a finished duel from Discord and turns it into an award: who fought, at what level, and who won.
-/// Finding and reading Avrae's messages is left to funcsDuel.js, so the live bot and this file can't read a duel differently.
+/// Finding and reading Avrae's messages is left to parse.js, which /duel uses too, so the two can't read a duel differently.
 ///
-const DuelUtils = require('../../../funcsDuel.js');
 const LevelUtils = require('../../../levelUtils.js');
 const { createAward, createParticipant } = require('../../record.js');
 const { Refusal } = require('../../errors.js');
 const { lastStanding } = require('./calc.js');
+const Parse = require('./parse.js');
 
 ///
 /// Read a duel that the live bot has already closed. Only looks: posts nothing and saves nothing.
@@ -19,9 +19,9 @@ const { lastStanding } = require('./calc.js');
 ///
 async function readDuel({ channel, startId, knownWinner })
 {
-	// Find the initiative post, then let the live bot's reader go through the duel's messages from there
+	// Find the initiative post, then let the reader go through the duel's messages from there
 	const start = await channel.messages.fetch(startId);
-	const duel = await DuelUtils.getDuelData(channel, start);
+	const duel = await Parse.getDuelData(channel, start);
 	if (!duel)
 		throw new Refusal('DUEL_NONE', 'No finished duel starts at that message.');
 

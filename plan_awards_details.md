@@ -1371,7 +1371,13 @@ One part, as built (PR 272, live 2026-12-21):
 
 On the shelf: D1a (see "Finished on the shelf").
 
-The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.js` (its own pull request).
+Three parts, each its own pull request.
+
+- **Part 1: the parser moves (built 2026-12-21).** `getDuelData`, `parseInitiative`, `parseDuel` and `generateTranscriptFromData` are now in
+  `types/duel/parse.js`, unchanged. `funcsDuel.js` and `read.js` both use it from there, so `read.js` no longer needs `funcsDuel.js`.
+  `generateTranscript` and `generateTranscriptFromLog` stayed behind: only the `duel.transcript` button uses them, and no post shows it, so
+  they are deleted in part 3. Tests are in `duelParse.test.js`.
+- **Part 2 is the next point, and part 3 is the rest.**
 
 - **First, a duel that can't be awarded stays open (decision 61).** `processLockedDuel` posts the transcript and the scene break before
   `sendWithAward` makes the award, so a failure there would leave a closed duel that nobody can approve. Make the award first, and stop

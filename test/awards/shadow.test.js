@@ -7,6 +7,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
+const Parse = require('../../utilities/awards/types/duel/parse.js');
 const { shadowDuel } = require('../../utilities/awards/shadow.js');
 
 const { yes, warn, crown, skull } = config.emoji;
@@ -31,7 +32,7 @@ function makeClosed()
 function setup(t, { levels = { 'Alder': 5, 'Corin Vale': 6 }, fails = null } = {})
 {
 	const owners = { 'Alder': ALDER, 'Corin Vale': CORIN };
-	t.mock.method(DuelUtils, 'getDuelData', async () =>
+	t.mock.method(Parse, 'getDuelData', async () =>
 	{
 		if (fails)
 			throw fails;
@@ -128,7 +129,7 @@ test('a duel the new code refuses is posted with the reason and the data so far'
 /// A duel can also be refused before there is an award: here its combat never ended. Then only the live bot's duel is attached
 test('a duel refused before there is an award has only the live data', async (t) => {
 	const { client, sent } = setup(t);
-	t.mock.method(DuelUtils, 'getDuelData', async () => null);
+	t.mock.method(Parse, 'getDuelData', async () => null);
 	await shadowDuel(client, makeClosed());
 	assert.ok(sent[0].embeds[0].title.endsWith('Duel refused: DUEL_NONE'), sent[0].embeds[0].title);
 	assert.deepEqual(sent[0].files.map(f => f.name), ['data.json']);

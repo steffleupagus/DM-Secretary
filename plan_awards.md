@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12 · **Now:** fixes before Duel 13 · **Next:** Duel 13
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-12, with the fixes after them · **Now:** Duel 13, part 1 (built, not merged) · **Next:** Duel 13, part 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -46,7 +46,7 @@ publish → watch it live → next piece.
 | **Duel 10** | DMs can correct the winner or the amounts | **Live on `main`** (PR 270, 2026-12-19) |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Live on `main`** (PR 271, 2026-12-21) |
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
-| **Duel 13** | Nothing new: the old duel approval code is removed | |
+| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Part 1 of 3 is built |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
@@ -277,9 +277,9 @@ A new option in Edit's menu, which works the duel's exp out again.
   exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve, and check the reminder in the exp log post; run `!xp` and check `/expcap`; undo an approved duel, correct it
   and approve it again.
 
-#### Fixes before Duel 13
+#### Fixes before Duel 13 (live on `main`)
 
-From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. The tests are written, but not yet run on Replit.
+From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and deployed 2026-12-21 (PR 274). Whether their tests were run on Replit is not noted, so run them with part 1.
 
 - **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
   opened first, so that the reaction works.
@@ -307,8 +307,15 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
   here. Instead, the award is made before anything is posted. If that fails, nothing is posted, whoever closed it is told why, the debug
   channel gets the reason and the data, and the duel can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
-- **Starts after:** the fixes above are merged and live. The other checks are done (owner, 2026-12-21): no errors in the debug channel, and no
+- **Starts after:** the fixes above are merged and live (done, 2026-12-21). The other checks are done too (owner, 2026-12-21): no errors in the debug channel, and no
   old-style posts waiting for approval.
+- **Three parts,** each its own pull request:
+  1. **Move the reader (built 2026-12-21, not yet run on Replit).** The code that reads a duel out of Avrae's messages, and makes its transcript, moves
+     unchanged from `funcsDuel.js` to `awards/types/duel/parse.js`. Nobody notices anything.
+  2. **A duel that can't be awarded stays open,** as above.
+  3. **Delete the old code:** the old approval buttons and their code, the Data link and shadow mode.
+- **Test part 1 in DEV:** close a duel with `/duel` and one from the message menu, on its initiative post and on a message in the middle. The
+  transcript and the approval post must look as before.
 
 ### What DMs can see
 
