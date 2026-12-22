@@ -18,9 +18,9 @@ const { reportFault } = require('./report.js');
 const StatusStore = require('./statusStore.js');
 const { peekAward, readAward, saveAward } = require('./store.js');
 
-/// The exp log post's last field, which tells players how to log their rewards (postApprovedExp in funcsDuel.js). The note goes
-/// above it. A rejection's post doesn't have it, so the note goes last there
-const LOG_LAST = 'Log Your Rewards';
+/// The exp log post's field that tells players how to log their rewards (postApprovedExp in funcsDuel.js). The note goes above
+/// it. A rejection's post doesn't have it, so the note goes last there
+const LOG_FIELD = 'Log Your Rewards';
 
 /// What the clicking DM is told when the note wasn't saved. Only they see it, with what they typed to copy, so it isn't lost
 const REFUSAL =
@@ -133,10 +133,10 @@ function setNote(award, note)
 
 ///
 /// Put the award's note in an embed, in place of the one it showed before: on the approval post right after its Data link, so
-/// that a decision's field stays last, and in an exp log post above its last field. Without a note, it shows none.
+/// that a decision's field stays last, and in an exp log post above "Log Your Rewards". Without a note, it shows none.
 /// Mentions in an embed never ping anyone.
 /// @embed: The embed: one being built, or one already posted. It isn't changed
-/// @after: The name of the field the note goes after (the approval post's 'Data'). Without it, the note goes before LOG_LAST
+/// @after: The name of the field the note goes after (the approval post's 'Data'). Without it, the note goes before LOG_FIELD
 /// → a new embed, as an EmbedBuilder
 ///
 function placeNote(embed, award, after = null)
@@ -146,7 +146,7 @@ function placeNote(embed, award, after = null)
 	if (note)
 	{
 		// Next to the field it goes by, or last if that isn't there
-		const anchor = fields.findIndex(field => field.name === (after ?? LOG_LAST));
+		const anchor = fields.findIndex(field => field.name === (after ?? LOG_FIELD));
 		const at = anchor < 0 ? fields.length : (after ? anchor + 1 : anchor);
 		// The note fits in one field: LIMIT.NOTE leaves room for the writer and the date
 		const field = { name: NOTE.FIELD, value: `<@${note.user}> <t:${Math.floor(note.at / 1000)}:d>\n${note.text}` };

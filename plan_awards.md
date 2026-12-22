@@ -283,7 +283,8 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. The tests are
 
 - **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
   opened first, so that the reaction works.
-- **Changed (owner, 2026-12-21):** a rejected duel's exp log post no longer has "Log Your Rewards".
+- **Changed (owner, 2026-12-21):** a rejected duel's exp log post no longer has "Log Your Rewards". On an approved one, "Daily Cap" now comes
+  after it, as the last field. A rejection also no longer says "Exp reduced to 0% pre-cap".
 - **Fixed: closing Reject's pop-up no longer blocks the post.** Reject asks first and locks only to save, as Edit does. If another DM
   decided the duel or changed the note meanwhile, nothing is rejected, and the typed reason is given back to copy.
 - **Fixed: the same duel can't be closed twice.** A `/duel` that is refused no longer releases the lock of another one.
@@ -306,7 +307,8 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
   here. Instead, the award is made before anything is posted. If that fails, nothing is posted, whoever closed it is told why, the debug
   channel gets the reason and the data, and the duel can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 
-- **Starts after:** a week without needing the way back, and no old-style posts waiting for approval.
+- **Starts after:** the fixes above are merged and live. The other checks are done (owner, 2026-12-21): no errors in the debug channel, and no
+  old-style posts waiting for approval.
 
 ### What DMs can see
 

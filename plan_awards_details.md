@@ -1011,7 +1011,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
-     - The exp log post shows the reset once, in a "Daily Cap" field, and the DM Comment field only when there is a comment (old posts too).
+     - The exp log post shows the reset once, in a "Daily Cap" field (the last one, below "Log Your Rewards"), and the DM Comment field only when there is a comment (old posts too).
        A duel approved after its day has ended still shows that day's reset, now in the past, with a line under it: "Approved after this
        reset, so it counts on the cap of the day it was closed (Dec 14)." (found in DEV after the merge, decided 2026-12-15). The day is
        plain text, so every time zone reads the same day.
@@ -1382,6 +1382,8 @@ The parser moves out of `funcsDuel.js` first, unchanged, into `types/duel/parse.
 - **Delete old duel approval code.** After a week `on`, remove the
   old approval/encode functions from `funcsDuel.js` and the old customIds from `cmd_EndDuel.js`. Pure
   deletion PR.
+- The exp log's "DM Comment" field and "Exp reduced to …% pre-cap" lines go too, with the four old buttons that are the only ones to show
+  them. A DM's reason is the note (decision 48) or is kept in the file (Edit).
 - `PARITY` in `constants.js` stays: it is the new code's exp table. Its old copy in `expUtils.js` goes with the old maths.
 - Shadow mode for duels goes too. The settings and shared leftovers go in Finish 1.
 

@@ -402,7 +402,7 @@ Questions go through the command's interaction, so a private command asks privat
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `LOG_LAST` | The exp log's last field, "Log Your Rewards". The note goes above it. A rejection's post doesn't have it, so the note goes last there | This file |
+| `LOG_FIELD` | The exp log's "Log Your Rewards" field. The note goes above it. A rejection's post doesn't have it, so the note goes last there | This file |
 | `REFUSAL` | What the DM is told when a note isn't saved | This file |
 | `noteClick(interaction)` | The Note button: shows the note in a pop-up, then saves what is sent | `cmd_EndDuel.js` (`fileActions`) |
 | `saveNote(click, answer, text, seenAt)` | Saves the note on the approval post and the exp log post. Refuses if someone else changed it meanwhile | This file |

@@ -645,6 +645,8 @@ test('a post without a file still has the old buttons\' results', async (t) => {
 		const { log } = await approve(t, { setting: 'off', button });
 		for (const [i, [user, xp]] of sides.entries())
 			assert.ok(expLines(log)[i].includes(`<@${user}>`) && expLines(log)[i].includes(`\`${xp}\`xp`), `${button}: ${expLines(log)[i]}`);
+		// Unlike a rejection, these say how far they reduced the exp
+		assert.equal(expLines(log).some(line => line.includes('Exp reduced to')), button !== 'duel.reverse', button);
 		assert.equal(logField(log, 'DM Comment').value, 'Too little RP', button);
 	}
 	assert.equal(logField((await approve(t, { setting: 'off' })).log, 'DM Comment'), undefined);
@@ -984,13 +986,15 @@ test('None and Silent leave the note as it is', async (t) => {
 	}
 });
 
-/// None tells the players the duel was rejected, without a reason, and the file gets no note. There are no rewards to log either
+/// None tells the players the duel was rejected, without a reason, and the file gets no note. There are no rewards to log either, and
+/// nothing says that the exp was reduced
 test('None rejects without a reason', async (t) => {
 	const { log, file } = await approve(t, { button: 'duel.decline', rejectAs: 'none' });
 	assert.equal(log.filter(post => post.embeds).length, 1);
 	assert.equal(logField(log, 'DM Comment'), undefined);
 	assert.equal(logField(log, '📝 Note'), undefined);
 	assert.equal(logField(log, 'Log Your Rewards'), undefined);
+	assert.ok(!expLines(log).some(line => line.includes('reduced')), expLines(log).join());
 	assert.equal(file.status, 'rejected');
 	assert.equal(file.comments, undefined);
 });
@@ -1302,7 +1306,7 @@ test('an empty note removes it', async (t) => {
 test('a note written before approval is shown in the exp log post', async (t) => {
 	const { log, file } = await approve(t, { first: ['duel.note'] });
 	const names = log.find(post => post.embeds).embeds[0].data.fields.map(field => field.name);
-	assert.deepEqual(names.slice(-2), ['📝 Note', 'Log Your Rewards']);
+	assert.deepEqual(names.slice(-3), ['📝 Note', 'Log Your Rewards', 'Daily Cap']);
 	assert.ok(logField(log, '📝 Note').value.endsWith('Good fight'));
 	assert.equal(file.status, 'approved');
 });

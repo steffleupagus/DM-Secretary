@@ -1164,10 +1164,13 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 	const winRatio  = duelData.winner.ratio;
 	const lossRatio = duelData.loser.ratio;
 	
+	//How much one of the four old buttons reduced a side's exp. A rejection gives none, so there is nothing to explain
+	const rejected  = duelData.subCommand == "duel.decline";
+	const reduced   = (ratio) => (rejected || ratio==1)?"":`\n*Exp reduced to ${ratio * 100}% pre-cap*`
 	const win       = getExpField(duelData.winner, true, false, true)
-	const winNote   = (winRatio==1)?"":`\n*Exp reduced to ${winRatio * 100}% pre-cap*`
+	const winNote   = reduced(winRatio)
 	const loss      = getExpField(duelData.loser, true, false, true)
-	const lossNote  = (lossRatio==1)?"":`\n*Exp reduced to ${lossRatio * 100}% pre-cap*`
+	const lossNote  = reduced(lossRatio)
 
 	const {emoji, reply} = decisionLabel(duelData.subCommand);
 	const [winTitle, lossTitle] = sideTitles(duelData.winner, duelData.loser, duelData.draw);
@@ -1187,6 +1190,15 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 			{name:lossTitle, value: loss + lossNote},
 		]);
 
+	//Only shown when the DM gave a reason
+	if (duelData.comment)
+		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
+
+	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
+	//A rejected duel has none to log
+	if (!rejected)
+		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+
 	//When the day's cap resets. The same for both players, so it is shown once. Only the new cap record gives it.
 	//A duel approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line under it saying why
 	const { reset } = duelData.winner.xp;
@@ -1199,15 +1211,7 @@ async function postApprovedExp(message, duelData, user, finish = null, progress 
 		logEmbed.addFields([{name:"Daily Cap", value}]);
 	}
 
-	//Only shown when the DM gave a reason
-	if (duelData.comment)
-		logEmbed.addFields([{name:"DM Comment", value:duelData.comment}]);
-
-	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
-	//A rejected duel has none to log
-	if (duelData.subCommand != "duel.decline")
-		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-	//The DMs' note above that field (or last without it), and a line if a DM changed the duel, for posts with an award file
+	//The DMs' note above "Log Your Rewards" (or last without it), and a line if a DM changed the duel, for posts with an award file
 	//(awards/notes.js, awards/edit.js)
 	logEmbed = progress?.showNote?.(logEmbed) ?? logEmbed;
 
