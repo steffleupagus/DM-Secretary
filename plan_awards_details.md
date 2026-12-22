@@ -1345,7 +1345,7 @@ reverse another DM's override, while a Builder and a Moderator each can; only th
 After Duel 10. Waiting awards only. Adds one option to Edit's first menu. Skip was here, and is now Duel 25 (decision 57). Raw was
 here too, and is left out (decision 59).
 
-One part, as built (2026-12-21; tests to run on Replit, to try in DEV):
+One part, as built (2026-12-21; tests pass on Replit, except for the `!xp` reminder, added afterwards; being tried in DEV):
 
 - **Level Correction** (Staff, Moderators and Builders, decisions 51 and 58):
   - Asks for a reason, and adds one line to `corrections`, with what is needed to take it back. Reverse and Clear All (Duel 11) cover it.
@@ -1359,6 +1359,10 @@ One part, as built (2026-12-21; tests to run on Replit, to try in DEV):
   - Exp set by hand is cleared for both sides (decision 58). It can be set again, and Reverse brings it back.
   - Its line in `corrections` is `{ user, at, field: 'level', char, from, to, reason }`, with `cleared: [{ char, xp }]` if any was.
   - Only this award changes. The level database is filled from Avrae's `!xp` posts, so a player still runs that for the next duel.
+  - **The `!xp` reminder (owner, 2026-12-21),** found when trying it in DEV: `/expcap` shows the share of the day used at the level on record
+    (decision 38), so after correcting a 3 to a 20 it said 3 / 150 instead of 113 / 5700. The count itself is right. So approving adds a
+    "🎚️ Level Corrected" field to the exp log post, telling that player to run `!xp` (`placeReminder` in `edit.js`). Not for a rejection, or
+    a level that ended up as it was. `/expcap` stays as it is, and the level on record isn't changed.
 
   *Files:* `edit.js`, `reverse.js`, `constants.js`, tests. *Done when:* correcting either level gives the same exp as a duel closed at that
   level; a correction followed by Reverse gives the award as it was.

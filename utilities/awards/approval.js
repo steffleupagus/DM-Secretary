@@ -13,7 +13,7 @@ const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { CAP, NOTE, STATUS } = require('./constants.js');
 const { askRejection } = require('./ask.js');
-const { placeMark } = require('./edit.js');
+const { placeMark, placeReminder } = require('./edit.js');
 const { createLedger } = require('./ledger.js');
 const { noteOf, placeNote, setNote } = require('./notes.js');
 const { REFUSAL: COMMON, fetchMessage, tell } = require('./posts.js');
@@ -154,14 +154,19 @@ async function decideDuel(interaction)
 		//   reason    none: a rejection's is the note, and an approval has none. Only one of the four old buttons can have one, if it
 		//             was cut off after its exp log post, which shows it
 		//   note      keeps the exp log post in the record. A rejection's reason is in there from the start, and stays
-		//   showNote  adds the note to a new exp log post, and the "Manually updated" line if a DM changed the duel (edit.js)
+		//   showNote  adds the note to a new exp log post, and the "Manually updated" line if a DM changed the duel (edit.js).
+		//             An approval also reminds players to run !xp if their level was corrected (edit.js)
 		const progress =
 		{
 			log: record.log ? await fetchMessage(client, record.log) : null,
 			reason: rejecting ? null : record.reason ?? null,
 			silent: record.silent === true,
 			note: ({ log, reason }) => status.note(message.id, rejecting ? { log } : { log, reason }),
-			showNote: (embed) => placeNote(placeMark(embed, award), award),
+			showNote: (embed) =>
+			{
+				const marked = placeMark(embed, award);
+				return placeNote(rejecting ? marked : placeReminder(marked, award), award);
+			},
 		};
 		const result = await DuelUtils.approveDuel(message, interaction.user, button, toLiveData(award),
 			(winner, loser) => capSides(award, message.id, button, [winner, loser]),

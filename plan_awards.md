@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (Level Correction; built, tests to run on Replit) · **Next:** Duel 13
+**Updated:** 2026-12-21 · **Live on `main`:** Duels 1-8, and Duels 9, 10 and 11 merged · **Now:** Duel 12 (Level Correction; built, being tried in DEV; tests to run again on Replit for the `!xp` reminder) · **Next:** Duel 13
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -45,7 +45,7 @@ publish → watch it live → next piece.
 | **Duel 9** | DMs can add, edit and remove a duel's one note | **Merged into `main`**, to deploy (tests pass on Replit) |
 | **Duel 10** | DMs can correct the winner or the amounts | **Merged into `main`** (PR 270, 2026-12-19), to deploy |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Merged into `main`** (PR 271, 2026-12-21) |
-| **Duel 12** | DMs can correct a character's level | **Being built** on `duel_interaction`: built in one part, tests to run on Replit, then to try in DEV |
+| **Duel 12** | DMs can correct a character's level | **Being built** on `duel_interaction`: built, being tried in DEV; tests to run again on Replit for the `!xp` reminder |
 | **Duel 13** | Nothing new: the old duel approval code is removed | |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
@@ -264,6 +264,8 @@ A new option in Edit's menu, which works the duel's exp out again.
   notice a wrong level only after the duel was closed. It corrects this duel only: the bot's own record of the level is still updated
   with `!xp`, as today. Exp set by hand is cleared for both characters, as it was meant for the old level (owner, 2026-12-21). Staff can
   set it again, and reversing the correction brings it back.
+- **A reminder (owner, 2026-12-21):** approving a duel with a corrected level tells that player in the exp log post to run `!xp`. Until they do,
+  `/expcap` and their next duel still go by the old level.
 - **It needs a reason,** works on waiting posts only (undo or reopen a decided duel first), and can be taken back with Reverse Last Change
   and Clear All Changes.
 - **One part,** as it is small (built 2026-12-21).
@@ -272,7 +274,7 @@ A new option in Edit's menu, which works the duel's exp out again.
   To be looked at again in Scene 7, in case scenes need it.
 - **Way back:** revert the pull request.
 - **Test in DEV:** correct the winner's level, then the loser's, and check both amounts and the levels on the post; type a level that doesn't
-  exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve and check `/expcap`; undo an approved duel, correct it
+  exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve, and check the reminder in the exp log post; run `!xp` and check `/expcap`; undo an approved duel, correct it
   and approve it again.
 
 #### Duel 13: Remove the old code
