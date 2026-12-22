@@ -88,8 +88,6 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		author: { id: author === 'avrae' ? config.bots.avrae : author },
 		channel: { id: MECH, guild: { id: log.guild } },
 	}));
-	// The award is read from the duel's first message on
-	channels[MECH].messages.fetch = async (id) => messages.find(message => message.id === id);
 	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
 	delete people[unknown];
 	if (wolfPlayer)
@@ -107,10 +105,11 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 		return people[name] ?? null;
 	});
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => ({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp', startId: '9' }));
-	// From the menu it searches around the message, and otherwise back to the last scene break
-	t.mock.method(MsgUtils, 'findLastBreak', async () => ({ messages }));
-	t.mock.method(MsgUtils, 'findNextBreak', async () => ({ messages }));
-	t.mock.method(MsgUtils, 'findFenceposts', async () => ({ messages }));
+	// From the menu it searches around the message, and otherwise back to the last scene break. Only before the players are asked: the
+	// award is made from what was read then
+	const search = async () => { assert.equal(confirmed, false, 'The duel was read twice'); return { messages }; };
+	t.mock.method(MsgUtils, 'findLastBreak', search);
+	t.mock.method(MsgUtils, 'findFenceposts', search);
 	t.mock.method(Prompt, 'promptUserButton', async () =>
 	{
 		await whileAsking?.((id) => DuelUtils.processDuel({ ...interaction, channel: channels[id] }));
@@ -322,14 +321,13 @@ test('the DMs\' post has its buttons from the start', async (t) => {
 
 // ── A duel that can't be awarded stays open ─────────────────────────────
 
-/// Without an award, nothing may be posted in the duel's channels or for the DMs. Tries a level that changed after the players
-/// confirmed, a character without one, and a fault.
+/// Without an award, nothing may be posted in the duel's channels or for the DMs. Tries a character who lost their level after the
+/// players confirmed, and a fault.
 /// Each time whoever closed it is told why, and the debug channel gets the details. Once the cause is gone, it can be closed.
 test('a duel that can\'t be awarded stays open', async (t) => {
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	const problems = [
 		// What goes wrong, what the reply says, and what the debug channel says
-		[{ newLevel: 4 }, /Alder: level `5` when confirmed, `4` now/, /DUEL_CHANGED/],
 		[{ newLevel: 0 }, /No level on record: Alder, Wolf/, /DUEL_PARTICIPANTS/],
 		[{ newLevel: null }, /Something went wrong/, /Award error/],
 	];
@@ -342,6 +340,23 @@ test('a duel that can\'t be awarded stays open', async (t) => {
 		assert.ok(told.test(description), description);
 		assert.equal(debug.length, 1);
 		assert.ok(reported.test(JSON.stringify(debug[0].embeds)), JSON.stringify(debug[0].embeds));
+	}
+	assert.equal(Mutex.test(MECH), false);
+	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
+});
+
+/// Alder's level is updated while the players are asked. The closing is canceled, and the reply says what changed and to try again.
+/// Nothing is wrong, so nobody is asked about aborting and the debug channel stays quiet. Closing it again works
+test('a level that changes meanwhile cancels the closing', async (t) => {
+	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
+	{
+		const { reply, rp, mech, dm, debug, followUps } = await closeDuel(t, { dev: false, newLevel: 4, instead: 'abort', ...from });
+		const { title, description, footer } = reply.embeds[0].data;
+		assert.equal(title, 'Duel Canceled');
+		assert.ok(description.includes('Alder: level `5` → `4`'), description);
+		assert.match(footer.text, /Run the command again/);
+		assert.deepEqual([rp.length, mech.length, dm.length, debug.length], [0, 0, 0, 0]);
+		assert.ok(!followUps.some(post => post.embeds[0].title === 'This duel can\'t be closed'));
 	}
 	assert.equal(Mutex.test(MECH), false);
 	assert.equal((await closeDuel(t, { dev: false })).isClosed, true);
@@ -377,7 +392,7 @@ test('a duel that can\'t be closed can be aborted', async (t) => {
 	t.mock.method(console, 'error', () => {});
 	const problems = [
 		[{ wolfPlayer: '100000000000000003' }, /Not a 1v1 duel/],
-		[{ newLevel: 4 }, /changed while it was being closed/],
+		[{ newLevel: 0 }, /No level on record: Alder/],
 		[{ noFiles: true }, /couldn't be sent to the DMs/],
 	];
 	for (const from of [{}, { isPrivate: true, message: MESSAGE }])
@@ -404,7 +419,7 @@ test('a duel with too little roleplay can be aborted', { skip: LOADED_IN_DEV }, 
 test('a duel that can\'t be closed stays open unless it is aborted', async (t) => {
 	for (const instead of ['leave', null])
 	{
-		const { reply, rp, mech } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, newLevel: 4, instead });
+		const { reply, rp, mech } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, newLevel: 0, instead });
 		assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
 		assert.deepEqual([rp.length, mech.length], [0, 0]);
 	}
@@ -413,7 +428,7 @@ test('a duel that can\'t be closed stays open unless it is aborted', async (t) =
 /// A test must never post anything in the duel's channels, so it only says why: a test with approval, and DEV's private /duel.
 test('a test doesn\'t offer to abort', async (t) => {
 	const test = { dev: true, isPrivate: true, instead: 'abort' };
-	const { reply, rp, mech } = await closeDuel(t, { ...test, message: MESSAGE, closeAs: 'testApproval', newLevel: 4 });
+	const { reply, rp, mech } = await closeDuel(t, { ...test, message: MESSAGE, closeAs: 'testApproval', newLevel: 0 });
 	assert.equal(reply.embeds[0].data.title, 'Duel Not Closed');
 	assert.deepEqual([rp.length, mech.length], [0, 0]);
 	await assert.rejects(closeDuel(t, { ...test, wolfPlayer: '100000000000000003' }), { message: /Not a 1v1 duel/ });

@@ -19,7 +19,7 @@ const MAX_LENGTH = 3500;
 /// @type: The kind of session ('duel'), which picks the channel from config.debug
 /// @channel: The id of the channel the session was in
 /// @post: Optionally, the link to the post whose button was clicked, so that it can be opened from the report
-/// @step: What was being done at the time, like 'read' or 'post'
+/// @step: What was being done at the time, like 'score' or 'post'
 /// @award: Optionally, the award as far as it got. It is attached as award.json
 /// @data: Optionally, what was known before there was an award, such as the duel to close. Attached as data.json without one
 ///

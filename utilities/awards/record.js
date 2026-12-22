@@ -2,7 +2,7 @@
 /// What an award looks like: one finished session, who took part, and what each character earned.
 /// Two functions build empty ones for the other files to fill in, and one checks a whole award. An award is plain data, so it
 /// can be saved as JSON (see store.js).
-/// For a duel: types/duel/read.js builds the award and adds both characters, then types/duel/calc.js fills in the amounts.
+/// For a duel: types/duel/award.js builds the award and adds both characters, then types/duel/calc.js fills in the amounts.
 ///
 const { STATUS } = require('./constants.js');
 
@@ -39,7 +39,7 @@ function createParticipant({ user, char, level, hp, maxHp = null, rp = null })
 	return {
 		// Who they are and what was read about them, kept as given
 		user, char, level, hp, maxHp, rp,
-		// Not known yet when a character is added: setWinner in types/duel/read.js sets `win`, and calc.js sets the rest
+		// Not known yet when a character is added: setWinner in types/duel/award.js sets `win`, and calc.js sets the rest
 		win: null,					// true or false once the winner is known
 		mult: 0,					// The exp as a part of the character's limit (see rules/exp.js)
 		// `calc` is the calculated amount. Later ones go next to it: `override`, set by hand (edit.js), and `applied`, what

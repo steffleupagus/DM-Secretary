@@ -31,8 +31,8 @@ For what is built next, see [plan_awards.md](../plan_awards.md). For the decisio
 
 1. **Closing.** `/duel` or the message menu runs `execute` in `cmd_EndDuel.js`, which calls `processDuel` in `funcsDuel.js`. The questions on the
    way come from `prompts.js`.
-2. **The award and the approval post.** `awardDuel` (`award.js`) makes the award before anything is posted: it reads the duel (`read.js`),
-   checks that it is still what the players confirmed, and works out the amounts (`calc.js`). If that is refused or breaks, the duel stays
+2. **The award and the approval post.** `awardDuel` (`award.js`) makes the award before anything is posted, from what the
+   players confirmed: it looks up everyone's level again, checks that it is still the same 1v1, and works out the amounts (`calc.js`). If that is refused or breaks, the duel stays
    open. Otherwise the transcript is
    posted, `sendApprovalMessage` sends the DMs their post with `award.json` on it, and the scene break closes the duel.
 3. **A DM clicks a button.** `button` in `cmd_EndDuel.js` checks for the file, then `fileActions` picks the function below. A post without a file is
@@ -212,7 +212,7 @@ set someone's exp, or recalculate, and have to say why. The posts then say "Manu
 | `edit.js`: `editDuel`, `changeOutcome`, `setExp`, `placeMark`; `constants.js`: `EDIT` | New: ask, change the award, and mark the posts |
 | `ask.js`: `askEdit`, `askWho`, `askMenu`, `popUp` | New: Edit's two menus and pop-up. The menu and pop-up code is shared with Reject and Note |
 | `record.js`: `effective`, `checkAward` | An amount set by hand goes before the calculated one. The changes are checked too |
-| `calc.js`: `calculate`, `lastStanding`; `exp.js`, `gold.js` | Can work out a draw. Recalculate finds the winner by HP as `read.js` does |
+| `calc.js`: `calculate`, `lastStanding`; `exp.js`, `gold.js` | Can work out a draw. Recalculate finds the winner by HP, as closing a duel does |
 | `funcsDuel.js`: `sideFields`, `sideTitles`, `getApprovalButtons` | The winner's and the loser's fields can be written again, also for a draw. Edit replaces the four buttons |
 | `approval.js`: `replaceButtons`, `forgetIfGone`; `approvalPostMsg.js` | Older posts get the new buttons. Deleting a post also deletes its approval in progress |
 
@@ -255,7 +255,7 @@ reminds the player to run `!xp`.
 | Code | What was done |
 |---|---|
 | `parse.js` | The reader, moved out of `funcsDuel.js` |
-| `award.js`: `awardDuel`, `checkConfirmed`, `addDetails`, `postRefusal` | Takes over from `shadow.js`, which is gone with the comparison |
+| `award.js`: `awardDuel`, `addCharacters`, `checkParticipants`, `setWinner`, `findNewLevels`, `addDetails`, `postRefusal` | Takes over from `shadow.js` and `read.js`, which are gone: a duel is read once, and there is nothing to compare |
 | `funcsDuel.js`: `closeMechanics`, `abortInstead`, `getStaysOpenReply`; `prompts.js`: `askAbort` | New: closing in a safe order, and aborting |
 | `funcsDuel.js`: `calculateExp`, `approveDuel`, `postApprovedExp`, `getApprovalButtons`, `approvalFooter` | Only for posts with a file. The exp comes from `rules/exp.js` |
 | `approval.js`: `decideLocked` | Refuses to finish a decision that was cut off with 👑 ⏸️ 💀 🔀, whose amounts are gone |
@@ -275,11 +275,10 @@ reduced to" lines, the table of exp by the loser's level (now worked out from `C
 | [errors.js](../utilities/awards/errors.js) | The error for "this duel breaks a rule", as opposed to "something broke" | Duel 1 |
 | [record.js](../utilities/awards/record.js) | What an award looks like, and the check that one is sound | Duel 1 |
 | [report.js](../utilities/awards/report.js) | Posts faults to the debug channel | Duel 1 |
-| [types/duel/award.js](../utilities/awards/types/duel/award.js) | Makes the award for a duel that is about to be closed | Duel 13, from `shadow.js` |
+| [types/duel/award.js](../utilities/awards/types/duel/award.js) | Makes the award for a duel that is about to be closed | Duel 13, from `shadow.js` and `read.js` |
 | [rules/exp.js](../utilities/awards/rules/exp.js) | Duel exp sums | Duel 1 |
 | [rules/gold.js](../utilities/awards/rules/gold.js) | Duel gold sums (shown in `award.json` only) | Duel 1 |
 | [types/duel/parse.js](../utilities/awards/types/duel/parse.js) | Finds a duel, reads Avrae's messages and makes the transcript | Moved from `funcsDuel.js` in Duel 13 |
-| [types/duel/read.js](../utilities/awards/types/duel/read.js) | Reads a finished duel into an award | Duel 1 |
 | [types/duel/calc.js](../utilities/awards/types/duel/calc.js) | Fills in what each character earns | Duel 1 |
 | [prompts.js](../utilities/awards/prompts.js) | Questions to players and staff while a duel is closed | Duel 2 |
 | [store.js](../utilities/awards/store.js) | Saves `award.json` on a post and reads it back | Duel 5 |
@@ -353,15 +352,15 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if a chan
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `class Refusal` | An error for a duel that breaks a rule. Has a short `code`, a plain `message`, and the `award` as far as it got. Any other error counts as a fault | Thrown by `read.js` and `award.js`, caught by `award.js` |
+| `class Refusal` | An error for a duel that breaks a rule. Has a short `code`, a plain `message`, and the `award` as far as it got. Any other error counts as a fault | Thrown and caught by `award.js` |
 
 ### record.js
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `VERSION` | Number of the award's layout (1). Goes up if older files become unreadable | This file |
-| `createAward({ type, sources })` | A new award with nobody in it | `read.js` |
-| `createParticipant({ user, char, level, hp, maxHp, rp })` | One character, with rewards at 0 | `read.js` |
+| `createAward({ type, sources })` | A new award with nobody in it | `award.js` |
+| `createParticipant({ user, char, level, hp, maxHp, rp })` | One character, with rewards at 0 | `award.js` |
 | `effective(p, kind)` | What a character gets before the daily cap: the amount set by hand, or else the calculated one | `approval.js`, `edit.js` |
 | `checkAward(award)` | Checks an award and gives it back, or throws an error listing everything wrong. Also allows only one note, and checks the changes made by hand | `store.js` (read and save), `award.js` |
 
@@ -390,8 +389,11 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if a chan
 | Name | Purpose | Used by |
 |---|---|---|
 | `FAULT` | What whoever closed the duel is told if something broke | This file |
-| `awardDuel(client, duel, details)` | Reads the duel, checks it and works it out. Gives `{ award }`, or `{ problem }`, the reason why there is none. Never throws | `funcsDuel.js` (`processLockedDuel`) |
-| `checkConfirmed(award, duel)` | Refuses the duel if a character, a level or the winner isn't what the players confirmed | This file |
+| `awardDuel(client, duel, details)` | Makes the award from the confirmed duel. Gives `{ award }`, `{ changed }` if a level changed meanwhile, or `{ problem }`, the reason why there is none. Never throws | `funcsDuel.js` (`processLockedDuel`) |
+| `addCharacters(award, duel)` | Looks up the level of everyone in the initiative. Those with one become characters, the rest are listed as left out | This file |
+| `checkParticipants(award)` | Refuses anything but two characters with two different players | This file |
+| `setWinner(award, duel)` | Marks the confirmed winner and loser. Refuses if one of them is on record for another player | This file |
+| `findNewLevels(award, duel)` | Says which levels changed since the players confirmed, or `null`. That cancels the closing, without an error | This file |
 | `addDetails(award, duel, details)` | Adds the closing time, RP amounts and roleplay. `funcsDuel.js` adds the transcript once it is posted | This file |
 | `postRefusal(client, duel, refusal)` | Tells the debug channel why a duel was refused, with the award so far and the duel as it was confirmed | This file |
 
@@ -403,26 +405,17 @@ Moved from `funcsDuel.js` in Duel 13.
 |---|---|---|
 | `PLAYER_MATCH`, `CHAR_MATCH`, `ROUND_MATCH`, `INIT_REGEX`, `INIT_MATCH`, `GROUP_REGEX` | Patterns for reading Avrae's posts: whose turn, a character's name and HP, the round, initiative, combat ended, groups | This file |
 | `SEARCH_LIMIT` | How many messages to search for a duel: 1000 | This file |
-| `getDuelData(mechChan, message)` | Finds the duel's messages and reads them | `processLockedDuel`, `read.js` |
+| `getDuelData(mechChan, message)` | Finds the duel's messages and reads them | `processLockedDuel` |
 | `parseInitiative(message)` | Reads the characters, HP and rounds from the initiative post | This file |
 | `parseDuel(messages)` | Reads each turn and action | This file |
 | `generateTranscriptFromData(duelData)` | Builds the transcript's pages | `sendTranscript` |
-
-### types/duel/read.js
-
-| Name | Purpose | Used by |
-|---|---|---|
-| `readDuel({ channel, startId, knownWinner })` | Reads a finished duel into an award, without amounts. Throws a `Refusal` if it can't be awarded | `award.js` |
-| `identify(combatant)` | Turns a combatant into a character, or `null` without a level on record | This file |
-| `checkParticipants(award)` | Refuses anything but two characters with two different players | This file |
-| `setWinner(participants, knownWinner)` | Marks who won: the only one standing, otherwise the winner already chosen | This file |
 
 ### types/duel/calc.js
 
 | Name | Purpose | Used by |
 |---|---|---|
 | `calculate(award)` | Clears old amounts, then fills in both characters' exp and gold. Nobody earns anything without a winner. Leaves exp set by hand alone | `award.js`, `edit.js`, `reverse.js` |
-| `lastStanding(participants)` | The only character still standing, or `null` if the HP can't tell | `read.js`, `edit.js` |
+| `lastStanding(participants)` | The only character still standing, or `null` if the HP can't tell | `edit.js` |
 | `setReward(p, mult, xp, gp)` | Writes one character's three amounts | This file |
 
 ### prompts.js
@@ -823,11 +816,10 @@ Run on Replit with `node --test test/awards/*.test.js`. Discord and the database
 | [closeDuel.test.js](../test/awards/closeDuel.test.js) | A whole duel: closing, approving, the cap, Undo, Reopen, the note, Edit and taking changes back, and where each button goes | See below |
 | [duelMaths.test.js](../test/awards/duelMaths.test.js) | What each level pays, and the exp and gold rules for every pair of levels | `LEVELS` (0 to 20), `PAID` (the exp for each level, written out), `makeAward` (two characters), `amountsOf` (their exp and gold), `GOLD` (worked examples) |
 | [duelParse.test.js](../test/awards/duelParse.test.js) | Reading Avrae's messages, finding the duel, and the transcript | `ALDER`, `CORIN` (ids), `urlOf` (a message's link), `makeMessages` (the sample as Discord messages) |
-| [duelRead.test.js](../test/awards/duelRead.test.js) | Reading the sample duel | `ALDER`, `CORIN`, `START` (ids), `makeMessages` (the sample as Discord messages), `setup` (stand-ins), `resultsOf` (who won) |
 | [expcap.test.js](../test/awards/expcap.test.js) | `/expcap`: duels, scenes, reset and day buttons | `charUtilsPath` (a file swapped for a stand-in), `ALDER` (id), `expcap` (runs the command), `id` (a button's id), `dayStart` (when a day began), `recordWith` (a record with some cap used) |
 | [ledger.test.js](../test/awards/ledger.test.js) | The cap record's rules, and how days are worked out | `at` (a time on the cap's clock), `makeLedger` (a ledger with a movable clock), `duel` (one sample duel), `alderToday` (cap used today) |
 | [prompts.test.js](../test/awards/prompts.test.js) | Who sees and may answer each question | `ALDER`, `CORIN`, `STAFF`, `OUTSIDER`, `QUESTION` (ids), `STANDING` (two characters still up), `makeInteraction`, `isReplyPrivate`, `pickWinner` |
-| [awardDuel.test.js](../test/awards/awardDuel.test.js) | Making the award: what is in it, refusals, faults, and a duel that changed after it was confirmed | `ALDER`, `CORIN`, `RP`, `MECH` (ids), `CLOSED_AT` (when it was closed), `DETAILS` (roleplay), `makeDuel` (the confirmed duel), `makeAward` (stand-ins, then the award) |
+| [awardDuel.test.js](../test/awards/awardDuel.test.js) | Making the award: what is in it, refusals, faults, and levels that changed after the players confirmed | `ALDER`, `CORIN`, `RP`, `MECH` (ids), `CLOSED_AT` (when it was closed), `DETAILS` (roleplay), `makeDuel` (the confirmed duel), `makeAward` (stand-ins, then the award) |
 | [store.test.js](../test/awards/store.test.js) | Saving and reading `award.json` | `makeDuel` (a sample award), `makePost` (a post that keeps its edits) |
 | [memoryStore.js](../test/awards/memoryStore.js) | Not a test: databases in memory for the others | `memoryStore` (stands in for `ledgerStore.js`), `memoryStatus` (for `statusStore.js`) |
 | [duelMessages.json](../data/tests/duelMessages.json) | Not a test: a made-up duel as Avrae posts it | None |

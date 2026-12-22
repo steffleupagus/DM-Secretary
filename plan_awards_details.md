@@ -1257,7 +1257,7 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
   - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
     cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
   - **Recalculate (decision 55),** in both menus, is one change: `changeOutcome` with the winner by HP (`lastStanding` in `calc.js`, which
-    `read.js` also uses). Its line in `corrections` has `recalculated: true`. If both or neither are standing it changes nothing and
+    follows the same rule as closing a duel). Its line in `corrections` has `recalculated: true`. If both or neither are standing it changes nothing and
     says so, without asking for a reason (`blocked` in `askEdit`).
 - **Part 3, how it works:**
   - Posts with a file have one row of buttons (Approve, Reject, Edit, Note), and no 👑 ⏸️ 💀 🔀 in the footer (`getApprovalButtons` and
@@ -1374,7 +1374,7 @@ On the shelf: D1a (see "Finished on the shelf").
 Three parts, each its own pull request.
 
 - **Part 1: the parser moves (built 2026-12-21).** `getDuelData`, `parseInitiative`, `parseDuel` and `generateTranscriptFromData` are now in
-  `types/duel/parse.js`, unchanged. `funcsDuel.js` and `read.js` both use it from there, so `read.js` no longer needs `funcsDuel.js`.
+  `types/duel/parse.js`, unchanged. (`read.js` used it too, until part 3.)
   `generateTranscript` and `generateTranscriptFromLog` stayed behind: only the `duel.transcript` button uses them, and no post shows it, so
   they are deleted in part 3. Tests are in `duelParse.test.js`.
 - **Part 2: a duel that can't be awarded stays open (built 2026-12-21).** It is the next point below. How it works:
@@ -1398,7 +1398,13 @@ Three parts, each its own pull request.
   - **`shadow.js` is gone.** `awardDuel` is now in `types/duel/award.js`, without the comparison. Scene 1 can take the comparison from the last
     version, `git show 85f7215:utilities/awards/shadow.js` (`compare`, `post`).
   - **Amounts come from one place,** `duelExp` in `rules/exp.js`, for the award and for the posts (`calculateExp` in `funcsDuel.js`). What the
-    comparison also caught, a level that changed while the players were asked, is now a refusal of its own: `DUEL_CHANGED` (`checkConfirmed`).
+    comparison also caught, a level that changed while the players were asked, cancels the closing with "Duel Canceled" and what changed
+    (`findNewLevels`). It isn't an error, so the debug channel gets nothing and aborting isn't offered (owner, 2026-12-22).
+  - **A duel is read only once (owner, 2026-12-22).** `read.js` read the messages again for the award, which only the comparison needed: the
+    same parser on the same messages gives the same result. It is gone. `funcsDuel.js` passes on the rounds and everyone in the initiative
+    (`combatants`), and `award.js` makes the award from that (`addCharacters`, `checkParticipants`, `setWinner`), with the confirmed winner.
+    The levels are still looked up again, for everyone: that also catches someone who was left out and got a level meanwhile, which is
+    refused as not a 1v1. A character on record for another player than was confirmed is refused as `DUEL_CHANGED`.
   - **`onClosed` and `makeAward` are gone,** as only shadow mode and the setting needed them.
   - **The setting is still in both configs, unread.** `/expcap` always takes duels from the cap record.
   - **Posts without a file:** any button answers privately that the post is too old (`NO_FILE` in `cmd_EndDuel.js`).
@@ -1495,7 +1501,7 @@ What is decided automatically is in §10.
      exactly one of them did.
   3. **If that doesn't settle it,** ask when closing, with a menu of those players (as Duel 3's). Nobody can be asked when a thread is closed
      by archiving (Duel 17), so decide with the owner what happens then.
-  - The lookup is in two places, `consolidateData` in `funcsDuel.js` and `identify` in `types/duel/read.js`. Both must give the same player.
+  - The lookup is in two places, `consolidateData` in `funcsDuel.js` and `addCharacters` in `types/duel/award.js`. Both must give the same player.
     Leave `getLevelData` itself alone if other commands need it as it is.
   - Companions and monsters that share a name with a character are matched the same way, so check that a menu isn't asked for those.
   - *Done when:* with two players' characters of one name, the right one is found from a turn, from the roleplay and from the menu; a player

@@ -41,7 +41,7 @@ function calculate(award)
 	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
-/// The winner by the standard rule: the only character still standing. Used when a duel is read (read.js) and by Edit's Recalculate
+/// The winner by the standard rule: the only character still standing. Used by Edit's Recalculate
 /// (edit.js)
 /// → one of the participants, or null if both or neither are standing, as the HP can't tell then
 function lastStanding(participants)

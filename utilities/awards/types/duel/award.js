@@ -1,42 +1,48 @@
 ///
-/// Makes the award for a duel that is about to be closed: reads it from its messages, checks that it is still the duel that was
-/// confirmed, and works out what each character earns. funcsDuel.js puts the award on the approval post. Without one, the duel stays
-/// open, and the debug channel hears why.
+/// Makes the award for a duel that is about to be closed, from what /duel has read and the players have confirmed (funcsDuel.js). Looks up
+/// everyone's level once more, as it may have changed meanwhile, and works out what each character earns. funcsDuel.js puts the award on
+/// the approval post. Without one, the duel stays open.
 ///
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
+const LevelUtils = require('../../../levelUtils.js');
 const { THUMB } = require('../../constants.js');
 const { Refusal } = require('../../errors.js');
-const { checkAward } = require('../../record.js');
+const { checkAward, createAward, createParticipant } = require('../../record.js');
 const { reportFault } = require('../../report.js');
 const { DATA_FILE, toFile } = require('../../store.js');
 const time = require('../../time.js');
 const { calculate } = require('./calc.js');
-const { readDuel } = require('./read.js');
 
 /// What whoever closes a duel is told when something broke. A refusal has its own reason
 const FAULT = 'Something went wrong while working out the exp.';
 
 ///
 /// Make the award. Nothing has been posted in the duel's channels yet. Never throws: whatever goes wrong is posted in the debug channel.
-/// Works in two steps: read the duel's messages, then work out the exp and gold. If one breaks, the error post says which it was.
+/// Works in two steps: put the characters in an award, then work out the exp and gold. If one breaks, the error post says which it was.
 /// @client: The Discord client
-/// @duel: The duel as funcsDuel.js worked it out: { channel, id, logDate, winner, loser }
-/// @details: What isn't read here: { rp, roleplay }, see addDetails
-/// → { award }, or { problem } if the duel is refused or something breaks: why, in plain words for whoever closed it. The debug
-///   channel has been told more by then
+/// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
+///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]
+/// @details: The roleplay: { rp, roleplay }, see addDetails
+/// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
+///     { award }
+///     { changed }   a level changed since the players confirmed. Nothing is wrong: the duel only has to be closed again
+///     { problem }   the duel was refused, or something broke. The debug channel has been told more by then
 ///
 async function awardDuel(client, duel, details)
 {
 	// Kept outside the try, so that an error post can say how far it got and attach the award if there is one
-	let award = null, step = 'read';
+	let award = null, step = 'characters';
 	try
 	{
-		const { channel: id, winner } = duel;
-		const channel = await client.channels.fetch(id);
-		// The confirmed winner is only used if the HP can't decide
-		award = await readDuel({ channel, startId: duel.id, knownWinner: { user: winner.uid, char: winner.char } });
-		checkConfirmed(award, duel);
+		award = createAward({ type: 'duel', sources: [{ channel: duel.channel, start: duel.id }] });
+		await addCharacters(award, duel);
+		// Both stop here with a refusal if something is wrong
+		checkParticipants(award);
+		setWinner(award, duel);
+		const changed = findNewLevels(award, duel);
+		if (changed)
+			return { changed };
 		step = 'score';
 		// Fill in each character's exp and gold
 		calculate(award);
@@ -57,32 +63,80 @@ async function awardDuel(client, duel, details)
 }
 
 ///
-/// Refuse the duel if it isn't what was confirmed any more: the same two characters, at the same levels, with the same winner. The
-/// levels are looked up again here, so one that was updated with !xp while the players were being asked would otherwise give other
-/// exp than the approval post shows.
-/// @award: The award, as just read
-/// @duel: What was confirmed, with a winner and a loser
+/// Put the duel's characters in the award, with the level they have on record now. Everyone without one is only listed by name: those
+/// are companions, summons and monsters, or a character who was never set up.
 ///
-function checkConfirmed(award, { winner, loser })
+async function addCharacters(award, { rounds, combatants })
 {
-	const changes = [];
-	for (const [side, win] of [[winner, true], [loser, false]])
+	award.meta.rounds = Number(rounds);
+	// Kept for looking into problems
+	award.meta.leftOut = [];
+	for (const { name, user, hp, maxHp } of combatants)
 	{
-		// The same character means the same player and the same name
-		const found = award.participants.find(p => p.user === side.uid && p.char === side.char);
-		if (!found)
-			changes.push(`- ${side.char}: not found any more`);
-		else if (found.level !== side.level)
-			changes.push(`- ${side.char}: level \`${side.level}\` when confirmed, \`${found.level}\` now`);
-		else if (found.win !== win)
-			changes.push(`- ${side.char}: ${win ? 'won' : 'lost'} when confirmed, not any more`);
+		// The player is 0 if the combatant never had a turn. getLevelData then searches by name alone
+		const data = await LevelUtils.getLevelData({ name, user });
+		// The player on record is used, because the messages may not have shown one
+		if (data?.user && data.level)
+			award.participants.push(createParticipant({ user: data.user, char: name, level: data.level, hp: Number(hp), maxHp: Number(maxHp) }));
+		else
+			award.meta.leftOut.push(name);
 	}
-	if (changes.length > 0)
-		throw new Refusal('DUEL_CHANGED', `The duel changed while it was being closed.\n${changes.join('\n')}`, award);
 }
 
 ///
-/// Add what readDuel doesn't know, so that the award holds everything the approval post shows.
+/// Refuse anything but two characters with a player each, because the duel maths only covers 1v1. /duel has checked this already, but
+/// someone may have got a level, or lost it, since then.
+/// @award: The award so far. It goes along with the refusal, so the debug channel shows who was found
+///
+function checkParticipants(award)
+{
+	const { participants, meta } = award;
+	// Counts each player once, so one player with both characters counts as 1
+	const players = new Set(participants.map(p => p.user));
+	if (participants.length === 2 && players.size === 2)
+		return;
+	// Say who was found and who wasn't, so the reason shows what to fix
+	const found = participants.map(p => `${p.char} (${p.level}, <@${p.user}>)`).join(', ') || 'nobody';
+	throw new Refusal('DUEL_PARTICIPANTS', 'A duel needs exactly 2 characters, played by 2 different players.\n'
+		+ `Found: ${found}\nNo level on record: ${meta.leftOut.join(', ') || 'nobody'}`, award);
+}
+
+///
+/// Mark the confirmed winner and loser. Refuses the duel if one of them isn't in the award with the same player, rather than give the
+/// exp to someone else.
+///
+function setWinner(award, { winner, loser })
+{
+	for (const [side, win] of [[winner, true], [loser, false]])
+	{
+		const found = award.participants.find(p => p.user === side.uid && p.char === side.char);
+		if (!found)
+			throw new Refusal('DUEL_CHANGED', `${side.char} isn't on record for <@${side.uid}> any more.`, award);
+		found.win = win;
+	}
+}
+
+///
+/// Find levels that changed since the players confirmed. The levels are looked up again for the award, so one that was updated with
+/// !xp while the players were being asked would give other exp than the one they saw.
+/// @award: The award, with the levels as they are now. setWinner has made sure that it has both characters
+/// @duel: What was confirmed, with a winner and a loser
+/// → what changed, in plain words, or null if both levels are the same
+///
+function findNewLevels(award, { winner, loser })
+{
+	const changes = [];
+	for (const side of [winner, loser])
+	{
+		const { level } = award.participants.find(p => p.user === side.uid);
+		if (level !== side.level)
+			changes.push(`- ${side.char}: level \`${side.level}\` → \`${level}\``);
+	}
+	return changes.length > 0 ? `A level changed while the duel was being closed.\n${changes.join('\n')}` : null;
+}
+
+///
+/// Add the rest, so that the award holds everything the approval post shows.
 ///   duel.logDate         when the duel was closed. The daily limit goes by this day. funcsDuel.js keeps it on the server
 ///                        clock, and the award keeps it as the real time
 ///   details.rp           how much each player wrote, by player id: { posts, length }

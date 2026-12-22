@@ -112,7 +112,8 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
-	//Noted now, because verifyParticipants removes them
+	//Noted now, because verifyParticipants removes everyone who isn't a character: all combatants for the award, and who was left out
+	const combatants = Object.values(duelData.characters).map(({name, user, hp, maxHp}) => ({name, user, hp, maxHp}));
 	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
 	
 	//Verify that there were exactly two participants. Even a mod can't force anything else, because only a 1v1 can be awarded
@@ -162,6 +163,8 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 
 	cleanedData.channel = mechChan.id
 	cleanedData.id = duelData.startId
+	cleanedData.rounds = duelData.rounds
+	cleanedData.combatants = combatants
 	cleanedData.links = {
 		rp:rpData.start,
 		duel:duelData.start
@@ -169,10 +172,12 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 
 	//Make the award while nothing has been posted yet. Without one, the duel stays open and can be closed again later
 	const {winner, loser} = cleanedData;
-	const {award, problem} = await awardDuel(guild.client, cleanedData, {
+	const {award, changed, problem} = await awardDuel(guild.client, cleanedData, {
 		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
 		roleplay:{channel:rpChan.id, start:rpData.startId}
 	});
+	//A level was updated since the players confirmed: they only have to run the command again and confirm the new one
+	if (changed) return getCancelReply(changed);
 	if (problem) return await offerAbort(problem) ?? getStaysOpenReply(problem);
 
 	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
@@ -307,7 +312,7 @@ async function abortDuel({rpChan, mechChan, isTest, user})
 }
 
 ///
-/// The reply when a question was answered with a cancel, or the winner question wasn't answered properly
+/// The reply when a question was answered with a cancel, the winner question wasn't answered properly, or a level changed meanwhile
 /// @reason: What happened, in plain words
 ///
 function getCancelReply(reason)

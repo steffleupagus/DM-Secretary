@@ -316,12 +316,13 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
      scene break, with its buttons already on it. If it can't be sent, the duel stays open too, though its transcript has been posted by then.
      Anything but a 1v1 is refused before anyone is asked who won, also from the message menu. A duel that can't be closed can be aborted
      instead, by its players with /duel and by staff from the message menu (owner, 2026-12-21, decision 62). Also fixed: `/duel` searched 500 messages, not the 1,000 it was meant to.
-  3. **Delete the old code (built 2026-12-22, not yet run on Replit):** the old approval buttons and their code, the Data link, shadow mode, the old exp
+  3. **Delete the old code (built 2026-12-22; tests passed on Replit, DEV check still to do):** the old approval buttons and their code, the Data link, shadow mode, the old exp
      tables and the prompts nothing uses any more. Three things change besides:
      - A post without an award file can't be used any more. Its buttons say that it is too old. **Check that none is waiting before publishing.**
      - The setting `FEATURES.AWARDS.DUEL` no longer does anything: duels always use the award file and the cap record. It goes in Finish 1.
-     - There is only one calculation, so there are no two results to compare. Instead the duel must still be what the players confirmed: the
-       same characters, levels and winner. A level updated with `!xp` meanwhile keeps the duel open, as before.
+     - There is only one calculation, so there are no two results to compare. The duel is also read only once (owner, 2026-12-22): the award is
+       made from what the players confirmed. Only the levels are looked up again. If one was updated with `!xp` meanwhile, the closing is
+       canceled and the players are told to try again (owner, 2026-12-22). That isn't an error, so the debug channel gets nothing.
 - **Way back for part 3:** revert the pull request. Posts made meanwhile have no Data link, but the old code only used that without a file.
 - **Test part 1 in DEV:** close a duel with `/duel` and one from the message menu, on its initiative post and on a message in the middle. The
   transcript and the approval post must look as before.
@@ -330,7 +331,9 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
   Closed" and leave no scene break; give the right back and close the same duel.
 - **Test part 3 in DEV:** close a duel and look at the approval post (no Data link; Approve, Reject, Edit, Note and the DEV row). Add a note, edit the
   winner, approve, check the exp log post, undo, reject, reopen. Then the same buttons on a post that was already waiting before the update, and
-  Undo on one that was already approved. `/expcap` shows the duel. If there is still a post from before Duel 5, click a button on it.
+  Undo on one that was already approved. `/expcap` shows the duel. If there is still a post from before Duel 5, click a button on it. Run `!xp` to
+  change a level while the 👍 question is open: the reply is "Duel Canceled" with the old and new level, and closing it again works. Close a duel
+  with both characters standing and pick the winner; also one from the message menu.
 
 ### What DMs can see
 
