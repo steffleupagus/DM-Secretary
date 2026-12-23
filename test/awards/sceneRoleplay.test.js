@@ -1,0 +1,380 @@
+/// Tests for recognizing who took part in a scene: each character's player, level, amount of roleplay and multiplier, and the questions
+/// that are asked when a name isn't clear.
+///
+/// They only use /scene, auto-closing and the buttons, and read the result from what is posted. So they pass or fail on what the bot
+/// does, wherever the code for it lives. Discord, the databases, the roleplay and the answers are stand-ins.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const ALDER = '100000000000000001', CORIN = '100000000000000002', NEWCOMER = '100000000000000003', STRANGER = '100000000000000009';
+const CHANNEL = '200000000000000001', GUILD = '400000000000000001';
+/// The characters that have a level on record. Alder's player has one, Corin Vale's has two, and the newcomer has none
+const CHARACTERS = [
+	{ name: 'Alder', user: ALDER, level: 5 },
+	{ name: 'Corin Vale', user: CORIN, level: 6 },
+	{ name: 'Brann', user: CORIN, level: 3 },
+];
+const NPC = 0, SKIP = -1;
+
+// The scene code sets up the RPP service and reads every character when it loads, so both are replaced first. No test can reach
+// anyone's real balance: the key is made up, and payments are only collected here, as [server, player, { cash }]
+process.env.UBTOKEN = 'test';
+const paid = [];
+require('unb-api').Client.prototype.editUserBalance = async (...payment) => { paid.push(payment); };
+const LevelUtils = require('../../utilities/levelUtils.js');
+LevelUtils.findLevelData = async () => CHARACTERS;
+
+// The same config the code picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const ChannelMeta = require('../../database/chanMetaSchema.js');
+const ChanUtils = require('../../utilities/channelUtils.js');
+const CharUtils = require('../../utilities/charUtils.js');
+const ExpUtils = require('../../utilities/expUtils.js');
+const MsgUtils = require('../../utilities/messageUtils.js');
+const Mutex = require('../../utilities/mutexUtils.js');
+const Prompt = require('../../utilities/promptUtils.js');
+const SceneUtils = require('../../utilities/funcsScene.js');
+
+const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
+
+///
+/// Make the roleplay of a scene, in the shape that getRoleplayData gives it.
+///   names   who posted: [{ name, user, length, posts, dates, tupper }]. Without a user, the bot couldn't tell who played the name.
+///           tupper is whether it was posted through Tupperbox. The length and posts are for all the dates together
+///
+function makeRoleplay(names)
+{
+	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
+	names.forEach(({ name, user = null, length = 10000, posts = 10, dates = ['2026-01-01'], tupper = true }) =>
+	{
+		const written = { length, posts, t: tupper, chan: [CHANNEL], dates: Object.fromEntries(dates.map(date => [date, {}])) };
+		// A known player's posts are kept under the player, and the list of names only says who that is
+		roleplay[0].char[name] = user ? { uId: user, t: tupper } : written;
+		if (user)
+		{
+			roleplay[user] ??= { char: {} };
+			roleplay[user].char[name] = written;
+		}
+	});
+	return roleplay;
+}
+
+///
+/// What the DMs' post should say about a character. The rest is as in makeRoleplay: 10,000 characters in 10 posts on one day, which
+/// earns the full multiplier of 1.
+///
+const entry = ({ name, char = name, user, level, length = 10000, posts = 10, daily = ['2026-01-01'], xp = 1, ...rest }) =>
+	({ name, char, user, level, rp: { length, posts, days: daily.length }, daily, xp, ...rest });
+
+/// Read the characters from an approval post's embed: each one's Data link holds everything the bot knows about them
+const readEntries = (embed) => embed.data.fields
+	.map(field => field.value.match(/\[Data\]\([^?]*\?input=(.*)\)$/)?.[1])
+	.filter(data => data)
+	.map(data => JSON.parse(decodeURIComponent(data)));
+
+/// A question as it was shown: its title, the choices in the menu, and the buttons under it
+const describeQuestion = ({ embeds, components }) => ({
+	title: embeds?.[0].data.title ?? null,
+	options: components[0].components[0].options.map(option => option.data.value),
+	buttons: (components[1]?.components ?? []).map(button => button.data.custom_id),
+});
+
+///
+/// Set up a server with one scene in it. Call it once in a test.
+///   names    who posted, as for makeRoleplay
+///   answers  the answers to the menus and buttons, in order: a button's name, a list with the menu's choice, or null for no answer
+///   ping     the answer to "Who played this?": a player's id, 'skip', 'cancel', or null for no answer
+/// → { asked, pinged, close, autoClose, edit, assignNPC }: the questions that were asked, whether someone was asked for a player, and
+///   the ways to use the scene code. close and autoClose give { entries, error }: the characters on the DMs' post, or null if
+///   there is none, and the message of the error it ended with
+///
+function makeServer(t, { names, answers = [], ping = null })
+{
+	const dm = [], asked = [], pinged = [];
+	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data] });
+	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
+						messages: { fetch: async () => dmMessage() } };
+	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) },
+					members: { resolve: (id) => (id === STRANGER ? null : { id }) } };
+	const channel = { id: CHANNEL, name: 'A quiet inn', guild, isThread: () => false, send: async () => {}, toString: () => `<#${CHANNEL}>` };
+	const client = { commands: new Map() };
+
+	// The live code logs every character
+	t.mock.method(console, 'log', () => {});
+	t.mock.method(console, 'error', () => {});
+	t.mock.method(ChannelMeta, 'findOne', async () => null);
+	t.mock.method(ChanUtils, 'isDuelRPChannel', () => false);
+	t.mock.method(ChanUtils, 'isRoleplayChannel', () => true);
+	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
+	// Nothing was earned earlier that day
+	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => ({ ...data, xp: { ...data.xp, total: data.xp.xp } }));
+	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) => { asked.push(describeQuestion(prompt.post)); return answers.shift() ?? null; });
+	t.mock.method(Prompt, 'promptUserPing', async () => { pinged.push(true); return ping; });
+	CharUtils.charCache = CHARACTERS;
+	paid.length = 0;
+
+	///
+	/// A command or a click, by Corin Vale's player.
+	///   isMenu   whether it came from the message menu, which doesn't ask the players to confirm
+	///   message  the post that a clicked button is on
+	///
+	const makeInteraction = ({ isMenu = false, message = null } = {}) => ({
+		id: '500000000000000001', customId: 'scene', guild, channel, client, message, ephemeral: true,
+		user: { id: CORIN, toString: () => `<@${CORIN}>` }, member: { displayName: 'Tester', roles: { cache: new Map() } },
+		isContextMenuCommand: () => isMenu, deferReply: async () => {}, followUp: async () => {},
+		editReply: async (post) => ({ post, edit: async () => {} }),
+	});
+
+	// Run something that closes the scene, and read what the DMs got
+	const run = async (closing) =>
+	{
+		let error = null;
+		try { await closing(); }
+		catch (err) { error = err.message; }
+		return { entries: dm.length ? readEntries(dm[0].embeds[0]) : null, error };
+	};
+
+	return {
+		asked, pinged,
+		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
+		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
+
+		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed
+		edit: async () =>
+		{
+			let update = null;
+			const message = { ...dmMessage(), edit: async ({ embeds }) => { update = embeds[0]; } };
+			await SceneUtils.handleEdit(makeInteraction({ message }));
+			return update && readEntries(update);
+		},
+
+		// The players' Assign NPC XP button, on an exp log post where Corin is a pending NPC. → that post's field afterwards, or null
+		assignNPC: async () =>
+		{
+			let update = null;
+			const embeds = [{ title: 'Scene', footer: { text: '300000000000000001|' }, fields: [{ name: 'Corin (NPC)', value: '`NPC (Pending)`' }] }];
+			const message = { id: '300000000000000002', url: 'https://example.com/log', createdTimestamp: Date.UTC(2026, 0, 2), embeds,
+							  edit: async ({ embeds: [embed] }) => { update = embed.data.fields[0]; } };
+			await SceneUtils.handleNPC(makeInteraction({ message }));
+			return update;
+		},
+	};
+}
+
+/// Corin Vale's player posting under a short name, which isn't a close enough match to be sure
+const SHORT_NAME = { name: 'Corin', user: CORIN };
+
+// --- Without questions ---
+
+// Names that match a character exactly. The highest level comes first
+test('characters under their own names are recognized without asking', async (t) =>
+{
+	const server = makeServer(t, { names: [
+		{ name: 'Alder', user: ALDER },
+		{ name: 'Corin Vale', user: CORIN, dates: ['2026-01-01', '2026-01-02'] },
+	] });
+	const { entries, error } = await server.close();
+	assert.equal(error, null);
+	assert.deepEqual(entries, [
+		entry({ name: 'Corin Vale', user: CORIN, level: 6, daily: ['2026-01-01', '2026-01-02'], xp: 2 }),
+		entry({ name: 'Alder', user: ALDER, level: 5 }),
+	]);
+	assert.deepEqual(server.asked, []);
+	assert.deepEqual(server.pinged, []);
+});
+
+// Below 100 characters a name is left out. A little more is listed, but earns nothing and counts as skipped
+test('too little roleplay earns nothing', async (t) =>
+{
+	const server = makeServer(t, { names: [
+		{ name: 'Alder', user: ALDER, length: 99 },
+		{ name: 'Brann', user: CORIN, length: 100 },
+		{ name: 'Corin Vale', user: CORIN },
+	] });
+	const { entries } = await server.close();
+	assert.deepEqual(entries, [
+		entry({ name: 'Corin Vale', user: CORIN, level: 6 }),
+		entry({ name: 'Brann', user: CORIN, level: SKIP, length: 100, xp: 0 }),
+	]);
+});
+
+// The lengths, posts and days are added up. The names are kept, with an invisible character between them
+test('a character under two names becomes one', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME, { name: 'Corin Vale', user: CORIN, dates: ['2026-01-02'] }], answers: ['default'] });
+	const { entries } = await server.close();
+	assert.deepEqual(entries, [entry({ name: 'Corin\u200BCorin Vale', char: 'Corin Vale', user: CORIN, level: 6,
+									   length: 20000, posts: 20, daily: ['2026-01-01', '2026-01-02'], xp: 2 })]);
+});
+
+// Nothing to choose from, so it is an NPC, and its RPP is given without asking
+test('a player without characters played an NPC', async (t) =>
+{
+	const server = makeServer(t, { names: [{ name: 'Innkeeper', user: NEWCOMER }] });
+	const { entries } = await server.close();
+	assert.deepEqual(entries, [entry({ name: 'Innkeeper', user: NEWCOMER, level: NPC, rpp: 1000 })]);
+	assert.deepEqual(server.asked, []);
+});
+
+// --- Which character was it? ---
+
+// Each answer, and what it makes of the short name
+const ANSWERS = [
+	{ answer: ['Brann'], what: 'picking a character', expected: { char: 'Brann', level: 3 } },
+	{ answer: 'default', what: 'Default', expected: { char: 'Corin Vale', level: 6 } },
+	{ answer: null, what: 'no answer', expected: { char: 'Corin Vale', level: 6 } },
+	{ answer: 'npc', what: 'NPC', expected: { level: NPC } },
+	{ answer: 'skip', what: 'Skip', expected: { level: SKIP } },
+];
+for (const { answer, what, expected } of ANSWERS)
+{
+	test(`an unclear name is asked about: ${what}`, async (t) =>
+	{
+		const server = makeServer(t, { names: [SHORT_NAME], answers: [answer] });
+		const { entries, error } = await server.close();
+		assert.equal(error, null);
+		assert.deepEqual(entries, [entry({ ...SHORT_NAME, ...expected })]);
+		// The player's own characters, the closest name first
+		assert.deepEqual(server.asked, [{ title: 'Couldn\'t find an exact match for `Corin`',
+										  options: ['Corin Vale', 'Brann'], buttons: ['default', 'npc', 'skip', 'cancel'] }]);
+	});
+}
+
+// The DMs get nothing, and the channel isn't left locked, so the scene can be closed again
+test('an unclear name is asked about: Cancel', async (t) =>
+{
+	const { entries, error } = await makeServer(t, { names: [SHORT_NAME], answers: ['cancel'] }).close();
+	assert.equal(entries, null);
+	assert.equal(error, 'Command cancelled.');
+	assert.equal(Mutex.test(CHANNEL), false);
+});
+
+// What Default means depends on the names. Auto-closing has nobody to ask, and must choose the same
+const DEFAULTS = [
+	{ what: 'the closest name', name: SHORT_NAME, expected: { char: 'Corin Vale', level: 6 } },
+	{ what: 'the player\'s only character', name: { name: 'Zyx', user: ALDER }, expected: { char: 'Alder', level: 5 } },
+	{ what: 'an NPC, for Tupperbox', name: { name: 'Zyx', user: CORIN, tupper: true }, expected: { level: NPC } },
+	{ what: 'skipped, for a player\'s own posts', name: { name: 'Zyx', user: CORIN, tupper: false }, expected: { level: SKIP } },
+];
+for (const { what, name, expected } of DEFAULTS)
+{
+	const { tupper, ...known } = name;
+	test(`Default is ${what}`, async (t) =>
+	{
+		const { entries } = await makeServer(t, { names: [name], answers: ['default'] }).close();
+		assert.deepEqual(entries, [entry({ ...known, ...expected })]);
+	});
+	test(`with nobody to ask, it is ${what}`, async (t) =>
+	{
+		const server = makeServer(t, { names: [name] });
+		const { entries, error } = await server.autoClose();
+		assert.equal(error, null);
+		assert.deepEqual(entries, [entry({ ...known, ...expected })]);
+		assert.deepEqual(server.asked, []);
+	});
+}
+
+// --- Who played it? ---
+
+// Each answer to the question about a name whose player isn't known
+const PLAYERS = [
+	{ ping: ALDER, what: 'a player', expected: { user: ALDER, level: 5 } },
+	{ ping: 'skip', what: 'skip', expected: { user: 'Unknown', level: SKIP } },
+	{ ping: null, what: 'no answer', expected: { user: 'Unknown', level: SKIP } },
+	// Someone who isn't on the server is accepted too. That is a known fault, kept here so that moving the code doesn't change it
+	{ ping: STRANGER, what: 'someone who isn\'t on the server', expected: { user: STRANGER, level: NPC, rpp: 1000 } },
+];
+for (const { ping, what, expected } of PLAYERS)
+{
+	test(`an unknown player is asked for: ${what}`, async (t) =>
+	{
+		const server = makeServer(t, { names: [{ name: 'Alder' }], ping });
+		const { entries, error } = await server.close();
+		assert.equal(error, null);
+		assert.deepEqual(entries, [entry({ name: 'Alder', ...expected })]);
+		assert.equal(server.pinged.length, 1);
+	});
+}
+
+test('an unknown player is asked for: cancel', async (t) =>
+{
+	const { entries, error } = await makeServer(t, { names: [{ name: 'Alder' }], ping: 'cancel' }).close();
+	assert.equal(entries, null);
+	assert.equal(error, 'Command cancelled.');
+	assert.equal(Mutex.test(CHANNEL), false);
+});
+
+test('with nobody to ask, an unknown player is skipped', async (t) =>
+{
+	const server = makeServer(t, { names: [{ name: 'Alder' }] });
+	const { entries } = await server.autoClose();
+	assert.deepEqual(entries, [entry({ name: 'Alder', user: 'Unknown', level: SKIP })]);
+	assert.deepEqual(server.pinged, []);
+});
+
+// --- The Edit button ---
+
+// A DM picks the entry first, and then what it should be. A name that was recognized is asked about too
+test('Edit gives an entry to another character', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['default', ['Corin Vale'], ['Brann']] });
+	await server.close();
+	assert.deepEqual(await server.edit(), [entry({ ...SHORT_NAME, char: 'Brann', level: 3 })]);
+	assert.deepEqual(server.asked.slice(1), [
+		{ title: null, options: ['Corin Vale', 'null'], buttons: [] },
+		{ title: 'Updating Character: `Corin Vale`', options: ['Corin Vale', 'Brann'], buttons: ['default', 'npc', 'skip', 'cancel'] },
+	]);
+});
+
+// The player's other entries can be chosen too, even an NPC, which has no level on record. The two are then merged
+test('Edit merges an entry into another one', async (t) =>
+{
+	const server = makeServer(t, { names: [{ name: 'Corin Vale', user: CORIN }, { name: 'Innkeeper', user: CORIN }],
+								   answers: ['npc', ['Corin Vale'], ['Innkeeper']] });
+	await server.close();
+	assert.deepEqual(await server.edit(), [entry({ name: 'Corin Vale\u200BInnkeeper', char: 'Innkeeper', user: CORIN, level: NPC,
+												   length: 20000, posts: 20 })]);
+	assert.deepEqual(server.asked.at(-1).options, ['Corin Vale', 'Brann', 'Innkeeper']);
+});
+
+test('Edit changes nothing when it is cancelled', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['default', ['Corin Vale'], 'cancel'] });
+	await server.close();
+	assert.equal(await server.edit(), null);
+});
+
+// --- The Assign NPC XP button ---
+
+// Level 6 earns 600 for a full multiplier. An NPC can't be skipped here, so there is no Skip button
+test('Assign NPC XP gives the exp to a character', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', ['Corin Vale']] });
+	await server.close();
+	const field = await server.assignNPC();
+	assert.equal(field.name, 'Corin Vale (6)');
+	assert.match(field.value, /Gain: `600`xp/);
+	assert.deepEqual(server.asked.at(-1), { title: 'Updating Character: `Corin`', options: ['Corin Vale', 'Brann'],
+											buttons: ['default', 'npc', 'cancel'] });
+	assert.deepEqual(paid, []);
+});
+
+// Choosing NPC again pays RPP instead. DEV never pays
+test('Assign NPC XP can give RPP instead', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', 'npc'] });
+	await server.close();
+	const field = await server.assignNPC();
+	assert.equal(field.name, 'Corin (NPC)');
+	assert.match(field.value, /`1000`/);
+	assert.deepEqual(paid, config.DEV ? [] : [[GUILD, CORIN, { cash: 1000 }]]);
+});
+
+test('Assign NPC XP changes nothing when it is cancelled', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', 'cancel'] });
+	await server.close();
+	assert.equal(await server.assignNPC(), null);
+	assert.deepEqual(paid, []);
+});
