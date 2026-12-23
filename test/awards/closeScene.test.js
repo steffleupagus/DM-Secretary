@@ -20,7 +20,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
 const CharUtils = require('../../utilities/charUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
-const SceneUtils = require('../../utilities/funcsScene.js');
+const command = require('../../handlers/commands/cmd_EndScene.js');
 const menu = require('../../handlers/commands/menuEndSceneAuto.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
@@ -46,10 +46,11 @@ function makeRoleplay(names)
 ///   names       who posted, as for makeRoleplay
 ///   characters  the characters that have a level on record
 ///   owners      the players the channel belongs to
+///   force       whether to close it even if the channel belongs to a player
 ///   noSummary   whether the thread refuses the summary
 /// → { dm, thread, error }: the posts in the DMs' channel and in the thread, in the order they arrived, and the error it ended with
 ///
-async function closeScene(t, { names, characters = CHARACTERS, owners = [], noSummary = false })
+async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false })
 {
 	const dm = [], thread = [];
 	const dmChannel = { send: async (post) => { dm.push(post); return { edit: async () => {} }; } };
@@ -74,7 +75,7 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], noSu
 	CharUtils.charCache = characters;
 
 	let error = null;
-	try { await SceneUtils.autoCloseScene({ channel, guild, client: { commands: new Map() } }); }
+	try { await command.autoClose({ channel, guild, client: { commands: new Map() } }, force); }
 	catch (err) { error = err; }
 	return { dm, thread, error };
 }
@@ -148,16 +149,27 @@ test('a channel that belongs to a player is left alone', async (t) =>
 	assert.deepEqual([dm, thread], [[], []]);
 });
 
-// "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel
-test('the DEV menu command passes on the message it was run on', async () =>
+// As the DEV menu command does, so that it can be tried in any channel
+test('a forced close also works in a channel that belongs to a player', async (t) =>
 {
-	const message = { id: '300000000000000001' }, closed = [];
-	const command = { autoClose: async (given) => { closed.push(given); } };
+	const { dm, thread, error } = await closeScene(t, { names: TWO_NAMES, owners: [ALDER], force: true });
+	assert.equal(error, null);
+	assert.equal(dm.length, 1);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+});
+
+// "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in
+// order: Discord wants an answer before the closing starts
+test('the DEV menu command forces a close, and answers privately', async () =>
+{
+	const message = { id: '300000000000000001' }, steps = [];
+	const scene = { autoClose: async (...given) => { steps.push(given); } };
 	await menu.execute({
 		targetId: message.id,
 		channel: { messages: { fetch: async (id) => (id === message.id ? message : null) } },
-		client: { commands: new Map([[`scene${config.DEV ? 'dev' : ''}`, command]]) },
+		client: { commands: new Map([[`scene${config.DEV ? 'dev' : ''}`, scene]]) },
+		deferReply: async ({ ephemeral }) => { steps.push(ephemeral ? 'private' : 'public'); },
+		editReply: async ({ content }) => { steps.push(content); },
 	});
-	assert.equal(closed.length, 1);
-	assert.equal(closed[0], message);
+	assert.deepEqual(steps, ['private', [message, true], 'Scene closed.']);
 });

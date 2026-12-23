@@ -61,15 +61,16 @@ const interactionTimer = {};
 
 ///
 /// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
-/// a scene break. Channels that belong to a player are skipped
+/// a scene break. Channels that belong to a player are skipped, unless it is forced
 /// @message: Any message in the scene's channel
+/// @force: Also close it in a channel that belongs to a player. Only the DEV menu command does this
 ///
-async function autoCloseScene(message)
+async function autoCloseScene(message, force = false)
 {
 	const channel = message.channel;
 	const channelId = channel.isThread() ? channel.parent.id : channel.id;
 	const chanMeta = await ChannelMeta.findOne({channelId:channelId})
-	if (chanMeta?.userOwner && chanMeta?.userOwner?.length > 0)
+	if (!force && chanMeta?.userOwner && chanMeta?.userOwner?.length > 0)
 	{
 		console.log("Auto Close Skipped")
 		return;

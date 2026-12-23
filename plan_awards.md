@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, part 1 (built, not tested yet) · **Next:** Scene 1, part 2
+**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, part 1 (built, the DEV menu command changed since the tests passed; DEV check still to do) · **Next:** Scene 1, part 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -61,7 +61,7 @@ publish → watch it live → next piece.
 | *More that DMs can change* | | |
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
-| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is built, not tested yet |
+| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is built and its tests passed; DEV check still to do |
 | **Scenes 2-4** | Scenes get the award file, the shared daily cap, Undo, and RPP that is paid when a DM approves | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -429,11 +429,12 @@ saves and pays nothing. The live bot keeps closing, approving and paying scenes 
 it is built.
 
 - **Three parts,** each its own pull request:
-  1. **Fix auto-closing (built 2026-12-22, not tested yet).** When a thread is archived and one character's RP was posted under two names, the bot merges the two, then stops
+  1. **Fix auto-closing (built 2026-12-22; tests passed on Replit, DEV check still to do).** When a thread is archived and one character's RP was posted under two names, the bot merges the two, then stops
      with an error while making the players' summary. By then the DMs have their approval post, but the thread gets no summary and no scene
      break, so the same RP can be awarded again later. `autoCloseScene` gets the copy of the list that `/scene` already works on. A few lines.
      (Found by reading the code, not seen happening.) The scene break
-     is now sent even if the summary fails, and the summary lists the highest level first, as `/scene` does. Also repairs "Conclude Scene (Auto)", the message menu command for trying this in DEV.
+     is now sent even if the summary fails, and the summary lists the highest level first, as `/scene` does. Also repairs "Conclude Scene (Auto)", the message menu command for trying this in DEV:
+     it now closes scenes in channels that belong to a player too, and says when it is done. Archiving still skips those channels.
   2. **Move the code that recognizes characters.** Who played whom, merging a character's names, and the questions about unknown characters
      move from `funcsScene.js` to `awards/participants/`, as `roleplay.js` and `prompts.js`. About 400 lines, moved and not rewritten. Nobody
      notices anything. Left out: a timer for how long questions take, whose result nothing uses.

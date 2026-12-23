@@ -1599,12 +1599,13 @@ On the shelf: 0b and 1c (see "Finished on the shelf").
 
 **Three pull requests, as in `plan_awards.md` (confirmed 2026-12-22).** Where the older points below differ, that file counts:
 
-- **Part 1, the auto-close fault (built 2026-12-22, not tested yet).** `consolidateData` sets a merged row to `undefined` in the array it is given. `autoCloseScene` passes its own
+- **Part 1, the auto-close fault (built 2026-12-22; tests passed on Replit, DEV check still to do).** `consolidateData` sets a merged row to `undefined` in the array it is given. `autoCloseScene` passes its own
   array to `sendDMApprovalMessage` and then to `generatePlayerConfirmEmbed`, which reads `x.level` of that row and throws, before the scene
   break is sent. Give the summary a consolidated copy with `assignExperience`, as `processScene` does. The copy is made before the DMs' post,
   which also cuts `daily` to three days. The scene break is sent in a `finally`, so a failed summary can't leave it out. Also await the summary posts, so that
   the scene break always comes last. `menuEndSceneAuto.js` (DEV only) passes the channel where
-  `autoCloseScene` expects a message, so it failed: pass the message it already fetched. Tests: `closeScene.test.js`.
+  `autoCloseScene` expects a message, so it failed: pass the message it already fetched. It also
+  passes `force` (owner, 2026-12-22), which skips the owned channel check; `threadUpdate.js` doesn't. Tests: `closeScene.test.js`.
 - **Part 2, the move.** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
   `assignUnknownUser`, `constructLevelQuery` and `assignUnknownCharacter` to `participants/prompts.js`, as `awards/prompts.js` would pass 400
   lines with them. `interactionTimer` goes: the only line that used its total is commented out.

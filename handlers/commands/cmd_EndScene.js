@@ -20,8 +20,9 @@ async function execute(interaction, message=null) {
 	}
 }
 
-async function autoClose(message) {
-	await SceneUtils.autoCloseScene(message)
+/// Close a scene without asking anyone. force also closes it in a channel that belongs to a player
+async function autoClose(message, force = false) {
+	await SceneUtils.autoCloseScene(message, force)
 }
 
 async function run(client, message, command, args) {
