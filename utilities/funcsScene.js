@@ -59,6 +59,11 @@ const dmRoles = [ config.role.Staff, config.role.Moderator ];
 
 const interactionTimer = {};
 
+///
+/// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
+/// a scene break. Channels that belong to a player are skipped
+/// @message: Any message in the scene's channel
+///
 async function autoCloseScene(message)
 {
 	const channel = message.channel;
@@ -76,9 +81,13 @@ async function autoCloseScene(message)
 	data = await MsgUtils.getRoleplayData(channel, null);
 	const start = data.start
 	data = await processData(null, data)
-	// data = await assignExperience(data)
 
-	//Sort the DM's data 
+	//The players' summary gets its own copy, with each character's names merged. It is made before the DMs' post, because making
+	//that post changes the list it is given: merging names leaves gaps in it
+	let pcData = JSON.parse(JSON.stringify(data));
+	pcData = assignExperience(consolidateData(pcData));
+
+	//Sort the DM's data
 	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
 	data.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
 	// console.log(util.inspect(rpData, false, null, true /* enable colors */))
@@ -86,13 +95,21 @@ async function autoCloseScene(message)
 	let endTime = performance.now()
 	await sendDMApprovalMessage(message, start, data, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");	
 
-	const embeds = generatePlayerConfirmEmbed(data)
-	Utils.asyncArrayForEach(embeds, async embed => {
-		embed.setTitle(SCENE_EMBED_TITLE_AUTO);
-		embed.setFooter({text: "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER })
-		await channel.send({embeds:[embed]})
-	})
-	await channel.send(SCENE_BREAK_CLOSER)
+	try
+	{
+		//Tell the players, one post at a time, so that the scene break comes last
+		const embeds = generatePlayerConfirmEmbed(pcData)
+		await Utils.asyncArrayForEach(embeds, async embed => {
+			embed.setTitle(SCENE_EMBED_TITLE_AUTO);
+			embed.setFooter({text: "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER })
+			await channel.send({embeds:[embed]})
+		})
+	}
+	finally
+	{
+		//Even if the summary fails, the scene gets its break. Without one, the same RP could be awarded again
+		await channel.send(SCENE_BREAK_CLOSER)
+	}
 }
 
 

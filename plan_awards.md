@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-12, and Duel 13 parts 1 and 2 · **Now:** Duel 13, part 3 (built, not merged) · **Next:** Duel 14
+**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, part 1 (built, not tested yet) · **Next:** Scene 1, part 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -46,7 +46,7 @@ publish → watch it live → next piece.
 | **Duel 10** | DMs can correct the winner or the amounts | **Live on `main`** (PR 270, 2026-12-19) |
 | **Duel 11** | DMs can reverse a correction, or clear them all | **Live on `main`** (PR 271, 2026-12-21) |
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
-| **Duel 13** | Nothing new: the old duel approval code is removed | **In progress.** Parts 1 and 2 of 3 are live (PR 275, 2026-12-22), part 3 is built |
+| **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
@@ -61,14 +61,35 @@ publish → watch it live → next piece.
 | *More that DMs can change* | | |
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
-| **Scenes 1-10** | Scenes move to the new code, with NPC and Level 20 choices | |
-| **Scenes 11-13** | One scene across paired channels | |
+| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is built, not tested yet |
+| **Scenes 2-4** | Scenes get the award file, the shared daily cap, Undo, and RPP that is paid when a DM approves | |
+| **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
+| **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
+| **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
+| **Scenes 11-13** | One scene across paired channels | Placed later |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
 Order chosen by the owner on 2026-12-14: finish what duels already do, then group duels, then new rewards. Related features are built one
 after the other, so none waits half finished. On 2026-12-16 Reject reasons and Reopen moved before Notes, so a rejected duel gets its way back
 right after Undo; the two swapped numbers (now Duels 8 and 9).
+
+**Changed on 2026-12-22 (owner, decision 63): scenes come before the rest of the duels.** Scenes pay RPP and use up caps while a post is
+being built, and can't be undone properly, which is more serious than what the remaining duel pieces fix. The pieces keep their numbers, so
+the table above isn't in building order. This is:
+
+1. **Scenes 1 to 4.**
+2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
+3. **Scene 7, part 1:** everything today's Edit button does.
+4. **Duel 14 with Scene 8:** warnings, the same for both.
+5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
+6. **Duels 15 to 25.**
+7. **Tables 1 to 4,** then **Finish 1 to 6.**
+
+**Not placed yet; the owner says when:** Scene 7 part 2 (splitting merged characters, and whether scenes need Raw) and Scenes 11 to 13
+(paired channels). Nothing scenes do today depends on them. If group duels are wanted sooner, the first good place for a break is after step 3:
+by then everything on a scene's approval post has been replaced.
 
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
@@ -78,7 +99,10 @@ right after Undo; the two swapped numbers (now Duels 8 and 9).
 - Duel 7 before 23: nothing should be paid that can't be taken back.
 - Duel 13 before 18: the old code that reads duels has to be out of the way first. Duels 18 to 21 in order.
 - Duels 18 to 21 before 25: with only two characters there is nobody to leave out or add.
-- Duel 25 before Scene 7.
+- Scenes 1 to 6 in order. They need no duel piece after 13: Scene 2 brings the Travel button for scenes itself, and Scene 4 leaves out RPP
+  for exp past the cap until Duel 23 is decided.
+- Scene 7 part 1 needs no duel piece either: it builds leaving a character out, for scenes. Duel 25 later adds that to duels.
+- Scenes 5, 7 part 1 and 9 before 10: the old Assign NPC XP, Edit and auto-close code can only go once each has been replaced.
 
 ## Duels
 
@@ -299,7 +323,7 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and de
 - **Test in DEV:** correct a level to 2 and try Set Exp on that character; approve, undo, reject and reopen a duel whose thread is archived; approve one whose initiative post was deleted; reject
   one and check its exp log post; close Reject's pop-up and approve straight away; run `/duel` in the RP channel while another waits for 👍.
 
-#### Duel 13: Remove the old code
+#### Duel 13: Remove the old code (live on `main`)
 
 Deletes the old duel approval code, the data link and shadow mode. Not only deletions: one thing changes first.
 
@@ -316,7 +340,7 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
      scene break, with its buttons already on it. If it can't be sent, the duel stays open too, though its transcript has been posted by then.
      Anything but a 1v1 is refused before anyone is asked who won, also from the message menu. A duel that can't be closed can be aborted
      instead, by its players with /duel and by staff from the message menu (owner, 2026-12-21, decision 62). Also fixed: `/duel` searched 500 messages, not the 1,000 it was meant to.
-  3. **Delete the old code (built 2026-12-22; tests passed on Replit, DEV check still to do):** the old approval buttons and their code, the Data link, shadow mode, the old exp
+  3. **Delete the old code (live, 2026-12-22):** the old approval buttons and their code, the Data link, shadow mode, the old exp
      tables and the prompts nothing uses any more. Three things change besides:
      - A post without an award file can't be used any more. Its buttons say that it is too old. **Check that none is waiting before publishing.**
      - The setting `FEATURES.AWARDS.DUEL` no longer does anything: duels always use the award file and the cap record. It goes in Finish 1.
@@ -398,15 +422,57 @@ Duel 12 (owner, 2026-12-21, decision 57), because it only makes sense once a due
 
 Each gets its own steps and tests written here, as the duels have, just before it is built.
 
+#### Scene 1: Shadow mode (confirmed by the owner, 2026-12-22)
+
+As Duel 1: after a scene is closed, the new code works out everyone's exp again and posts a comparison in the scene debug channel. It
+saves and pays nothing. The live bot keeps closing, approving and paying scenes as today. The owner reviews each part's exact changes before
+it is built.
+
+- **Three parts,** each its own pull request:
+  1. **Fix auto-closing (built 2026-12-22, not tested yet).** When a thread is archived and one character's RP was posted under two names, the bot merges the two, then stops
+     with an error while making the players' summary. By then the DMs have their approval post, but the thread gets no summary and no scene
+     break, so the same RP can be awarded again later. `autoCloseScene` gets the copy of the list that `/scene` already works on. A few lines.
+     (Found by reading the code, not seen happening.) The scene break
+     is now sent even if the summary fails, and the summary lists the highest level first, as `/scene` does. Also repairs "Conclude Scene (Auto)", the message menu command for trying this in DEV.
+  2. **Move the code that recognizes characters.** Who played whom, merging a character's names, and the questions about unknown characters
+     move from `funcsScene.js` to `awards/participants/`, as `roleplay.js` and `prompts.js`. About 400 lines, moved and not rewritten. Nobody
+     notices anything. Left out: a timer for how long questions take, whose result nothing uses.
+  3. **Compare.** The new scene maths (`rules/mult.js`, scene exp in `rules/exp.js`), the award for a scene (`types/scene/`), and the
+     comparison, taken from the old `shadow.js`. A setting in both configs, `FEATURES.AWARDS.SCENE`, starts as `"shadow"`; `"off"` stops it.
+- **What is compared:** each character's player, level, multiplier and exp before the daily cap, and who is an NPC or skipped. The gathered
+  roleplay is handed over, not read again, because reading it again would ask the players twice. So a mistake in recognizing who played whom
+  shows in both results and isn't caught. That code only moves, so it can't get worse.
+- **Also for scenes closed by archiving.** A fault in the comparison never stops a scene from closing.
+- **Finished when:** 10 to 20 real scenes show no unexplained differences, including one over several days, one with an NPC, one with a
+  character under two names, someone with too little RP, and an auto-closed one.
+- **Way back:** parts 1 and 2: revert the pull request. Part 3: the setting.
+- **Tests on Replit:**
+  - Part 1: an auto-closed scene with a character under two names posts the approval post, one summary with that character once, and the scene break.
+  - Part 2: a made-up scene gives the same characters, levels, days and lengths as before the move, with every answer to the questions
+    (picked, Default, NPC, Skip, Cancel) and with nobody to ask.
+  - Part 3: the new multiplier equals today's for 0 to 60,000 characters over 1 to 5 days, and the exp equals today's at every level. A
+    difference put in on purpose is reported. A fault in the comparison leaves the scene closed.
+- **Test in DEV:** part 1: run "Conclude Scene (Auto)" on a scene where one character posted under two names. Archiving itself only works on the
+  live bot, so watch the first ones there. Part 2: close a scene with `/scene` that asks about a character, once for each answer, and one from
+  the message menu. Part 3: close a scene and look for "no differences" in the debug channel, then approve it as usual.
+
+**Settled in the review (2026-12-22):**
+- **Tables.** The plan was that part 2 also makes `roleplayUtils.js`, the broken copy tables use, point to the moved code. That is left
+  to Table 1, because it changes what happens when a table is closed, and part 2 should change nothing.
+- **Two tidy-ups planned before Scene 1.** Splitting `constants.js` isn't needed yet: it has 176 lines on `main`, and was near 400 only on the
+  shelf. One shared set of Discord stand-ins for the tests: in part 3, tests only, if the scene tests would otherwise copy the duels'.
+
+#### All scene pieces
+
 | Piece | What it does |
 |---|---|
 | **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
-| **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works |
+| **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works. Assign NPC XP and Edit must keep working on the new posts until Scenes 5 and 7 replace them. Expect several parts |
 | **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC. `/expcap` lists each of the day's duels and scenes, with a link to its exp log post |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly reset job, which posts a message telling players their caps have reset. Undo marks an award as being undone first, so that a choice or the job can't act on a half-undone one (review with the owner whether that is truly needed before building it) |
 | **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
-| **Scene 7: DM edits** | Move, merge and split characters, mark one as an NPC, or leave one out. Also decide with the owner whether scenes need Raw, which duels don't have (decision 59) |
+| **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2, later: split merged characters, and decide with the owner whether scenes need Raw, which duels don't have (decision 59) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live |
@@ -482,7 +548,7 @@ Settled with the owner between 2026-12-10 and 16. This is the short version. All
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)
 - Travel stays on scenes. Duels get it too, as a piece of its own. (24)
 
-**Changed by this plan:** how the work is split and merged (9 and 27). Duels, then scenes, then tables still holds. Posts made
+**Changed by this plan:** how the work is split and merged (9 and 27). Scenes come before the rest of the duels (63); tables are still last. Posts made
 the old way keep working until Duel 13, so DMs no longer have to clear them before a switch (6), only before
 the old code goes.
 

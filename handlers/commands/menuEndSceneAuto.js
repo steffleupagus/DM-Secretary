@@ -11,7 +11,7 @@ async function execute(interaction)
 	const message = await channel?.messages.fetch(messageId);
 
 	const command = `scene${config.DEV ? "dev" : ""}`
-	await client.commands.get(command).autoClose(channel, true)
+	await client.commands.get(command).autoClose(message)
 }
 
 const requiredRoles = [ config.role.Builder ]
