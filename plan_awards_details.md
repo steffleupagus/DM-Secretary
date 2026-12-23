@@ -1611,7 +1611,7 @@ On the shelf: 0b and 1c (see "Finished on the shelf").
   lines with them. `interactionTimer` goes: the only line that used its total is commented out. The values for NPC and Skip, the name match,
   the shortest roleplay and an NPC's RPP are `LEVEL` and `ROLEPLAY` in `constants.js`. **Left alone, for a later scene piece:** `assignUnknownUser` accepts a player who
   isn't on the server.
-- **Part 3, the comparison (built 2026-12-22, not tested yet).** `runShadow` in `funcsScene.js` calls `shadowScene` (`types/scene/shadow.js`) after the scene break, and
+- **Part 3, the comparison (built 2026-12-22; tests and DEV check passed, not merged).** `runShadow` in `funcsScene.js` calls `shadowScene` (`types/scene/shadow.js`) after the scene break, and
   for `/scene` after the unlock. It gets a copy of the characters from before the approval post is made, because making it changes them. The old side
   is what an approval would pay before the cap: `calculateRoleplayExp(level, mult)`. `CAP.SCENE` and `MULT.SCENE` are added to `constants.js`.
   An NPC's RPP is compared too. **Moved to Scene 2 (owner, 2026-12-22):** the scene's award (`createAward`, `checkAward`). `record.js` expects a
