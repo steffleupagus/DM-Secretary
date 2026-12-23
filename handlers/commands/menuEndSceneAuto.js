@@ -3,15 +3,22 @@ const { ApplicationCommandType } = require(`../../utilities/enums.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`)
 
+///
+/// Close a scene as if its thread was archived, to try that in DEV. It also works in a channel that belongs to a player
+///
 async function execute(interaction)
 {
+	//Answer privately first: closing can take longer than Discord waits for an answer
+	await interaction.deferReply({ephemeral:true})
+
 	const client = interaction.client;
 	const messageId = interaction.targetId;
 	const channel = interaction.channel;
 	const message = await channel?.messages.fetch(messageId);
 
 	const command = `scene${config.DEV ? "dev" : ""}`
-	await client.commands.get(command).autoClose(channel, true)
+	await client.commands.get(command).autoClose(message, true)
+	await interaction.editReply({content:"Scene closed."})
 }
 
 const requiredRoles = [ config.role.Builder ]

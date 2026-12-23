@@ -1394,7 +1394,7 @@ Three parts, each its own pull request.
   - **Search limit.** `parse.js` now searches 1,000 messages (`SEARCH_LIMIT`), back from the end or forward from the initiative post. Both
     stopped at 500, because the 1,000 was passed in the wrong place. A longer duel was not found, or its transcript was cut short.
   - With the setting `off` or `shadow`, duels still get a post without a file, until part 3.
-- **Part 3: the old code goes (built 2026-12-22).** The points below the next one. How it turned out:
+- **Part 3: the old code goes (live, 2026-12-22).** The points below the next one. How it turned out:
   - **`shadow.js` is gone.** `awardDuel` is now in `types/duel/award.js`, without the comparison. Scene 1 can take the comparison from the last
     version, `git show 85f7215:utilities/awards/shadow.js` (`compare`, `post`).
   - **Amounts come from one place,** `duelExp` in `rules/exp.js`, for the award and for the posts (`calculateExp` in `funcsDuel.js`). What the
@@ -1460,7 +1460,8 @@ Two private views, both in §9 and decisions 29 and 30.
 
 Decision 24. Scenes already have this button and keep it in Scene 2.
 
-- **Travel button.** After Scene 1; before Scene 2, because scenes have it today. Duels get it here too. Scene and duel approval posts get today's scene Travel button (§16.24); tables don't.
+- **Order (decision 63).** Scene 2 now comes first and builds this button for scenes, by the rules below. This piece then adds it to duels.
+- **Travel button.** Scene and duel approval posts get today's scene Travel button (§16.24); tables don't.
   It comes from the travel command's own `attach.dmPing(channel)`, so its look, customId (`travel.dmtoggle:<role>`) and
   clicks stay entirely in `cmd_Travel.js`, which doesn't change.
   - **Built from the RP channel**, which the type's `travelChannel(award)` names: a scene's `sources[0].channel`, a duel's
@@ -1578,7 +1579,10 @@ The rules are in §8.2 and decision 23.
 
 ### Duel 25 — Skip, and adding a character
 
-Moved here from Duel 12 (decision 57). After group duels (18-21), and needed by Scene 7. Waiting awards only.
+Moved here from Duel 12 (decision 57). After group duels (18-21). Waiting awards only.
+
+**Scene 7 part 1 comes first (decision 63)** and builds Skip / bring back for scenes, by the rules below. This piece then adds it to duels, and
+adds adding a character.
 
 - **Skip / bring back** (Staff, Moderators and Builders, decision 51; every type). Sets `skipped`. The entry stays on the post, marked as
   skipped, and the type's `calculate`, the ledger and payouts leave it out. The other entries are worked out as if it weren't there. A duel
@@ -1593,7 +1597,22 @@ Moved here from Duel 12 (decision 57). After group duels (18-21), and needed by 
 
 On the shelf: 0b and 1c (see "Finished on the shelf").
 
-Likely two or more pull requests: the shared reading code first, with no change in behaviour, then the comparison.
+**Three pull requests, as in `plan_awards.md` (confirmed 2026-12-22).** Where the older points below differ, that file counts:
+
+- **Part 1, the auto-close fault (built 2026-12-22; tests passed on Replit, DEV check still to do).** `consolidateData` sets a merged row to `undefined` in the array it is given. `autoCloseScene` passes its own
+  array to `sendDMApprovalMessage` and then to `generatePlayerConfirmEmbed`, which reads `x.level` of that row and throws, before the scene
+  break is sent. Give the summary a consolidated copy with `assignExperience`, as `processScene` does. The copy is made before the DMs' post,
+  which also cuts `daily` to three days. The scene break is sent in a `finally`, so a failed summary can't leave it out. Also await the summary posts, so that
+  the scene break always comes last. `menuEndSceneAuto.js` (DEV only) passes the channel where
+  `autoCloseScene` expects a message, so it failed: pass the message it already fetched. It also
+  passes `force` (owner, 2026-12-22), which skips the owned channel check; `threadUpdate.js` doesn't. Tests: `closeScene.test.js`.
+- **Part 2, the move.** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
+  `assignUnknownUser`, `constructLevelQuery` and `assignUnknownCharacter` to `participants/prompts.js`, as `awards/prompts.js` would pass 400
+  lines with them. `interactionTimer` goes: the only line that used its total is commented out.
+- **Part 3, the comparison.** It gets a copy of the characters from before the approval post is made, because making it changes them. The old side
+  is what an approval would pay before the cap: `calculateRoleplayExp(level, mult)`. `CAP.SCENE` and `MULT.SCENE` are added to `constants.js`.
+
+The older points:
 
 - **Extract shared identify (refactor only).** Move `processData` / `processCharData` / `consolidateData` /
   `assignExperience` and the character prompts into `awards/participants/roleplay.js` (+ `prompts.js`).
@@ -1615,8 +1634,14 @@ Likely two or more pull requests: the shared reading code first, with no change 
 As Duel 5, with the data model in §5.
 
 - It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
-- The Travel button stays, and is always clickable (decision 24).
+- The Travel button stays, and is always clickable (decision 24). It is built here, by the rules under Duel 16, which comes later (decision 63).
+- **Assign NPC XP and Edit must keep working on posts with a file (decision 63).** Today `handleNPC` and `handleEdit` read the data link
+  (`retrieveData`), which this piece removes, and their replacements only come with Scene 5 and Scene 7 part 1. How to bridge that is to be
+  worked out in this piece's steps, for the owner to review. *Done when:* on a new post, a DM can change an entry's character, make it an NPC
+  or skip it, and a player can assign an NPC's exp or take RPP, as today.
 - Owned channels are still skipped when archived (§10).
+- **Ask the owner:** if the DMs' post can't be sent, today's code only logs the error and the scene still gets its break, so its RP is never
+  reviewed (`/scene` and auto-close). Suggested: without an award, leave the scene open, as for duels.
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
 - Reject uses the shared reason menu from Duel 8 (decision 39), with the same choices as the scene menu today.
 - **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
@@ -1702,9 +1727,16 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 ### Scene 7 — DM edits
 
-Decisions 25 and 26.
+Decisions 25 and 26. In two parts (decision 63):
 
-- **Scene edits.** Needs Duel 25 (Skip). `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
+- **Part 1, before Duel 14:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
+  bringing back are built here for scenes, by the rules under Duel 25.
+- **Part 2, not placed yet:** un-merging, and the question about Raw. Part 1 keeps `parts` right when it merges, so that part 2 can also split
+  what was merged before it.
+
+What both do:
+
+- **Scene edits.** `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
   to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 25).
   **Un-merge:** the edit lists RP names, not entries. Each name keeps its own RP in `parts`, also when the bot merged them at
   closing, so giving one name of a merged entry another character (or NPC) moves it out with its own RP, and both mults are
@@ -2059,7 +2091,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 9. **Duel order — decided.** 1v1 first, teams later (Duels 18-21). **Revised 2026-12-14:** gold comes after everything duels do today and after group duels (Duel 22),
    and features that belong together are built one after the other, so that none waits half finished (Duels 2-4, 5-7, 8-13, 14-17, 18-21, 22-24).
    **Revised 2026-12-16:** Reject reasons and Reopen come before Notes, so a rejected duel gets Reopen right after Undo. They swapped
-   numbers: Reject reasons and Reopen is now Duel 8, Notes Duel 9.
+   numbers: Reject reasons and Reopen is now Duel 8, Notes Duel 9. **Revised 2026-12-22:** scenes come before the rest of the duels (decision 63).
 10. **Backup — decided (revised 2026-12-11): none.** `award.json` stays only on the DM message. The debug
     channel gets a report, with the award attached, only when something goes wrong (§6).
 11. **Table gold and loot values — OPEN (deferred).** The per-level `CAP.TABLE.GP` and `CAP.TABLE.LP` tables.
@@ -2108,7 +2140,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     false starts: adding and leaving out participants (Duel 25), recalculating after Raw (not in duels, decision 59), changing and deleting notes, clearing
     all overrides (Duels 9 and 11), the team editor and several winning teams (Duel 21). Not ported: Draw and the presets (§16.16), the edit
     menu's daily reset (Duel 6 and Duel 24 cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
-27. **Order and merging — decided (2026-12-12).** Duels, then scenes, then tables, each finished and live before the next
+27. **Order and merging — decided (2026-12-12).** **Order revised by 63.** Duels, then scenes, then tables, each finished and live before the next
     starts, so the live bot doesn't carry unused code. The cap waiver (Duel 24)
     and Travel button (Duel 16) therefore come after duels go live, instead of before. ~~RPP for exp past the cap **is** on when duels go
     live (§8.2).~~ Open again (35). The duel exp caps stay as they are, so that shadow mode can match today's results.
@@ -2238,6 +2270,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     gathered so far. It can be closed again later. Until group duels, staff can't force-close anything but a 1v1.
 62. **A duel that can't be closed can be aborted — decided (2026-12-21).** Otherwise a group duel, or one that can't be awarded, would block the
     channel. Its players (with `/duel`) and staff are told why, and can end it with no winner and no exp, or leave it open.
+63. **Scenes before the rest of the duels — decided (2026-12-22).** Scenes pay RPP and use up caps while a post is being built, and Undo gives
+    neither back. That matters more than what the remaining duel pieces add, and it shows early which parts of the approval code need to be
+    shared. **Order:** Scenes 1-6, Scene 7 part 1, Duel 14 with Scene 8 (warnings for both), Scenes 9-10, Duels 15-25, then tables. Not at
+    Scene 4, as first suggested: Assign NPC XP and Edit would still be on the old code then. Scene 7 part 2 and Scenes 11-13 are placed later by
+    the owner. No piece is dropped or renumbered.
 
 ## 17. Risks
 
