@@ -1,7 +1,8 @@
 ///
-/// Duel exp. Only maths: no Discord, no database.
+/// Duel and scene exp. Only maths: no Discord, no database.
 ///
 const { CAP, SHARE } = require('../constants.js');
+const { roundTo } = require('./round.js');
 
 ///
 /// Exp for both sides of a 1v1. Used for the award (types/duel/calc.js) and for the posts (funcsDuel.js), so the two can't differ.
@@ -21,7 +22,7 @@ function duelExp(winnerLevel, loserLevel, draw = false)
 	return { winner: limit(won, winnerLevel), loser: limit(prize - won, loserLevel) };
 }
 
-/// Hold an amount to the limit for a level
+/// Hold a duel's amount to the limit for a level
 function limit(amount, level)
 {
 	const cap = CAP.DUEL.EXP[level] ?? 0;
@@ -30,4 +31,13 @@ function limit(amount, level)
 	return { xp, mult: cap > 0 ? xp / cap : 0 };
 }
 
-module.exports = { duelExp };
+///
+/// Exp for a scene, before the daily cap: the level's exp, times the multiplier for the roleplay (rules/mult.js), rounded to 10.
+/// A level outside the table earns nothing.
+///
+function sceneExp(level, mult)
+{
+	return roundTo((CAP.SCENE.EXP[level] ?? 0) * mult, CAP.SCENE.ROUND);
+}
+
+module.exports = { duelExp, sceneExp };

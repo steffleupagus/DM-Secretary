@@ -1599,18 +1599,23 @@ On the shelf: 0b and 1c (see "Finished on the shelf").
 
 **Three pull requests, as in `plan_awards.md` (confirmed 2026-12-22).** Where the older points below differ, that file counts:
 
-- **Part 1, the auto-close fault (built 2026-12-22; tests passed on Replit, DEV check still to do).** `consolidateData` sets a merged row to `undefined` in the array it is given. `autoCloseScene` passes its own
+- **Part 1, the auto-close fault (merged 2026-12-22, PR 277).** `consolidateData` sets a merged row to `undefined` in the array it is given. `autoCloseScene` passes its own
   array to `sendDMApprovalMessage` and then to `generatePlayerConfirmEmbed`, which reads `x.level` of that row and throws, before the scene
   break is sent. Give the summary a consolidated copy with `assignExperience`, as `processScene` does. The copy is made before the DMs' post,
   which also cuts `daily` to three days. The scene break is sent in a `finally`, so a failed summary can't leave it out. Also await the summary posts, so that
   the scene break always comes last. `menuEndSceneAuto.js` (DEV only) passes the channel where
   `autoCloseScene` expects a message, so it failed: pass the message it already fetched. It also
   passes `force` (owner, 2026-12-22), which skips the owned channel check; `threadUpdate.js` doesn't. Tests: `closeScene.test.js`.
-- **Part 2, the move.** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
+- **Part 2, the move (built 2026-12-22; tests and DEV check passed, not merged).** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
   `assignUnknownUser`, `constructLevelQuery` and `assignUnknownCharacter` to `participants/prompts.js`, as `awards/prompts.js` would pass 400
-  lines with them. `interactionTimer` goes: the only line that used its total is commented out.
-- **Part 3, the comparison.** It gets a copy of the characters from before the approval post is made, because making it changes them. The old side
+  lines with them. `interactionTimer` goes: the only line that used its total is commented out. The values for NPC and Skip, the name match,
+  the shortest roleplay and an NPC's RPP are `LEVEL` and `ROLEPLAY` in `constants.js`. **Left alone, for a later scene piece:** `assignUnknownUser` accepts a player who
+  isn't on the server.
+- **Part 3, the comparison (built 2026-12-22; tests and DEV check passed, not merged).** `runShadow` in `funcsScene.js` calls `shadowScene` (`types/scene/shadow.js`) after the scene break, and
+  for `/scene` after the unlock. It gets a copy of the characters from before the approval post is made, because making it changes them. The old side
   is what an approval would pay before the cap: `calculateRoleplayExp(level, mult)`. `CAP.SCENE` and `MULT.SCENE` are added to `constants.js`.
+  An NPC's RPP is compared too. **Moved to Scene 2 (owner, 2026-12-22):** the scene's award (`createAward`, `checkAward`). `record.js` expects a
+  winner and HP, and refuses the level of a skipped character, so it has to learn about scenes first. `CAP.SCENE.DAY_MULT` comes with Scene 3.
 
 The older points:
 
@@ -1633,6 +1638,7 @@ The older points:
 
 As Duel 5, with the data model in §5.
 
+- Teach `record.js` about scenes: no winner or HP, and characters who are NPCs or skipped (moved here from Scene 1 part 3).
 - It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
 - The Travel button stays, and is always clickable (decision 24). It is built here, by the rules under Duel 16, which comes later (decision 63).
 - **Assign NPC XP and Edit must keep working on posts with a file (decision 63).** Today `handleNPC` and `handleEdit` read the data link
@@ -1768,6 +1774,14 @@ What both do:
   `RP.INSUFFICIENT`, `AWARD.*`) in shared `participants/roleplay.js` where Table can reuse them. Table-only issues
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
+
+- **To revisit with the owner (2026-12-22): look up Tupper posts without a record automatically.** "Process message" on such a post finds its
+  message in the Tupper log channel and records it (`handleMenu` in `tupperMsg.js`, `findTupperLog` in `tupperUtils.js`). If live scenes turn
+  out to need this without a click:
+  - Look up after the whole scene is read, once for each name that still has no player, not for each post. Not in `getTupperData`, which
+    edited posts also use to change the players' counts.
+  - If the log can't be found or read, the player stays unknown, as today. It must never stop a scene from closing.
+  - It would help most when a scene is closed by archiving, as there is nobody to ask then.
 
 ### Scene 9 — Auto-close with the new rules
 

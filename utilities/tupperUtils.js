@@ -111,6 +111,21 @@ async function getTupperData(message)
 	return result;
 }
 
+///
+/// Find Tupper's log message for a post, in the log channel. It is one request to Discord, for a post that was never recorded, such as
+/// one made while the bot was off.
+/// @message: The post that Tupper made
+/// Returns: the log message, or null if it isn't one of the first 100 after the post. Throws if the log channel can't be read
+///
+async function findTupperLog(client, message)
+{
+	const channel = await client.channels.fetch(config.chan.tupperLog);
+	const messages = await channel.messages.fetch({ limit: 100, cache: false, after: message.id });
+	//Discord gives the newest first. An edited post has more than one log, and the oldest is the one from when it was posted
+	const oldestFirst = [...messages.values()].reverse();
+	return oldestFirst.find(log => isTupperLogMessage(client, log) && log.embeds[0].footer?.text?.includes(message.id)) ?? null;
+}
+
 async function cleanTupperData()
 {
 	const offset = 360 * 25 * 60 * 60 * 1000
@@ -127,6 +142,7 @@ module.exports = {
 	isTupperLogMessage,
 	logTupperMessage,
 	getTupperData,
+	findTupperLog,
 	deleteTupperProxyMessage,
 	cleanTupperData
 }

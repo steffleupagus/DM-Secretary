@@ -39,12 +39,16 @@ RPP awards that DMs approve.
 
 ## Code map (awards)
 
-- **Award code:** `utilities/awards/`, live for duels.
+- **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and are compared with the new code after closing.
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `awardDuel` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
+  - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
+    channel. It pays nothing. `FEATURES.AWARDS.SCENE` turns it on (`"shadow"`) and off (`"off"`).
   - `prompts.js` asks the questions while a duel is closed (live, used by `funcsDuel.js`).
+  - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
+    `funcsScene.js`).
   - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
 - **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`
   (`/expcap`), `menuConclude.js` (message menu).

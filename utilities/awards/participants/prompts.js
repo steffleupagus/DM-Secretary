@@ -1,0 +1,180 @@
+///
+/// Asks who took part in a session when the names don't make it clear: which player it was, and which of their characters.
+/// Used by roleplay.js. The questions replace the text of the command's reply. prompts.js in the folder above asks a duel's questions.
+///
+const { ButtonStyle, EmbedBuilder } = require('discord.js');
+const mod = process.env.mod || "";
+const config = require(`../../../config/${mod}_config.json`);
+const { CANCELED } = require('../constants.js');
+const Prompt = require('../../promptUtils.js');
+
+///
+/// Ask which player posted under a name. Rarely needed: only when Tupperbox's record of a message can't be found.
+/// @interaction: The command that is closing the scene
+/// @name: The name they posted under
+/// Returns: the player's ID, or null if it was skipped or nobody answered. Throws if someone cancels
+///
+async function assignUnknownUser(interaction, name)
+{
+	let channel = interaction.channel
+	let guild = interaction.guild
+
+	let embed = new EmbedBuilder()
+		embed.setTitle("Who played `" + name + "`?");
+		embed.setDescription("Couldn't automatically match a character in the scene to the player.\n**@ping** the person who played `"+name+"`\n`s` to `skip` this character\n`c` to `cancel` the command entirely");
+
+	let message = await interaction.editReply({embeds:[embed], ephemeral: interaction.ephemeral});	//.followUp(
+	let response = await Prompt.promptUserPing(channel, message, null)
+
+	let authorId = null
+	if (response)
+	{
+		if (("cancel").includes(response))
+			throw new Error(CANCELED);
+		if (("skip").includes(response))
+			return authorId;
+		authorId = response.match(/[0-9]+/g)[0];
+
+		//Someone who isn't on the server is only logged. Their ID is still used
+		var member = guild.members.resolve(authorId);
+		if (member) return authorId;
+		console.error(`User ID ${authorId} is not a member of the server`)
+	}
+	else console.error(`assignUnknownUser NO RESPONSE`)
+	return authorId;
+}
+
+///
+/// Make the question about which character a name is: the player's characters, and what happens if nobody answers.
+/// @charRPData: As for assignUnknownCharacter
+/// @showPctMatch: Whether to show how close each name is
+/// @npcAssign: Whether an NPC's exp is being assigned, which changes the choices
+/// Returns: the embed
+///
+function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
+{
+	let title  = "Couldn't find an exact match for `"+charRPData.name+"`";
+	let desc   = "";
+	if (charRPData.char)
+	{
+		title  = `Updating Character: \`${charRPData.char}\``;
+		desc   = `*RP as \`${charRPData.name}\`*\n\n`
+	}
+	let footer = "Select the character from the drop down.\n";
+	if (charRPData.char)
+		footer += "❌ Cancel update.\n"
+	else
+		footer += "❌ Cancel to stop processing the scene.\n"
+	footer += "☑️ Default will be chosen if no selection is made in 30 seconds."
+
+	charRPData.matches.forEach(function(match,idx)
+	{
+		var line = ` • \`${match.name}\` (Level ${match.level})`;
+		const pct = match.rating ? ` - ${Math.round(match.rating * 100) || 0}% Match` : null
+		if (showPctMatch && pct) line += pct
+		desc += line + "\n";
+	});
+	if (npcAssign)
+		desc += ` • \`NPC\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
+	else
+	{
+		desc += ` • \`NPC\` (No level)\n`
+		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
+	}
+	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n"
+
+	let defaultOption = "Will `skip` this character."
+	if (charRPData.match)
+	 	defaultOption = `Will choose the highest % match (\`${charRPData.match.name}\`)`;
+	else if (charRPData.matches?.length == 1)
+		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
+	else if (charRPData.t)
+		defaultOption = "Will treat this character as an `NPC`.";
+	defaultOption = {name:"`☑️` Default",value:defaultOption}
+
+	var embed = new EmbedBuilder();
+	embed.setTitle(title);
+	embed.setDescription(desc);
+	embed.addFields([defaultOption]);
+	embed.setFooter({text:footer});
+	return embed;
+}
+
+///
+/// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the closest name, else the player's
+/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped.
+/// @interaction: The command or click to ask through, or null if there is nobody to ask
+/// @charRPData: The name, with the characters it could be in matches, and the closest one in match
+/// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
+/// Returns: the chosen character, 'npc', or null for a skip. Throws if someone cancels
+///
+async function assignUnknownCharacter(interaction, charRPData, npcAssign = false)
+{
+	let showPctMatch = true; //!charRPData.char
+
+	//Get the character list
+	let charList = []
+	let charData = {}
+	for(let i = 0; i < charRPData.matches.length; ++i)
+	{
+		let option = charRPData.matches[i]
+		const value = option.name
+		const label = `${value} (Level: ${option.level})`
+		const match = (showPctMatch && option.rating) ? `(${Math.round(option.rating * 100) || 0}% Match)` : null
+		charList.push(Prompt.createSelectOption(label, match, value))
+		charData[value] = option
+	}
+
+	let response = null;
+	if (interaction)
+	{
+		let buttons = [
+					{style:ButtonStyle.Primary,   emoji:"☑️", label:"Default", custom_id:"default"},
+					{style:ButtonStyle.Secondary, emoji:"👥", label:"NPC", custom_id:"npc"},
+					{style:ButtonStyle.Secondary, emoji:"⏭️", label:"Skip", custom_id:"skip"},
+					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},
+				  ];
+		if (npcAssign) buttons.splice(2,1);
+		//Create the character selection
+		const selectId = interaction.id + charRPData.name
+		const charSelect = Prompt.createSelectRow(selectId, charList, 1, 1, 'Select Character...');
+		const buttonRow = Prompt.createButtonRow(buttons);
+
+		//Post the emebed and collect responses
+		let userping = interaction.user.id != charRPData.user ? `<@${charRPData.user}>` : ""
+		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign)
+		let prompt = await interaction.editReply({	content:`${interaction.user}${userping}`,				//.followUp(
+													embeds:[embed], components:[charSelect,buttonRow],
+													ephemeral: interaction.ephemeral });
+
+		//In DEV, a question from the message menu ends at once and takes the default
+		const time = (config.DEV && interaction.isContextMenuCommand()) ? Prompt.Time.Debug : Prompt.Time.Std
+
+		response = await Prompt.collectAllInteractions(prompt, {}, null, time)
+								.catch(async error => {
+										embed.setDescription(error)
+										await prompt.edit({embeds:[embed], components: []});
+								  	});
+	}
+
+	if (!response || ("default").includes(response))
+	{
+		if (charRPData.match)
+			return charRPData.match;
+		else if (charRPData.matches?.length == 1)
+			return charRPData.matches[0]
+		response = charRPData.t ? 'npc' : 'skip'
+	}
+
+	if (("skip").includes(response))
+		return null;
+	if (("npc").includes(response))
+		return response
+	if (("cancel").includes(response))
+		throw new Error(CANCELED);
+
+	response = (Array.isArray(response)) ? response[0] : response;
+	return charData[response] || null
+}
+
+module.exports = { assignUnknownUser, assignUnknownCharacter };

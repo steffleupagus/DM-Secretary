@@ -2,7 +2,6 @@ const { EmbedBuilder, ButtonStyle, MessageMentions, TextInputStyle } = require('
 const { SortOrder } = require(`../utilities/enums.js`)
 const ChannelMeta = require(`../database/chanMetaSchema.js`)
 const ChanUtils = require(`../utilities/channelUtils.js`)
-const CharUtils = require(`../utilities/charUtils.js`)
 const ExpUtils = require(`../utilities/expUtils.js`)
 const MsgUtils = require(`../utilities/messageUtils.js`)
 const Prompt = require(`../utilities/promptUtils.js`)
@@ -10,21 +9,20 @@ const Embed = require(`../utilities/EmbedPaginator.js`)
 const Mutex = require(`../utilities/mutexUtils.js`)
 const Utils = require(`../utilities/utilFuncs.js`)
 const util = require('util')
+const { CANCELED, LEVEL, ROLEPLAY } = require(`../utilities/awards/constants.js`)
+const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
 const unbapi = require("unb-api")
 const unbClient = new unbapi.Client(process.env.UBTOKEN)
 
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);
 
-const MATCH_THRESHOLD = 0.9
-const MIN_THRESHOLD = 0.15
-const MIN_RP_THRESHOLD = 100
-const NPC_RPP_AMOUNT = 1000
+const NPC_RPP_AMOUNT = ROLEPLAY.NPC_RPP
 
 const ERROR_NORP_CHANNEL = "Cannot process scenes in this channel. (Not an RP channel)"
 const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` in the mechanics thread."
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
-const ERROR_CMD_CANCELED = "Command cancelled."
+const ERROR_CMD_CANCELED = CANCELED
 const SCENE_BREAK_CLOSER = "``` ```"
 const SCENE_COMMAND_TIME = (start, end, prefix='') => `${prefix}${Math.floor(end-start) / 1000} seconds.`
 
@@ -52,12 +50,9 @@ const PING_PREFIX = Debug ? '~' : '@'
 const dmPingChannel = Debug ? config.debug.dmPing : config.chan.dmPing;
 const xpLogChannel  = Debug ? config.debug.xpLog : config.chan.xpLog;
 
-const NPC = 0;
-const SKIP = -1;
+const { NPC, SKIP } = LEVEL;
 
 const dmRoles = [ config.role.Staff, config.role.Moderator ];
-
-const interactionTimer = {};
 
 ///
 /// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
@@ -87,6 +82,8 @@ async function autoCloseScene(message, force = false)
 	//that post changes the list it is given: merging names leaves gaps in it
 	let pcData = JSON.parse(JSON.stringify(data));
 	pcData = assignExperience(consolidateData(pcData));
+	//And so does the comparison at the end
+	const characters = JSON.parse(JSON.stringify(data));
 
 	//Sort the DM's data
 	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
@@ -111,6 +108,30 @@ async function autoCloseScene(message, force = false)
 		//Even if the summary fails, the scene gets its break. Without one, the same RP could be awarded again
 		await channel.send(SCENE_BREAK_CLOSER)
 	}
+
+	//The scene is closed by now, so this can't stop it
+	await runShadow(message.client, { channel: channel.id, start, live: pcData, characters });
+}
+
+///
+/// Shadow mode: compare a closed scene with what the new award code makes of it (utilities/awards/types/scene/shadow.js). It saves and
+/// pays nothing. Never throws.
+/// config.FEATURES.AWARDS.SCENE turns it on and off. Restart after changing it:
+///   "shadow"   post the comparison in the scene debug channel
+///   "off"      nothing
+/// @client: The Discord client
+/// @scene: The closed scene, see shadowScene
+///
+async function runShadow(client, scene)
+{
+	try
+	{
+		if (config.FEATURES.AWARDS.SCENE !== "shadow") return;
+		//Loaded here rather than at the top of the file, so that a problem in the new code can't stop /scene from loading
+		const { shadowScene } = require(`../utilities/awards/types/scene/shadow.js`);
+		await shadowScene(client, scene);
+	}
+	catch (error) { console.error("Scene shadow mode failed:", error); }
 }
 
 
@@ -124,7 +145,6 @@ async function processScene(interaction, message)
 {	
 	let startTime = performance.now()
 	let endTime = startTime
-	interactionTimer[interaction.id] = 0
 	
 	//Check to make sure it's an Exp eligible scene or early out.
 	const channel = interaction.channel
@@ -176,8 +196,6 @@ async function processScene(interaction, message)
 
 	// //All processing is complete. Now we need to wait for player input
 	endTime = performance.now()
-	// endTime -= interactionTimer[interaction.id]
-	delete interactionTimer[interaction.id]
 	
 	//Close out the scene and get the players to confirm their levels
 	await updateStatus(interaction, STEP_CONFIRM_DATA)
@@ -189,6 +207,9 @@ async function processScene(interaction, message)
 \*\ vvv Player approval received. Post for DM approval  /*/
 
 	//Once confirmed, send this to the DM ping channel
+
+	//The comparison at the end gets its own copy, because making the DMs' post changes the list
+	const characters = JSON.parse(JSON.stringify(rpData));
 	
 	//Sort the DM's data 
 	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
@@ -207,7 +228,11 @@ async function processScene(interaction, message)
 		await interaction.followUp({content:SCENE_BREAK_CLOSER, ephemeral:true})
 	else
 		await interaction.channel.send(SCENE_BREAK_CLOSER)
-	return Mutex.unlock(channel);	
+	Mutex.unlock(channel);
+
+	//The scene is closed and unlocked by now, so this can't stop it
+	await runShadow(interaction.client, { channel: channel.id, start, live: pcData, characters });
+	return true;
 }
 
 
@@ -1006,77 +1031,6 @@ async function awaitConfirmation(interaction, expData)
 }
 
 ///
-/// Consolidate the data to merge multiple instances of identical characters into a single entry
-///
-function consolidateData(expData)
-{
-	for (var i=0; i<expData.length; ++i)
-	{
-		var dataI = expData[i];
-		if (dataI)
-		{
-			for (var j=i+1; j<expData.length; ++j)
-			{
-				var dataJ = expData[j];
-				if (dataJ && 
-					(dataI.char == dataJ.char)&&
-					(dataI.user == dataJ.user))
-				{
-					dataI.name += "\u200B" + dataJ.name;
-					dataI.rp.length += dataJ.rp.length;
-					dataI.rp.posts += dataJ.rp.posts;
-	
-					dataJ.daily.forEach( date => 
-					{
-						if (!dataI.daily.includes(date))
-							dataI.daily.push(date)
-					})
-					expData[j] = undefined
-				}
-			}
-		
-			dataI.rp.days = dataI?.daily?.length || 0;
-			// (['name','daily'].forEach( x => delete dataI[x] ));
-			expData[i] = dataI;
-		}
-	}
-
-	expData = expData.filter(e => e)
-	expData.sort(function(a, b){ return b.level - a.level })	
-	
-	return expData;
-}
-
-//Calculate and assign the experience based on level and the amount of RP
-function assignExperience(expData)
-{
-	expData.forEach((charRPData, idx) =>
-	{	
-		//Calculate the RP exp multiplier which can be used to calculate a total exp based on final applied level
-		len  = charRPData.rp.length;
-		days = charRPData.rp.days || charRPData.daily.length;
-		mult = ExpUtils.calculateHybridRPMult(len, days);
-		if (mult < 0) mult = 0
-		expData[idx].xp = mult;
-		if (charRPData.rpp && mult > 0)
-			expData[idx].rpp = mult * NPC_RPP_AMOUNT;
-
-		if (mult <= 0)
-			expData[idx].level = SKIP;
-	});
-
-	return expData;
-}
-
-
-
-
-
-
-
-
-
-///
 /// Check the channel to see if it's a valid channel to process exp scenes.
 /// @channel: The channel in which the command was executed.
 ///
@@ -1091,299 +1045,6 @@ async function CheckValidChannel(channel)
 	const expScene = await ChanUtils.isRPExpEligible(channel);	
 	return expScene;
 }
-
-///
-/// Collect user IDs for unknown tupper messages - SHOULD be unnecessary in most cases
-/// @interaction: The interaction passed down from the handler
-/// @data: the name of the character / tupper we're inquiring about
-///
-async function assignUnknownUser(interaction, name)
-{
-	let channel = interaction.channel
-	let guild = interaction.guild
-	
-	let embed = new EmbedBuilder()	
-		embed.setTitle("Who played `" + name + "`?");
-		embed.setDescription("Couldn't automatically match a character in the scene to the player.\n**@ping** the person who played `"+name+"`\n`s` to `skip` this character\n`c` to `cancel` the command entirely");
-	
-	let message = await interaction.editReply({embeds:[embed], ephemeral: interaction.ephemeral});	//.followUp(
-	let response = await Prompt.promptUserPing(channel, message, null)
-
-	// if (!Debug)
-	// 	await message.delete();	
-	let authorId = null
-	if (response)
-	{
-		if (("cancel").includes(response))
-			throw new Error(ERROR_CMD_CANCELED);
-		if (("skip").includes(response))
-			return authorId;
-		authorId = response.match(/[0-9]+/g)[0];
-		
-		//Verify the author ID
-		var member = guild.members.resolve(authorId);
-		if (member) return authorId;
-		console.error(`User ID ${authorId} is not a member of the server`)
-	}
-	else console.error(`assignUnknownUser NO RESPONSE`)
-	return authorId;
-}
-
-
-
-//Build the embed listing the options for the user to select from
-function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
-{
-	let title  = "Couldn't find an exact match for `"+charRPData.name+"`";
-	let desc   = "";
-	if (charRPData.char)
-	{
-		title  = `Updating Character: \`${charRPData.char}\``;
-		desc   = `*RP as \`${charRPData.name}\`*\n\n`
-	}
-	let footer = "Select the character from the drop down.\n";
-	if (charRPData.char)
-		footer += "❌ Cancel update.\n"	
-	else
-		footer += "❌ Cancel to stop processing the scene.\n"	
-	footer += "☑️ Default will be chosen if no selection is made in 30 seconds."	
-	
-	charRPData.matches.forEach(function(match,idx)
-	{
-		var line = ` • \`${match.name}\` (Level ${match.level})`;
-		const pct = match.rating ? ` - ${Math.round(match.rating * 100) || 0}% Match` : null
-		if (showPctMatch && pct) line += pct
-		desc += line + "\n";		
-	});
-	if (npcAssign)
-		desc += ` • \`NPC\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
-	else
-	{
-		desc += ` • \`NPC\` (No level)\n`
-		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
-	}
-	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n"
-		
-	let defaultOption = "Will `skip` this character."
-	if (charRPData.match)
-	 	defaultOption = `Will choose the highest % match (\`${charRPData.match.name}\`)`;
-	else if (charRPData.matches?.length == 1)
-		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
-	else if (charRPData.t)
-		defaultOption = "Will treat this character as an `NPC`.";
-	defaultOption = {name:"`☑️` Default",value:defaultOption}
-	
-	var embed = new EmbedBuilder();
-	embed.setTitle(title);
-	embed.setDescription(desc);
-	embed.addFields([defaultOption]);
-	embed.setFooter({text:footer});
-	return embed;		
-}
-
-///
-/// Prompt the user to select one of their characters
-/// @interaction (required interaction)
-/// @charRPData (required object)
-///
-async function assignUnknownCharacter(interaction, charRPData, npcAssign = false)
-{
-	let showPctMatch = true; //!charRPData.char
-	
-	//Get the character list
-	let charList = []
-	let charData = {}
-	for(let i = 0; i < charRPData.matches.length; ++i)
-	{
-		let option = charRPData.matches[i]
-		const value = option.name
-		const label = `${value} (Level: ${option.level})`
-		const match = (showPctMatch && option.rating) ? `(${Math.round(option.rating * 100) || 0}% Match)` : null
-		charList.push(Prompt.createSelectOption(label, match, value))
-		charData[value] = option
-	}
-
-	let response = null;
-	if (interaction)
-	{
-		let buttons = [
-					{style:ButtonStyle.Primary,   emoji:"☑️", label:"Default", custom_id:"default"},
-					{style:ButtonStyle.Secondary, emoji:"👥", label:"NPC", custom_id:"npc"},			
-					{style:ButtonStyle.Secondary, emoji:"⏭️", label:"Skip", custom_id:"skip"},
-					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},	
-				  ];
-		if (npcAssign) buttons.splice(2,1);
-		//Create the character selection
-		const selectId = interaction.id + charRPData.name
-		const charSelect = Prompt.createSelectRow(selectId, charList, 1, 1, 'Select Character...');
-		const buttonRow = Prompt.createButtonRow(buttons);
-	
-		//Post the emebed and collect responses
-		let userping = interaction.user.id != charRPData.user ? `<@${charRPData.user}>` : ""
-		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign)
-		let prompt = await interaction.editReply({	content:`${interaction.user}${userping}`,				//.followUp(
-													embeds:[embed], components:[charSelect,buttonRow], 
-													ephemeral: interaction.ephemeral });		
-
-		const time = (Debug && interaction.isContextMenuCommand()) ? Prompt.Time.Debug : Prompt.Time.Std
-		
-		response = await Prompt.collectAllInteractions(prompt, {}, null, time)
-								.catch(async error => {
-										embed.setDescription(error)
-										await prompt.edit({embeds:[embed], components: []});
-								  	});		
-		// if (!Debug)
-		// 	await prompt.delete();
-	}
-	
-	if (!response || ("default").includes(response))
-	{
-		if (charRPData.match)
-			return charRPData.match;
-		else if (charRPData.matches?.length == 1)
-			return charRPData.matches[0]
-		response = charRPData.t ? 'npc' : 'skip'
-	}
-	
-	if (("skip").includes(response))
-		return null;
-	if (("npc").includes(response))
-		return response
-	if (("cancel").includes(response))
-		throw new Error(ERROR_CMD_CANCELED);
-	
-	response = (Array.isArray(response)) ? response[0] : response;
-	return charData[response] || null		
-}
-
-///
-/// Take the gathered stats and put them all into a list of individual characters
-/// @channel: The channel of the scene to process
-/// @stats: The raw stats gathered from parsing the scene
-/// Returns: array of character objects containing: char, user, level, & earned exp
-///
-async function processData(interaction, stats)
-{
-	let expData = [];
-	let allData = stats[0].char;
-	delete stats[0]
-	delete stats.tupperMap
-
-	// Loop through all the data
-	//  - those with user IDs (users & identified Tuppers)
-	//  - those without uIds (unidentified tupper proxies)
-	// End Goal: identify USER, CHAR, & LEVEL of every scene participant
-	for (const char in allData)
-	{
-		let user = allData[char].uId ?? null;
-		let tup  = allData[char].t || false
-
-		// console.log(char, user)
-		
-		//If we have a uId associated with it, clean up some extraneous data
-		let charRPData = user ? stats[user].char[char] : allData[char]
-			charRPData.name  = char;
-			charRPData.char  = null;
-			charRPData.user  = user;
-			charRPData.level = SKIP;
-			charRPData.t     = tup;
-			charRPData.rp	 = { length: charRPData.length, posts: charRPData.posts };
-			charRPData.daily = Object.keys(charRPData.dates);
-		if (user) delete stats[user].char[char];
-		if (charRPData.length < MIN_RP_THRESHOLD)
-			continue;
-
-		charRPData = await processCharData(interaction, charRPData);
-		expData.push(charRPData)
-	}
-	
-	if (null == expData) return null;
-	return expData	
-}
-
-
-async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false)
-{
-	let startTime, endTime;
-	//Prompt the players to identify the user who played an unknown character
-	if (interaction && !charRPData.user)
-	{
-		startTime = performance.now()
-		charRPData.user = await assignUnknownUser(interaction, charRPData.name)
-		endTime = performance.now()
-		interactionTimer[interaction.id] += (endTime - startTime)		
-	}
-	
-	//Find a match for this character based on the user
-	if (charRPData.user)
-	{
-		const charDBData = await CharUtils.findClosestMatch(charRPData.name, charRPData.user, forcePrompt);
-		charRPData.match =  charDBData?.match;
-		charRPData.matches = charDBData?.matches;
-
-		if (charRPData.sameUser)
-		{
-			charRPData.matches = charRPData.matches ?? [];
-			charRPData.sameUser.forEach(x => 
-			{
-				if (!charRPData?.matches?.find(y => y.name == x.name))
-					charRPData.matches.push({...x, rating:0})
-			})
-			delete charRPData.sameUser;
-		}
-		
-console.log(charRPData)
-		
-		const matchRating = charRPData.match?.rating || 0;
-		if (matchRating < MATCH_THRESHOLD || forcePrompt)
-		{
-			const numChars = charRPData.matches?.length || 0;
-			if (numChars > 0)
-			{
-				try {
-					startTime = performance.now()					
-					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign) 
-					endTime = performance.now()
-					if (interaction) interactionTimer[interaction.id] += (endTime - startTime)							
-				}
-				catch (err) { throw err; }
-			}
-			else
-			{
-				charRPData.match = "npc"
-				charRPData.rpp = 1
-			}
-			
-			if (charRPData.match == "npc")
-				charRPData.match = { name:charRPData.name, level:NPC }
-			else if (!charRPData.match)
-				charRPData.match = { name:charRPData.name, level:SKIP }
-		}
-		
-		//Apply the matched character to the data
-		if (charRPData.match)
-		{
-			charRPData.char  = charRPData.match.name
-			charRPData.level = charRPData.match.level
-		}
-	}
-	else
-	{
-		charRPData.user = "Unknown";
-	}	
-
-	if (!charRPData.char)
-	{
-		charRPData.char = charRPData.name;
-		charRPData.level = SKIP;
-	}
-
-	//Cleanup
-	['chan','dates','posts','length','match','matches','t'].forEach( k => delete charRPData[k] );
-	
-	return charRPData
-}
-
 
 ///
 ///

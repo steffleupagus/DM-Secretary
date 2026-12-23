@@ -1,0 +1,214 @@
+///
+/// Recognizes who took part in a session's roleplay: which player and character each name belongs to, how much they wrote, and the
+/// multiplier that earns. Used when a scene is closed, and by the Edit and Assign NPC XP buttons (funcsScene.js).
+///
+/// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
+/// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier.
+///
+const { LEVEL, ROLEPLAY } = require('../constants.js');
+const { assignUnknownUser, assignUnknownCharacter } = require('./prompts.js');
+const CharUtils = require('../../charUtils.js');
+const ExpUtils = require('../../expUtils.js');
+
+const { NPC, SKIP } = LEVEL;
+
+///
+/// Turn the gathered roleplay into a list of characters, one for each name. Names with too little roleplay are left out.
+/// @interaction: The command that is closing the scene, for asking about unclear names. null if there is nobody to ask
+/// @stats: The roleplay, from getRoleplayData. It is used up: don't read it afterwards
+/// Returns: the characters, without xp yet. Throws if someone cancels
+///
+async function processData(interaction, stats)
+{
+	let expData = [];
+	let allData = stats[0].char;
+	delete stats[0]
+	delete stats.tupperMap
+
+	// Loop through all the data
+	//  - those with user IDs (users & identified Tuppers)
+	//  - those without uIds (unidentified tupper proxies)
+	// End Goal: identify USER, CHAR, & LEVEL of every scene participant
+	for (const char in allData)
+	{
+		let user = allData[char].uId ?? null;
+		let tup  = allData[char].t || false
+
+		// console.log(char, user)
+
+		//If we have a uId associated with it, clean up some extraneous data
+		let charRPData = user ? stats[user].char[char] : allData[char]
+			charRPData.name  = char;
+			charRPData.char  = null;
+			charRPData.user  = user;
+			charRPData.level = SKIP;
+			charRPData.t     = tup;
+			charRPData.rp	 = { length: charRPData.length, posts: charRPData.posts };
+			charRPData.daily = Object.keys(charRPData.dates);
+		if (user) delete stats[user].char[char];
+		if (charRPData.length < ROLEPLAY.MIN_LENGTH)
+			continue;
+
+		charRPData = await processCharData(interaction, charRPData);
+		expData.push(charRPData)
+	}
+
+	if (null == expData) return null;
+	return expData
+}
+
+///
+/// Find out which player and character a name belongs to, asking if it isn't clear.
+/// @interaction: As for processData
+/// @charRPData: The name and its roleplay, or a character that is being changed. It is changed in place
+/// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign NPC XP buttons
+/// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
+/// Returns: the character. Throws if someone cancels
+///
+async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false)
+{
+	//Prompt the players to identify the user who played an unknown character
+	if (interaction && !charRPData.user)
+	{
+		charRPData.user = await assignUnknownUser(interaction, charRPData.name)
+	}
+
+	//Find a match for this character based on the user
+	if (charRPData.user)
+	{
+		const charDBData = await CharUtils.findClosestMatch(charRPData.name, charRPData.user, forcePrompt);
+		charRPData.match =  charDBData?.match;
+		charRPData.matches = charDBData?.matches;
+
+		if (charRPData.sameUser)
+		{
+			charRPData.matches = charRPData.matches ?? [];
+			charRPData.sameUser.forEach(x =>
+			{
+				if (!charRPData?.matches?.find(y => y.name == x.name))
+					charRPData.matches.push({...x, rating:0})
+			})
+			delete charRPData.sameUser;
+		}
+
+		console.log(charRPData)
+
+		const matchRating = charRPData.match?.rating || 0;
+		if (matchRating < ROLEPLAY.MATCH || forcePrompt)
+		{
+			const numChars = charRPData.matches?.length || 0;
+			if (numChars > 0)
+			{
+				try {
+					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign)
+				}
+				catch (err) { throw err; }
+			}
+			else
+			{
+				charRPData.match = "npc"
+				charRPData.rpp = 1
+			}
+
+			if (charRPData.match == "npc")
+				charRPData.match = { name:charRPData.name, level:NPC }
+			else if (!charRPData.match)
+				charRPData.match = { name:charRPData.name, level:SKIP }
+		}
+
+		//Apply the matched character to the data
+		if (charRPData.match)
+		{
+			charRPData.char  = charRPData.match.name
+			charRPData.level = charRPData.match.level
+		}
+	}
+	else
+	{
+		charRPData.user = "Unknown";
+	}
+
+	if (!charRPData.char)
+	{
+		charRPData.char = charRPData.name;
+		charRPData.level = SKIP;
+	}
+
+	//Cleanup
+	['chan','dates','posts','length','match','matches','t'].forEach( k => delete charRPData[k] );
+
+	return charRPData
+}
+
+///
+/// Merge the entries that are the same character of the same player: the lengths, posts and days are added up, and the names are
+/// joined with an invisible character.
+/// @expData: The characters. This list and its entries are changed, and merged entries leave gaps in it, so use the one it returns
+/// Returns: the merged characters, the highest level first
+///
+function consolidateData(expData)
+{
+	for (var i=0; i<expData.length; ++i)
+	{
+		var dataI = expData[i];
+		if (dataI)
+		{
+			for (var j=i+1; j<expData.length; ++j)
+			{
+				var dataJ = expData[j];
+				if (dataJ &&
+					(dataI.char == dataJ.char)&&
+					(dataI.user == dataJ.user))
+				{
+					dataI.name += "\u200B" + dataJ.name;
+					dataI.rp.length += dataJ.rp.length;
+					dataI.rp.posts += dataJ.rp.posts;
+
+					dataJ.daily.forEach( date =>
+					{
+						if (!dataI.daily.includes(date))
+							dataI.daily.push(date)
+					})
+					expData[j] = undefined
+				}
+			}
+
+			dataI.rp.days = dataI?.daily?.length || 0;
+			// (['name','daily'].forEach( x => delete dataI[x] ));
+			expData[i] = dataI;
+		}
+	}
+
+	expData = expData.filter(e => e)
+	expData.sort(function(a, b){ return b.level - a.level })
+
+	return expData;
+}
+
+///
+/// Give each character the multiplier for their roleplay, as xp. An NPC that gets RPP has it worked out too, and someone who wrote too
+/// little counts as skipped.
+/// @expData: The characters, which are changed in place
+/// Returns: the same list
+///
+function assignExperience(expData)
+{
+	expData.forEach((charRPData, idx) =>
+	{
+		//Calculate the RP exp multiplier which can be used to calculate a total exp based on final applied level
+		const len = charRPData.rp.length;
+		const days = charRPData.rp.days || charRPData.daily.length;
+		let mult = ExpUtils.calculateHybridRPMult(len, days);
+		if (mult < 0) mult = 0
+		expData[idx].xp = mult;
+		if (charRPData.rpp && mult > 0)
+			expData[idx].rpp = mult * ROLEPLAY.NPC_RPP;
+
+		if (mult <= 0)
+			expData[idx].level = SKIP;
+	});
+
+	return expData;
+}
+
+module.exports = { processData, processCharData, consolidateData, assignExperience };
