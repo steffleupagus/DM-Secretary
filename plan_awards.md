@@ -562,6 +562,9 @@ the old code goes.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
+- **Looking up a Tupper post's player automatically** (owner, 2026-12-22). A post the bot has no record of can now be recorded by hand, with
+  "Process message" on the post. One post per character is enough for a scene. Should closing a scene do that by itself? Revisit with Scene 8,
+  once it is known how often live scenes have such posts (see Scene 8 in `plan_awards_details.md`).
 
 ## The parts shelf
 

@@ -44,7 +44,12 @@ async function execute(interaction)
 				reply += `Matched Handler: ${handler.name}\n`
 				// The handler still has to run if the reply can't be updated, for example because it was dismissed
 				await interaction.editReply({ content: reply }).catch(console.error);
-				await handler.handleCreate(client, message)
+				// Most handlers do the same as for a new message. Some have their own function for the menu
+				const handle = handler.handleMenu ?? handler.handleCreate
+				const result = await handle(client, message)
+				// Either can return a line that says what it did. Anything else it returns, such as a reaction, isn't for the reply
+				if (result && typeof result === 'string')
+					reply += `${result}\n`
 			}
 		});
 		if (!worked)

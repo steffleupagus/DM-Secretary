@@ -1775,6 +1775,14 @@ What both do:
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
 
+- **To revisit with the owner (2026-12-22): look up Tupper posts without a record automatically.** "Process message" on such a post finds its
+  message in the Tupper log channel and records it (`handleMenu` in `tupperMsg.js`, `findTupperLog` in `tupperUtils.js`). If live scenes turn
+  out to need this without a click:
+  - Look up after the whole scene is read, once for each name that still has no player, not for each post. Not in `getTupperData`, which
+    edited posts also use to change the players' counts.
+  - If the log can't be found or read, the player stays unknown, as today. It must never stop a scene from closing.
+  - It would help most when a scene is closed by archiving, as there is nobody to ask then.
+
 ### Scene 9 — Auto-close with the new rules
 
 §10.
