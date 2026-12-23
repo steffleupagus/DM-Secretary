@@ -1,7 +1,7 @@
 ///
 /// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
-/// the progress texts, what DMs are asked when deciding or changing an award, the Note and Edit buttons, and the picture and
-/// spacer on every duel post.
+/// how the players in a session's roleplay are recognized, the progress texts, what DMs are asked when deciding or changing an award,
+/// the Note and Edit buttons, and the picture and spacer on every duel post.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
@@ -44,6 +44,23 @@ const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 /// Where an award is between being posted and being decided by a DM. An award being decided stays PENDING in its file, with a
 /// rewardStatus record (statusStore.js) until it is decided. An undone award is PENDING again
 const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' };
+
+/// A character's level when it isn't a real one: an NPC, or someone who is left out of the award
+const LEVEL = { NPC: 0, SKIP: -1 };
+
+/// Recognizing who took part in a session's roleplay (participants/)
+const ROLEPLAY =
+{
+	/// How alike a name and a character's name must be to skip the question. 1 is exactly the same
+	MATCH: 0.9,
+	/// The fewest characters of text a name must have written to be listed at all
+	MIN_LENGTH: 100,
+	/// The RPP an NPC earns for a multiplier of 1
+	NPC_RPP: 1000,
+};
+
+/// The error when someone cancels a question while a scene is being closed
+const CANCELED = 'Command cancelled.';
 
 /// What the command's reply says while the bot is busy
 const STAGE =
@@ -173,4 +190,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CAP, EDIT, LAYOUT, LEDGER, LIMIT, NOTE, REJECT, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CANCELED, CAP, EDIT, LAYOUT, LEDGER, LEVEL, LIMIT, NOTE, REJECT, ROLEPLAY, SHARE, STAGE, STATUS, THUMB, TIME };
