@@ -82,6 +82,8 @@ async function autoCloseScene(message, force = false)
 	//that post changes the list it is given: merging names leaves gaps in it
 	let pcData = JSON.parse(JSON.stringify(data));
 	pcData = assignExperience(consolidateData(pcData));
+	//And so does the comparison at the end
+	const characters = JSON.parse(JSON.stringify(data));
 
 	//Sort the DM's data
 	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
@@ -106,6 +108,30 @@ async function autoCloseScene(message, force = false)
 		//Even if the summary fails, the scene gets its break. Without one, the same RP could be awarded again
 		await channel.send(SCENE_BREAK_CLOSER)
 	}
+
+	//The scene is closed by now, so this can't stop it
+	await runShadow(message.client, { channel: channel.id, start, live: pcData, characters });
+}
+
+///
+/// Shadow mode: compare a closed scene with what the new award code makes of it (utilities/awards/types/scene/shadow.js). It saves and
+/// pays nothing. Never throws.
+/// config.FEATURES.AWARDS.SCENE turns it on and off. Restart after changing it:
+///   "shadow"   post the comparison in the scene debug channel
+///   "off"      nothing
+/// @client: The Discord client
+/// @scene: The closed scene, see shadowScene
+///
+async function runShadow(client, scene)
+{
+	try
+	{
+		if (config.FEATURES.AWARDS.SCENE !== "shadow") return;
+		//Loaded here rather than at the top of the file, so that a problem in the new code can't stop /scene from loading
+		const { shadowScene } = require(`../utilities/awards/types/scene/shadow.js`);
+		await shadowScene(client, scene);
+	}
+	catch (error) { console.error("Scene shadow mode failed:", error); }
 }
 
 
@@ -181,6 +207,9 @@ async function processScene(interaction, message)
 \*\ vvv Player approval received. Post for DM approval  /*/
 
 	//Once confirmed, send this to the DM ping channel
+
+	//The comparison at the end gets its own copy, because making the DMs' post changes the list
+	const characters = JSON.parse(JSON.stringify(rpData));
 	
 	//Sort the DM's data 
 	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
@@ -199,7 +228,11 @@ async function processScene(interaction, message)
 		await interaction.followUp({content:SCENE_BREAK_CLOSER, ephemeral:true})
 	else
 		await interaction.channel.send(SCENE_BREAK_CLOSER)
-	return Mutex.unlock(channel);	
+	Mutex.unlock(channel);
+
+	//The scene is closed and unlocked by now, so this can't stop it
+	await runShadow(interaction.client, { channel: channel.id, start, live: pcData, characters });
+	return true;
 }
 
 

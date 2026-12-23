@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, part 2 (built, not tested yet; part 1 is merged) · **Next:** Scene 1, part 3
+**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, part 2 (built, tests and DEV check passed; not merged) and part 3 (built, not tested yet) · **Next:** Scene 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -61,7 +61,7 @@ publish → watch it live → next piece.
 | *More that DMs can change* | | |
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
-| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is merged (PR 277, 2026-12-22), part 2 is built, not tested yet |
+| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is merged (PR 277, 2026-12-22), part 2 is built and checked in DEV, not merged, part 3 is built, not tested yet |
 | **Scenes 2-4** | Scenes get the award file, the shared daily cap, Undo, and RPP that is paid when a DM approves | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -435,13 +435,14 @@ it is built.
      (Found by reading the code, not seen happening.) The scene break
      is now sent even if the summary fails, and the summary lists the highest level first, as `/scene` does. Also repairs "Conclude Scene (Auto)", the message menu command for trying this in DEV:
      it now closes scenes in channels that belong to a player too, and says when it is done. Archiving still skips those channels.
-  2. **Move the code that recognizes characters (built 2026-12-22, not tested yet).** Who played whom, merging a character's names, and the questions about unknown characters
+  2. **Move the code that recognizes characters (built 2026-12-22; tests and DEV check passed, not merged).** Who played whom, merging a character's names, and the questions about unknown characters
      move from `funcsScene.js` to `awards/participants/`, as `roleplay.js` and `prompts.js`. About 320 lines, moved and not rewritten. Nobody
      notices anything. Left out: a timer for how long questions take, whose result nothing uses. Built in two steps: first the tests
      (`sceneRoleplay.test.js`), which passed on the old code, then the move, which must pass them unchanged.
-  3. **Compare.** The new scene maths (`rules/mult.js`, scene exp in `rules/exp.js`), the award for a scene (`types/scene/`), and the
-     comparison, taken from the old `shadow.js`. A setting in both configs, `FEATURES.AWARDS.SCENE`, starts as `"shadow"`; `"off"` stops it.
-- **What is compared:** each character's player, level, multiplier and exp before the daily cap, and who is an NPC or skipped. The gathered
+  3. **Compare (built 2026-12-22, not tested yet).** The new scene maths (`rules/mult.js`, scene exp in `rules/exp.js`, everyone's amounts in `types/scene/calc.js`), and the
+     comparison, taken from the old `shadow.js` (`types/scene/shadow.js`). A setting in both configs, `FEATURES.AWARDS.SCENE`, starts as `"shadow"`; `"off"` stops it.
+     The award itself, with its status and file, comes with Scene 2, which is the first to use it (owner, 2026-12-22).
+- **What is compared:** each character's player, level, multiplier and exp before the daily cap, the RPP an NPC gets without asking, and who is an NPC or skipped. The gathered
   roleplay is handed over, not read again, because reading it again would ask the players twice. So a mistake in recognizing who played whom
   shows in both results and isn't caught. That code only moves, so it can't get worse.
 - **Also for scenes closed by archiving.** A fault in the comparison never stops a scene from closing.
@@ -462,7 +463,7 @@ it is built.
 - **Tables.** The plan was that part 2 also makes `roleplayUtils.js`, the broken copy tables use, point to the moved code. That is left
   to Table 1, because it changes what happens when a table is closed, and part 2 should change nothing.
 - **Two tidy-ups planned before Scene 1.** Splitting `constants.js` isn't needed yet: it has about 190 lines, and was near 400 only on the
-  shelf. One shared set of Discord stand-ins for the tests: in part 3, tests only, if the scene tests would otherwise copy the duels'.
+  shelf. One shared set of Discord stand-ins for the tests: not needed for part 3, as the scene tests' own could be used.
 
 #### All scene pieces
 

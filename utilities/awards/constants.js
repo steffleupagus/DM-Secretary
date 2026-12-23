@@ -1,11 +1,11 @@
 ///
-/// Fixed values: the numbers the duel reward maths is based on, the daily cap record's settings and clock, an award's statuses,
+/// Fixed values: the numbers the duel and scene reward maths is based on, the daily cap record's settings and clock, an award's statuses,
 /// how the players in a session's roleplay are recognized, the progress texts, what DMs are asked when deciding or changing an award,
 /// the Note and Edit buttons, and the picture and spacer on every duel post.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
-/// Most a character can earn from one duel, by level (0-20). Levels 0-2 earn nothing.
+/// What a character can earn, by level (0-20). Levels 0-2 earn nothing.
 const CAP =
 {
 	DUEL:
@@ -17,6 +17,29 @@ const CAP =
 		GP:		[0,    0,    0,    4,    8,   16,   24,   32,   40,   48,   56,   72,   88,  104,  120,  136,  152,  184,  216,  248,  280],
 		/// How much a character can earn from duels in one day, as a part of the limit above: 1 is one full limit
 		DAY_MULT: 1,
+	},
+	SCENE:
+	{
+		/// Exp for a multiplier of 1. A long scene over several days can earn up to 3 times this
+		//		 0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20
+		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
+		/// Exp is rounded to a multiple of this
+		ROUND: 10,
+	},
+};
+
+/// How the amount of roleplay becomes a multiplier (rules/mult.js). Amounts are in characters of text
+const MULT =
+{
+	SCENE:
+	{
+		/// Roleplay over more than one day uses the MULTI curve from this amount on. Anything else uses SINGLE
+		SWITCH: 5000,
+		/// One day: rises quickly, then flattens. Below LOW earns nothing. HIGH stretches the curve, A and B are its shape and height
+		SINGLE: { A: 1.4, B: 0.8, LOW: 500, HIGH: 10000, ROUND: 0.1 },
+		/// Several days: rises slowly, then quickly, then flattens at CAP. HIGH stretches the curve, A is how steep it is, and B how
+		/// late it rises
+		MULTI: { A: 10, B: 3.1, CAP: 3, HIGH: 20000, ROUND: 0.1 },
 	},
 };
 
@@ -190,4 +213,4 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CANCELED, CAP, EDIT, LAYOUT, LEDGER, LEVEL, LIMIT, NOTE, REJECT, ROLEPLAY, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ASK, CANCELED, CAP, EDIT, LAYOUT, LEDGER, LEVEL, LIMIT, MULT, NOTE, REJECT, ROLEPLAY, SHARE, STAGE, STATUS, THUMB, TIME };

@@ -48,11 +48,13 @@ function makeRoleplay(names)
 ///   owners      the players the channel belongs to
 ///   force       whether to close it even if the channel belongs to a player
 ///   noSummary   whether the thread refuses the summary
-/// → { dm, thread, error }: the posts in the DMs' channel and in the thread, in the order they arrived, and the error it ended with
+///   shadow      whether the scene is compared with the new code afterwards: true, false, or 'fails' if the debug channel can't be reached
+/// → { dm, thread, debug, error }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they arrived, and
+///   the error it ended with
 ///
-async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false })
+async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false, shadow = false })
 {
-	const dm = [], thread = [];
+	const dm = [], thread = [], debug = [];
 	const dmChannel = { send: async (post) => { dm.push(post); return { edit: async () => {} }; } };
 	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel =
@@ -73,11 +75,20 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 	t.mock.method(ChannelMeta, 'findOne', async () => ({ userOwner: owners }));
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
 	CharUtils.charCache = characters;
+	config.FEATURES.AWARDS.SCENE = shadow ? 'shadow' : 'off';
+	const channels = { fetch: async () =>
+	{
+		// The comparison may only start once the scene is closed
+		assert.equal(thread.at(-1), SCENE_BREAK);
+		if (shadow === 'fails')
+			throw new Error('No debug channel');
+		return { send: async (post) => { debug.push(post); } };
+	} };
 
 	let error = null;
-	try { await command.autoClose({ channel, guild, client: { commands: new Map() } }, force); }
+	try { await command.autoClose({ channel, guild, client: { commands: new Map(), channels } }, force); }
 	catch (err) { error = err; }
-	return { dm, thread, error };
+	return { dm, thread, debug, error };
 }
 
 /// The fields of every embed in a list of posts, as [{ name, value }]
@@ -156,6 +167,34 @@ test('a forced close also works in a channel that belongs to a player', async (t
 	assert.equal(error, null);
 	assert.equal(dm.length, 1);
 	assert.equal(thread.at(-1), SCENE_BREAK);
+});
+
+// Making the DMs' post changes the list of characters, so this also shows that the comparison got its own copy
+test('an auto-closed scene is compared with the new code', async (t) =>
+{
+	const { debug, error } = await closeScene(t, { names: TWO_NAMES, shadow: true });
+	assert.equal(error, null);
+	assert.equal(debug.length, 1);
+	assert.equal(debug[0].embeds[0].title, 'Scene shadow: no differences');
+	assert.match(debug[0].embeds[0].description, /\*\*Corin Vale\*\* \(6\)/);
+});
+
+test('no comparison is made when the setting is off', async (t) =>
+{
+	const { debug, thread } = await closeScene(t, { names: TWO_NAMES });
+	assert.deepEqual(debug, []);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+});
+
+// Neither the comparison nor the report about it can be posted. Closing doesn't notice
+test('a comparison that fails leaves the scene closed', async (t) =>
+{
+	const log = t.mock.method(console, 'error', () => {});
+	const { dm, thread, error } = await closeScene(t, { names: TWO_NAMES, shadow: 'fails' });
+	assert.equal(error, null);
+	assert.equal(dm.length, 1);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+	assert.ok(log.mock.callCount() > 0, 'The fault should be logged');
 });
 
 // "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in

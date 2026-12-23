@@ -7,7 +7,7 @@ const { checkAward } = require('./record.js');
 /// The file's name. It is how a post with an award is recognized
 const FILE = 'award.json';
 
-/// The file's name in the debug channel when there is no award yet, only the duel as funcsDuel.js worked it out
+/// The file's name in the debug channel when there is no award: a duel as funcsDuel.js worked it out, or a compared scene
 const DATA_FILE = 'data.json';
 
 /// An award as a file to attach to a message. It is made in memory, so nothing is written to disk.

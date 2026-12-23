@@ -84,20 +84,30 @@ const describeQuestion = ({ embeds, components }) => ({
 ///   names    who posted, as for makeRoleplay
 ///   answers  the answers to the menus and buttons, in order: a button's name, a list with the menu's choice, or null for no answer
 ///   ping     the answer to "Who played this?": a player's id, 'skip', 'cancel', or null for no answer
-/// → { asked, pinged, close, autoClose, edit, assignNPC }: the questions that were asked, whether someone was asked for a player, and
-///   the ways to use the scene code. close and autoClose give { entries, error }: the characters on the DMs' post, or null if
-///   there is none, and the message of the error it ended with
+///   shadow   whether a closed scene is compared with the new code: true, false, or 'fails' if the debug channel can't be reached
+/// → { asked, pinged, debug, close, autoClose, edit, assignNPC }: the questions that were asked, whether someone was asked for a
+///   player, the posts in the debug channel, and the ways to use the scene code. close and autoClose give { entries, error }: the
+///   characters on the DMs' post, or null if there is none, and the message of the error it ended with
 ///
-function makeServer(t, { names, answers = [], ping = null })
+function makeServer(t, { names, answers = [], ping = null, shadow = false })
 {
-	const dm = [], asked = [], pinged = [];
+	const dm = [], asked = [], pinged = [], debug = [];
 	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data] });
 	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
 						messages: { fetch: async () => dmMessage() } };
 	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) },
 					members: { resolve: (id) => (id === STRANGER ? null : { id }) } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, isThread: () => false, send: async () => {}, toString: () => `<#${CHANNEL}>` };
-	const client = { commands: new Map() };
+	const channels = { fetch: async () =>
+	{
+		// The comparison may only start once the DMs have their post and the channel is unlocked
+		assert.deepEqual([dm.length, Mutex.test(CHANNEL)], [1, false]);
+		if (shadow === 'fails')
+			throw new Error('No debug channel');
+		return { send: async (post) => { debug.push(post); } };
+	} };
+	const client = { commands: new Map(), channels };
+	config.FEATURES.AWARDS.SCENE = shadow ? 'shadow' : 'off';
 
 	// The live code logs every character
 	t.mock.method(console, 'log', () => {});
@@ -136,7 +146,7 @@ function makeServer(t, { names, answers = [], ping = null })
 	};
 
 	return {
-		asked, pinged,
+		asked, pinged, debug,
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
 
@@ -311,6 +321,44 @@ test('with nobody to ask, an unknown player is skipped', async (t) =>
 	const { entries } = await server.autoClose();
 	assert.deepEqual(entries, [entry({ name: 'Alder', user: 'Unknown', level: SKIP })]);
 	assert.deepEqual(server.pinged, []);
+});
+
+// --- Shadow mode ---
+
+// Making the DMs' post changes the list of characters, so this also shows that the comparison got its own copy
+test('a closed scene is compared with the new code', async (t) =>
+{
+	const server = makeServer(t, { shadow: true, answers: ['default'], names: [
+		SHORT_NAME,
+		{ name: 'Corin Vale', user: CORIN, dates: ['2026-01-02'] },
+		{ name: 'Brann', user: CORIN, length: 100 },
+		{ name: 'Innkeeper', user: NEWCOMER },
+	] });
+	const { error } = await server.close();
+	assert.equal(error, null);
+	assert.equal(server.debug.length, 1);
+	const [{ title, description }] = server.debug[0].embeds;
+	assert.equal(title, 'Scene shadow: no differences');
+	assert.deepEqual(description.split('\n').slice(2).map(line => line.slice(line.indexOf('**'))), [
+		'**Corin Vale** (6) · `2`x · `1200` exp',
+		'**Brann** (Skip) · `0`x',
+		'**Innkeeper** (NPC) · `1`x · `1000` RPP',
+	]);
+});
+
+// Neither the comparison nor the report about it can be posted. Closing doesn't notice
+test('a comparison that fails leaves the scene closed', async (t) =>
+{
+	const { entries, error } = await makeServer(t, { names: [{ name: 'Alder', user: ALDER }], shadow: 'fails' }).close();
+	assert.equal(error, null);
+	assert.equal(entries.length, 1);
+});
+
+test('a cancelled scene isn\'t compared', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['cancel'], shadow: true });
+	await server.close();
+	assert.deepEqual(server.debug, []);
 });
 
 // --- The Edit button ---
