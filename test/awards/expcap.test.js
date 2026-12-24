@@ -76,7 +76,7 @@ const dayStart = (ago) => Math.floor((time.nextReset(Date.now() - ago * time.DAY
 function above(ago, staff = true)
 {
 	const reset = dayStart(ago - 1);
-	const resets = `⏰ Daily caps ${ago === 0 ? 'reset' : 'were reset'} <t:${reset}:F> (<t:${reset}:R>)`;
+	const resets = `⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)`;
 	return staff ? `📅 Showing the day that began <t:${dayStart(ago)}:F>\n${resets}` : resets;
 }
 

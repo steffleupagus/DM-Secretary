@@ -215,7 +215,7 @@ function dayView(ago, prefix) {
 	])
 	return {
 		began:`📅 Showing the day that began <t:${start}:F>`,
-		resets:`⏰ Daily caps ${ago === 0 ? "reset" : "were reset"} <t:${reset}:F> (<t:${reset}:R>)`,
+		resets:`⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)`,
 		row,
 	}
 }
