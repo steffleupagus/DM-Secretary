@@ -5,7 +5,7 @@
 const { ButtonStyle, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../config/${mod}_config.json`);
-const { CANCELED } = require('../constants.js');
+const { CANCELED, LAYOUT } = require('../constants.js');
 const Prompt = require('../../promptUtils.js');
 
 ///
@@ -81,7 +81,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 		desc += ` • \`NPC\` (No level)\n`
 		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
 	}
-	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n"
+	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
 	let defaultOption = "Will `skip` this character."
 	if (charRPData.match)

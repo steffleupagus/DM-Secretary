@@ -2,6 +2,7 @@
 /// An approval in progress: one record per DM approval post, kept only while a DM's click on it is being carried out.
 /// It says what has been done so far, so that a click after a restart can carry on instead of starting again. The award
 /// itself stays in the post's award.json, which is edited once, at the end; the record is then deleted.
+/// Assign NPC XP on a scene's exp log post keeps one too, only to notice that it was cut off (assignNPC in funcsScene.js).
 /// Read and written only through utilities/awards/statusStore.js.
 ///
 const mod = process.env.mod || "";
@@ -18,9 +19,9 @@ const place = new mongoose.Schema({
 }, { _id: false });
 
 const schema = new mongoose.Schema({
-	awardId: reqString,									// The DM approval post
+	awardId: reqString,									// The DM approval post, or the exp log post for 'npc'
 	action: reqString,									// What the first click asked for, which a click after a restart carries on:
-														// the button's id after "duel.", 'approve' or 'decline'
+														// the button's id after "duel.", 'approve' or 'decline'. Or 'npc'
 	by: reqString,										// Who clicked it
 	at: { type: Number, required: true },				// When (ms)
 	log: { type: place, default: undefined },			// The exp log post, once it was sent

@@ -1,5 +1,5 @@
 ///
-/// Small helpers for the Discord messages around a duel's approval post, shared by the files that handle its buttons and by
+/// Small helpers for the Discord messages around an award's approval post, shared by the files that handle its buttons and by
 /// funcsDuel.js: finding a message that may be gone, deleting one, putting the bot's reaction on one or taking it off, and telling
 /// the clicking DM something privately.
 ///
@@ -9,7 +9,7 @@ const { LAYOUT, THUMB } = require('./constants.js');
 /// What every award button can say when a click can't go through. Only the clicking DM sees it
 const REFUSAL =
 {
-	BUSY: 'Another click on this duel is being handled. Try again in a moment.',
+	BUSY: 'Another click on this post is being handled. Try again in a moment.',
 	FAILED: 'Something went wrong, and the debug channel has the details.',
 	// What the DM typed when it wasn't saved, so it isn't lost. `what` is what it was: a note or a reason. ``` inside the text would
 	// end the code block early
@@ -79,9 +79,10 @@ async function changeReaction(client, where, change)
 }
 
 /// Tell the DM who clicked why nothing happened, or what happened instead
-async function tell(interaction, text)
+/// @thumb: The small picture beside it, from THUMB
+async function tell(interaction, text, thumb = THUMB.DUEL)
 {
-	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: THUMB.DUEL } }] });
+	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: thumb } }] });
 }
 
 module.exports = { REFUSAL, fetchMessage, deleteMessage, addReaction, removeReaction, tell };

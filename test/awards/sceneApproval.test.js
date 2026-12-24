@@ -1,0 +1,566 @@
+/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign NPC XP on its exp log post. The approval post is
+/// made by closing a scene, with an award file, or with Data links as before. So the same scene can be decided from either, and the
+/// results compared.
+/// Discord, the databases, the roleplay, the DM's answers and the payments are stand-ins.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const ALDER = '100000000000000001', CORIN = '100000000000000002', DM = '100000000000000009';
+const CHANNEL = '200000000000000001', GUILD = '400000000000000001', POST = '300000000000000001';
+const TRAVEL = 'travel.dmtoggle:1';
+const NPC = 0, SKIP = -1;
+/// The characters that Edit and Assign NPC XP can give an entry to, by player
+const CHARACTERS = { [CORIN]: [{ name: 'Corin Vale', level: 6 }, { name: 'Brann', level: 3 }], [ALDER]: [{ name: 'Alder', level: 5 }] };
+
+/// Everyone in the scene, and who they are found to be: a character with a level under two names, an NPC waiting for the player's choice,
+/// an NPC that gets RPP because its player has no characters, and someone who is skipped
+const SCENE = {
+	'Corin': { user: CORIN, match: { name: 'Corin Vale', level: 6, rating: 1 } },
+	'Corin Vale': { user: CORIN, date: '02.01.2026', match: { name: 'Corin Vale', level: 6, rating: 1 } },
+	'Guard': { user: ALDER, match: { name: 'Guard', level: NPC, rating: 1 } },
+	'Innkeeper': { user: ALDER, match: null },
+	'Zyx': { user: ALDER, match: { name: 'Zyx', level: SKIP, rating: 1 } },
+};
+
+// The scene code sets up the RPP service and reads every character when it loads, so both are replaced first. No test can reach
+// anyone's real balance: the key is made up, and payments are only collected here
+process.env.UBTOKEN = 'test';
+const paid = [];
+require('unb-api').Client.prototype.editUserBalance = async (server, user, { cash }) => { paid.push([user, cash]); };
+const LevelUtils = require('../../utilities/levelUtils.js');
+LevelUtils.findLevelData = async () => [];
+
+const { Embed } = require('discord.js');
+// The same config the code picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const ChannelMeta = require('../../database/chanMetaSchema.js');
+const CharUtils = require('../../utilities/charUtils.js');
+const ExpUtils = require('../../utilities/expUtils.js');
+const MsgUtils = require('../../utilities/messageUtils.js');
+const Mutex = require('../../utilities/mutexUtils.js');
+const Prompt = require('../../utilities/promptUtils.js');
+const Ask = require('../../utilities/awards/ask.js');
+/// The DM's answer to Reject's menu. Replaced before the scene code takes the function
+let rejection = null;
+/// What the DM sends in Note's pop-up, and what it started with. Replaced for the same reason
+let note = null;
+Ask.askText = async (interaction, { value }) =>
+{
+	note.shown.push(value);
+	await note.meanwhile?.();
+	return { text: note.text, interaction: { deferReply: async () => {}, deleteReply: async () => {},
+		editReply: async (view) => { note.told = view.embeds[0].description; } } };
+};
+Ask.askRejection = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
+const StatusStore = require('../../utilities/awards/statusStore.js');
+const command = require('../../handlers/commands/cmd_EndScene.js');
+const { memoryStatus } = require('./memoryStore.js');
+
+const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
+const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
+
+/// The roleplay of SCENE, in the shape that getRoleplayData gives it
+function makeRoleplay()
+{
+	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
+	for (const [name, { user, date = '01.01.2026' }] of Object.entries(SCENE))
+	{
+		roleplay[0].char[name] = { uId: user, t: true };
+		roleplay[user] ??= { char: {} };
+		roleplay[user].char[name] = { length: 10000, posts: 10, t: true, chan: [CHANNEL], dates: { [date]: {} } };
+	}
+	return roleplay;
+}
+
+///
+/// Close SCENE, and set up its approval post for clicking.
+///   withFile   whether the post has an award file. Without one, it has Data links, and the buttons use those
+///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
+///              { logEdit: 1 } the exp log post's
+///   answers    the answers to the menus of Edit and Assign NPC XP, in order: a list with the menu's choice, or a button's name. A function is
+///              run first, and gives the answer
+/// → { post, award, logs, debug, capped, status, click }: the approval post as it is now, a function that reads its file, the exp log
+///   posts that are there, the debug channel's posts, the exp counted against the daily cap, the rewardStatus records, and a function
+///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
+///
+async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
+{
+	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
+	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
+	let sent = null, file = null, logId = 600;
+
+	const logChannel = { send: async (view) =>
+	{
+		fail('log');
+		const id = String(++logId);
+		const log = { ...view, id, channelId: XP_LOG, url: `https://example.com/log/${id}`, author: { id: 'bot' }, delete: async () => { logs.delete(id); },
+					  edit: async ({ embeds }) => { log.embeds = embeds; } };
+		logs.set(id, log);
+		return log;
+	},
+	messages: { fetch: async (id) => { if (!logs.has(id)) throw Object.assign(new Error('Gone'), { code: 10008 }); return logs.get(id); } } };
+	const dmChannel = { send: async (view) => { sent = view; return { edit: async () => {} }; }, messages: { fetch: async () => post } };
+	const known = { [DM_PING]: dmChannel, [XP_LOG]: logChannel };
+	const guild = { id: GUILD, channels: { resolve: (id) => known[id] ?? null } };
+	const channel = { id: CHANNEL, name: 'A quiet inn', guild, parent: { id: '1' }, isThread: () => true, send: async () => {}, toString: () => `<#${CHANNEL}>` };
+	// The Travel button comes from another command
+	const travel = { attach: { dmPing: async () => Prompt.createButtonRow([{ style: 2, label: 'Travel', custom_id: TRAVEL }]) } };
+	const client = { user: { id: 'bot' }, commands: new Map([[`travel${config.DEV ? 'dev' : ''}`, travel]]),
+					 channels: { fetch: async (id) => known[id] ?? { send: async (view) => { debug.push(view); } } } };
+
+	paid.length = 0;
+	config.FEATURES.AWARDS.SCENE = withFile ? 'on' : 'off';
+	t.mock.method(console, 'log', () => {});	// The live code logs every character
+	t.mock.method(console, 'error', () => {});	// Faults are logged too
+	t.mock.method(ChannelMeta, 'findOne', async () => null);
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay());
+	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
+		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
+		({ match: SCENE[name]?.match ?? null, matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
+	t.mock.method(Prompt, 'collectAllInteractions', async () =>
+	{
+		const answer = answers.shift();
+		return typeof answer === 'function' ? await answer() : answer;
+	});
+	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
+	t.mock.method(StatusStore, 'mongoStatus', () => status);
+	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
+	await command.autoClose({ channel, guild, client, url: 'https://example.com/last' });
+	assert.deepEqual(debug, [], 'The scene should close with a file');
+
+	// The approval post, as Discord would keep it
+	const post = { id: POST, channelId: DM_PING, url: 'https://example.com/dm', createdTimestamp: Date.UTC(2026, 0, 3), attachments: [], fetch: async () => post };
+	const show = ({ embeds, components, content, files }) =>
+	{
+		if (embeds)
+			post.embeds = embeds.map(embed => new Embed(embed.toJSON?.() ?? embed));
+		if (components)
+			post.components = components.map(row => row.toJSON ? row : Prompt.createButtonRow(row.components));
+		post.content = content ?? post.content;
+		if (files)
+		{
+			file = files[0].attachment.toString();
+			post.attachments = [{ name: files[0].name, url: 'https://example.com/file' }];
+		}
+	};
+	show(sent);
+	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
+	post.edit = async (view) => { fail('edit'); show(view); };
+
+	const click = async (customId, { user = DM, message = post } = {}) =>
+	{
+		let reply = null;
+		const wasLocked = Mutex.test(message.id);
+		await command.button({
+			id: '500', customId, message, client, guild, channel: dmChannel, user: { id: user, toString: () => `<@${user}>` },
+			member: { displayName: 'Tester', roles: { cache: new Map() } },
+			isContextMenuCommand: () => false, deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
+			// The old code changes the post with this. The new code only tells the DM something
+			editReply: async (view) =>
+			{
+				if (!withFile)
+					show(view);
+				else if (view.embeds?.length)
+					reply = (view.embeds[0].data ?? view.embeds[0]).description;
+				return { edit: async () => {} };
+			},
+			deleteReply: async () => { reply = null; },
+		});
+		assert.equal(Mutex.test(message.id), wasLocked, 'A click should leave the lock as it found it');
+		return reply;
+	};
+	/// A player clicks Assign NPC XP on the exp log post. → what they were told
+	const assign = async (user = ALDER) =>
+	{
+		const [log] = logs.values();
+		const message = { ...log, createdTimestamp: Date.UTC(2026, 0, 3), attachments: [], embeds: log.embeds.map(embed => new Embed(embed.toJSON())),
+						  edit: async ({ embeds }) => { fail('logEdit'); log.embeds = embeds; } };
+		return await click('scene.npc', { user, message });
+	};
+	return { post, award: () => JSON.parse(file), logs, debug, capped, status, click, assign };
+}
+
+/// An exp log post without what is different each time
+const readLog = ({ content, embeds, components }) => ({ content, embed: embeds[0].toJSON(), buttons: components.flatMap(row => row.toJSON().components) });
+
+/// The buttons on a post: [customId, whether it is greyed out]
+const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().components).map(button => [button.custom_id, button.disabled === true]);
+
+/// The name and text of the post's last field
+const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
+
+/// The buttons of a waiting post. DEV has one more
+const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.break', false]] : [])];
+/// And of a decided one: only Travel, Note and Undo can be clicked
+const DECIDED = [['scene.approve', true], ['scene.decline', true], ['scene.edit', true], ['scene.note', false], [TRAVEL, false], ['scene.undo', false]];
+
+/// Set what the DM answers to Reject's menu. `meanwhile` runs while they are answering
+const answerWith = (answer, meanwhile = null) => { rejection = { answer, meanwhile, shown: [] }; };
+
+/// Set what the DM sends in Note's pop-up. `meanwhile` runs while they are writing
+const writeNote = (text, meanwhile = null) => { note = { text, meanwhile, shown: [], told: null }; };
+
+/// The names of a post's fields, and the text of its note without the writer and the date, or null without one
+const namesOf = (view) => view.embeds[0].toJSON().fields.map(field => field.name);
+const noteIn = (view) => view.embeds[0].toJSON().fields.find(field => field.name === '📝 Note')?.value.split('\n')[1] ?? null;
+
+// ── Approve ─────────────────────────────────────────────────────────────
+
+// The measure is the old way: the same exp log post, exp and payments
+test('approving gives the same from the file as from the Data links', async (t) =>
+{
+	const results = [];
+	for (const withFile of [false, true])
+	{
+		const scene = await makeScene(t, { withFile });
+		await scene.click('scene.approve');
+		assert.equal(scene.logs.size, 1);
+		results.push({ log: readLog([...scene.logs.values()][0]), capped: scene.capped, paid: [...paid], field: lastField(scene.post) });
+		t.mock.restoreAll();
+	}
+	assert.deepEqual(results[1], results[0]);
+	// So that two empty results can't pass: Corin Vale's exp, and everyone but the skipped one on the post
+	assert.equal(results[1].capped.length, 1);
+	assert.deepEqual(results[1].log.embed.fields.map(field => field.name), ['Corin Vale (6)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Scene']);
+	assert.deepEqual(results[1].log.buttons.map(button => button.custom_id), ['scene.npc']);
+	// Only the live bot pays
+	assert.deepEqual(results[1].paid.length, config.DEV ? 0 : 1);
+});
+
+test('an approved scene is saved in the file, and Travel stays clickable', async (t) =>
+{
+	const { post, award, status, click } = await makeScene(t);
+	assert.deepEqual(buttonsOf(post), WAITING);
+	assert.equal(await click('scene.approve'), null);
+	assert.equal(award().status, 'approved');
+	const { button, by, log } = award().decision;
+	assert.deepEqual([button, by, log], ['scene.approve', DM, { channel: XP_LOG, id: '601' }]);
+	assert.deepEqual(lastField(post), { name: '✅ Scene Approved', value: `<@${DM}> [Link](https://example.com/log/601)` });
+	assert.deepEqual(buttonsOf(post), DECIDED);
+	assert.equal(post.content, '');
+	assert.equal(status.records.size, 0);
+});
+
+test('a scene that is decided can\'t be decided again', async (t) =>
+{
+	const { logs, capped, click } = await makeScene(t);
+	answerWith({ reason: null, silent: false });
+	await click('scene.approve');
+	assert.match(await click('scene.approve'), /already been decided/);
+	assert.match(await click('scene.decline'), /already been decided/);
+	// The DM wasn't asked for a reason
+	assert.deepEqual([logs.size, capped.length, rejection.shown], [1, 1, []]);
+});
+
+// Everything was given by then, so the next click only finishes the approval post
+test('an approval cut off after the exp log post is finished without paying again', async (t) =>
+{
+	const { post, award, logs, debug, capped, status, click } = await makeScene(t, { breaks: { edit: 1 } });
+	assert.match(await click('scene.approve'), /Something went wrong/);
+	assert.deepEqual([award().status, debug.length], ['pending', 1]);
+	const before = paid.length;
+
+	assert.match(await click('scene.approve'), /finished now/);
+	assert.deepEqual([award().status, logs.size, capped.length, paid.length, status.records.size], ['approved', 1, 1, before, 0]);
+	assert.deepEqual(buttonsOf(post), DECIDED);
+});
+
+// Nobody knows what was given, so Approve refuses. Reject still works, and then Undo starts afresh
+test('an approval cut off before the exp log post is never repeated by Approve', async (t) =>
+{
+	const { award, logs, capped, status, click } = await makeScene(t, { breaks: { log: 1 } });
+	assert.match(await click('scene.approve'), /Something went wrong/);
+	assert.match(await click('scene.approve'), /may have been given already/);
+	assert.deepEqual([logs.size, capped.length], [0, 1]);
+
+	answerWith({ reason: null, silent: true });
+	assert.equal(await click('scene.decline'), null);
+	assert.deepEqual([award().status, status.records.size], ['rejected', 0]);
+	await click('scene.undo');
+	assert.equal(await click('scene.approve'), null);
+	assert.equal(award().status, 'approved');
+});
+
+// The lock stands for another click that is still being handled
+test('a second click at the same time is refused', async (t) =>
+{
+	const { logs, click } = await makeScene(t);
+	Mutex.lock(POST);
+	t.after(() => Mutex.unlock(POST));
+	assert.match(await click('scene.approve'), /Another click/);
+	assert.match(await click('scene.undo'), /Another click/);
+	assert.equal(logs.size, 0);
+});
+
+// ── Reject ──────────────────────────────────────────────────────────────
+
+test('a rejection with a reason pays nothing, and saves the reason as the note', async (t) =>
+{
+	const { post, award, logs, capped, click } = await makeScene(t);
+	answerWith({ reason: 'Not a scene', silent: false });
+	assert.equal(await click('scene.decline'), null);
+	assert.deepEqual(rejection.shown, [['scene', null]]);
+	const [log] = logs.values();
+	// On both posts, below the characters
+	assert.deepEqual([noteIn(log), noteIn(post)], ['Not a scene', 'Not a scene']);
+	assert.deepEqual(namesOf(log).slice(-2), ['📝 Note', 'Scene']);
+	assert.deepEqual(namesOf(post).slice(-3), ['📝 Note', 'Scene', '❌ Scene Rejected']);
+	assert.equal(log.content, '');		// Nobody is pinged
+	assert.deepEqual([capped, paid, award().status], [[], [], 'rejected']);
+	assert.deepEqual(award().comments.map(note => [note.user, note.text]), [[DM, 'Not a scene']]);
+	assert.equal(lastField(post).name, '❌ Scene Rejected');
+	assert.deepEqual(buttonsOf(post), DECIDED);
+});
+
+test('a silent rejection posts nothing in the exp log', async (t) =>
+{
+	const { post, award, logs, click } = await makeScene(t);
+	answerWith({ reason: null, silent: true });
+	await click('scene.decline');
+	assert.deepEqual([logs.size, award().status, award().decision.log], [0, 'rejected', null]);
+	assert.equal(lastField(post).value, `<@${DM}>`);
+});
+
+test('canceling the rejection changes nothing', async (t) =>
+{
+	const { post, award, click } = await makeScene(t);
+	answerWith(null);
+	assert.match(await click('scene.decline'), /Nothing was rejected/);
+	assert.equal(award().status, 'pending');
+	assert.deepEqual(buttonsOf(post), WAITING);
+});
+
+// The post isn't locked while a DM is typing. Whoever is first decides, and the other gets their text back
+test('a reason that comes too late is given back', async (t) =>
+{
+	const { award, logs, click } = await makeScene(t);
+	answerWith({ reason: 'Too slow', silent: false }, () => click('scene.approve'));
+	const reply = await click('scene.decline');
+	assert.match(reply, /already been decided/);
+	assert.match(reply, /Too slow/);
+	assert.deepEqual([award().status, logs.size], ['approved', 1]);
+});
+
+// ── Undo ────────────────────────────────────────────────────────────────
+
+test('undoing puts the post back, and it can be decided again', async (t) =>
+{
+	const { post, award, logs, click } = await makeScene(t);
+	const before = { fields: post.embeds[0].fields, buttons: buttonsOf(post), award: award() };
+	await click('scene.approve');
+	assert.equal(await click('scene.undo'), null);
+	assert.deepEqual({ fields: post.embeds[0].fields, buttons: buttonsOf(post), award: award() }, before);
+	assert.equal(logs.size, 0);
+
+	// The reason of a rejection stays as the note, so the next pop-up starts with it
+	answerWith({ reason: 'Not a scene', silent: false });
+	await click('scene.decline');
+	await click('scene.undo');
+	answerWith(null);
+	await click('scene.decline');
+	assert.deepEqual(rejection.shown, [['scene', 'Not a scene']]);
+});
+
+test('an undo that fails can be clicked again', async (t) =>
+{
+	const breaks = {};
+	const { award, logs, click } = await makeScene(t, { breaks });
+	await click('scene.approve');
+	breaks.edit = 1;
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	assert.equal(await click('scene.undo'), null);
+	assert.deepEqual([award().status, logs.size], ['pending', 0]);
+});
+
+// ── Note ────────────────────────────────────────────────────────────────
+
+// Waiting, approved and undone: the note stays, and both posts show it as it is now
+test('a note can be added, changed and removed, before and after approval', async (t) =>
+{
+	const { post, award, logs, click } = await makeScene(t);
+	writeNote('First');
+	await click('scene.note');
+	assert.deepEqual(note.shown, [null]);
+	assert.deepEqual(award().comments.map(({ user, text }) => [user, text]), [[DM, 'First']]);
+	assert.deepEqual(namesOf(post).slice(-3), ['📝 Note', 'Scene', 'Approval']);
+
+	await click('scene.approve');
+	const [log] = logs.values();
+	assert.deepEqual([noteIn(post), noteIn(log)], ['First', 'First']);
+	// Assign NPC XP finds the approval post by this
+	assert.equal(log.embeds[0].toJSON().footer.text, POST);
+
+	writeNote('Second');
+	await click('scene.note');
+	assert.deepEqual(note.shown, ['First']);
+	assert.deepEqual([noteIn(post), noteIn(log)], ['Second', 'Second']);
+	assert.deepEqual([lastField(post).name, buttonsOf(post)], ['✅ Scene Approved', DECIDED]);
+
+	await click('scene.undo');
+	assert.deepEqual([noteIn(post), award().status], ['Second', 'pending']);
+	writeNote('');
+	await click('scene.note');
+	assert.deepEqual([noteIn(post), award().comments], [null, undefined]);
+});
+
+// None keeps the note, so the rejection shows it
+test('a rejection without a reason keeps the note', async (t) =>
+{
+	const { post, logs, click } = await makeScene(t);
+	writeNote('Kept');
+	await click('scene.note');
+	answerWith({ reason: null, silent: false });
+	await click('scene.decline');
+	assert.deepEqual([noteIn(post), noteIn([...logs.values()][0])], ['Kept', 'Kept']);
+});
+
+test('a reason doesn\'t overwrite a note that was changed meanwhile', async (t) =>
+{
+	const { post, award, logs, click } = await makeScene(t);
+	writeNote('From someone else');
+	answerWith({ reason: 'My reason', silent: false }, () => click('scene.note'));
+	const reply = await click('scene.decline');
+	assert.match(reply, /changed the note/);
+	assert.match(reply, /My reason/);
+	assert.deepEqual([award().status, noteIn(post), logs.size], ['pending', 'From someone else', 0]);
+});
+
+// The note would be missing from the exp log post that may be out already
+test('no note can be added while an approval is cut off', async (t) =>
+{
+	const { award, click } = await makeScene(t, { breaks: { edit: 1 } });
+	await click('scene.approve');
+	writeNote('Too late');
+	await click('scene.note');
+	assert.match(note.told, /This scene was cut off/);
+	assert.match(note.told, /Too late/);
+	assert.equal(award().comments, undefined);
+});
+
+// ── Edit ────────────────────────────────────────────────────────────────
+
+/// Everyone in the file: [character, level, exp, RPP]
+const everyone = (award) => award.participants.map(({ char, level, reward }) => [char, level, reward.xp.calc, reward.rpp.calc]);
+
+// Level 3 instead of 6: the exp is worked out again, in the file and in what approving gives
+test('Edit gives an entry to another character, in the file and on the post', async (t) =>
+{
+	const { post, award, logs, debug, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann']] });
+	const before = everyone(award());
+	writeNote('Kept');
+	await click('scene.note');
+	assert.match(await click('scene.edit'), /Corin Vale → Brann/);
+
+	const [first, ...others] = everyone(award());
+	assert.deepEqual(first.slice(0, 2), ['Brann', 3]);
+	assert.ok(first[2] > 0 && first[2] < before[0][2]);
+	assert.deepEqual(others, before.slice(1));
+	// Still waiting, with the same buttons, link and note
+	assert.deepEqual([award().status, buttonsOf(post), debug], ['pending', WAITING, []]);
+	assert.ok(!post.embeds[0].fields.some(field => field.value.includes('[Data]')));
+	assert.deepEqual(namesOf(post), ['Brann (3)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Zyx (Skip)', '📝 Note', 'Scene', 'Approval']);
+
+	await click('scene.approve');
+	const [log] = logs.values();
+	assert.deepEqual([namesOf(log)[0], noteIn(log)], ['Brann (3)', 'Kept']);
+});
+
+test('Edit can skip an entry', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: [['Corin Vale'], 'skip'] });
+	await click('scene.edit');
+	// Corin Vale was the only one with exp, and Zyx was skipped already
+	assert.deepEqual(everyone(award()).map(([, level, xp]) => [level, xp]), [[NPC, 0], [NPC, 0], [SKIP, 0], [SKIP, 0]]);
+});
+
+// Guard and Innkeeper have the same player. Their roleplay is added up
+test('Edit merges two entries that become the same character', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: [['Guard'], ['Innkeeper']] });
+	await click('scene.edit');
+	const merged = award().participants.filter(({ char }) => ['Guard', 'Innkeeper'].includes(char));
+	assert.deepEqual(merged.map(({ char, names, rp }) => [char, [...names].sort(), rp.posts]), [['Innkeeper', ['Guard', 'Innkeeper'], 20]]);
+});
+
+for (const answers of [[['null']], [undefined], [['Corin Vale'], 'cancel']])
+{
+	test(`Edit changes nothing when it is cancelled: ${JSON.stringify(answers)}`, async (t) =>
+	{
+		const { award, debug, click } = await makeScene(t, { answers });
+		const before = award();
+		assert.match(await click('scene.edit'), /Nothing was changed/);
+		assert.deepEqual([award(), debug], [before, []]);
+	});
+}
+
+// The menus stay open for a while, and another DM can click meanwhile
+test('Edit doesn\'t change a scene that was decided or edited meanwhile', async (t) =>
+{
+	const answers = [];
+	const { award, click } = await makeScene(t, { answers });
+	// The second Edit runs while the first waits for its first answer, and takes the next two answers
+	answers.push(async () => { await click('scene.edit'); return ['Corin Vale']; }, ['Corin Vale'], ['Brann'], ['Corin Vale']);
+	assert.match(await click('scene.edit'), /Someone else edited/);
+	assert.equal(everyone(award())[0][0], 'Brann');
+
+	answers.push(async () => { await click('scene.approve'); return ['Brann']; }, ['Corin Vale']);
+	assert.match(await click('scene.edit'), /already been decided/);
+	assert.deepEqual([everyone(award())[0][0], award().status], ['Brann', 'approved']);
+	assert.match(await click('scene.edit'), /already been decided/);
+});
+
+// It may have paid already, so approving the changed scene could pay twice
+test('Edit refuses a scene whose approval was cut off', async (t) =>
+{
+	const { award, click } = await makeScene(t, { breaks: { log: 1 }, answers: [['Corin Vale'], ['Brann']] });
+	await click('scene.approve');
+	const before = award();
+	assert.match(await click('scene.edit'), /cut off while it was being approved/);
+	assert.deepEqual(award(), before);
+});
+
+test('a failed Edit is reported, and can be tried again', async (t) =>
+{
+	const { award, debug, click } = await makeScene(t, { breaks: { edit: 1 }, answers: [['Corin Vale'], ['Brann'], ['Corin Vale'], ['Brann']] });
+	assert.match(await click('scene.edit'), /Something went wrong/);
+	assert.deepEqual([debug.length, everyone(award())[0][0]], [1, 'Corin Vale']);
+	await click('scene.edit');
+	assert.equal(everyone(award())[0][0], 'Brann');
+});
+
+// ── Assign NPC XP ───────────────────────────────────────────────────────
+
+test('Assign NPC XP reads the file', async (t) =>
+{
+	const { logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
+	await click('scene.approve');
+	assert.match(await assign(), /Guard => Alder/);
+	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene']);
+	assert.deepEqual(capped.map(([char]) => char), ['Corin Vale', 'Alder']);
+	assert.deepEqual([debug, status.records.size], [[], 0]);
+	// Someone without a waiting NPC
+	assert.match(await assign(CORIN), /do not have any pending NPCs/);
+});
+
+// The exp was given, but the post still says the NPC is waiting
+test('an NPC\'s exp is never given twice after a cut-off, until the scene is undone', async (t) =>
+{
+	const { debug, capped, status, click, assign } = await makeScene(t, { breaks: { logEdit: 1 }, answers: [['Alder'], ['Alder']] });
+	await click('scene.approve');
+	assert.match(await assign(), /Something went wrong/);
+	assert.match(await assign(), /cut off/);
+	assert.deepEqual([capped.length, debug.length, status.records.size], [2, 1, 1]);
+	await click('scene.undo');
+	assert.equal(status.records.size, 0);
+});
+
+// ── Break ───────────────────────────────────────────────────────────────
+
+test('Break reports an error in DEV, and does nothing on the live bot', async (t) =>
+{
+	const { award, debug, click } = await makeScene(t);
+	const reply = await click('scene.break');
+	assert.equal(debug.length, config.DEV ? 1 : 0);
+	assert.equal(reply !== null, config.DEV);
+	assert.equal(award().status, 'pending');
+});

@@ -123,14 +123,15 @@ const REJECT =
 /// The Note button, its pop-up, and the field that shows the note (notes.js)
 const NOTE =
 {
-	/// On every approval post, whatever its status. In Discord's own shape, so any code can add it to a row
+	/// On every approval post, whatever its status. In Discord's own shape, so any code can add it to a row. A scene's is the same but
+	/// for its id (types/scene/award.js)
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '📝' }, label: 'Note', custom_id: 'duel.note' },
 	/// The pop-up: its title, and the label above the box (45 characters at most each)
 	TITLE: 'Note',
 	LABEL: 'For DMs and players. Empty removes it',
 	/// The name of the field that shows the note, on the approval post and in the exp log post
 	FIELD: '📝 Note',
-	/// The approval post's fields that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
+	/// The fields of a duel's approval post that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
 	AFTER: ['Transcript', 'Data'],
 };
 
@@ -203,7 +204,7 @@ const EDIT =
 };
 
 /// The small picture in the corner of an embed
-const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png' };
+const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png', SCENE: 'https://i.imgur.com/pz8sI6M.png' };
 
 /// How embeds are laid out
 const LAYOUT =

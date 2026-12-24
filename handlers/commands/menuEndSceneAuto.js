@@ -4,7 +4,8 @@ const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`)
 
 ///
-/// Close a scene as if its thread was archived, to try that in DEV. It also works in a channel that belongs to a player
+/// Close the scene that the clicked message is in, as if its thread was archived, to try that in DEV. A scene can be closed again and
+/// again this way. It also works in a channel that belongs to a player
 ///
 async function execute(interaction)
 {

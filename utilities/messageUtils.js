@@ -274,6 +274,8 @@ async function getRoleplayData(rpChan, message = null)
 	if (rpData) {
 		rpData.start = roleplay.messages[0].url;
 		rpData.startId = roleplay.messages[0].id
+		//The last message, for a report if closing the scene fails (funcsScene.js)
+		rpData.end = roleplay.messages.at(-1).url
 		rpData.timestamp = roleplay.messages[0].createdAt;
 	}
 	return rpData;

@@ -9,8 +9,14 @@ const Embed = require(`../utilities/EmbedPaginator.js`)
 const Mutex = require(`../utilities/mutexUtils.js`)
 const Utils = require(`../utilities/utilFuncs.js`)
 const util = require('util')
-const { CANCELED, LEVEL, ROLEPLAY } = require(`../utilities/awards/constants.js`)
+const { CANCELED, LAYOUT, LEVEL, LIMIT, ROLEPLAY, THUMB } = require(`../utilities/awards/constants.js`)
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
+//Called through the file, so that tests can answer the question
+const Questions = require(`../utilities/awards/prompts.js`)
+const { reportFault } = require(`../utilities/awards/report.js`)
+const { hasAward, readAward } = require(`../utilities/awards/store.js`)
+//Called through the file, so that tests can swap the database for one in memory
+const StatusStore = require(`../utilities/awards/statusStore.js`)
 const unbapi = require("unb-api")
 const unbClient = new unbapi.Client(process.env.UBTOKEN)
 
@@ -23,6 +29,10 @@ const ERROR_NORP_CHANNEL = "Cannot process scenes in this channel. (Not an RP ch
 const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` in the mechanics thread."
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
 const ERROR_CMD_CANCELED = CANCELED
+const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
+const ERROR_NPC_CUT_OFF = "The last attempt to assign an NPC here was cut off, so its exp or RPP may have been given already.\nPlease ask a DM to check it and give what is missing by hand."
+//What the command can answer without anything being broken. Any other error is reported in the debug channel
+const REFUSALS = [ERROR_NORP_CHANNEL, ERROR_DUEL_CHANNEL, ERROR_SCENE_LOCKED, ERROR_CMD_CANCELED]
 const SCENE_BREAK_CLOSER = "``` ```"
 const SCENE_COMMAND_TIME = (start, end, prefix='') => `${prefix}${Math.floor(end-start) / 1000} seconds.`
 
@@ -33,7 +43,7 @@ const STEP_CONFIRM_DATA  = "Awaiting player confirmation."
 
 const SCENE_EMBED_TITLE  = `${config.emoji.xp} Scene Complete`;
 const SCENE_EMBED_TITLE_AUTO  = `${config.emoji.xp} Scene Auto-Closed`;
-const SCENE_EMBED_DESC   = `***Please wait** for the DM staff to confirm this scene before you add your exp.\nAwards will be posted in <#${config.chan.xpLog}> once verified.*`
+const SCENE_EMBED_DESC   = `***Please wait** for the DM staff to confirm this scene before you add your exp.\nAwards will be posted in <#${config.chan.xpLog}> once verified.*\n${LAYOUT.SPACER}`
 const SCENE_EMBED_FOOTER = "If any of this information looks incorrect, inform a `@DM On Duty`."
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#${config.chan.xpLog}> and run \`!xp\`\n• Come back and do the \`scene\` command again.`
@@ -56,11 +66,24 @@ const dmRoles = [ config.role.Staff, config.role.Moderator ];
 
 ///
 /// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
-/// a scene break. Channels that belong to a player are skipped, unless it is forced
+/// a scene break. Channels that belong to a player are skipped, unless it is forced. If the DMs' post can't be sent, the scene stays open.
+/// If it fails, the scene debug channel gets the error and a link to the message, and the error is passed on
 /// @message: Any message in the scene's channel
-/// @force: Also close it in a channel that belongs to a player. Only the DEV menu command does this
+/// @force: Only for the DEV menu command. Closes the scene that the message is in, instead of the channel's latest one, and also
+///   works in a channel that belongs to a player
 ///
 async function autoCloseScene(message, force = false)
+{
+	try { await closeWithoutAsking(message, force); }
+	catch (error)
+	{
+		await reportFault(error, { client:message.client, type:"scene", channel:message.channel.id, post:message.url, step:"auto-close" });
+		throw error;
+	}
+}
+
+/// Does the work of autoCloseScene, which reports what goes wrong here
+async function closeWithoutAsking(message, force)
 {
 	const channel = message.channel;
 	const channelId = channel.isThread() ? channel.parent.id : channel.id;
@@ -74,7 +97,9 @@ async function autoCloseScene(message, force = false)
 //	if (!Debug) return
 	let startTime = performance.now()
 	var data
-	data = await MsgUtils.getRoleplayData(channel, null);
+	data = await MsgUtils.getRoleplayData(channel, force ? message : null);
+	//Nothing is posted, so the channel stays as it is
+	if (!data?.start) throw new Error(ERROR_NO_ROLEPLAY);
 	const start = data.start
 	data = await processData(null, data)
 
@@ -91,7 +116,8 @@ async function autoCloseScene(message, force = false)
 	// console.log(util.inspect(rpData, false, null, true /* enable colors */))
 
 	let endTime = performance.now()
-	await sendDMApprovalMessage(message, start, data, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");	
+	//If this fails, nothing is posted in the thread, so the scene stays open
+	const posts = await sendDMApprovalMessage(message, start, data, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");
 
 	try
 	{
@@ -106,7 +132,7 @@ async function autoCloseScene(message, force = false)
 	finally
 	{
 		//Even if the summary fails, the scene gets its break. Without one, the same RP could be awarded again
-		await channel.send(SCENE_BREAK_CLOSER)
+		await sendSceneBreak(message.client, channel, posts)
 	}
 
 	//The scene is closed by now, so this can't stop it
@@ -117,6 +143,7 @@ async function autoCloseScene(message, force = false)
 /// Shadow mode: compare a closed scene with what the new award code makes of it (utilities/awards/types/scene/shadow.js). It saves and
 /// pays nothing. Never throws.
 /// config.FEATURES.AWARDS.SCENE turns it on and off. Restart after changing it:
+///   "on"       no comparison here: the approval post gets an award file instead (makeAward)
 ///   "shadow"   post the comparison in the scene debug channel
 ///   "off"      nothing
 /// @client: The Discord client
@@ -134,105 +161,187 @@ async function runShadow(client, scene)
 	catch (error) { console.error("Scene shadow mode failed:", error); }
 }
 
+///
+/// Make the award file's data for a scene that is being closed (utilities/awards/types/scene/award.js), if
+/// config.FEATURES.AWARDS.SCENE is "on". Never throws.
+/// @interaction: The command that is closing the scene, or a message in its channel
+/// @start: The link to the scene's first message
+/// @rpData: The characters, not merged yet. Only copies of it are used, so it stays as it is
+/// Returns: the award, or null if there is none. The approval post then goes out without a file
+///
+async function makeAward(interaction, start, rpData)
+{
+	try
+	{
+		if (config.FEATURES.AWARDS.SCENE !== "on") return null;
+		//Loaded here for the same reason as in runShadow
+		const { awardScene } = require(`../utilities/awards/types/scene/award.js`);
+		const copy = () => JSON.parse(JSON.stringify(rpData));
+		const live = assignExperience(consolidateData(copy()));
+		return await awardScene(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() });
+	}
+	catch (error)
+	{
+		console.error("Scene award failed:", error);
+		return null;
+	}
+}
 
-/// 
-/// Process the most recent duel in the specified channel
-/// @channel: The channel in which the command was executed
-/// @user: The user who executed the command
+
+///
+/// Close a scene for /scene or the message menu's "Conclude Duel/Scene". If it fails, the scene stays open, and the scene debug channel
+/// gets the error with links to the channel and to the scene's last message. A refusal, such as a wrong channel, isn't reported
+/// @interaction: The command, already answered. Its questions are as private as that answer
 /// @message: Optionally, the message on which the menu command was run
+/// Returns: true if the scene was closed, or else what to answer: a text, or a whole reply with an embed. Throws a refusal
 ///
 async function processScene(interaction, message)
-{	
-	let startTime = performance.now()
-	let endTime = startTime
-	
+{
+	//What is known about the scene, for the report. processLockedScene fills in the link to its last message
+	const known = { end:message?.url ?? null };
+	try { return await closeByCommand(interaction, message, known); }
+	catch (error)
+	{
+		if (REFUSALS.includes(error?.message)) throw error;
+		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:known.end, step:"close" });
+		return makeReply("Scene Not Closed", "Something went wrong.\n\nPlease tell a DM on Duty. The bot's debug channel has the details.",
+						 "No exp was awarded, and the scene is still open. Once this is fixed, run the command again.");
+	}
+}
+
+/// Checks the channel, and keeps it locked while the scene is closed. For the rest, see processScene
+async function closeByCommand(interaction, message, known)
+{
 	//Check to make sure it's an Exp eligible scene or early out.
 	const channel = interaction.channel
 	const validChannel = await CheckValidChannel(channel);
 	if (!validChannel && !Debug) return SCENE_BREAK_CLOSER;
 
-	//Lock the channel so additional attempts to end this scene will fail	
-	Mutex.lock(channel, ERROR_SCENE_LOCKED);	
+	//Lock the channel so additional attempts to end this scene will fail. Outside the try: another command's lock isn't ours to release
+	Mutex.lock(channel, ERROR_SCENE_LOCKED);
+	let result;
+	try { result = await processLockedScene(interaction, message, known); }
+	finally { Mutex.unlock(channel); }
+
+	//The scene is closed and unlocked by now, so this can't stop it
+	if (result.closed) await runShadow(interaction.client, result.closed);
+	return result.reply;
+}
+
+///
+/// The rest of processScene, once the channel is locked
+/// @known: Gets the link to the scene's last message, as end
+/// Returns: { reply, closed }: what processScene gives back, and the closed scene for runShadow. A scene that stays open has no closed
+///
+async function processLockedScene(interaction, message, known)
+{
+	const startTime = performance.now()
+	const channel = interaction.channel
+	//A test posts nothing in the channel, so the same scene can be closed again. In DEV, /scene with the "private" option is always one.
+	//From the message menu, the staff member is asked at the end
+	let isTest = Debug && interaction.ephemeral === true && !message;
+	//A test with approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
+	let withApproval = false;
 
 	//Fetch the roleplay data from the specified channel / scene.
 	//If no message specified, it will search for the moost recent scene break
 	//If message is specified, it will search for scene break book ends in both directions.
-	var rpData
-	await updateStatus(interaction, STEP_MESSAGE_DATA)	
-	try 	  { rpData = await MsgUtils.getRoleplayData(channel, message); }
-	catch(err){	Mutex.unlock(channel, err)	}
-	
+	await updateStatus(interaction, STEP_MESSAGE_DATA)
+	let rpData = await MsgUtils.getRoleplayData(channel, message);
 	const start = rpData?.start;
-	if (!start)
-	{
-		Mutex.unlock(channel);	
-		return SCENE_BREAK_CLOSER
-	}
-	
-/*/ ^^^ Gathering all necessary data                    \*\
-|*| <<< TODO: Branch off here for informational output  |*|
-\*\ vvv Proccessing data for player approval            /*/
-
-	//All processing is complete. Now we need to wait for player input
-	endTime = performance.now()
+	if (!start) return { reply:SCENE_BREAK_CLOSER };
+	known.end = rpData.end ?? known.end;
 
 	//Take gathered stats & put them into a list of individual characters
-	await updateStatus(interaction, STEP_COLLECT_DATA)	
-	try			{ rpData = await processData(interaction, rpData) }
-	catch(err)	{ Mutex.unlock(channel, err) }
-	if (null == rpData) return Mutex.unlock(channel, ERROR_CMD_CANCELED);
+	await updateStatus(interaction, STEP_COLLECT_DATA)
+	rpData = await processData(interaction, rpData);
+	if (null == rpData) throw new Error(ERROR_CMD_CANCELED);
 
 	// Consolidate the data & combine into a single record
 	// Assign experience - This will just be a multiplier based on the RP associated with each character
+	// so we can identify those who didn't RP enough to earn any
 	await updateStatus(interaction, STEP_PROCESS_DATA)
-	let pcData = JSON.parse(JSON.stringify(rpData));
-	try	{ 
-		pcData = consolidateData(pcData); 
-		//Assign experience so we can identify those who didn't RP enough to earn any
-		pcData = assignExperience(pcData);		
-	}
-	catch(err)  { Mutex.unlock(channel, err) }
-	if (null == pcData) return Mutex.unlock(channel, ERROR_CMD_CANCELED);
+	const pcData = assignExperience(consolidateData(JSON.parse(JSON.stringify(rpData))));
 
-	// //All processing is complete. Now we need to wait for player input
-	endTime = performance.now()
-	
-	//Close out the scene and get the players to confirm their levels
+	//All processing is complete. Now we need to wait for the players to confirm their levels
+	const endTime = performance.now()
 	await updateStatus(interaction, STEP_CONFIRM_DATA)
 	const confirm = await awaitConfirmation(interaction, pcData);
-	if (confirm !== true) return Mutex.unlock(channel, ERROR_CMD_CANCELED);
-	
-/*/ ^^^ Proccessing data for player approval            \*\
-|*| <<< TODO: Branch off here for informational output  |*|
-\*\ vvv Player approval received. Post for DM approval  /*/
+	if (confirm !== true) throw new Error(ERROR_CMD_CANCELED);
+
+	//From the message menu, the staff member decides last whether this is for real. Nothing has been posted yet
+	if (message)
+	{
+		const choice = await Questions.askOfficial(interaction, "scene");
+		if (!choice)
+			return { reply:makeReply("Scene Canceled", "Nobody chose whether to close it for real.", "Nothing was posted. Run the command again to close this scene.") };
+		isTest = choice != "official";
+		withApproval = choice == "testApproval";
+	}
+	if (isTest && !withApproval) return { reply:showTestResult(pcData) };
 
 	//Once confirmed, send this to the DM ping channel
-
 	//The comparison at the end gets its own copy, because making the DMs' post changes the list
 	const characters = JSON.parse(JSON.stringify(rpData));
-	
-	//Sort the DM's data 
-	keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
+	const keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
 	rpData.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
-	// console.log(util.inspect(rpData, false, null, true /* enable colors */))
+	const posts = await sendDMApprovalMessage(interaction, start, rpData, SCENE_COMMAND_TIME(startTime, endTime), isTest);
+	if (isTest)
+		return { reply:makeReply("Scene Test", "The DMs got the approval post.", "Nothing was posted in the channel. The scene can still be closed officially.") };
 
-	try	{ 
-		await sendDMApprovalMessage(interaction, start, rpData, SCENE_COMMAND_TIME(startTime, endTime));
-	}
-	catch(err)  { Mutex.unlock(channel, err) }
-	
-	// await LogDebugResult(interaction, rpData, start, interaction.channel, SCENE_COMMAND_TIME(startTime, endTime));
-	// await LogDebugResult(interaction, pcData, start, interaction.channel, SCENE_COMMAND_TIME(startTime, endTime));
-		
-	if (interaction.ephemeral || Debug)
-		await interaction.followUp({content:SCENE_BREAK_CLOSER, ephemeral:true})
+	//From the message menu, only the staff member sees the break. They may be closing an earlier scene while another one is going on
+	if (message)
+		await interaction.followUp({content:SCENE_BREAK_CLOSER, ephemeral:true}).catch(console.error);
 	else
-		await interaction.channel.send(SCENE_BREAK_CLOSER)
-	Mutex.unlock(channel);
+		await sendSceneBreak(interaction.client, channel, posts);
 
-	//The scene is closed and unlocked by now, so this can't stop it
-	await runShadow(interaction.client, { channel: channel.id, start, live: pcData, characters });
-	return true;
+	return { reply:true, closed:{ channel:channel.id, start, live:pcData, characters } };
+}
+
+/// A command's whole reply as one embed. The empty content and components clear what was there before
+function makeReply(title, text, footer)
+{
+	const embed = new EmbedBuilder().setTitle(title)
+									.setThumbnail(THUMB.SCENE)
+									.setDescription(`${text}\n${LAYOUT.SPACER}`)
+									.setFooter({text:footer});
+	return { content:"", embeds:[embed], components:[] };
+}
+
+///
+/// End a test: say what everyone in the scene would have earned. Nothing is posted or logged
+/// @characters: The merged characters, with their multiplier (assignExperience). They aren't changed
+/// Returns: the command's reply
+///
+function showTestResult(characters)
+{
+	const lines = characters.map(({ char, user, level, xp, rpp }) =>
+	{
+		const earns = level > 0 ? `\`${ExpUtils.calculateRoleplayExp(level, xp)}\`xp`
+					: level == SKIP ? "nothing"
+					: rpp ? `${config.emoji.rpp} \`${rpp}\``
+					: "`NPC (Pending)`";
+		return `**${char}** (${level > 0 ? level : level == SKIP ? "Skip" : "NPC"}) <@${user}> - ${earns}`;
+	});
+	//Discord allows 4096 characters
+	const text = `This is what the scene would earn, before the daily cap.\n\n${lines.join("\n")}`.slice(0, 4000);
+	return makeReply("Scene Test", text, "Nothing was posted or logged. The scene can still be closed officially.");
+}
+
+///
+/// Send the scene break that marks a scene as closed. If that fails, the scene is still open, so its approval posts are deleted again.
+/// Otherwise it could be closed a second time and awarded twice. The error is passed on
+/// @client: The Discord client, for a report
+/// @posts: The scene's approval posts
+///
+async function sendSceneBreak(client, channel, posts)
+{
+	try { await channel.send(SCENE_BREAK_CLOSER); }
+	catch (error)
+	{
+		await deletePosts(client, posts);
+		throw error;
+	}
 }
 
 
@@ -336,12 +445,12 @@ async function generateXPEmbed(interaction, start, rpData, comment = "", footer 
 
 	const reject = "scene.decline" == interaction.customId;
 	const title = SCENE_EMBED_TITLE
-	const desc = (reject ? "❌ Scene Rejected\n" : "✅ Scene Approved\n") + (comment || "")
+	const desc = [reject ? "❌ Scene Rejected" : "✅ Scene Approved", comment, LAYOUT.SPACER].filter(Boolean).join("\n")
 	
 	let embed = new EmbedBuilder();
 		embed.setTitle(title);
 		embed.setDescription(desc);
-		embed.setThumbnail("https://i.imgur.com/pz8sI6M.png");
+		embed.setThumbnail(THUMB.SCENE);
 
 	//rpData.forEach( (data, idx) => 
 	await Utils.asyncArrayForEach(rpData, async (data,idx) =>
@@ -375,7 +484,10 @@ module.exports = {
 	handleEdit,
 	handleNPC,
 	handleReject,
-	handleUndo
+	handleUndo,
+	sendExpLog,		//For utilities/awards/types/scene/approval.js
+	askEdit,		//For utilities/awards/types/scene/edit.js
+	characterFields	//The same
 }
 
 
@@ -499,7 +611,36 @@ async function handleUndoExp(interaction, message)
 
 
 ///
-/// Let DMs reject a scene
+/// Send a decided scene's exp log post. For an approval, this also uses up the daily cap and pays the RPP of NPCs, so it must run only
+/// once for each approval. It says approved or rejected by which button was clicked
+/// @interaction: The click on Approve or Reject, already answered
+/// @data: The characters, as retrieveData gives them. They are changed
+/// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there
+/// @finish: Optionally, makes the last changes to the embed and returns it, such as adding the award's note
+/// Returns: the sent message
+///
+async function sendExpLog(interaction, data, footer, finish = (embed) => embed)
+{
+	const reject = "scene.decline" == interaction.customId;
+	//Found first: without the channel, nothing is paid
+	const xpChan = await interaction.guild.channels.resolve(xpLogChannel);
+	if (!xpChan) throw new Error("The exp log channel wasn't found");
+
+	//Looked for before the embed is made, because that changes the data
+	const assignNPC = [];
+	if (!reject && data.find(x => unassignedNPC(x)))
+		assignNPC.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}]) )
+	const players = [...new Set(data.map(x => x.user))];
+	const pings = reject ? "" : `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
+
+	const start = interaction.message.embeds[0].fields.find( x => x.name === "Scene" || x.name === "Start");
+	const embed = await generateXPEmbed(interaction, start, data, null, footer);
+	return await xpChan.send({content:pings, embeds:[finish(embed)], components:assignNPC});
+}
+
+///
+/// Let DMs approve a scene. Only for a post without an award file, as are handleReject and handleUndo. One with a file is handled by
+/// utilities/awards/types/scene/approval.js
 ///
 async function handleApprove(interaction)
 {
@@ -510,25 +651,8 @@ async function handleApprove(interaction)
 	const embed = interaction?.message?.embeds?.[0];
 	const data  = retrieveData(embed)
 
-	const comment = null;
-	const assignNPC = [];
-	if (data.find(x => unassignedNPC(x)))
-	{
-		const npcButton = Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}])
-		assignNPC.push( npcButton )
-	}
-
 	const newField = {name:"✅ Scene Approved",value:`${interaction.user}`};
-	const start = embed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
-	const footer = interaction.message.id;
-
-	const players = [];
-	data.map(x => { if (!players.includes(x.user)) players.push(x.user); })
-	const pings = `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
-	
-	const xpEmbed = await generateXPEmbed(interaction, start, data, comment, footer)
-	var xpChan = await interaction.guild.channels.resolve(xpLogChannel);
-	const message = await xpChan.send({content: pings, embeds:[xpEmbed], components:assignNPC});
+	const message = await sendExpLog(interaction, data, interaction.message.id);
 	newField.value += ` [Link](${message.url})`
 
 	const update = EmbedBuilder.from(embed)
@@ -546,67 +670,93 @@ async function handleApprove(interaction)
 }
 
 ///
-/// Let DMs forcibly update any record prior to approving it
+/// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
+/// @interaction: The click on Edit, already answered
+/// @data: The characters, as retrieveData gives them
+/// Returns: { data, from, to }: a copy of the characters with that one changed but not merged yet, and its name before and after. null if
+///   the DM cancelled or didn't answer
+///
+async function askEdit(interaction, data)
+{
+	const copy = () => JSON.parse(JSON.stringify(data));
+	const changed = copy();
+	try
+	{
+		//Shown from a copy of its own, because generating the embed changes the data
+		const [preview] = generateDMEmbed(null, null, copy(), "").embeds();
+		await interaction.editReply({embeds:[preview]})
+
+		const options = data.map( x => Prompt.createSelectOption(x.char, "", x.char) )
+		const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
+		const selectId = interaction.id + interaction.customId
+		const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select Record to Edit...');
+
+		const prompt = await interaction.editReply({components:[select]});
+		let from = await Prompt.collectAllInteractions(prompt, {}, null).catch(async error => console.error(error))
+			from = (Array.isArray(from)) ? from[0] : from;
+		if (!from || from == "null") return null;
+
+		//The player's other characters in the scene can be chosen too
+		const index = changed.findIndex(x => x.char === from);
+		const entry = changed[index];
+		entry.sameUser = changed.filter(x => x.user === entry.user && x.char != entry.char)
+								.map(x => { return {name:x.char,level:x.level} })
+		changed[index] = await processCharData(interaction, entry, true);
+		return { data:changed, from, to:changed[index].char };
+	}
+	catch (error)
+	{
+		if (error?.message === CANCELED) return null;
+		throw error;
+	}
+	finally
+	{
+		//Take the menu away, so that it can't be used again
+		await interaction.editReply({content:"", components:[]}).catch(console.error);
+	}
+}
+
+/// The fields that show the characters on an approval post. @data: The characters, as retrieveData gives them. They are changed
+function characterFields(data)
+{
+	return generateDMEmbed(null, null, data, "").embeds().flatMap(embed => embed.data.fields ?? []);
+}
+
+///
+/// Let DMs forcibly update any record prior to approving it. Only for a post without an award file. One with a file is handled by
+/// utilities/awards/types/scene/edit.js
 ///
 async function handleEdit(interaction)
 {
-	const mutexId = interaction.message.id;
-	Mutex.lock(mutexId, ERROR_SCENE_LOCKED);
-
-	const ephemeral = interaction.channel.id == xpLogChannel;	
-	await interaction.deferReply({ephemeral:ephemeral});
-
-	const embed = interaction?.message?.embeds?.[0];
-	const data  = retrieveData(embed)
-	
-	const newEmbed = generateDMEmbed(null, null, data, "").embeds()
-	await interaction.editReply({embeds:[newEmbed[0]]})
-
-	const names = data.map(x => x.char)
-	const options = names.map( x => Prompt.createSelectOption(x, "", x) )
-	const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
-	const selectId = interaction.id + interaction.customId
-	const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select Record to Edit...');	
-
-	//Post the emebed and collect responses
-	const prompt = await interaction.editReply({components:[select]});
-	let response = await Prompt.collectAllInteractions(prompt, {}, null)	
-								.catch(async error => console.error(error))
-		response = (Array.isArray(response)) ? response[0] : response;
-	if (!response || response == "null")
+	const { message } = interaction;
+	Mutex.lock(message.id, ERROR_SCENE_LOCKED);
+	try
 	{
-		await interaction.editReply({content: "Cancelled Edit", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);
+		await interaction.deferReply();
+		const embed = message.embeds[0];
+		const change = await askEdit(interaction, retrieveData(embed));
+		if (!change)
+		{
+			await interaction.editReply({content:"Cancelled Edit", embeds:[], components:[]})
+			return;
+		}
+
+		const update = EmbedBuilder.from(embed).setFields([...characterFields(change.data), ...embed.fields.slice(-2)]);
+		await message.edit({embeds:[update]})
+
+		const edit = change.from != change.to ? `${change.from} => ${change.to}` : change.to
+		const response = new EmbedBuilder().setTitle("Edit Complete")
+										   .setDescription(`${edit} [Updated](${message.url})`)
+										   .setFooter({text:`${interaction.member.displayName}`})
+		await interaction.editReply({content:"",embeds:[response], components:[]})
 	}
-
-	var index = data.findIndex(x => x.char === response);
-	let editData = data[index]
-
-	let sameUser = data.filter(x => x.user === editData.user && x.char != editData.char)
-					   .map(x => { return {name:x.char,level:x.level} })
-	editData.sameUser = sameUser;
-	
-	try {	editData = await processCharData(interaction, editData, true); }
-	catch(err) { 
-		console.error(err)
-		await interaction.editReply({content: "Cancelled Edit", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);
+	catch (error)
+	{
+		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:message.url, step:"edit" });
+		await interaction.editReply({content:"Something went wrong, and the debug channel has the details.", embeds:[], components:[]})
 	}
-	
-		data[index] = editData //{...editData, edit:response}
-
-	const update = (generateDMEmbed(null, null, data, "").embeds())[0];
-	const fields = embed?.fields?.slice(-2);
-		  update.addFields(...fields)
-		  update.setFooter(embed.footer)
-	await interaction.message.edit({embeds:[update]})
-
-	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
-	response = new EmbedBuilder().setTitle("Edit Complete")
-								 .setDescription(`${edit} [Updated](${interaction.message.url})`)
-								 .setFooter({text:`${interaction.member.displayName}`})
-	await interaction.editReply({content:"",embeds:[response], components:[]})
-	return Mutex.unlock(mutexId);
+	//Nothing is paid here, so another click can always try again
+	finally { Mutex.unlock(message.id); }
 }
 
 ///
@@ -620,9 +770,6 @@ async function handleReject(interaction)
 	await interaction.deferUpdate();
 	const embed = interaction?.message?.embeds?.[0];
 	const data  = retrieveData(embed)
-
-	const comment = null;
-	const assignNPC = [];
 
 	const options = [
 		{label:"Explain",description:"Provide a reason for the rejection (will prompt)", value:"explain"},
@@ -666,13 +813,10 @@ async function handleReject(interaction)
 	}
 
 	const newField = {name:"❌ Scene Rejected",value:`${interaction.user}`};
-	const start = embed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	const footer = ("none" != response) ? `DM Note: ${response}` : "DM Note: [None]";
 	if ("silent" != response)
 	{
-		const xpEmbed = await generateXPEmbed(interaction, start, data, comment, footer)
-		var xpChan = await interaction.guild.channels.resolve(xpLogChannel);
-		const message = await xpChan.send({content: "", embeds:[xpEmbed], components:assignNPC});		
+		const message = await sendExpLog(interaction, data, footer);
 		newField.value += ` [Link](${message.url})`
 	}
 
@@ -694,14 +838,43 @@ function unassignedNPC(data)
 }
 
 ///
-/// Let DMs forcibly update any record prior to approving it
+/// Let a player give the exp of their NPC to a character, or take RPP for it. Staff and Moderators can do it for anyone.
+/// A fault is reported in the debug channel, and the post is always unlocked again. assignNPC makes sure nothing is given twice
+/// @interaction: The click on Assign NPC XP, on an exp log post
 ///
 async function handleNPC(interaction)
 {
+	const { message } = interaction;
 	const ephemeral = interaction.channel.id == xpLogChannel;
 	await interaction.deferReply({ephemeral:ephemeral});
-	const mutexId = interaction.message.id;
-	Mutex.lock(mutexId, ERROR_SCENE_LOCKED);
+	Mutex.lock(message.id, ERROR_SCENE_LOCKED);
+	try { await assignNPC(interaction); }
+	catch (error)
+	{
+		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:message.url, step:"assign" });
+		const embed = new EmbedBuilder().setDescription("Something went wrong. The staff can see the details. Please ask a DM for help.")
+		await interaction.editReply({content:"", embeds:[embed], components:[]});
+	}
+	finally { Mutex.unlock(message.id); }
+}
+
+///
+/// Does the work of handleNPC. The exp or RPP is given just before the exp log post is changed. So a rewardStatus record
+/// (awards/statusStore.js) is kept from before the one until after the other. If it is still there on a click, that was cut off, and it
+/// is refused, because nobody knows whether it was given
+///
+async function assignNPC(interaction)
+{
+	//Loaded here, as in makeAward
+	const { toLiveData } = require(`../utilities/awards/types/scene/award.js`);
+	const logId = interaction.message.id;
+	const status = StatusStore.mongoStatus();
+	if (await status.get(logId))
+	{
+		const embed = new EmbedBuilder().setDescription(ERROR_NPC_CUT_OFF)
+		await interaction.editReply({embeds:[embed]});
+		return;
+	}
 
 	const modDM   = Utils.hasAnyRole(interaction.member, dmRoles)
 	const dmChan  = await interaction.guild.channels.resolve(dmPingChannel);	
@@ -711,7 +884,8 @@ async function handleNPC(interaction)
 	const footer  = xpEmbed?.footer?.text;
 	const dmMsgId = footer.split('|')[0] || null;
 	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId) || null;
-	const xpData  = retrieveData(dmEmbed);
+	//The award file on the approval post, or the Data links of a post without one
+	const xpData  = dmEmbed && hasAward(dmEmbed) ? toLiveData(await readAward(dmEmbed)) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	//Extract a list of pending NPCs and filter the data by the ones this person can edit
@@ -727,7 +901,7 @@ async function handleNPC(interaction)
 	{
 		const embed = new EmbedBuilder().setDescription("You do not have any pending NPCs in this scene.")		
 		await interaction.editReply({embeds:[embed]});
-		return Mutex.unlock(mutexId);
+		return;
 	}
 	//Have them select which one to edit if they have more than one (rare, probably)
 	else if (data.length > 1)
@@ -744,7 +918,7 @@ async function handleNPC(interaction)
 		if (!response || response == "null")
 		{			
 			await interaction.editReply({content: "...Cancelled Edit", embeds:[], components:[]})
-			return Mutex.unlock(mutexId);
+			return;
 		}
 	}
 	//Otherwise, default to the only one
@@ -756,8 +930,9 @@ async function handleNPC(interaction)
 	let assignedName = editData.name;
 	try {	editData = await processCharData(interaction, {...editData, t:true}, true, true);	}
 	catch(err) { 
+		if (err?.message !== CANCELED) throw err;
 		await interaction.editReply({content: "Cancelled Edit...", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);		
+		return;
 	}
 
 	let dupes = null;
@@ -802,6 +977,7 @@ async function handleNPC(interaction)
 
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
+	await status.start({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
 	const updateField = await generatePlayerXPField(interaction, editData, index);	
 	const update = EmbedBuilder.from(xpEmbed)
 							   .spliceFields(index,1,updateField)
@@ -821,6 +997,7 @@ async function handleNPC(interaction)
 	if (hasNPC) component.push( Prompt.createButtonRow(npcButton) )
 	
 	await interaction.message.edit({embeds:[update]});	//, components:component})
+	await status.remove(logId);
 
 	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
 	response = new EmbedBuilder().setTitle("Edit Complete")
@@ -829,8 +1006,6 @@ async function handleNPC(interaction)
 	
 	await interaction.editReply({content:"",embeds:[response], components:[]})
 	// await interaction.editReply({content:`Edit Complete: ${response} => ${editData.char}`,embeds:[], components:[]})
-	
-	return Mutex.unlock(mutexId);
 }
 
 
@@ -857,13 +1032,17 @@ function generateDMEmbed(interaction, start, rpData, footer)
 	const openEmbed = (embed) => 
 	{
 		embed.setTitle(title);
-		embed.setThumbnail("https://i.imgur.com/pz8sI6M.png");
+		embed.setThumbnail(THUMB.SCENE);
+		embed.setDescription(LAYOUT.SPACER);
 	}
 
 	const reservedLength =	interaction ? 
 							embed.calcFieldLength("Scene",start,true) + 
 						  	embed.calcFieldLength("X Approved",start,true) + footer.length
 							: 0
+
+	//With an award file, a DM can add a note later (awards/notes.js), so keep room for it: the text, and who wrote it and when
+	const noteLength = config.FEATURES.AWARDS.SCENE === "on" ? LIMIT.NOTE + 100 : 0;
 
 	const closeEmbed = (embed) => {
 		if (!interaction) return
@@ -915,7 +1094,7 @@ function generateDMEmbed(interaction, start, rpData, footer)
 			value += encode
 		}
 		
-		const totalLen = embed.length() + (2 * reservedLength) + embed.calcFieldLength(title,value)
+		const totalLen = embed.length() + (2 * reservedLength) + noteLength + embed.calcFieldLength(title,value)
 		if (totalLen >= embed.MAX.EMBED)
 		{
 			closeEmbed(embed)
@@ -931,12 +1110,21 @@ function generateDMEmbed(interaction, start, rpData, footer)
 }
 
 ///
-/// Send the exp ping to the DMs
+/// Send a scene to the DMs for approval. A long scene takes more than one post
+/// @interaction: The command that is closing the scene, or a message in its channel
+/// @start: The link to the scene's first message
+/// @rpData: The characters. The list is changed
+/// @footer: More text for the bottom
+/// @isTest: True if the scene stays open (a test with approval). The post then says so
+/// Returns: the sent posts. Throws if one can't be sent. None of them is left then
 ///
-async function sendDMApprovalMessage(interaction, start, rpData, footer="")
+async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTest=false)
 {	
+	//Made first, because generating the embed changes the list
+	const award = await makeAward(interaction, start, rpData);
 	const embed = generateDMEmbed(interaction, start, rpData, footer)
 	const dmPingChan = await interaction.guild.channels.resolve(dmPingChannel);
+	if (!dmPingChan) throw new Error("The DMs' channel wasn't found");
 	const buttonRow = getApprovalButtonRow(interaction)
 
 	//Handle the travel attachment	
@@ -946,8 +1134,65 @@ async function sendDMApprovalMessage(interaction, start, rpData, footer="")
 	if (travel)
 		buttonRow.addComponents(travel)
 
-	await embed.send(dmPingChan, `<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`,
-					 (message) => message.edit({ components:[buttonRow] }))
+	//Only the first post pings
+	const pings = `${isTest ? "🧪 Test close, the scene is still open · " : ""}<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`
+	const posts = embed.embeds().map((page, i) => ({ ...(i === 0 ? { content:pings } : {}), embeds:[page], components:[buttonRow] }));
+	return await sendApprovalPosts(dmPingChan, posts, award, { client:interaction.client, channel:interaction.channel.id });
+}
+
+///
+/// Send approval posts in order. If one can't be sent, the others are deleted again, so that the scene can be closed again without
+/// anything being awarded twice. The error is passed on
+/// @posts: What to send, one for each embed
+/// @award: The award for the whole scene, or null to send the posts without a file
+/// @client, @channel: The Discord client, and the id of the scene's channel, for reports
+/// Returns: the sent posts
+///
+async function sendApprovalPosts(dmChan, posts, award, { client, channel })
+{
+	//Loaded here for the same reason as in runShadow
+	const withFiles = award ? require(`../utilities/awards/types/scene/award.js`).addFiles(posts, award) : [];
+	const sent = [];
+	try
+	{
+		for (const [i, post] of posts.entries())
+			sent.push(await sendApprovalPost(dmChan, post, withFiles[i], { client, channel }));
+	}
+	catch (error)
+	{
+		await deletePosts(client, sent);
+		throw error;
+	}
+	return sent;
+}
+
+///
+/// Send one approval post. If its file is what stops it, that is reported, and the post goes out without
+/// @post: The post without a file. It has the Data links instead
+/// @withFile: Optionally, { post, award }: the same post with its file, and the award in it (addFiles in awards/types/scene/award.js)
+///
+async function sendApprovalPost(dmChan, post, withFile, { client, channel })
+{
+	if (withFile)
+	{
+		try { return await dmChan.send(withFile.post); }
+		catch (error)
+		{
+			//For example, the bot isn't allowed to attach files in that channel
+			await reportFault(error, { client, type:"scene", channel, step:"send", award:withFile.award });
+		}
+	}
+	return await dmChan.send(post);
+}
+
+/// Delete a scene's approval posts, because it stays open. One that can't be deleted is reported, so that a DM can do it by hand
+async function deletePosts(client, posts)
+{
+	for (const post of posts)
+	{
+		await post.delete().catch(error =>
+			reportFault(error, { client, type:"scene", channel:post.channelId, post:post.url, step:"delete" }));
+	}
 }
 
 function getApprovalButtonRow(interaction)
@@ -955,7 +1200,7 @@ function getApprovalButtonRow(interaction)
 	const row = Prompt.createButtonRow([
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"scene.approve"},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"scene.decline"},	
-		{style:ButtonStyle.Secondary, emoji:"📝", label:"Edit", custom_id:"scene.edit"}
+		{style:ButtonStyle.Secondary, emoji:"✏️", label:"Edit", custom_id:"scene.edit"}
 	])
 	return row;
 }
@@ -1006,11 +1251,12 @@ async function awaitConfirmation(interaction, expData)
 		await interaction.followUp({embeds:[embed], ephemeral: interaction.ephemeral})
 	})
 
-	if (interaction.isContextMenuCommand())
+	//Only whoever ran the command can see a private reply, so there is nobody to confirm it
+	if (interaction.isContextMenuCommand() || interaction.ephemeral)
 		return true;
 
 	const inst = REFRESH_INSTRUCTIONS;
-	const desc = CONFIRM_INSTRUCTIONS + '\n' + REFRESH_INSTRUCTIONS;
+	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, LAYOUT.SPACER].join('\n');
 	const footer = CONFIRM_FOOTER;
 	embed = new EmbedBuilder();
 	embed.setDescription(desc);

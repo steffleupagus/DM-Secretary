@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-22 · **Live on `main`:** Duels 1-13 · **Now:** Scene 1, parts 2 and 3 (built, tests and DEV checks passed; not merged). Then 10 to 20 real scenes without differences · **Next:** Scene 2
+**Updated:** 2026-12-23 · **Live on `main`:** Duels 1-13, Scene 1 · **Now:** Scene 2, all 4 parts (built on `scene_award`; tests and DEV checks pass; ready to merge) · **Next:** Scene 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -61,8 +61,9 @@ publish → watch it live → next piece.
 | *More that DMs can change* | | |
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
-| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **In progress.** Part 1 of 3 is merged (PR 277, 2026-12-22), parts 2 and 3 are built and checked in DEV, not merged |
-| **Scenes 2-4** | Scenes get the award file, the shared daily cap, Undo, and RPP that is paid when a DM approves | |
+| **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
+| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **In progress.** All 4 parts are built and pass their tests and DEV checks. Still to do: merge, then set live to `"on"` |
+| **Scenes 3-4** | Scenes get the shared daily cap, Undo, and RPP that is paid when a DM approves | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
@@ -435,11 +436,11 @@ it is built.
      (Found by reading the code, not seen happening.) The scene break
      is now sent even if the summary fails, and the summary lists the highest level first, as `/scene` does. Also repairs "Conclude Scene (Auto)", the message menu command for trying this in DEV:
      it now closes scenes in channels that belong to a player too, and says when it is done. Archiving still skips those channels.
-  2. **Move the code that recognizes characters (built 2026-12-22; tests and DEV check passed, not merged).** Who played whom, merging a character's names, and the questions about unknown characters
+  2. **Move the code that recognizes characters (merged, PR 278).** Who played whom, merging a character's names, and the questions about unknown characters
      move from `funcsScene.js` to `awards/participants/`, as `roleplay.js` and `prompts.js`. About 320 lines, moved and not rewritten. Nobody
      notices anything. Left out: a timer for how long questions take, whose result nothing uses. Built in two steps: first the tests
      (`sceneRoleplay.test.js`), which passed on the old code, then the move, which must pass them unchanged.
-  3. **Compare (built 2026-12-22; tests and DEV check passed, not merged).** The new scene maths (`rules/mult.js`, scene exp in `rules/exp.js`, everyone's amounts in `types/scene/calc.js`), and the
+  3. **Compare (merged, PR 278).** The new scene maths (`rules/mult.js`, scene exp in `rules/exp.js`, everyone's amounts in `types/scene/calc.js`), and the
      comparison, taken from the old `shadow.js` (`types/scene/shadow.js`). A setting in both configs, `FEATURES.AWARDS.SCENE`, starts as `"shadow"`; `"off"` stops it.
      The award itself, with its status and file, comes with Scene 2, which is the first to use it (owner, 2026-12-22).
 - **What is compared:** each character's player, level, multiplier and exp before the daily cap, the RPP an NPC gets without asking, and who is an NPC or skipped. The gathered
@@ -464,6 +465,54 @@ it is built.
   to Table 1, because it changes what happens when a table is closed, and part 2 should change nothing.
 - **Two tidy-ups planned before Scene 1.** Splitting `constants.js` isn't needed yet: it has about 190 lines, and was near 400 only on the
   shelf. One shared set of Discord stand-ins for the tests: not needed for part 3, as the scene tests' own could be used.
+
+#### Scene 2: The award file
+
+As Duel 5: a scene's approval posts carry an `award.json`, and the buttons read it instead of the long Data link. The amounts stay the same.
+Scenes closed by archiving get it too. RPP is still paid, and the old daily cap still used, while the exp log post is made; that changes in Scenes 3 and 4.
+
+- **Four parts,** reviewed one at a time, on `scene_award`:
+  1. **The file (built; tests pass on Replit, 2026-12-23).** With `FEATURES.AWARDS.SCENE` on `"on"`, closing a scene makes an award and puts it on the approval post. The post
+     looks the same, and its buttons still use the Data link. If the new code gets another result than the old code, or breaks, the post goes out without a
+     file, as today, and the debug channel says why. Shadow posts stop: the debug channel only hears of problems.
+  2. **Approve, Reject and Undo read the file (built; tests pass on Replit, 2026-12-23).** Reject asks with the private menu duels have. Travel stays clickable after a decision. A click that
+     fails no longer leaves the post locked until a restart. DEV posts get the Break button.
+     An approval that is cut off is never paid twice: the next click finishes it, or says what to check if nobody knows what was given. A reason typed
+     for a rejection is saved as the note, and shown as a field instead of the footer. DEV posts decided before part 2 can't be undone, as their file still says pending. Live has none.
+  3. **Edit and Assign NPC XP read the file (built; tests pass on Replit, DEV checks of Edit passed, 2026-12-23).** They ask the same questions as before, until Scenes 5 and 7 replace those.
+     Edit works the exp out again, saves it in the file and on the post together, and keeps the note. It refuses a scene that is decided, was changed by
+     someone else meanwhile, or whose approval was cut off. An NPC's exp or RPP is never given twice after a cut-off: the button then says to ask a
+     DM, until the scene is undone. A failed click on either is reported in the debug channel, and no longer leaves the post locked. That also goes
+     for posts without a file, so it changes the live bot.
+  4. **Closing safely (built; tests and DEV checks pass, 2026-12-23).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
+     to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
+     the `private` option of `/scene`, all as duels have them. Without that option, `/scene` in DEV is now public and posts the scene break, as on live.
+     If a later post of a long scene, or the scene break, can't be sent, the approval posts are deleted again, so that nothing can be awarded twice.
+     Failures of `/scene` are reported, but not refusals. All this also works, and is live, with the setting on `"shadow"`; only the file isn't there then.
+- **Added to part 4 (owner, 2026-12-23): the spacer.** Scene posts and questions get the blank line that makes duel posts wide.
+- **Test part 4 in DEV:** `/scene` with and without `private`; the message menu with all three choices, and no answer; approve a test with approval. Take away
+  the bot's right to post in the DMs' channel and close a scene with `/scene`: it stays open, and the debug channel links to the channel and the last message.
+  Then give it back and close it again. Do the same with "Conclude Scene (Auto)". Edit a post: no Data link comes back.
+- **Added to part 1 (owner, 2026-12-23): auto-close failures are reported.** The scene debug channel gets the error, the channel and a link to the
+  message. A scene without roleplay is refused with a reason, where it crashed before, and nothing is posted. "Conclude Scene (Auto)" closes the scene
+  around the clicked message, so a scene can be tried again. Failures of `/scene` are reported from part 4 on.
+- **Added to part 2 (owner, 2026-12-23, decision 67): the Note button,** as duels have it, on every scene post with a file.
+  **In DEV:** add, change and remove a note, before and after approval, and see it on both posts.
+- **Test part 3 in DEV:** edit an entry to another character, an NPC, Skip, and one that merges two; the note stays, and approving gives what the post
+  shows. Cancel an edit. Approve while another DM's Edit is open. Assign an NPC's exp to a character, and take RPP for another. Edit a post without a file.
+- **Long scenes** are split over several approval posts, each approved on its own, as today. Each post's file has only the characters on that post.
+- **Decided (owner, 2026-12-23, decisions 64 to 66):** a scene that can't be posted stays open; scenes get the same test features as duels; and closing from
+  the message menu keeps posting no scene break in the channel.
+- **The Day Back button comes with Scene 3.** Until then a scene's cap goes by when its approval post was sent, so the button would do nothing.
+- **Way back:** set `FEATURES.AWARDS.SCENE` to `"shadow"` or `"off"` and restart. From part 2 on, posts that already have a file keep working.
+- **Test part 1 in DEV:** close a scene with `/scene`, one from the message menu, and one with "Conclude Scene (Auto)", including an NPC and a character under
+  two names. Each approval post has an `award.json` with the characters shown on it. Approve, Reject, Edit and Assign NPC XP work as before. Take away the
+  bot's right to attach files in the DMs' channel and close a scene: the post comes without a file, and the debug channel says why. Set the setting
+  to `"shadow"`: no file, and the comparison is back.
+
+- **Test part 2 in DEV:** on new posts: approve and undo; reject with a reason, None, Silent and Cancel; undo a rejection and reject again, which shows the
+  reason in the pop-up. Travel works before and after each. Assign NPC XP still works on the exp log post. Edit a post, then approve it. Click Break
+  and look at the debug channel. Decide a post from before part 1, without a file.
 
 #### All scene pieces
 
@@ -510,7 +559,7 @@ Two test tools, the Copy button (on hold) and made-up awards (`/awardecho`), are
 
 ## Decisions that still hold
 
-Settled with the owner between 2026-12-10 and 16. This is the short version. All of them are in full in §16 of
+Settled with the owner since 2026-12-10. This is the short version. All of them are in full in §16 of
 `plan_awards_details.md`, under the same numbers.
 
 **All types**
@@ -550,6 +599,10 @@ Settled with the owner between 2026-12-10 and 16. This is the short version. All
 - A moved award is worked out again at the new character's level. (13)
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)
 - Travel stays on scenes. Duels get it too, as a piece of its own. (24)
+- A scene whose approval post can't be sent stays open, and the debug channel gets links to it. (64)
+- Scenes get the same test and debug features as duels. (65)
+- Closing a scene from the message menu posts no scene break in the channel. That is intended. (66)
+- Scenes have the same note as duels, with the Note button. (67)
 
 **Changed by this plan:** how the work is split and merged (9 and 27). Scenes come before the rest of the duels (63); tables are still last. Posts made
 the old way keep working until Duel 13, so DMs no longer have to clear them before a switch (6), only before

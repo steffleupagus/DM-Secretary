@@ -139,14 +139,26 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
+/// How askOfficial words each kind of session: the small picture, and what the two ways to close it do
+const OFFICIAL =
+{
+	duel: { thumb: THUMB.DUEL, official: 'posts the transcript and the scene breaks, and sends it to the DMs.',
+			test: 'shows the result and transcript only to you. The duel stays open.' },
+	// No scene break, because another scene may be going on in the channel
+	scene: { thumb: THUMB.SCENE, official: 'sends it to the DMs. Nothing is posted in the channel.',
+			 test: 'shows the result only to you. The scene stays open.' },
+};
+
 ///
-/// Ask the moderator who concludes a duel from the message menu whether to close it for real or only as a test. Asked last,
+/// Ask the moderator who concludes a duel or scene from the message menu whether to close it for real or only as a test. Asked last,
 /// right before anything is posted.
 /// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
+/// @type: 'duel' or 'scene'
 /// → 'official', 'test', 'testApproval' (DEV only), or null if there was no answer
 ///
-async function askOfficial(interaction)
+async function askOfficial(interaction, type = 'duel')
 {
+	const { thumb, official, test } = OFFICIAL[type];
 	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
 	const buttons = Prompt.createButtonRow([
 		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
@@ -155,12 +167,11 @@ async function askOfficial(interaction)
 		...(config.DEV ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: 'Test with Approval', custom_id: 'testApproval' }] : []),
 	]);
 	const choice = await askButton(interaction, [], {
-		title: 'Close this duel for real?',
-		description: '**Officially:** posts the transcript and the scene breaks, and sends it to the DMs.\n'
-			+ '**As a test:** shows the result and transcript only to you. The duel stays open.'
+		title: `Close this ${type} for real?`,
+		description: `**Officially:** ${official}\n**As a test:** ${test}`
 			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : '')
 			+ `\n${LAYOUT.SPACER}`,
-		thumbnail: { url: THUMB.DUEL },
+		thumbnail: { url: thumb },
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, buttons);
 	return choice?.customId ?? null;

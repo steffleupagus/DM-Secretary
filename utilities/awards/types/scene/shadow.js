@@ -1,6 +1,7 @@
 ///
 /// Shadow mode for scenes: after a scene is closed, works out everyone's exp again with the new code, and posts how the two compare in
 /// the scene debug channel. It saves and pays nothing, and players and DMs don't notice. Called by runShadow in funcsScene.js.
+/// award.js compares and posts with the same functions, before it puts an award file on a scene's approval post.
 ///
 /// Who played whom is taken over from the live bot, not worked out again, because that would ask the players twice.
 ///
@@ -39,9 +40,8 @@ async function shadowScene(client, scene)
 	let step = 'score';
 	try
 	{
-		const live = scene.live.map(fromLive);
 		const result = calculate(consolidateData(scene.characters));
-		const comparison = compare(live, result);
+		const comparison = compare(scene.live, result);
 		step = 'post';
 		await post(client, scene, comparison, { live: scene.live, new: result });
 	}
@@ -67,11 +67,13 @@ function fromLive({ user, char, level, xp: mult, rpp })
 ///
 /// Compare every character's level, multiplier, exp and RPP. The same character means the same player and the same name, so another
 /// player shows as a character that only one side has.
-/// @live, @result: Both sides' characters, from fromLive and calculate
+/// @live: The live bot's characters, merged and with their multiplier
+/// @result: The new code's, from calculate
 /// → { same, lines }: whether everything matched, and a line of text for each character, those that differ first
 ///
 function compare(live, result)
 {
+	live = live.map(fromLive);
 	const isSame = (a, b) => a.user === b.user && a.char === b.char;
 	const matching = [], different = [];
 
@@ -118,11 +120,12 @@ function levelName(level)
 ///
 /// Post the comparison. If something differs, both sides' data goes with it as a file.
 /// @data: Both sides' characters, for that file
+/// @note: Optionally, a line to add at the top
 ///
-async function post(client, { channel, start }, { same, lines }, data)
+async function post(client, { channel, start }, { same, lines }, data, note = null)
 {
 	// Add lines while they fit. Those that differ come first, so they are the last to be left out
-	let description = `<#${channel}> · [Scene start](${start})\n`, shown = 0;
+	let description = `<#${channel}> · [Scene start](${start})\n${note ? `${note}\n` : ''}`, shown = 0;
 	while (shown < lines.length && description.length + lines[shown].length < MAX_LENGTH)
 		description += `\n${lines[shown++]}`;
 	if (shown < lines.length)
@@ -136,4 +139,4 @@ async function post(client, { channel, start }, { same, lines }, data)
 	});
 }
 
-module.exports = { shadowScene };
+module.exports = { shadowScene, compare, post };
