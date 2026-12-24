@@ -126,7 +126,7 @@
 
 	"FEATURES":
 	{
-		"AWARDS":{ "DUEL":"on", "SCENE":"shadow" }
+		"AWARDS":{ "DUEL":"on", "SCENE":"on" }
 	},
 
 	"DEV":false,
