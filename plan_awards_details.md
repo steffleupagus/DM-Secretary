@@ -1671,12 +1671,14 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
 - Owned channels are still skipped when archived (§10).
 - **If the DMs' post can't be sent, the scene stays open (decision 64, part 4).** Today's code only logs the error and the scene still gets its break, so its RP is never
   reviewed (`/scene` and auto-close). The debug channel gets a link to the channel, and to the scene's last message if it is known.
+  *Built:* `sendApprovalPosts` in `funcsScene.js` sends every approval post, with or without a file, and deletes those already sent if one fails.
+  `sendSceneBreak` does the same if the break fails. A post that can't be deleted is reported, so that a DM can do it by hand.
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
 - Reject uses the shared reason menu from Duel 8 (decision 39), with the same choices as the scene menu today.
 - **Failures are reported.** Auto-close reports whatever stops it (part 1, `autoCloseScene`). `/scene` does the same from part 4 on, but not for refusals such as
   Cancel, a locked scene or a wrong channel.
 - **The same test features as duels (decision 65).** "Officially or as a test" from the message menu, and in DEV Test with Approval, the `private`
-  option and the Break button (part 2). The Day Back button comes with Scene 3, because until then the cap goes by when the post was sent.
+  option and the Break button (part 2). *Built in part 4:* `askOfficial` in `prompts.js` serves both types. The Day Back button comes with Scene 3, because until then the cap goes by when the post was sent.
 
 ### Scene 3 — Cap record and Undo
 

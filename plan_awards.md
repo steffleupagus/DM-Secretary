@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-23 · **Live on `main`:** Duels 1-13, Scene 1 · **Now:** Scene 2, part 3 of 4 (built on `scene_award`; tests not run yet) · **Next:** Scene 2, part 4
+**Updated:** 2026-12-23 · **Live on `main`:** Duels 1-13, Scene 1 · **Now:** Scene 2, part 4 of 4 (built on `scene_award`; tests not run yet) · **Next:** Scene 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -62,7 +62,7 @@ publish → watch it live → next piece.
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
-| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **In progress.** Part 1 of 4 is built and its tests pass. Part 2 is built, tests not run yet |
+| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **In progress.** All 4 parts are built. The tests of part 4 aren't run yet |
 | **Scenes 3-4** | Scenes get the shared daily cap, Undo, and RPP that is paid when a DM approves | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -479,14 +479,20 @@ Scenes closed by archiving get it too. RPP is still paid, and the old daily cap 
      fails no longer leaves the post locked until a restart. DEV posts get the Break button.
      An approval that is cut off is never paid twice: the next click finishes it, or says what to check if nobody knows what was given. A reason typed
      for a rejection is saved as the note, and shown as a field instead of the footer. DEV posts decided before part 2 can't be undone, as their file still says pending. Live has none.
-  3. **Edit and Assign NPC XP read the file (built; tests not run yet).** They ask the same questions as before, until Scenes 5 and 7 replace those.
+  3. **Edit and Assign NPC XP read the file (built; tests pass on Replit, DEV checks of Edit passed, 2026-12-23).** They ask the same questions as before, until Scenes 5 and 7 replace those.
      Edit works the exp out again, saves it in the file and on the post together, and keeps the note. It refuses a scene that is decided, was changed by
      someone else meanwhile, or whose approval was cut off. An NPC's exp or RPP is never given twice after a cut-off: the button then says to ask a
      DM, until the scene is undone. A failed click on either is reported in the debug channel, and no longer leaves the post locked. That also goes
      for posts without a file, so it changes the live bot.
-  4. **Closing safely.** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
+  4. **Closing safely (built; tests not run yet).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
      to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
-     the `private` option of `/scene`, all as duels have them.
+     the `private` option of `/scene`, all as duels have them. Without that option, `/scene` in DEV is now public and posts the scene break, as on live.
+     If a later post of a long scene, or the scene break, can't be sent, the approval posts are deleted again, so that nothing can be awarded twice.
+     Failures of `/scene` are reported, but not refusals. All this also works, and is live, with the setting on `"shadow"`; only the file isn't there then.
+- **Added to part 4 (owner, 2026-12-23): the spacer.** Scene posts and questions get the blank line that makes duel posts wide.
+- **Test part 4 in DEV:** `/scene` with and without `private`; the message menu with all three choices, and no answer; approve a test with approval. Take away
+  the bot's right to post in the DMs' channel and close a scene with `/scene`: it stays open, and the debug channel links to the channel and the last message.
+  Then give it back and close it again. Do the same with "Conclude Scene (Auto)". Edit a post: no Data link comes back.
 - **Added to part 1 (owner, 2026-12-23): auto-close failures are reported.** The scene debug channel gets the error, the channel and a link to the
   message. A scene without roleplay is refused with a reason, where it crashed before, and nothing is posted. "Conclude Scene (Auto)" closes the scene
   around the clicked message, so a scene can be tried again. Failures of `/scene` are reported from part 4 on.

@@ -1,11 +1,11 @@
 ///
-/// Makes the award for a scene that is being closed, and sends the DMs' approval posts with it in a file. Used by funcsScene.js, for
+/// Makes the award for a scene that is being closed, and puts it in a file on the DMs' approval posts. Used by funcsScene.js, for
 /// /scene and for auto-closing, when config.FEATURES.AWARDS.SCENE is "on".
 ///
 /// Who played whom is taken over from the live bot, which has asked the players by then. The buttons work from the file (approval.js, edit.js,
 /// and handleNPC in funcsScene.js). They must give what the post says, so there is no file if the new code gets another result.
 ///
-const { ButtonStyle, ComponentType } = require('discord.js');
+const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
 const { NOTE } = require('../../constants.js');
@@ -21,6 +21,9 @@ const NAME_SEPARATOR = '\u200B';
 
 /// The fields at the end of an approval post. Every other field is a character
 const END_FIELDS = ['Scene', 'Approval'];
+
+/// The link at the end of a character's field (generateDMEmbed in funcsScene.js)
+const DATA_LINK = / \| \[Data\]\(.*\)$/;
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -96,40 +99,35 @@ function toLiveData(award)
 }
 
 ///
-/// Send the approval posts, each with its own award file. A long scene needs more than one, and DMs decide each on its own, so a file
-/// has only the characters on its post. Never throws: a post that can't be sent with its file is reported, and sent without.
-/// @dmChannel: The DMs' channel
-/// @posts: What to send: { content, embeds, components }. There is one post for each embed, and content only goes on the first.
-///   components is one row of buttons. A post with a file also gets Note after Edit, and in DEV a second row
+/// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
+/// the characters on its post. These posts don't need the Data links, and get the Note button, and in DEV a second row of buttons.
+/// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
 /// @award: The award for the whole scene, from awardScene
-/// @client, @channel: The Discord client, and the id of the scene's channel, for reports
+/// → for each post { post, award }: the post to send with its file, and the award in it
 ///
-async function sendWithAward(dmChannel, { content, embeds, components }, award, { client, channel })
+function addFiles(posts, award)
 {
-	// Note goes right after Edit, so that Travel, if the scene has it, stays last
-	const row = components[0].toJSON();
-	const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
-	const withNote = [{ ...row, components: row.components.toSpliced(afterEdit, 0, NOTE_BUTTON) }, ...DEV_ROWS];
 	let next = 0;
-	for (const [i, embed] of embeds.entries())
+	return posts.map(({ embeds: [embed], components: [buttons], ...rest }) =>
 	{
 		// The characters are on the posts in the same order as in the award
-		const count = (embed.data.fields ?? []).filter(field => !END_FIELDS.includes(field.name)).length;
+		const { fields = [], ...page } = embed.toJSON();
+		const count = fields.filter(field => !END_FIELDS.includes(field.name)).length;
 		const own = { ...award, participants: award.participants.slice(next, next + count) };
 		next += count;
 
-		const view = { ...(i === 0 ? { content } : {}), embeds: [embed], components };
-		try
-		{
-			await dmChannel.send({ ...view, components: withNote, files: [toFile(own)] });
-		}
-		catch (error)
-		{
-			// For example, the bot isn't allowed to attach files in that channel
-			await reportFault(error, { client, type: 'scene', channel, step: 'send', award: own });
-			await dmChannel.send(view).catch(console.error);
-		}
-	}
+		// Note goes right after Edit, so that Travel, if the scene has it, stays last
+		const row = buttons.toJSON();
+		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
+		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, NOTE_BUTTON) }, ...DEV_ROWS];
+		return { award: own, post: { ...rest, embeds: [new EmbedBuilder({ ...page, fields: dropLinks(fields) })], components, files: [toFile(own)] } };
+	});
 }
 
-module.exports = { DEV_ROWS, NOTE_BUTTON, awardScene, sendWithAward, toLiveData, toParticipants };
+/// An approval post's fields without the Data links that a post without a file works from
+function dropLinks(fields)
+{
+	return fields.map(field => ({ ...field, value: field.value.replace(DATA_LINK, '') }));
+}
+
+module.exports = { DEV_ROWS, NOTE_BUTTON, addFiles, awardScene, dropLinks, toLiveData, toParticipants };

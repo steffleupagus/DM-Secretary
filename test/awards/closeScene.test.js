@@ -22,6 +22,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
 const CharUtils = require('../../utilities/charUtils.js');
 const ExpUtils = require('../../utilities/expUtils.js');
+const { LAYOUT } = require('../../utilities/awards/constants.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const menu = require('../../handlers/commands/menuEndSceneAuto.js');
@@ -51,12 +52,14 @@ function makeRoleplay(names)
 ///   owners      the players the channel belongs to
 ///   force       whether to close it even if the channel belongs to a player
 ///   noSummary   whether the thread refuses the summary
+///   dmFails     which of the DMs' posts can't be sent, counting from 0, or null
+///   noBreak     whether the thread refuses the scene break
 ///   award       whether the approval post gets an award file: true, false, or 'refused' if the DMs' channel takes no files. Not with shadow
 ///   shadow      whether the scene is compared with the new code afterwards: true, false, or 'fails' if the debug channel can't be reached
 /// → { dm, thread, debug, error, around }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they
 ///   arrived, the error it ended with, and the link to the message whose scene was read, or null for the channel's latest scene
 ///
-async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false, award = false, shadow = false })
+async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, shadow = false })
 {
 	const dm = [], thread = [], debug = [];
 	let around = null;
@@ -64,8 +67,10 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 	{
 		if (award === 'refused' && post.files)
 			throw new Error('No files here');
+		if (dm.length === dmFails)
+			throw new Error('No posts here');
 		dm.push(post);
-		return { edit: async () => {} };
+		return { delete: async () => { dm.splice(dm.indexOf(post), 1); } };
 	} };
 	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel =
@@ -75,6 +80,8 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 		{
 			if (noSummary && post.embeds)
 				throw new Error('No summary');
+			if (noBreak && post === SCENE_BREAK)
+				throw new Error('No break');
 			// A summary takes longer to arrive than a scene break, so a break that doesn't wait for it comes first
 			if (post.embeds)
 				await new Promise(resolve => setTimeout(resolve, 5));
@@ -89,8 +96,8 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 	config.FEATURES.AWARDS.SCENE = award ? 'on' : shadow ? 'shadow' : 'off';
 	const channels = { fetch: async () =>
 	{
-		// The comparison may only start once the scene is closed. An award is made before that, and without roleplay nothing is closed
-		if (!award && names)
+		// The comparison may only start once the scene is closed
+		if (shadow)
 			assert.equal(thread.at(-1), SCENE_BREAK);
 		if (shadow === 'fails')
 			throw new Error('No debug channel');
@@ -243,6 +250,8 @@ test('the approval post gets an award file', async (t) =>
 	assert.deepEqual(debug, []);
 
 	assert.equal(dm.length, 1);
+	assert.ok(!fieldsOf(dm).some(field => field.value.includes('[Data]')), 'The file replaces the Data links');
+	assert.equal(dm[0].embeds[0].data.description, LAYOUT.SPACER);
 	assert.deepEqual(dm[0].components[0].components.map(button => button.label), ['Approve', 'Reject', 'Edit', 'Note']);
 	const { type, status, sources, participants } = awardOf(dm[0]);
 	assert.deepEqual([type, status, sources], ['scene', 'pending', [{ channel: THREAD, start: 'start' }]]);
@@ -283,6 +292,8 @@ test('a file that can\'t be sent is left out, and reported', async (t) =>
 	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, award: 'refused' });
 	assert.equal(error, null);
 	assert.deepEqual([dm.length, dm[0].files], [1, undefined]);
+	// Its buttons then work from the links
+	assert.equal(fieldsOf(dm).filter(field => field.value.includes('[Data]')).length, 2);
 	assert.equal(thread.at(-1), SCENE_BREAK);
 	assert.equal(debug.length, 1);
 	assert.match(debug[0].embeds[0].description, /No files here/);
@@ -300,6 +311,40 @@ test('there is no file if the new code gets another result', async (t) =>
 	assert.equal(debug.length, 1);
 	assert.equal(debug[0].embeds[0].title, 'Scene shadow: different');
 	assert.match(debug[0].embeds[0].description, /has no award file/);
+});
+
+// --- When posting fails ---
+
+// Nothing in the thread, so the scene can be closed again. The report links to the channel and to the last message
+for (const award of [true, false])
+{
+	test(`a scene whose approval post can't be sent stays open, ${award ? 'with' : 'without'} a file`, async (t) =>
+	{
+		t.mock.method(console, 'error', () => {});
+		const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, dmFails: 0, award });
+		assert.equal(error?.message, 'No posts here');
+		assert.deepEqual([dm, thread], [[], []]);
+		assert.deepEqual(debug.at(-1).embeds[0].fields.map(field => field.value), [`<#${THREAD}>`, CLICKED, 'auto-close']);
+	});
+}
+
+// Otherwise closing the scene again would award the characters on the first post twice
+test('if a later post of a long scene can\'t be sent, the first is deleted again', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});
+	const characters = Array.from({ length: 30 }, (_, i) => ({ name: `Guest ${i + 1}`, user: ALDER, level: 5 }));
+	const { dm, thread, error } = await closeScene(t, { names: characters, characters, dmFails: 1, award: true });
+	assert.equal(error?.message, 'No posts here');
+	assert.deepEqual([dm, thread], [[], []]);
+});
+
+// Without a break the scene is still open, so for the same reason the DMs' post may not stay
+test('if the scene break can\'t be sent, the approval post is deleted again', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});
+	const { dm, debug, error } = await closeScene(t, { names: TWO_NAMES, noBreak: true });
+	assert.equal(error?.message, 'No break');
+	assert.deepEqual([dm.length, debug.length], [0, 1]);
 });
 
 // "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in

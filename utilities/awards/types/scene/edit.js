@@ -15,7 +15,7 @@ const { reportFault } = require('../../report.js');
 const StatusStore = require('../../statusStore.js');
 const { saveAward } = require('../../store.js');
 const { REFUSAL: COMMON, runLocked, tell } = require('./approval.js');
-const { toLiveData, toParticipants } = require('./award.js');
+const { dropLinks, toLiveData, toParticipants } = require('./award.js');
 const { calculate } = require('./calc.js');
 
 /// What the DM is told when nothing was changed
@@ -91,7 +91,7 @@ function showCharacters(message, award)
 {
 	const embed = message.embeds[0].toJSON();
 	const scene = embed.fields.find(field => field.name === 'Scene');
-	const fields = [...SceneUtils.characterFields(toLiveData(award)), scene, embed.fields.at(-1)];
+	const fields = [...dropLinks(SceneUtils.characterFields(toLiveData(award))), scene, embed.fields.at(-1)];
 	return placeNote(new EmbedBuilder({ ...embed, fields }), award);
 }
 

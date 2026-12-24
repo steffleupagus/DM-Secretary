@@ -1,5 +1,6 @@
-/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign NPC XP on its exp log post. The approval post is made by closing a scene, and has both an award file and Data
-/// links. So the same scene can be decided from the file, and from the links as before, and the results compared.
+/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign NPC XP on its exp log post. The approval post is
+/// made by closing a scene, with an award file, or with Data links as before. So the same scene can be decided from either, and the
+/// results compared.
 /// Discord, the databases, the roleplay, the DM's answers and the payments are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -73,7 +74,7 @@ function makeRoleplay()
 
 ///
 /// Close SCENE, and set up its approval post for clicking.
-///   withFile   whether the post keeps its award file. Without one, the buttons use the Data links
+///   withFile   whether the post has an award file. Without one, it has Data links, and the buttons use those
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign NPC XP, in order: a list with the menu's choice, or a button's name. A function is
@@ -108,7 +109,7 @@ async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 					 channels: { fetch: async (id) => known[id] ?? { send: async (view) => { debug.push(view); } } } };
 
 	paid.length = 0;
-	config.FEATURES.AWARDS.SCENE = 'on';
+	config.FEATURES.AWARDS.SCENE = withFile ? 'on' : 'off';
 	t.mock.method(console, 'log', () => {});	// The live code logs every character
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	t.mock.method(ChannelMeta, 'findOne', async () => null);
@@ -142,7 +143,8 @@ async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 			post.attachments = [{ name: files[0].name, url: 'https://example.com/file' }];
 		}
 	};
-	show(withFile ? sent : { ...sent, files: undefined });
+	show(sent);
+	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
 	const click = async (customId, { user = DM, message = post } = {}) =>
@@ -440,21 +442,10 @@ test('no note can be added while an approval is cut off', async (t) =>
 /// Everyone in the file: [character, level, exp, RPP]
 const everyone = (award) => award.participants.map(({ char, level, reward }) => [char, level, reward.xp.calc, reward.rpp.calc]);
 
-/// Take the Data links off a post, so that whatever still works can only have come from the file
-function dropLinks(post)
-{
-	post.embeds = post.embeds.map(embed =>
-	{
-		const data = embed.toJSON();
-		return new Embed({ ...data, fields: data.fields.map(field => ({ ...field, value: field.value.replace(/ \| \[Data\].*/, '') })) });
-	});
-}
-
 // Level 3 instead of 6: the exp is worked out again, in the file and in what approving gives
 test('Edit gives an entry to another character, in the file and on the post', async (t) =>
 {
 	const { post, award, logs, debug, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann']] });
-	dropLinks(post);
 	const before = everyone(award());
 	writeNote('Kept');
 	await click('scene.note');
@@ -466,6 +457,7 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	assert.deepEqual(others, before.slice(1));
 	// Still waiting, with the same buttons, link and note
 	assert.deepEqual([award().status, buttonsOf(post), debug], ['pending', WAITING, []]);
+	assert.ok(!post.embeds[0].fields.some(field => field.value.includes('[Data]')));
 	assert.deepEqual(namesOf(post), ['Brann (3)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Zyx (Skip)', '📝 Note', 'Scene', 'Approval']);
 
 	await click('scene.approve');
@@ -540,8 +532,7 @@ test('a failed Edit is reported, and can be tried again', async (t) =>
 
 test('Assign NPC XP reads the file', async (t) =>
 {
-	const { post, logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
-	dropLinks(post);
+	const { logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
 	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene']);

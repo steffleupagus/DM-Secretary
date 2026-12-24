@@ -22,9 +22,16 @@ const fileActions = {
 }
 
 async function execute(interaction, message=null) {
-	let reply = await interaction.deferReply({fetchReply:true, ephemeral: config.DEV || message != null})
+	//Private when staff conclude a scene from the message menu, or when a tester in DEV asks for it with the "private" option
+	const isPrivate = Boolean(message || (config.DEV && interaction.options.getBoolean("private")))
+	let reply = await interaction.deferReply({fetchReply:true, ephemeral: isPrivate})
 	try {
 		const response = await SceneUtils.processScene(interaction, message);
+		//A whole reply: the scene is still open, so it doesn't count as activity
+		if (typeof response === "object") {
+			await interaction.editReply(response);
+			return;
+		}
 		if (response !== true)
 			reply = await interaction.editReply({content:`${response}`, embeds:[], components:[]});
 		else
@@ -91,6 +98,14 @@ async function select(interaction) {
 const data = new SlashCommandBuilder()
 	.setName(`scene${config.DEV ? "dev" : ""}`)
 	.setDescription('Conclude a scene')
+
+//Only DEV has this option, for testing the same scene again and again (see isTest in funcsScene.js)
+if (config.DEV) {
+	data.addBooleanOption(option => option
+		.setName('private')
+		.setDescription('Test run: only you see it, and the scene can be closed again')
+		.setRequired(false))
+}
 
 module.exports = {
 	data: data,
