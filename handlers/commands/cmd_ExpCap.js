@@ -83,7 +83,8 @@ function fromRecord(type) {
 
 ///
 /// Put each character's exp for a day from the cap record (utilities/awards/ledger.js) in place of dailyExp's, for every type in it.
-/// The record keeps the share of the exp limit used, so it is shown as exp at the character's level now
+/// The record keeps the share of the exp limit used, so it is shown as exp at the character's level now. All its types reset together,
+/// which the view shows once (dayView), so they have no reset of their own here
 /// @ago: How many days back. 0 is today
 ///
 async function addFromRecord(user, data, ago = 0) {
@@ -95,8 +96,6 @@ async function addFromRecord(user, data, ago = 0) {
 
 	// A time on that day. The cap's clock has a fixed offset, so every day is exactly one DAY_MS long
 	const onDay = Date.now() - ago * time.DAY_MS
-	// In seconds, for Discord's countdown
-	const reset = Math.floor(time.nextReset(onDay) / 1000)
 	for (const type of Object.keys(typeEmoji).filter(fromRecord))
 	{
 		// What one character can earn at each level, and what the exp is rounded to. Duels give whole exp
@@ -106,7 +105,7 @@ async function addFromRecord(user, data, ago = 0) {
 			const limit = EXP[char.level] ?? 0
 			const mult = used[char.name] ?? 0
 			if (mult > 0)
-				char.xp[type] = {exp:roundTo(mult * limit, ROUND), cap:limit * DAY_MULT, reset}
+				char.xp[type] = {exp:roundTo(mult * limit, ROUND), cap:limit * DAY_MULT}
 			else
 				delete char.xp[type]
 		})
@@ -149,8 +148,9 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 			//A lock beside the amount once the day's cap is reached
 			const lock = xp && xp.cap > 0 && xp.exp >= xp.cap ? " 🔒" : ""
 			if (xp)
-				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]${lock}\n`+
-					 `  -#  - \`Reset\`: <t:${xp.reset}:F> (<t:${xp.reset}:R>)`
+				//Only the old cap has a reset of its own. The cap record's is in the description
+				xp = `- ${type} - [\`${xp.exp}\` / \`${xp.cap}\`]${lock}`+
+					 (xp.reset ? `\n  -#  - \`Reset\`: <t:${xp.reset}:F> (<t:${xp.reset}:R>)` : "")
 			else if (!kept)
 				xp = `- ${type} - \`Not kept for past days\``
 			else
@@ -180,24 +180,22 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 		components.push(select)
 	}
 
+	const day = dayView(ago, prefix)
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
+									.setDescription(staff ? `${day.began}\n${day.resets}` : day.resets)
 									.setFooter({text:user})
 
 	//Staff can step through the days the cap record keeps, and see which day is shown
 	if (staff)
-	{
-		const day = dayView(ago, prefix)
-		embed.setDescription(day.description)
 		components.push(day.row)
-	}
 	await interaction.editReply({embeds:[embed], components})
 }
 
 ///
-/// Staff's day buttons, and the line saying which day is shown. Each button's id carries the day it goes to, so the view
-/// keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS) can be reached
+/// The line saying when the caps reset, and for Staff the day buttons and the line saying which day is shown. Each button's id
+/// carries the day it goes to, so the view keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS) can be reached
 /// @ago: The day shown, in days back. 0 is today
-/// → { description, row }
+/// → { began, resets, row }: the two lines, and the buttons
 ///
 function dayView(ago, prefix) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
@@ -206,7 +204,8 @@ function dayView(ago, prefix) {
 
 	// When the day began, in seconds for Discord: its reset, one day earlier
 	const onDay = Date.now() - ago * time.DAY_MS
-	const start = Math.floor((time.nextReset(onDay) - time.DAY_MS) / 1000)
+	const reset = Math.floor(time.nextReset(onDay) / 1000)
+	const start = reset - time.DAY_MS / 1000
 	const oldest = LEDGER.DAYS - 1
 	const row = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"⏮️", label:"Prev", custom_id:`${prefix}prev.${ago + 1}`, disabled:ago >= oldest},
@@ -214,7 +213,11 @@ function dayView(ago, prefix) {
 		//Its id differs from Today's even when both go to today, because Discord needs each id on a post to be different
 		{style:ButtonStyle.Secondary, emoji:"⏭️", label:"Next", custom_id:`${prefix}next.${Math.max(ago - 1, 0)}`, disabled:ago === 0},
 	])
-	return { description:`📅 Showing the day that began <t:${start}:F>`, row }
+	return {
+		began:`📅 Showing the day that began <t:${start}:F>`,
+		resets:`⏰ Daily caps ${ago === 0 ? "reset" : "were reset"} <t:${reset}:F> (<t:${reset}:R>)`,
+		row,
+	}
 }
 
 async function handleInteraction(interaction) {

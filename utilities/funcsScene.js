@@ -287,7 +287,7 @@ async function processLockedScene(interaction, message, known)
 	rpData.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
 	const posts = await sendDMApprovalMessage(interaction, start, rpData, SCENE_COMMAND_TIME(startTime, endTime), isTest);
 	if (isTest)
-		return { reply:makeReply("Scene Test", "The DMs got the approval post.", "Nothing was posted in the channel. The scene can still be closed officially.") };
+		return { reply:makeReply("Scene Test", `The DMs got the approval post: ${linkPosts(posts)}`, "Nothing was posted in the channel. The scene can still be closed officially.") };
 
 	//From the message menu, only the staff member sees the break. They may be closing an earlier scene while another one is going on
 	if (message)
@@ -296,6 +296,12 @@ async function processLockedScene(interaction, message, known)
 		await sendSceneBreak(interaction.client, channel, posts);
 
 	return { reply:true, closed:{ channel:channel.id, start, live:pcData, characters } };
+}
+
+/// Links to a scene's approval posts. A long scene has more than one, so then they are numbered
+function linkPosts(posts)
+{
+	return posts.map(({ url }, i) => `[${posts.length > 1 ? `Part ${i + 1}` : "Open it"}](${url})`).join(" · ");
 }
 
 /// A command's whole reply as one embed. The empty content and components clear what was there before

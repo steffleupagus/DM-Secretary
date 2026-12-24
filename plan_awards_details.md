@@ -1686,7 +1686,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
 
 **Three parts, as in `plan_awards.md` (steps agreed with the owner, 2026-12-24).**
 
-- *Part 1, approving (built 2026-12-24; tests not run on Replit yet):* `countCap` and `freeCap` in `types/scene/approval.js`.
+- *Part 1, approving (built 2026-12-24; tests pass on Replit):* `countCap` and `freeCap` in `types/scene/approval.js`.
   - `CAP.SCENE.DAY_MULT` is 3, and `charge` in `ledger.js` is called with the type `'scene'`. `earned` is the character's `mult`, which is already a share of the level's
     limit. The exp given is `reward.xp.calc` × applied / earned, rounded to 10. Only characters with a level and some exp are charged.
   - `approveScene` charges first, under the approval post's id and `award.loggedAt`, and hands the result to `sendExpLog`. `generatePlayerXPField` calls
@@ -1716,7 +1716,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
   players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
   exp log posts show it.
 - **`/expcap` shows totals and one reset (decision 68).** Each character has one line per type with the day's total, read from the record, also on past days. As both
-  types now reset together, the reset is shown once for the whole view and not under each line. *Done when:* the totals and the one reset are right
+  types now reset together, the reset is shown once for the whole view and not under each line (built with part 1). A scene line from the old cap keeps its own reset, as that differs. *Done when:* the totals and the one reset are right
   for today and for past days.
 - **Staff's reset asks what to reset (decision 69).** The character menu gets a Cancel option. Picking a character replaces the menu with a row of buttons: Duels, Scenes, Both
   and Cancel. Cancel in either step goes back to the plain view.
