@@ -2,9 +2,8 @@
 /// Makes the award for a scene that is being closed, and sends the DMs' approval posts with it in a file. Used by funcsScene.js, for
 /// /scene and for auto-closing, when config.FEATURES.AWARDS.SCENE is "on".
 ///
-/// Who played whom is taken over from the live bot, which has asked the players by then. Approve, Reject and Undo work from the file
-/// (approval.js), and Edit and Assign NPC XP from the Data link on the post. So the file must never say anything else than the post,
-/// and there is none if the two differ.
+/// Who played whom is taken over from the live bot, which has asked the players by then. The buttons work from the file (approval.js, edit.js,
+/// and handleNPC in funcsScene.js). They must give what the post says, so there is no file if the new code gets another result.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 const mod = process.env.mod || "";
@@ -59,8 +58,7 @@ async function awardScene(client, scene)
 		step = 'characters';
 		// A message link ends with the message's id
 		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
-		// calculate gives one result for each character, in the same order
-		award.participants = characters.map((character, i) => toParticipant(character, result[i]));
+		award.participants = toParticipants(characters, result);
 		return checkAward(award);
 	}
 	catch (error)
@@ -68,6 +66,12 @@ async function awardScene(client, scene)
 		await reportFault(error, { client, type: 'scene', channel: scene.channel, step, data: scene });
 		return null;
 	}
+}
+
+/// Everyone for the award. @characters: The merged characters. @result: What calculate gives for them, in the same order
+function toParticipants(characters, result)
+{
+	return characters.map((character, i) => toParticipant(character, result[i]));
 }
 
 /// One character for the award: who they are and what they wrote from the live bot, and what that earns from calculate
@@ -79,6 +83,16 @@ function toParticipant({ name, rp, daily }, { user, char, level, mult, xp, rpp }
 	p.reward.xp.calc = xp;
 	p.reward.rpp.calc = rpp;
 	return p;
+}
+
+/// The award's characters in the shape that the live bot's code works with, the same as in the post's Data links
+function toLiveData(award)
+{
+	return award.participants.map(({ user, char, names, level, rp: { posts, length, days, dates }, mult, reward }) => ({
+		name: names.join(NAME_SEPARATOR), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
+		// Only an NPC that gets RPP has it. Without it, an NPC waits for the player's choice
+		...(reward.rpp.calc > 0 ? { rpp: reward.rpp.calc } : {}),
+	}));
 }
 
 ///
@@ -118,4 +132,4 @@ async function sendWithAward(dmChannel, { content, embeds, components }, award, 
 	}
 }
 
-module.exports = { DEV_ROWS, NOTE_BUTTON, awardScene, sendWithAward };
+module.exports = { DEV_ROWS, NOTE_BUTTON, awardScene, sendWithAward, toLiveData, toParticipants };

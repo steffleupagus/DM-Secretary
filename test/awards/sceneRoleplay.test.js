@@ -33,7 +33,9 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
+const StatusStore = require('../../utilities/awards/statusStore.js');
 const SceneUtils = require('../../utilities/funcsScene.js');
+const { memoryStatus } = require('./memoryStore.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
@@ -92,7 +94,7 @@ const describeQuestion = ({ embeds, components }) => ({
 function makeServer(t, { names, answers = [], ping = null, shadow = false })
 {
 	const dm = [], asked = [], pinged = [], debug = [];
-	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data] });
+	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data], attachments: [] });
 	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
 						messages: { fetch: async () => dmMessage() } };
 	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) },
@@ -117,6 +119,8 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	t.mock.method(ChanUtils, 'isRoleplayChannel', () => true);
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
+	const status = memoryStatus();
+	t.mock.method(StatusStore, 'mongoStatus', () => status);
 	// Nothing was earned earlier that day
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => ({ ...data, xp: { ...data.xp, total: data.xp.xp } }));
 	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) => { asked.push(describeQuestion(prompt.post)); return answers.shift() ?? null; });
@@ -150,12 +154,12 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
 
-		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed. A changed post must lose its award
-		// file (the empty list of attachments), because Edit doesn't change what is in it
+		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed. The posts here have no
+		// award file. sceneApproval.test.js has Edit on a post with one
 		edit: async () =>
 		{
 			let update = null;
-			const message = { ...dmMessage(), edit: async ({ embeds, attachments }) => { assert.deepEqual(attachments, []); update = embeds[0]; } };
+			const message = { ...dmMessage(), edit: async ({ embeds }) => { update = embeds[0]; } };
 			await SceneUtils.handleEdit(makeInteraction({ message }));
 			return update && readEntries(update);
 		},

@@ -7,7 +7,7 @@
 ///   - an approval keeps a rewardStatus record (statusStore.js) while it runs. If it is cut off, the next click never pays again
 ///   - Undo gives nothing back, as before. The cap record changes that in Scene 3, and paying on approval in Scene 4
 /// A rejection pays nothing, so it can simply be clicked again.
-/// The Note button is in notes.js, the same as for duels.
+/// The Note button is in notes.js, the same as for duels, and Edit in edit.js.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const Mutex = require('../../../mutexUtils.js');
@@ -20,7 +20,7 @@ const { reportFault } = require('../../report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('../../statusStore.js');
 const { readAward, saveAward } = require('../../store.js');
-const { DEV_ROWS, NOTE_BUTTON } = require('./award.js');
+const { DEV_ROWS, NOTE_BUTTON, toLiveData } = require('./award.js');
 
 /// What the button that decides is called in the file and in a rewardStatus record, and how the post shows the decision
 const APPROVE = { id: 'approve', status: STATUS.APPROVED, title: '✅ Scene Approved' };
@@ -186,9 +186,14 @@ async function undoScene(interaction)
 		if (award.status === STATUS.PENDING)
 			return REFUSAL.NOT_DECIDED;
 		// One left over from the approval would keep the scene from being approved again
-		await StatusStore.mongoStatus().remove(message.id);
+		const status = StatusStore.mongoStatus();
+		await status.remove(message.id);
 		if (award.decision.log)
+		{
 			await deleteMessage(client, award.decision.log);
+			// Assign NPC XP keeps one for the exp log post, which nobody can click any more
+			await status.remove(award.decision.log.id);
+		}
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		await saveAward(message, award, makeView(message, award, WAITING, [buttons(message, false), ...DEV_ROWS]));
@@ -242,14 +247,4 @@ function buttons(message, disabled)
 	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
 }
 
-/// The award's characters in the shape that the live bot's code works with, the same as in the post's Data links
-function toLiveData(award)
-{
-	return award.participants.map(({ user, char, names, level, rp: { posts, length, days, dates }, mult, reward }) => ({
-		name: names.join('\u200B'), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
-		// Only an NPC that gets RPP has it. Without it, an NPC waits for the player's choice
-		...(reward.rpp.calc > 0 ? { rpp: reward.rpp.calc } : {}),
-	}));
-}
-
-module.exports = { approveScene, rejectScene, undoScene, breakScene };
+module.exports = { REFUSAL, approveScene, rejectScene, undoScene, breakScene, runLocked, tell };

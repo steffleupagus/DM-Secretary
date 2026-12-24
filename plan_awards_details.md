@@ -1663,6 +1663,11 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
   (`retrieveData`), which this piece removes, and their replacements only come with Scene 5 and Scene 7 part 1. How to bridge that is to be
   worked out in this piece's steps, for the owner to review. *Done when:* on a new post, a DM can change an entry's character, make it an NPC
   or skip it, and a player can assign an NPC's exp or take RPP, as today.
+  - *How it works (part 3, built):* `toLiveData` turns the file into the list that the old code reads from the links. `askEdit` in `funcsScene.js` asks the old
+    questions for both kinds of post, and `types/scene/edit.js` works out and saves the result for a post with a file. The post isn't locked while a DM
+    is asked, so it is checked again before saving.
+  - Assign NPC XP still changes only the exp log post, not the file. It keeps a `rewardStatus` record under the exp log post's id while it gives the exp or
+    RPP. Undo deletes a leftover one.
 - Owned channels are still skipped when archived (§10).
 - **If the DMs' post can't be sent, the scene stays open (decision 64, part 4).** Today's code only logs the error and the scene still gets its break, so its RP is never
   reviewed (`/scene` and auto-close). The debug channel gets a link to the channel, and to the scene's last message if it is known.

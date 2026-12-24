@@ -47,7 +47,8 @@ RPP awards that DMs approve.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and sends the approval posts with it (used by `funcsScene.js`).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file. Edit and Assign NPC XP are still in `funcsScene.js`.
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Their questions and Assign NPC XP
+    are still in `funcsScene.js`.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `prompts.js` asks the questions while a duel is closed (live, used by `funcsDuel.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by

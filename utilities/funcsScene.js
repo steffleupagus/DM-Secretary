@@ -12,6 +12,9 @@ const util = require('util')
 const { CANCELED, LEVEL, LIMIT, ROLEPLAY } = require(`../utilities/awards/constants.js`)
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
 const { reportFault } = require(`../utilities/awards/report.js`)
+const { hasAward, readAward } = require(`../utilities/awards/store.js`)
+//Called through the file, so that tests can swap the database for one in memory
+const StatusStore = require(`../utilities/awards/statusStore.js`)
 const unbapi = require("unb-api")
 const unbClient = new unbapi.Client(process.env.UBTOKEN)
 
@@ -25,6 +28,7 @@ const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` 
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
 const ERROR_CMD_CANCELED = CANCELED
 const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
+const ERROR_NPC_CUT_OFF = "The last attempt to assign an NPC here was cut off, so its exp or RPP may have been given already.\nPlease ask a DM to check it and give what is missing by hand."
 const SCENE_BREAK_CLOSER = "``` ```"
 const SCENE_COMMAND_TIME = (start, end, prefix='') => `${prefix}${Math.floor(end-start) / 1000} seconds.`
 
@@ -420,7 +424,9 @@ module.exports = {
 	handleNPC,
 	handleReject,
 	handleUndo,
-	sendExpLog		//For utilities/awards/types/scene/approval.js
+	sendExpLog,		//For utilities/awards/types/scene/approval.js
+	askEdit,		//For utilities/awards/types/scene/edit.js
+	characterFields	//The same
 }
 
 
@@ -603,68 +609,93 @@ async function handleApprove(interaction)
 }
 
 ///
-/// Let DMs forcibly update any record prior to approving it
+/// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
+/// @interaction: The click on Edit, already answered
+/// @data: The characters, as retrieveData gives them
+/// Returns: { data, from, to }: a copy of the characters with that one changed but not merged yet, and its name before and after. null if
+///   the DM cancelled or didn't answer
+///
+async function askEdit(interaction, data)
+{
+	const copy = () => JSON.parse(JSON.stringify(data));
+	const changed = copy();
+	try
+	{
+		//Shown from a copy of its own, because generating the embed changes the data
+		const [preview] = generateDMEmbed(null, null, copy(), "").embeds();
+		await interaction.editReply({embeds:[preview]})
+
+		const options = data.map( x => Prompt.createSelectOption(x.char, "", x.char) )
+		const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
+		const selectId = interaction.id + interaction.customId
+		const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select Record to Edit...');
+
+		const prompt = await interaction.editReply({components:[select]});
+		let from = await Prompt.collectAllInteractions(prompt, {}, null).catch(async error => console.error(error))
+			from = (Array.isArray(from)) ? from[0] : from;
+		if (!from || from == "null") return null;
+
+		//The player's other characters in the scene can be chosen too
+		const index = changed.findIndex(x => x.char === from);
+		const entry = changed[index];
+		entry.sameUser = changed.filter(x => x.user === entry.user && x.char != entry.char)
+								.map(x => { return {name:x.char,level:x.level} })
+		changed[index] = await processCharData(interaction, entry, true);
+		return { data:changed, from, to:changed[index].char };
+	}
+	catch (error)
+	{
+		if (error?.message === CANCELED) return null;
+		throw error;
+	}
+	finally
+	{
+		//Take the menu away, so that it can't be used again
+		await interaction.editReply({content:"", components:[]}).catch(console.error);
+	}
+}
+
+/// The fields that show the characters on an approval post. @data: The characters, as retrieveData gives them. They are changed
+function characterFields(data)
+{
+	return generateDMEmbed(null, null, data, "").embeds().flatMap(embed => embed.data.fields ?? []);
+}
+
+///
+/// Let DMs forcibly update any record prior to approving it. Only for a post without an award file. One with a file is handled by
+/// utilities/awards/types/scene/edit.js
 ///
 async function handleEdit(interaction)
 {
-	const mutexId = interaction.message.id;
-	Mutex.lock(mutexId, ERROR_SCENE_LOCKED);
-
-	const ephemeral = interaction.channel.id == xpLogChannel;	
-	await interaction.deferReply({ephemeral:ephemeral});
-
-	const embed = interaction?.message?.embeds?.[0];
-	const data  = retrieveData(embed)
-	
-	const newEmbed = generateDMEmbed(null, null, data, "").embeds()
-	await interaction.editReply({embeds:[newEmbed[0]]})
-
-	const names = data.map(x => x.char)
-	const options = names.map( x => Prompt.createSelectOption(x, "", x) )
-	const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
-	const selectId = interaction.id + interaction.customId
-	const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select Record to Edit...');	
-
-	//Post the emebed and collect responses
-	const prompt = await interaction.editReply({components:[select]});
-	let response = await Prompt.collectAllInteractions(prompt, {}, null)	
-								.catch(async error => console.error(error))
-		response = (Array.isArray(response)) ? response[0] : response;
-	if (!response || response == "null")
+	const { message } = interaction;
+	Mutex.lock(message.id, ERROR_SCENE_LOCKED);
+	try
 	{
-		await interaction.editReply({content: "Cancelled Edit", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);
+		await interaction.deferReply();
+		const embed = message.embeds[0];
+		const change = await askEdit(interaction, retrieveData(embed));
+		if (!change)
+		{
+			await interaction.editReply({content:"Cancelled Edit", embeds:[], components:[]})
+			return;
+		}
+
+		const update = EmbedBuilder.from(embed).setFields([...characterFields(change.data), ...embed.fields.slice(-2)]);
+		await message.edit({embeds:[update]})
+
+		const edit = change.from != change.to ? `${change.from} => ${change.to}` : change.to
+		const response = new EmbedBuilder().setTitle("Edit Complete")
+										   .setDescription(`${edit} [Updated](${message.url})`)
+										   .setFooter({text:`${interaction.member.displayName}`})
+		await interaction.editReply({content:"",embeds:[response], components:[]})
 	}
-
-	var index = data.findIndex(x => x.char === response);
-	let editData = data[index]
-
-	let sameUser = data.filter(x => x.user === editData.user && x.char != editData.char)
-					   .map(x => { return {name:x.char,level:x.level} })
-	editData.sameUser = sameUser;
-	
-	try {	editData = await processCharData(interaction, editData, true); }
-	catch(err) { 
-		console.error(err)
-		await interaction.editReply({content: "Cancelled Edit", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);
+	catch (error)
+	{
+		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:message.url, step:"edit" });
+		await interaction.editReply({content:"Something went wrong, and the debug channel has the details.", embeds:[], components:[]})
 	}
-	
-		data[index] = editData //{...editData, edit:response}
-
-	const update = (generateDMEmbed(null, null, data, "").embeds())[0];
-	const fields = embed?.fields?.slice(-2);
-		  update.addFields(...fields)
-		  update.setFooter(embed.footer)
-	//This only changes the Data links, so an award file on the post would be out of date. Without one, the post works from its links
-	await interaction.message.edit({embeds:[update], attachments:[]})
-
-	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
-	response = new EmbedBuilder().setTitle("Edit Complete")
-								 .setDescription(`${edit} [Updated](${interaction.message.url})`)
-								 .setFooter({text:`${interaction.member.displayName}`})
-	await interaction.editReply({content:"",embeds:[response], components:[]})
-	return Mutex.unlock(mutexId);
+	//Nothing is paid here, so another click can always try again
+	finally { Mutex.unlock(message.id); }
 }
 
 ///
@@ -746,14 +777,43 @@ function unassignedNPC(data)
 }
 
 ///
-/// Let DMs forcibly update any record prior to approving it
+/// Let a player give the exp of their NPC to a character, or take RPP for it. Staff and Moderators can do it for anyone.
+/// A fault is reported in the debug channel, and the post is always unlocked again. assignNPC makes sure nothing is given twice
+/// @interaction: The click on Assign NPC XP, on an exp log post
 ///
 async function handleNPC(interaction)
 {
+	const { message } = interaction;
 	const ephemeral = interaction.channel.id == xpLogChannel;
 	await interaction.deferReply({ephemeral:ephemeral});
-	const mutexId = interaction.message.id;
-	Mutex.lock(mutexId, ERROR_SCENE_LOCKED);
+	Mutex.lock(message.id, ERROR_SCENE_LOCKED);
+	try { await assignNPC(interaction); }
+	catch (error)
+	{
+		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:message.url, step:"assign" });
+		const embed = new EmbedBuilder().setDescription("Something went wrong. The staff can see the details. Please ask a DM for help.")
+		await interaction.editReply({content:"", embeds:[embed], components:[]});
+	}
+	finally { Mutex.unlock(message.id); }
+}
+
+///
+/// Does the work of handleNPC. The exp or RPP is given just before the exp log post is changed. So a rewardStatus record
+/// (awards/statusStore.js) is kept from before the one until after the other. If it is still there on a click, that was cut off, and it
+/// is refused, because nobody knows whether it was given
+///
+async function assignNPC(interaction)
+{
+	//Loaded here, as in makeAward
+	const { toLiveData } = require(`../utilities/awards/types/scene/award.js`);
+	const logId = interaction.message.id;
+	const status = StatusStore.mongoStatus();
+	if (await status.get(logId))
+	{
+		const embed = new EmbedBuilder().setDescription(ERROR_NPC_CUT_OFF)
+		await interaction.editReply({embeds:[embed]});
+		return;
+	}
 
 	const modDM   = Utils.hasAnyRole(interaction.member, dmRoles)
 	const dmChan  = await interaction.guild.channels.resolve(dmPingChannel);	
@@ -763,7 +823,8 @@ async function handleNPC(interaction)
 	const footer  = xpEmbed?.footer?.text;
 	const dmMsgId = footer.split('|')[0] || null;
 	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId) || null;
-	const xpData  = retrieveData(dmEmbed);
+	//The award file on the approval post, or the Data links of a post without one
+	const xpData  = dmEmbed && hasAward(dmEmbed) ? toLiveData(await readAward(dmEmbed)) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	//Extract a list of pending NPCs and filter the data by the ones this person can edit
@@ -779,7 +840,7 @@ async function handleNPC(interaction)
 	{
 		const embed = new EmbedBuilder().setDescription("You do not have any pending NPCs in this scene.")		
 		await interaction.editReply({embeds:[embed]});
-		return Mutex.unlock(mutexId);
+		return;
 	}
 	//Have them select which one to edit if they have more than one (rare, probably)
 	else if (data.length > 1)
@@ -796,7 +857,7 @@ async function handleNPC(interaction)
 		if (!response || response == "null")
 		{			
 			await interaction.editReply({content: "...Cancelled Edit", embeds:[], components:[]})
-			return Mutex.unlock(mutexId);
+			return;
 		}
 	}
 	//Otherwise, default to the only one
@@ -808,8 +869,9 @@ async function handleNPC(interaction)
 	let assignedName = editData.name;
 	try {	editData = await processCharData(interaction, {...editData, t:true}, true, true);	}
 	catch(err) { 
+		if (err?.message !== CANCELED) throw err;
 		await interaction.editReply({content: "Cancelled Edit...", embeds:[], components:[]})
-		return Mutex.unlock(mutexId);		
+		return;
 	}
 
 	let dupes = null;
@@ -854,6 +916,7 @@ async function handleNPC(interaction)
 
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
+	await status.start({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
 	const updateField = await generatePlayerXPField(interaction, editData, index);	
 	const update = EmbedBuilder.from(xpEmbed)
 							   .spliceFields(index,1,updateField)
@@ -873,6 +936,7 @@ async function handleNPC(interaction)
 	if (hasNPC) component.push( Prompt.createButtonRow(npcButton) )
 	
 	await interaction.message.edit({embeds:[update]});	//, components:component})
+	await status.remove(logId);
 
 	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
 	response = new EmbedBuilder().setTitle("Edit Complete")
@@ -881,8 +945,6 @@ async function handleNPC(interaction)
 	
 	await interaction.editReply({content:"",embeds:[response], components:[]})
 	// await interaction.editReply({content:`Edit Complete: ${response} => ${editData.char}`,embeds:[], components:[]})
-	
-	return Mutex.unlock(mutexId);
 }
 
 

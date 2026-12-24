@@ -1,4 +1,4 @@
-/// Tests for Approve, Reject, Undo and Note on a scene's approval post. The post is made by closing a scene, and has both an award file and Data
+/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign NPC XP on its exp log post. The approval post is made by closing a scene, and has both an award file and Data
 /// links. So the same scene can be decided from the file, and from the links as before, and the results compared.
 /// Discord, the databases, the roleplay, the DM's answers and the payments are stand-ins.
 const test = require('node:test');
@@ -8,6 +8,8 @@ const ALDER = '100000000000000001', CORIN = '100000000000000002', DM = '10000000
 const CHANNEL = '200000000000000001', GUILD = '400000000000000001', POST = '300000000000000001';
 const TRAVEL = 'travel.dmtoggle:1';
 const NPC = 0, SKIP = -1;
+/// The characters that Edit and Assign NPC XP can give an entry to, by player
+const CHARACTERS = { [CORIN]: [{ name: 'Corin Vale', level: 6 }, { name: 'Brann', level: 3 }], [ALDER]: [{ name: 'Alder', level: 5 }] };
 
 /// Everyone in the scene, and who they are found to be: a character with a level under two names, an NPC waiting for the player's choice,
 /// an NPC that gets RPP because its player has no characters, and someone who is skipped
@@ -72,12 +74,15 @@ function makeRoleplay()
 ///
 /// Close SCENE, and set up its approval post for clicking.
 ///   withFile   whether the post keeps its award file. Without one, the buttons use the Data links
-///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit
+///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
+///              { logEdit: 1 } the exp log post's
+///   answers    the answers to the menus of Edit and Assign NPC XP, in order: a list with the menu's choice, or a button's name. A function is
+///              run first, and gives the answer
 /// → { post, award, logs, debug, capped, status, click }: the approval post as it is now, a function that reads its file, the exp log
 ///   posts that are there, the debug channel's posts, the exp counted against the daily cap, the rewardStatus records, and a function
-///   that clicks a button and gives back what the DM was told, or null if the reply was deleted
+///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, breaks = {} } = {})
+async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 {
 	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
@@ -93,7 +98,7 @@ async function makeScene(t, { withFile = true, breaks = {} } = {})
 		return log;
 	},
 	messages: { fetch: async (id) => { if (!logs.has(id)) throw Object.assign(new Error('Gone'), { code: 10008 }); return logs.get(id); } } };
-	const dmChannel = { send: async (view) => { sent = view; return { edit: async () => {} }; } };
+	const dmChannel = { send: async (view) => { sent = view; return { edit: async () => {} }; }, messages: { fetch: async () => post } };
 	const known = { [DM_PING]: dmChannel, [XP_LOG]: logChannel };
 	const guild = { id: GUILD, channels: { resolve: (id) => known[id] ?? null } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, parent: { id: '1' }, isThread: () => true, send: async () => {}, toString: () => `<#${CHANNEL}>` };
@@ -108,7 +113,14 @@ async function makeScene(t, { withFile = true, breaks = {} } = {})
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	t.mock.method(ChannelMeta, 'findOne', async () => null);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay());
-	t.mock.method(CharUtils, 'findClosestMatch', async (name) => ({ match: SCENE[name].match, matches: [] }));
+	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
+		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
+		({ match: SCENE[name]?.match ?? null, matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
+	t.mock.method(Prompt, 'collectAllInteractions', async () =>
+	{
+		const answer = answers.shift();
+		return typeof answer === 'function' ? await answer() : answer;
+	});
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
 	t.mock.method(StatusStore, 'mongoStatus', () => status);
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
@@ -133,21 +145,37 @@ async function makeScene(t, { withFile = true, breaks = {} } = {})
 	show(withFile ? sent : { ...sent, files: undefined });
 	post.edit = async (view) => { fail('edit'); show(view); };
 
-	const click = async (customId) =>
+	const click = async (customId, { user = DM, message = post } = {}) =>
 	{
 		let reply = null;
-		const wasLocked = Mutex.test(POST);
+		const wasLocked = Mutex.test(message.id);
 		await command.button({
-			id: '500', customId, message: post, client, guild, channel: dmChannel, user: { id: DM, toString: () => `<@${DM}>` },
-			deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
+			id: '500', customId, message, client, guild, channel: dmChannel, user: { id: user, toString: () => `<@${user}>` },
+			member: { displayName: 'Tester', roles: { cache: new Map() } },
+			isContextMenuCommand: () => false, deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
 			// The old code changes the post with this. The new code only tells the DM something
-			editReply: async (view) => { if (withFile) reply = view.embeds[0].description; else show(view); return {}; },
+			editReply: async (view) =>
+			{
+				if (!withFile)
+					show(view);
+				else if (view.embeds?.length)
+					reply = (view.embeds[0].data ?? view.embeds[0]).description;
+				return { edit: async () => {} };
+			},
 			deleteReply: async () => { reply = null; },
 		});
-		assert.equal(Mutex.test(POST), wasLocked, 'A click should leave the lock as it found it');
+		assert.equal(Mutex.test(message.id), wasLocked, 'A click should leave the lock as it found it');
 		return reply;
 	};
-	return { post, award: () => JSON.parse(file), logs, debug, capped, status, click };
+	/// A player clicks Assign NPC XP on the exp log post. → what they were told
+	const assign = async (user = ALDER) =>
+	{
+		const [log] = logs.values();
+		const message = { ...log, createdTimestamp: Date.UTC(2026, 0, 3), attachments: [], embeds: log.embeds.map(embed => new Embed(embed.toJSON())),
+						  edit: async ({ embeds }) => { fail('logEdit'); log.embeds = embeds; } };
+		return await click('scene.npc', { user, message });
+	};
+	return { post, award: () => JSON.parse(file), logs, debug, capped, status, click, assign };
 }
 
 /// An exp log post without what is different each time
@@ -405,6 +433,134 @@ test('no note can be added while an approval is cut off', async (t) =>
 	assert.match(note.told, /This scene was cut off/);
 	assert.match(note.told, /Too late/);
 	assert.equal(award().comments, undefined);
+});
+
+// ── Edit ────────────────────────────────────────────────────────────────
+
+/// Everyone in the file: [character, level, exp, RPP]
+const everyone = (award) => award.participants.map(({ char, level, reward }) => [char, level, reward.xp.calc, reward.rpp.calc]);
+
+/// Take the Data links off a post, so that whatever still works can only have come from the file
+function dropLinks(post)
+{
+	post.embeds = post.embeds.map(embed =>
+	{
+		const data = embed.toJSON();
+		return new Embed({ ...data, fields: data.fields.map(field => ({ ...field, value: field.value.replace(/ \| \[Data\].*/, '') })) });
+	});
+}
+
+// Level 3 instead of 6: the exp is worked out again, in the file and in what approving gives
+test('Edit gives an entry to another character, in the file and on the post', async (t) =>
+{
+	const { post, award, logs, debug, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann']] });
+	dropLinks(post);
+	const before = everyone(award());
+	writeNote('Kept');
+	await click('scene.note');
+	assert.match(await click('scene.edit'), /Corin Vale → Brann/);
+
+	const [first, ...others] = everyone(award());
+	assert.deepEqual(first.slice(0, 2), ['Brann', 3]);
+	assert.ok(first[2] > 0 && first[2] < before[0][2]);
+	assert.deepEqual(others, before.slice(1));
+	// Still waiting, with the same buttons, link and note
+	assert.deepEqual([award().status, buttonsOf(post), debug], ['pending', WAITING, []]);
+	assert.deepEqual(namesOf(post), ['Brann (3)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Zyx (Skip)', '📝 Note', 'Scene', 'Approval']);
+
+	await click('scene.approve');
+	const [log] = logs.values();
+	assert.deepEqual([namesOf(log)[0], noteIn(log)], ['Brann (3)', 'Kept']);
+});
+
+test('Edit can skip an entry', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: [['Corin Vale'], 'skip'] });
+	await click('scene.edit');
+	// Corin Vale was the only one with exp, and Zyx was skipped already
+	assert.deepEqual(everyone(award()).map(([, level, xp]) => [level, xp]), [[NPC, 0], [NPC, 0], [SKIP, 0], [SKIP, 0]]);
+});
+
+// Guard and Innkeeper have the same player. Their roleplay is added up
+test('Edit merges two entries that become the same character', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: [['Guard'], ['Innkeeper']] });
+	await click('scene.edit');
+	const merged = award().participants.filter(({ char }) => ['Guard', 'Innkeeper'].includes(char));
+	assert.deepEqual(merged.map(({ char, names, rp }) => [char, [...names].sort(), rp.posts]), [['Innkeeper', ['Guard', 'Innkeeper'], 20]]);
+});
+
+for (const answers of [[['null']], [undefined], [['Corin Vale'], 'cancel']])
+{
+	test(`Edit changes nothing when it is cancelled: ${JSON.stringify(answers)}`, async (t) =>
+	{
+		const { award, debug, click } = await makeScene(t, { answers });
+		const before = award();
+		assert.match(await click('scene.edit'), /Nothing was changed/);
+		assert.deepEqual([award(), debug], [before, []]);
+	});
+}
+
+// The menus stay open for a while, and another DM can click meanwhile
+test('Edit doesn\'t change a scene that was decided or edited meanwhile', async (t) =>
+{
+	const answers = [];
+	const { award, click } = await makeScene(t, { answers });
+	// The second Edit runs while the first waits for its first answer, and takes the next two answers
+	answers.push(async () => { await click('scene.edit'); return ['Corin Vale']; }, ['Corin Vale'], ['Brann'], ['Corin Vale']);
+	assert.match(await click('scene.edit'), /Someone else edited/);
+	assert.equal(everyone(award())[0][0], 'Brann');
+
+	answers.push(async () => { await click('scene.approve'); return ['Brann']; }, ['Corin Vale']);
+	assert.match(await click('scene.edit'), /already been decided/);
+	assert.deepEqual([everyone(award())[0][0], award().status], ['Brann', 'approved']);
+	assert.match(await click('scene.edit'), /already been decided/);
+});
+
+// It may have paid already, so approving the changed scene could pay twice
+test('Edit refuses a scene whose approval was cut off', async (t) =>
+{
+	const { award, click } = await makeScene(t, { breaks: { log: 1 }, answers: [['Corin Vale'], ['Brann']] });
+	await click('scene.approve');
+	const before = award();
+	assert.match(await click('scene.edit'), /cut off while it was being approved/);
+	assert.deepEqual(award(), before);
+});
+
+test('a failed Edit is reported, and can be tried again', async (t) =>
+{
+	const { award, debug, click } = await makeScene(t, { breaks: { edit: 1 }, answers: [['Corin Vale'], ['Brann'], ['Corin Vale'], ['Brann']] });
+	assert.match(await click('scene.edit'), /Something went wrong/);
+	assert.deepEqual([debug.length, everyone(award())[0][0]], [1, 'Corin Vale']);
+	await click('scene.edit');
+	assert.equal(everyone(award())[0][0], 'Brann');
+});
+
+// ── Assign NPC XP ───────────────────────────────────────────────────────
+
+test('Assign NPC XP reads the file', async (t) =>
+{
+	const { post, logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
+	dropLinks(post);
+	await click('scene.approve');
+	assert.match(await assign(), /Guard => Alder/);
+	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene']);
+	assert.deepEqual(capped.map(([char]) => char), ['Corin Vale', 'Alder']);
+	assert.deepEqual([debug, status.records.size], [[], 0]);
+	// Someone without a waiting NPC
+	assert.match(await assign(CORIN), /do not have any pending NPCs/);
+});
+
+// The exp was given, but the post still says the NPC is waiting
+test('an NPC\'s exp is never given twice after a cut-off, until the scene is undone', async (t) =>
+{
+	const { debug, capped, status, click, assign } = await makeScene(t, { breaks: { logEdit: 1 }, answers: [['Alder'], ['Alder']] });
+	await click('scene.approve');
+	assert.match(await assign(), /Something went wrong/);
+	assert.match(await assign(), /cut off/);
+	assert.deepEqual([capped.length, debug.length, status.records.size], [2, 1, 1]);
+	await click('scene.undo');
+	assert.equal(status.records.size, 0);
 });
 
 // ── Break ───────────────────────────────────────────────────────────────
