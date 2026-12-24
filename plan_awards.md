@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-23 · **Live on `main`:** Duels 1-13, Scene 1 · **Now:** Scene 2, part 4 of 4 (built on `scene_award`; tests not run yet) · **Next:** Scene 3
+**Updated:** 2026-12-23 · **Live on `main`:** Duels 1-13, Scene 1 · **Now:** Scene 2, all 4 parts (built on `scene_award`; tests and DEV checks pass; ready to merge) · **Next:** Scene 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -62,7 +62,7 @@ publish → watch it live → next piece.
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
-| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **In progress.** All 4 parts are built. The tests of part 4 aren't run yet |
+| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **In progress.** All 4 parts are built and pass their tests and DEV checks. Still to do: merge, then set live to `"on"` |
 | **Scenes 3-4** | Scenes get the shared daily cap, Undo, and RPP that is paid when a DM approves | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -484,7 +484,7 @@ Scenes closed by archiving get it too. RPP is still paid, and the old daily cap 
      someone else meanwhile, or whose approval was cut off. An NPC's exp or RPP is never given twice after a cut-off: the button then says to ask a
      DM, until the scene is undone. A failed click on either is reported in the debug channel, and no longer leaves the post locked. That also goes
      for posts without a file, so it changes the live bot.
-  4. **Closing safely (built; tests not run yet).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
+  4. **Closing safely (built; tests and DEV checks pass, 2026-12-23).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
      to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
      the `private` option of `/scene`, all as duels have them. Without that option, `/scene` in DEV is now public and posts the scene break, as on live.
      If a later post of a long scene, or the scene break, can't be sent, the approval posts are deleted again, so that nothing can be awarded twice.
