@@ -1638,13 +1638,23 @@ The older points:
 
 As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (2026-12-23).**
 
-- *Part 1, the file (built; tests not run yet):* `awardScene` in `types/scene/award.js` makes the award, and `sendWithAward` there sends the posts. `funcsScene.js` calls both
+- *Part 1, the file (built; tests pass on Replit, 2026-12-23):* `awardScene` in `types/scene/award.js` makes the award, and `sendWithAward` there sends the posts. `funcsScene.js` calls both
   from `sendDMApprovalMessage`, which `/scene` and auto-close share.
   - A scene's character has `names` (what they posted as), `rp: { posts, length, days, dates }`, and rewards `xp` and `rpp`. No `win`, `hp` or `gp`. The level is
     `LEVEL.NPC` or `LEVEL.SKIP` for an NPC or a skipped character, instead of the `npc` and `skipped` of §5. `parts` comes with Scene 7, which is the first to use it.
   - The award is compared with the live result first (`compare` in `shadow.js`). If they differ, there is no file, and the comparison is posted with the data.
   - A scene with several approval posts has one award per post, with the characters shown on it: the posts are approved separately, as today. This
     replaces the single file on the last page (§6) until the owner decides otherwise.
+- *Part 2, the buttons (built; tests not run yet):* `types/scene/approval.js`. `cmd_EndScene.js` sends it the clicks on posts with a file. Others use the old handlers.
+  - `sendExpLog` in `funcsScene.js` makes the exp log post for both ways. It still pays RPP and uses up `dailyExp` while it does.
+  - An approval has a `rewardStatus` record. Cut off after the exp log post: the next Approve or Reject finishes it. Before: Approve refuses, as nobody knows what was
+    given, and Reject ends it. Scenes 3 and 4 make each step repeatable, so that it can carry on instead. The record needs no `type`: the button's
+    command says it.
+  - A rejection and Undo have no record: they give nothing, and can be clicked again.
+  - The file gets `decision: { button, by, at, log }`, and a rejection's reason as the note. `applied` comes with Scene 3, the first to read it.
+  - The Note button (decision 67) uses `notes.js`, which now serves both kinds, by the first part of the button's id. Approval posts keep room for a note, so a long
+    scene may be split a little earlier.
+  - Travel is kept as it is on the post, instead of being built again. So it can't fail, and it stays right.
 
 - Teach `record.js` about scenes: no winner or HP, and characters who are NPCs or skipped (moved here from Scene 1 part 3).
 - It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
@@ -2307,6 +2317,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     option, and the Break button (Scene 2), and the Day Back button (Scene 3).
 66. **No scene break from the message menu — decided (2026-12-23).** Only the staff member sees it, on purpose: staff use the menu to close an earlier scene that
     was never closed properly, and a break in the channel would interrupt the scene going on after it. Don't "fix" this.
+67. **Scenes have a Note button — decided (2026-12-23).** The same single note as duels (47, 48): any DM can add, change or remove it, in every status. It shows
+    above the Scene field on the approval post and in the exp log post. A rejection's reason is that note, so the "DM Note" footer goes.
 
 ## 17. Risks
 

@@ -243,7 +243,7 @@ test('the approval post gets an award file', async (t) =>
 	assert.deepEqual(debug, []);
 
 	assert.equal(dm.length, 1);
-	assert.deepEqual(dm[0].components[0].components.map(button => button.data.label), ['Approve', 'Reject', 'Edit']);
+	assert.deepEqual(dm[0].components[0].components.map(button => button.label), ['Approve', 'Reject', 'Edit', 'Note']);
 	const { type, status, sources, participants } = awardOf(dm[0]);
 	assert.deepEqual([type, status, sources], ['scene', 'pending', [{ channel: THREAD, start: 'start' }]]);
 	assert.deepEqual(participants.map(p => [p.char, p.user, p.level, p.names]),

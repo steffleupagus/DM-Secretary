@@ -1,8 +1,23 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { MessageFlags, SlashCommandBuilder } = require('discord.js');
 const SceneUtils = require(`../../utilities/funcsScene.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const Activity  = require(`../../utilities/activityUtils.js`)
+const { hasAward } = require(`../../utilities/awards/store.js`)
+
+///
+/// What the buttons on an approval post with an award file do, by customId. Loaded on the click, so that a problem in it can't stop /scene
+/// from loading. popup is for one that opens with a pop-up, which Discord allows only as a click's first answer, so the action answers
+/// the click itself. dev is for DEV only: the live bot ignores the click. Every other button works the same with and without a file.
+///
+const loadApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
+const fileActions = {
+	"scene.approve": { run: (interaction) => loadApproval().approveScene(interaction) },
+	"scene.decline": { run: (interaction) => loadApproval().rejectScene(interaction) },
+	"scene.undo":    { run: (interaction) => loadApproval().undoScene(interaction) },
+	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).noteClick(interaction), popup: true },
+	"scene.break":   { run: (interaction) => loadApproval().breakScene(interaction), dev: true },
+}
 
 async function execute(interaction, message=null) {
 	let reply = await interaction.deferReply({fetchReply:true, ephemeral: config.DEV || message != null})
@@ -35,6 +50,16 @@ async function button(interaction) {
 	const subCommand = interaction.customId;
 	console.log(subCommand)
 
+	const action = hasAward(interaction.message) ? fileActions[subCommand] : null;
+	if (action) {
+		if (action.dev && !config.DEV) return;
+		//Answered privately first, so only the DM who clicked sees what it says
+		if (!action.popup) await interaction.deferReply({flags:MessageFlags.Ephemeral});
+		await action.run(interaction);
+		return;
+	}
+
+	//A post without a file, or a button that doesn't use it yet
 	switch(subCommand) {
 		case "scene.approve":
 			await SceneUtils.handleApprove(interaction);

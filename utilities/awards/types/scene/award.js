@@ -2,9 +2,14 @@
 /// Makes the award for a scene that is being closed, and sends the DMs' approval posts with it in a file. Used by funcsScene.js, for
 /// /scene and for auto-closing, when config.FEATURES.AWARDS.SCENE is "on".
 ///
-/// Who played whom is taken over from the live bot, which has asked the players by then. The buttons don't read the file yet: they
-/// use the Data link on the post. So the file must never say anything else than the post, and there is none if the two differ.
+/// Who played whom is taken over from the live bot, which has asked the players by then. Approve, Reject and Undo work from the file
+/// (approval.js), and Edit and Assign NPC XP from the Data link on the post. So the file must never say anything else than the post,
+/// and there is none if the two differ.
 ///
+const { ButtonStyle, ComponentType } = require('discord.js');
+const mod = process.env.mod || "";
+const config = require(`../../../../config/${mod}_config.json`);
+const { NOTE } = require('../../constants.js');
 const { checkAward, createAward, createSceneCharacter } = require('../../record.js');
 const { consolidateData } = require('../../participants/roleplay.js');
 const { reportFault } = require('../../report.js');
@@ -17,6 +22,13 @@ const NAME_SEPARATOR = '\u200B';
 
 /// The fields at the end of an approval post. Every other field is a character
 const END_FIELDS = ['Scene', 'Approval'];
+
+/// The Note button (notes.js). Only a post with a file has it, because the note is kept there
+const NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
+
+/// DEV only: the row under the usual buttons of a waiting post with a file. Break breaks on purpose, to try the error report
+const DEV_ROWS = config.DEV ? [{ type: ComponentType.ActionRow, components: [
+	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '💥' }, label: 'Break (DEV)', custom_id: 'scene.break' }] }] : [];
 
 /// The first line of the debug channel's post when the two results differ
 const NO_FILE = 'The approval post has no award file, and works from its Data link.';
@@ -73,12 +85,15 @@ function toParticipant({ name, rp, daily }, { user, char, level, mult, xp, rpp }
 /// Send the approval posts, each with its own award file. A long scene needs more than one, and DMs decide each on its own, so a file
 /// has only the characters on its post. Never throws: a post that can't be sent with its file is reported, and sent without.
 /// @dmChannel: The DMs' channel
-/// @posts: What to send: { content, embeds, components }. There is one post for each embed, and content only goes on the first
+/// @posts: What to send: { content, embeds, components }. There is one post for each embed, and content only goes on the first.
+///   components is one row of buttons. A post with a file also gets Note at the end of it, and in DEV a second row
 /// @award: The award for the whole scene, from awardScene
 /// @client, @channel: The Discord client, and the id of the scene's channel, for reports
 ///
 async function sendWithAward(dmChannel, { content, embeds, components }, award, { client, channel })
 {
+	const row = components[0].toJSON();
+	const withNote = [{ ...row, components: [...row.components, NOTE_BUTTON] }, ...DEV_ROWS];
 	let next = 0;
 	for (const [i, embed] of embeds.entries())
 	{
@@ -90,7 +105,7 @@ async function sendWithAward(dmChannel, { content, embeds, components }, award, 
 		const view = { ...(i === 0 ? { content } : {}), embeds: [embed], components };
 		try
 		{
-			await dmChannel.send({ ...view, files: [toFile(own)] });
+			await dmChannel.send({ ...view, components: withNote, files: [toFile(own)] });
 		}
 		catch (error)
 		{
@@ -101,4 +116,4 @@ async function sendWithAward(dmChannel, { content, embeds, components }, award, 
 	}
 }
 
-module.exports = { awardScene, sendWithAward };
+module.exports = { DEV_ROWS, NOTE_BUTTON, awardScene, sendWithAward };

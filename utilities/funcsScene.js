@@ -9,7 +9,7 @@ const Embed = require(`../utilities/EmbedPaginator.js`)
 const Mutex = require(`../utilities/mutexUtils.js`)
 const Utils = require(`../utilities/utilFuncs.js`)
 const util = require('util')
-const { CANCELED, LEVEL, ROLEPLAY } = require(`../utilities/awards/constants.js`)
+const { CANCELED, LEVEL, LIMIT, ROLEPLAY } = require(`../utilities/awards/constants.js`)
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
 const { reportFault } = require(`../utilities/awards/report.js`)
 const unbapi = require("unb-api")
@@ -419,7 +419,8 @@ module.exports = {
 	handleEdit,
 	handleNPC,
 	handleReject,
-	handleUndo
+	handleUndo,
+	sendExpLog		//For utilities/awards/types/scene/approval.js
 }
 
 
@@ -543,7 +544,36 @@ async function handleUndoExp(interaction, message)
 
 
 ///
-/// Let DMs reject a scene
+/// Send a decided scene's exp log post. For an approval, this also uses up the daily cap and pays the RPP of NPCs, so it must run only
+/// once for each approval. It says approved or rejected by which button was clicked
+/// @interaction: The click on Approve or Reject, already answered
+/// @data: The characters, as retrieveData gives them. They are changed
+/// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there
+/// @finish: Optionally, makes the last changes to the embed and returns it, such as adding the award's note
+/// Returns: the sent message
+///
+async function sendExpLog(interaction, data, footer, finish = (embed) => embed)
+{
+	const reject = "scene.decline" == interaction.customId;
+	//Found first: without the channel, nothing is paid
+	const xpChan = await interaction.guild.channels.resolve(xpLogChannel);
+	if (!xpChan) throw new Error("The exp log channel wasn't found");
+
+	//Looked for before the embed is made, because that changes the data
+	const assignNPC = [];
+	if (!reject && data.find(x => unassignedNPC(x)))
+		assignNPC.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}]) )
+	const players = [...new Set(data.map(x => x.user))];
+	const pings = reject ? "" : `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
+
+	const start = interaction.message.embeds[0].fields.find( x => x.name === "Scene" || x.name === "Start");
+	const embed = await generateXPEmbed(interaction, start, data, null, footer);
+	return await xpChan.send({content:pings, embeds:[finish(embed)], components:assignNPC});
+}
+
+///
+/// Let DMs approve a scene. Only for a post without an award file, as are handleReject and handleUndo. One with a file is handled by
+/// utilities/awards/types/scene/approval.js
 ///
 async function handleApprove(interaction)
 {
@@ -554,25 +584,8 @@ async function handleApprove(interaction)
 	const embed = interaction?.message?.embeds?.[0];
 	const data  = retrieveData(embed)
 
-	const comment = null;
-	const assignNPC = [];
-	if (data.find(x => unassignedNPC(x)))
-	{
-		const npcButton = Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}])
-		assignNPC.push( npcButton )
-	}
-
 	const newField = {name:"✅ Scene Approved",value:`${interaction.user}`};
-	const start = embed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
-	const footer = interaction.message.id;
-
-	const players = [];
-	data.map(x => { if (!players.includes(x.user)) players.push(x.user); })
-	const pings = `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
-	
-	const xpEmbed = await generateXPEmbed(interaction, start, data, comment, footer)
-	var xpChan = await interaction.guild.channels.resolve(xpLogChannel);
-	const message = await xpChan.send({content: pings, embeds:[xpEmbed], components:assignNPC});
+	const message = await sendExpLog(interaction, data, interaction.message.id);
 	newField.value += ` [Link](${message.url})`
 
 	const update = EmbedBuilder.from(embed)
@@ -666,9 +679,6 @@ async function handleReject(interaction)
 	const embed = interaction?.message?.embeds?.[0];
 	const data  = retrieveData(embed)
 
-	const comment = null;
-	const assignNPC = [];
-
 	const options = [
 		{label:"Explain",description:"Provide a reason for the rejection (will prompt)", value:"explain"},
 		{label:"None",   description:"Reject the scene without providing a reason.", value:"none"},
@@ -711,13 +721,10 @@ async function handleReject(interaction)
 	}
 
 	const newField = {name:"❌ Scene Rejected",value:`${interaction.user}`};
-	const start = embed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	const footer = ("none" != response) ? `DM Note: ${response}` : "DM Note: [None]";
 	if ("silent" != response)
 	{
-		const xpEmbed = await generateXPEmbed(interaction, start, data, comment, footer)
-		var xpChan = await interaction.guild.channels.resolve(xpLogChannel);
-		const message = await xpChan.send({content: "", embeds:[xpEmbed], components:assignNPC});		
+		const message = await sendExpLog(interaction, data, footer);
 		newField.value += ` [Link](${message.url})`
 	}
 
@@ -910,6 +917,9 @@ function generateDMEmbed(interaction, start, rpData, footer)
 						  	embed.calcFieldLength("X Approved",start,true) + footer.length
 							: 0
 
+	//With an award file, a DM can add a note later (awards/notes.js), so keep room for it: the text, and who wrote it and when
+	const noteLength = config.FEATURES.AWARDS.SCENE === "on" ? LIMIT.NOTE + 100 : 0;
+
 	const closeEmbed = (embed) => {
 		if (!interaction) return
 		embed.addField("Scene",start,true);
@@ -960,7 +970,7 @@ function generateDMEmbed(interaction, start, rpData, footer)
 			value += encode
 		}
 		
-		const totalLen = embed.length() + (2 * reservedLength) + embed.calcFieldLength(title,value)
+		const totalLen = embed.length() + (2 * reservedLength) + noteLength + embed.calcFieldLength(title,value)
 		if (totalLen >= embed.MAX.EMBED)
 		{
 			closeEmbed(embed)
