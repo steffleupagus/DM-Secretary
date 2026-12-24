@@ -160,9 +160,9 @@ const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().componen
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
 /// The buttons of a waiting post. DEV has one more
-const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], [TRAVEL, false], ['scene.note', false], ...(config.DEV ? [['scene.break', false]] : [])];
+const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.break', false]] : [])];
 /// And of a decided one: only Travel, Note and Undo can be clicked
-const DECIDED = [['scene.approve', true], ['scene.decline', true], ['scene.edit', true], [TRAVEL, false], ['scene.note', false], ['scene.undo', false]];
+const DECIDED = [['scene.approve', true], ['scene.decline', true], ['scene.edit', true], ['scene.note', false], [TRAVEL, false], ['scene.undo', false]];
 
 /// Set what the DM answers to Reject's menu. `meanwhile` runs while they are answering
 const answerWith = (answer, meanwhile = null) => { rejection = { answer, meanwhile, shown: [] }; };

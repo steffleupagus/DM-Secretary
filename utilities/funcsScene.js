@@ -1018,7 +1018,7 @@ function getApprovalButtonRow(interaction)
 	const row = Prompt.createButtonRow([
 		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"scene.approve"},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"scene.decline"},	
-		{style:ButtonStyle.Secondary, emoji:"📝", label:"Edit", custom_id:"scene.edit"}
+		{style:ButtonStyle.Secondary, emoji:"✏️", label:"Edit", custom_id:"scene.edit"}
 	])
 	return row;
 }

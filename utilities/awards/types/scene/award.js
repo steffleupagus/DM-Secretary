@@ -86,14 +86,16 @@ function toParticipant({ name, rp, daily }, { user, char, level, mult, xp, rpp }
 /// has only the characters on its post. Never throws: a post that can't be sent with its file is reported, and sent without.
 /// @dmChannel: The DMs' channel
 /// @posts: What to send: { content, embeds, components }. There is one post for each embed, and content only goes on the first.
-///   components is one row of buttons. A post with a file also gets Note at the end of it, and in DEV a second row
+///   components is one row of buttons. A post with a file also gets Note after Edit, and in DEV a second row
 /// @award: The award for the whole scene, from awardScene
 /// @client, @channel: The Discord client, and the id of the scene's channel, for reports
 ///
 async function sendWithAward(dmChannel, { content, embeds, components }, award, { client, channel })
 {
+	// Note goes right after Edit, so that Travel, if the scene has it, stays last
 	const row = components[0].toJSON();
-	const withNote = [{ ...row, components: [...row.components, NOTE_BUTTON] }, ...DEV_ROWS];
+	const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
+	const withNote = [{ ...row, components: row.components.toSpliced(afterEdit, 0, NOTE_BUTTON) }, ...DEV_ROWS];
 	let next = 0;
 	for (const [i, embed] of embeds.entries())
 	{
