@@ -483,6 +483,9 @@ Scenes closed by archiving get it too. RPP is still paid, and the old daily cap 
   4. **Closing safely.** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
      to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
      the `private` option of `/scene`, all as duels have them.
+- **Added to part 1 (owner, 2026-12-23): auto-close failures are reported.** The scene debug channel gets the error, the channel and a link to the
+  message. A scene without roleplay is refused with a reason, where it crashed before, and nothing is posted. "Conclude Scene (Auto)" closes the scene
+  around the clicked message, so a scene can be tried again. Failures of `/scene` are reported from part 4 on.
 - **Long scenes** are split over several approval posts, each approved on its own, as today. Each post's file has only the characters on that post.
 - **Decided (owner, 2026-12-23, decisions 64 to 66):** a scene that can't be posted stays open; scenes get the same test features as duels; and closing from
   the message menu keeps posting no scene break in the channel.

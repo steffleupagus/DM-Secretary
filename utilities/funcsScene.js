@@ -11,6 +11,7 @@ const Utils = require(`../utilities/utilFuncs.js`)
 const util = require('util')
 const { CANCELED, LEVEL, ROLEPLAY } = require(`../utilities/awards/constants.js`)
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
+const { reportFault } = require(`../utilities/awards/report.js`)
 const unbapi = require("unb-api")
 const unbClient = new unbapi.Client(process.env.UBTOKEN)
 
@@ -23,6 +24,7 @@ const ERROR_NORP_CHANNEL = "Cannot process scenes in this channel. (Not an RP ch
 const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` in the mechanics thread."
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
 const ERROR_CMD_CANCELED = CANCELED
+const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
 const SCENE_BREAK_CLOSER = "``` ```"
 const SCENE_COMMAND_TIME = (start, end, prefix='') => `${prefix}${Math.floor(end-start) / 1000} seconds.`
 
@@ -56,11 +58,24 @@ const dmRoles = [ config.role.Staff, config.role.Moderator ];
 
 ///
 /// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
-/// a scene break. Channels that belong to a player are skipped, unless it is forced
+/// a scene break. Channels that belong to a player are skipped, unless it is forced.
+/// If it fails, the scene debug channel gets the error and a link to the message, and the error is passed on
 /// @message: Any message in the scene's channel
-/// @force: Also close it in a channel that belongs to a player. Only the DEV menu command does this
+/// @force: Only for the DEV menu command. Closes the scene that the message is in, instead of the channel's latest one, and also
+///   works in a channel that belongs to a player
 ///
 async function autoCloseScene(message, force = false)
+{
+	try { await closeWithoutAsking(message, force); }
+	catch (error)
+	{
+		await reportFault(error, { client:message.client, type:"scene", channel:message.channel.id, post:message.url, step:"auto-close" });
+		throw error;
+	}
+}
+
+/// Does the work of autoCloseScene, which reports what goes wrong here
+async function closeWithoutAsking(message, force)
 {
 	const channel = message.channel;
 	const channelId = channel.isThread() ? channel.parent.id : channel.id;
@@ -74,7 +89,9 @@ async function autoCloseScene(message, force = false)
 //	if (!Debug) return
 	let startTime = performance.now()
 	var data
-	data = await MsgUtils.getRoleplayData(channel, null);
+	data = await MsgUtils.getRoleplayData(channel, force ? message : null);
+	//Nothing is posted, so the channel stays as it is
+	if (!data?.start) throw new Error(ERROR_NO_ROLEPLAY);
 	const start = data.start
 	data = await processData(null, data)
 

@@ -18,7 +18,7 @@ const MAX_LENGTH = 3500;
 /// @client: The Discord client
 /// @type: The kind of session ('duel'), which picks the channel from config.debug
 /// @channel: The id of the channel the session was in
-/// @post: Optionally, the link to the post whose button was clicked, so that it can be opened from the report
+/// @post: Optionally, the link to the post whose button was clicked, or to a message in the scene, so that it can be opened from the report
 /// @step: What was being done at the time, like 'score' or 'post'
 /// @award: Optionally, the award as far as it got. It is attached as award.json
 /// @data: Optionally, what was known before there was an award, such as the duel to close. Attached as data.json without one
@@ -43,7 +43,7 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 				// Where it happened, and how far it got
 				fields: [
 					{ name: 'Channel', value: `<#${channel}>`, inline: true },
-					// Only a button has a post to link to
+					// Not every fault has a post to link to
 					...(post ? [{ name: 'Post', value: post, inline: true }] : []),
 					{ name: 'Step', value: step, inline: true },
 				],
