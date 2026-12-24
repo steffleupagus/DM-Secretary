@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 
 // The same config report.js picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
-const { createAward, createParticipant } = require('../../utilities/awards/record.js');
+const { checkAward, createAward, createParticipant, createSceneCharacter } = require('../../utilities/awards/record.js');
 const { Refusal } = require('../../utilities/awards/errors.js');
 const { reportFault } = require('../../utilities/awards/report.js');
 const { toFile } = require('../../utilities/awards/store.js');
@@ -19,6 +19,16 @@ function makeDuel()
 		createParticipant({ user: '2', char: 'Corin', level: 6, hp: 0 }));
 	award.participants[0].win = true;
 	award.participants[1].win = false;
+	return award;
+}
+
+/// A scene with Alder (5), an NPC and someone who was left out
+function makeScene()
+{
+	const award = createAward({ type: 'scene', sources: [{ channel: '20', start: '50' }] });
+	const rp = { posts: 10, length: 10000, days: 1, dates: ['2026-01-01'] };
+	award.participants.push(...[['Alder', 5], ['Guard', 0], ['Zyx', -1]].map(([char, level]) =>
+		createSceneCharacter({ user: '1', char, names: [char], level, rp })));
 	return award;
 }
 
@@ -57,6 +67,31 @@ test('an award can be attached as JSON without losing anything', () => {
 	const file = toFile(award);
 	assert.equal(file.name, 'award.json');
 	assert.deepEqual(JSON.parse(file.attachment.toString()), award);
+});
+
+/// A scene has other characters than a duel: no winner, HP or gold, but NPCs and people who were left out. Checks that these are accepted.
+test('a scene\'s award can have an NPC and someone who is skipped', () => {
+	assert.doesNotThrow(() => checkAward(makeScene()));
+});
+
+/// Breaks one thing at a time in a good award, and checks that the error names it. The last two are about a duel: it must not
+/// accept what only a scene can have.
+test('a wrong value in an award is refused', () => {
+	const BROKEN = [
+		[makeScene, (award) => { award.type = 'quest'; }, /type is "quest"/],
+		[makeScene, ({ participants: [p] }) => { p.level = -2; }, /Alder: level is -2/],
+		[makeScene, ({ participants: [p] }) => { p.names = []; }, /Alder: names is \[\]/],
+		[makeScene, ({ participants: [p] }) => { p.rp = null; }, /Alder: rp is null/],
+		[makeScene, ({ participants: [p] }) => { delete p.reward.rpp; }, /Alder: reward\.rpp/],
+		[makeDuel, ({ participants: [p] }) => { p.level = -1; }, /Alder: level is -1/],
+		[makeDuel, ({ participants: [p] }) => { delete p.win; }, /Alder: win/],
+	];
+	for (const [make, breakIt, message] of BROKEN)
+	{
+		const award = make();
+		breakIt(award);
+		assert.throws(() => checkAward(award), message);
+	}
 });
 
 // ── Errors ──────────────────────────────────────────────────────────────

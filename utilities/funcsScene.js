@@ -117,6 +117,7 @@ async function autoCloseScene(message, force = false)
 /// Shadow mode: compare a closed scene with what the new award code makes of it (utilities/awards/types/scene/shadow.js). It saves and
 /// pays nothing. Never throws.
 /// config.FEATURES.AWARDS.SCENE turns it on and off. Restart after changing it:
+///   "on"       no comparison here: the approval post gets an award file instead (makeAward)
 ///   "shadow"   post the comparison in the scene debug channel
 ///   "off"      nothing
 /// @client: The Discord client
@@ -132,6 +133,32 @@ async function runShadow(client, scene)
 		await shadowScene(client, scene);
 	}
 	catch (error) { console.error("Scene shadow mode failed:", error); }
+}
+
+///
+/// Make the award file's data for a scene that is being closed (utilities/awards/types/scene/award.js), if
+/// config.FEATURES.AWARDS.SCENE is "on". Never throws.
+/// @interaction: The command that is closing the scene, or a message in its channel
+/// @start: The link to the scene's first message
+/// @rpData: The characters, not merged yet. Only copies of it are used, so it stays as it is
+/// Returns: the award, or null if there is none. The approval post then goes out without a file
+///
+async function makeAward(interaction, start, rpData)
+{
+	try
+	{
+		if (config.FEATURES.AWARDS.SCENE !== "on") return null;
+		//Loaded here for the same reason as in runShadow
+		const { awardScene } = require(`../utilities/awards/types/scene/award.js`);
+		const copy = () => JSON.parse(JSON.stringify(rpData));
+		const live = assignExperience(consolidateData(copy()));
+		return await awardScene(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() });
+	}
+	catch (error)
+	{
+		console.error("Scene award failed:", error);
+		return null;
+	}
 }
 
 
@@ -599,7 +626,8 @@ async function handleEdit(interaction)
 	const fields = embed?.fields?.slice(-2);
 		  update.addFields(...fields)
 		  update.setFooter(embed.footer)
-	await interaction.message.edit({embeds:[update]})
+	//This only changes the Data links, so an award file on the post would be out of date. Without one, the post works from its links
+	await interaction.message.edit({embeds:[update], attachments:[]})
 
 	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
 	response = new EmbedBuilder().setTitle("Edit Complete")
@@ -931,10 +959,12 @@ function generateDMEmbed(interaction, start, rpData, footer)
 }
 
 ///
-/// Send the exp ping to the DMs
+/// Send the exp ping to the DMs, with an award file if there is one (see makeAward)
 ///
 async function sendDMApprovalMessage(interaction, start, rpData, footer="")
 {	
+	//Made first, because generating the embed changes the list
+	const award = await makeAward(interaction, start, rpData);
 	const embed = generateDMEmbed(interaction, start, rpData, footer)
 	const dmPingChan = await interaction.guild.channels.resolve(dmPingChannel);
 	const buttonRow = getApprovalButtonRow(interaction)
@@ -946,8 +976,14 @@ async function sendDMApprovalMessage(interaction, start, rpData, footer="")
 	if (travel)
 		buttonRow.addComponents(travel)
 
-	await embed.send(dmPingChan, `<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`,
-					 (message) => message.edit({ components:[buttonRow] }))
+	const pings = `<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`
+	if (award)
+	{
+		const { sendWithAward } = require(`../utilities/awards/types/scene/award.js`);
+		const post = { content:pings, embeds:embed.embeds(), components:[buttonRow] };
+		return await sendWithAward(dmPingChan, post, award, { client:interaction.client, channel:interaction.channel.id });
+	}
+	await embed.send(dmPingChan, pings, (message) => message.edit({ components:[buttonRow] }))
 }
 
 function getApprovalButtonRow(interaction)

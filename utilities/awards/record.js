@@ -1,17 +1,21 @@
 ///
 /// What an award looks like: one finished session, who took part, and what each character earned.
-/// Two functions build empty ones for the other files to fill in, and one checks a whole award. An award is plain data, so it
+/// Three functions build empty ones for the other files to fill in, and one checks a whole award. An award is plain data, so it
 /// can be saved as JSON (see store.js).
 /// For a duel: types/duel/award.js builds the award and adds both characters, then types/duel/calc.js fills in the amounts.
+/// For a scene: types/scene/award.js does all of that, with the amounts from types/scene/calc.js.
 ///
-const { STATUS } = require('./constants.js');
+const { LEVEL, STATUS } = require('./constants.js');
 
 /// Which layout an award has. Goes up when a change would make older files unreadable, so that those can be recognized
 const VERSION = 1;
 
+/// The kinds of session an award can be for, and what their characters can earn: exp, gold (gp) or RPP
+const REWARDS = { duel: ['xp', 'gp'], scene: ['xp', 'rpp'] };
+
 ///
 /// A new award with nobody in it yet.
-///   type      the kind of session: 'duel'
+///   type      the kind of session: 'duel' or 'scene'
 ///   sources   the channels it was read from: [{ channel, start }], both ids. `start` is the message it begins at.
 ///             types/duel/award.js adds where a duel's roleplay and transcript are
 ///
@@ -24,12 +28,12 @@ function createAward({ type, sources = [] })
 		loggedAt: Date.now(),		// When the session was closed (ms, the real time). The daily cap goes by its day
 		sources,
 		meta: {},					// Extras that only some types have (duels: the number of rounds, who was left out, and draw: true for a draw)
-		participants: [],			// From createParticipant
+		participants: [],			// From createParticipant, or createSceneCharacter for a scene
 	};
 }
 
 ///
-/// One character in an award. The rewards start at 0, and types/duel/calc.js fills them in.
+/// One character in a duel's award. The rewards start at 0, and types/duel/calc.js fills them in.
 ///   user, char, level   the player's Discord id, the character's name and level
 ///   hp, maxHp           what the character had left at the end, and at most
 ///   rp                  how much the player wrote: { posts, length }, or null if that wasn't read
@@ -49,7 +53,19 @@ function createParticipant({ user, char, level, hp, maxHp = null, rp = null })
 	};
 }
 
-/// What a character gets of one kind ('xp' or 'gp') before the daily limit: the amount set by hand, or else the calculated one
+///
+/// One character in a scene's award. The multiplier and the rewards start at 0, and types/scene/award.js fills them in.
+///   user, char   the player's Discord id ('Unknown' if nobody knows who played them) and the character's name
+///   names        every name they posted under
+///   level        their level, or LEVEL.NPC or LEVEL.SKIP
+///   rp           how much was written: { posts, length, days, dates }. dates lists the days, so that two characters can be merged later
+///
+function createSceneCharacter({ user, char, names, level, rp })
+{
+	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
+}
+
+/// What a character gets of one kind (see REWARDS) before the daily limit: the amount set by hand, or else the calculated one
 function effective(p, kind)
 {
 	const { calc, override } = p.reward[kind];
@@ -70,17 +86,28 @@ function checkAward(award)
 	const isAmount = (value) => Number.isFinite(value) && value >= 0;
 
 	expect(award.version === VERSION, 'version', award.version);
+	// The kind decides what a character must have
+	const isScene = award.type === 'scene', rewards = REWARDS[award.type] ?? [];
+	expect(rewards.length > 0, 'type', award.type);
 	expect(Object.values(STATUS).includes(award.status), 'status', award.status);
 	expect(isAmount(award.loggedAt), 'loggedAt', award.loggedAt);
 	expect(Array.isArray(award.participants), 'participants', award.participants);
 	for (const p of award.participants ?? [])
 	{
 		expect(p.user && p.char, 'user and char', [p.user, p.char]);
-		expect(isAmount(p.level), `${p.char}: level`, p.level);
-		// null is fine: nobody knows who won yet
-		expect([true, false, null].includes(p.win), `${p.char}: win`, p.win);
+		// Only a scene keeps characters who are left out. An NPC's level counts as 0
+		expect(isAmount(p.level) || (isScene && p.level === LEVEL.SKIP), `${p.char}: level`, p.level);
+		if (isScene)
+		{
+			expect(Array.isArray(p.names) && p.names.length > 0, `${p.char}: names`, p.names);
+			const { posts, length, days, dates } = p.rp ?? {};
+			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
+		}
+		// Only a duel has a winner. null is fine: nobody knows who won yet
+		else
+			expect([true, false, null].includes(p.win), `${p.char}: win`, p.win);
 		expect(isAmount(p.mult), `${p.char}: mult`, p.mult);
-		for (const kind of ['xp', 'gp'])
+		for (const kind of rewards)
 		{
 			const { calc, override } = p.reward?.[kind] ?? {};
 			expect(isAmount(calc), `${p.char}: reward.${kind}`, calc);
@@ -110,4 +137,4 @@ function checkAward(award)
 	return award;
 }
 
-module.exports = { createAward, createParticipant, effective, checkAward };
+module.exports = { createAward, createParticipant, createSceneCharacter, effective, checkAward };

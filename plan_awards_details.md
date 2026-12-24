@@ -1606,12 +1606,12 @@ On the shelf: 0b and 1c (see "Finished on the shelf").
   the scene break always comes last. `menuEndSceneAuto.js` (DEV only) passes the channel where
   `autoCloseScene` expects a message, so it failed: pass the message it already fetched. It also
   passes `force` (owner, 2026-12-22), which skips the owned channel check; `threadUpdate.js` doesn't. Tests: `closeScene.test.js`.
-- **Part 2, the move (built 2026-12-22; tests and DEV check passed, not merged).** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
+- **Part 2, the move (merged, PR 278).** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
   `assignUnknownUser`, `constructLevelQuery` and `assignUnknownCharacter` to `participants/prompts.js`, as `awards/prompts.js` would pass 400
   lines with them. `interactionTimer` goes: the only line that used its total is commented out. The values for NPC and Skip, the name match,
   the shortest roleplay and an NPC's RPP are `LEVEL` and `ROLEPLAY` in `constants.js`. **Left alone, for a later scene piece:** `assignUnknownUser` accepts a player who
   isn't on the server.
-- **Part 3, the comparison (built 2026-12-22; tests and DEV check passed, not merged).** `runShadow` in `funcsScene.js` calls `shadowScene` (`types/scene/shadow.js`) after the scene break, and
+- **Part 3, the comparison (merged, PR 278).** `runShadow` in `funcsScene.js` calls `shadowScene` (`types/scene/shadow.js`) after the scene break, and
   for `/scene` after the unlock. It gets a copy of the characters from before the approval post is made, because making it changes them. The old side
   is what an approval would pay before the cap: `calculateRoleplayExp(level, mult)`. `CAP.SCENE` and `MULT.SCENE` are added to `constants.js`.
   An NPC's RPP is compared too. **Moved to Scene 2 (owner, 2026-12-22):** the scene's award (`createAward`, `checkAward`). `record.js` expects a
@@ -1636,7 +1636,15 @@ The older points:
 
 ### Scene 2 — The award file
 
-As Duel 5, with the data model in §5.
+As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (2026-12-23).**
+
+- *Part 1, the file (built; tests not run yet):* `awardScene` in `types/scene/award.js` makes the award, and `sendWithAward` there sends the posts. `funcsScene.js` calls both
+  from `sendDMApprovalMessage`, which `/scene` and auto-close share.
+  - A scene's character has `names` (what they posted as), `rp: { posts, length, days, dates }`, and rewards `xp` and `rpp`. No `win`, `hp` or `gp`. The level is
+    `LEVEL.NPC` or `LEVEL.SKIP` for an NPC or a skipped character, instead of the `npc` and `skipped` of §5. `parts` comes with Scene 7, which is the first to use it.
+  - The award is compared with the live result first (`compare` in `shadow.js`). If they differ, there is no file, and the comparison is posted with the data.
+  - A scene with several approval posts has one award per post, with the characters shown on it: the posts are approved separately, as today. This
+    replaces the single file on the last page (§6) until the owner decides otherwise.
 
 - Teach `record.js` about scenes: no winner or HP, and characters who are NPCs or skipped (moved here from Scene 1 part 3).
 - It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
@@ -1646,15 +1654,16 @@ As Duel 5, with the data model in §5.
   worked out in this piece's steps, for the owner to review. *Done when:* on a new post, a DM can change an entry's character, make it an NPC
   or skip it, and a player can assign an NPC's exp or take RPP, as today.
 - Owned channels are still skipped when archived (§10).
-- **Ask the owner:** if the DMs' post can't be sent, today's code only logs the error and the scene still gets its break, so its RP is never
-  reviewed (`/scene` and auto-close). Suggested: without an award, leave the scene open, as for duels.
+- **If the DMs' post can't be sent, the scene stays open (decision 64, part 4).** Today's code only logs the error and the scene still gets its break, so its RP is never
+  reviewed (`/scene` and auto-close). The debug channel gets a link to the channel, and to the scene's last message if it is known.
 - Questions use the helpers from Duel 2. `/scene` already passes the interaction, so nothing else has to change for that.
 - Reject uses the shared reason menu from Duel 8 (decision 39), with the same choices as the scene menu today.
-- **Ask the owner** whether scenes concluded from the message menu also get "officially or as a test" (decision 37).
+- **The same test features as duels (decision 65).** "Officially or as a test" from the message menu, and in DEV Test with Approval, the `private`
+  option and the Break button (part 2). The Day Back button comes with Scene 3, because until then the cap goes by when the post was sent.
 
 ### Scene 3 — Cap record and Undo
 
-As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21).
+As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21). DEV posts get the Day Back button (decision 65).
 
 - **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
   players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
@@ -2185,7 +2194,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
-    for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: to be asked in Scene 2.
+    for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: yes, decision 65.
     **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5).
 38. **Levelling up mid-day — decided (2026-12-14).** The daily cap counts the share of a day used (mult), not exp. What a character has already used
     stays the same share, and what is left is worth exp at the level of the next award. Example: level 5 (cap 500) earns 375, so 75% of the day is
@@ -2289,6 +2298,13 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     shared. **Order:** Scenes 1-6, Scene 7 part 1, Duel 14 with Scene 8 (warnings for both), Scenes 9-10, Duels 15-25, then tables. Not at
     Scene 4, as first suggested: Assign NPC XP and Edit would still be on the old code then. Scene 7 part 2 and Scenes 11-13 are placed later by
     the owner. No piece is dropped or renumbered.
+64. **A scene that can't be posted stays open — decided (2026-12-23).** If the DMs' approval post can't be sent, the scene gets no summary and no scene break,
+    so it can be closed again later. The debug channel gets the reason, a link to the channel, and a link to the scene's last message if possible. An
+    auto-closed thread stays archived, so someone has to close that scene by hand (Scene 2, part 4).
+65. **Scenes get the test features duels have — decided (2026-12-23).** From the message menu: officially or as a test. In DEV: Test with Approval, the `private`
+    option, and the Break button (Scene 2), and the Day Back button (Scene 3).
+66. **No scene break from the message menu — decided (2026-12-23).** Only the staff member sees it, on purpose: staff use the menu to close an earlier scene that
+    was never closed properly, and a break in the channel would interrupt the scene going on after it. Don't "fix" this.
 
 ## 17. Risks
 

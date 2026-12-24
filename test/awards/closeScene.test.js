@@ -19,6 +19,7 @@ LevelUtils.findLevelData = async () => CHARACTERS;
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
 const CharUtils = require('../../utilities/charUtils.js');
+const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const menu = require('../../handlers/commands/menuEndSceneAuto.js');
@@ -48,14 +49,21 @@ function makeRoleplay(names)
 ///   owners      the players the channel belongs to
 ///   force       whether to close it even if the channel belongs to a player
 ///   noSummary   whether the thread refuses the summary
+///   award       whether the approval post gets an award file: true, false, or 'refused' if the DMs' channel takes no files. Not with shadow
 ///   shadow      whether the scene is compared with the new code afterwards: true, false, or 'fails' if the debug channel can't be reached
 /// → { dm, thread, debug, error }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they arrived, and
 ///   the error it ended with
 ///
-async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false, shadow = false })
+async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, noSummary = false, award = false, shadow = false })
 {
 	const dm = [], thread = [], debug = [];
-	const dmChannel = { send: async (post) => { dm.push(post); return { edit: async () => {} }; } };
+	const dmChannel = { send: async (post) =>
+	{
+		if (award === 'refused' && post.files)
+			throw new Error('No files here');
+		dm.push(post);
+		return { edit: async () => {} };
+	} };
 	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel =
 	{
@@ -75,11 +83,12 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 	t.mock.method(ChannelMeta, 'findOne', async () => ({ userOwner: owners }));
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
 	CharUtils.charCache = characters;
-	config.FEATURES.AWARDS.SCENE = shadow ? 'shadow' : 'off';
+	config.FEATURES.AWARDS.SCENE = award ? 'on' : shadow ? 'shadow' : 'off';
 	const channels = { fetch: async () =>
 	{
-		// The comparison may only start once the scene is closed
-		assert.equal(thread.at(-1), SCENE_BREAK);
+		// The comparison may only start once the scene is closed. An award is made before that
+		if (!award)
+			assert.equal(thread.at(-1), SCENE_BREAK);
 		if (shadow === 'fails')
 			throw new Error('No debug channel');
 		return { send: async (post) => { debug.push(post); } };
@@ -195,6 +204,79 @@ test('a comparison that fails leaves the scene closed', async (t) =>
 	assert.equal(dm.length, 1);
 	assert.equal(thread.at(-1), SCENE_BREAK);
 	assert.ok(log.mock.callCount() > 0, 'The fault should be logged');
+});
+
+// --- The award file (types/scene/award.js) ---
+
+/// The award in a post's file
+const awardOf = ({ files: [file] }) => { assert.equal(file.name, 'award.json'); return JSON.parse(file.attachment.toString()); };
+
+// The file has what the post shows, with the two names merged. The debug channel only hears of problems
+test('the approval post gets an award file', async (t) =>
+{
+	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, award: true });
+	assert.equal(error, null);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+	assert.deepEqual(debug, []);
+
+	assert.equal(dm.length, 1);
+	assert.deepEqual(dm[0].components[0].components.map(button => button.data.label), ['Approve', 'Reject', 'Edit']);
+	const { type, status, sources, participants } = awardOf(dm[0]);
+	assert.deepEqual([type, status, sources], ['scene', 'pending', [{ channel: THREAD, start: 'start' }]]);
+	assert.deepEqual(participants.map(p => [p.char, p.user, p.level, p.names]),
+		[['Corin Vale', CORIN, 6, ['Corin', 'Corin Vale']], ['Alder', ALDER, 5, ['Alder']]]);
+	assert.deepEqual(participants[0].rp, { posts: 20, length: 10000, days: 2, dates: ['2026-01-01', '2026-01-02'] });
+	// What the live bot would pay, with the multiplier the post shows
+	for (const p of participants)
+	{
+		assert.ok(p.mult > 0);
+		assert.equal(p.reward.xp.calc, ExpUtils.calculateRoleplayExp(p.level, p.mult));
+		assert.ok(fieldsOf(dm).find(field => field.name.startsWith(p.char)).value.includes(`\`${p.mult}x\` Cap`));
+	}
+});
+
+// The posts are approved separately, so each file must have exactly the characters on its own post. The DMs are pinged once
+test('each post of a long scene has a file with its own characters', async (t) =>
+{
+	const characters = Array.from({ length: 30 }, (_, i) => ({ name: `Guest ${i + 1}`, user: ALDER, level: 5 }));
+	const { dm, error } = await closeScene(t, { names: characters, characters, award: true });
+	assert.equal(error, null);
+	assert.ok(dm.length > 1, 'The scene should take more than one post');
+	const everyone = dm.flatMap(post =>
+	{
+		const shown = fieldsOf([post]).map(field => field.name).filter(name => !['Scene', 'Approval'].includes(name));
+		const own = awardOf(post).participants;
+		assert.deepEqual(own.map(p => `${p.char} (${p.level})`), shown);
+		return own;
+	});
+	assert.equal(new Set(everyone.map(p => p.char)).size, 30);
+	assert.equal(dm.filter(post => post.content).length, 1);
+});
+
+// The post is sent as before, without the file, and the debug channel gets the reason and the award
+test('a file that can\'t be sent is left out, and reported', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});	// The fault is logged too
+	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, award: 'refused' });
+	assert.equal(error, null);
+	assert.deepEqual([dm.length, dm[0].files], [1, undefined]);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+	assert.equal(debug.length, 1);
+	assert.match(debug[0].embeds[0].description, /No files here/);
+	assert.equal(awardOf(debug[0]).participants.length, 2);
+});
+
+// The live bot is said to pay 1 exp to everyone. The buttons use the live result, so a file that says something else must not go out
+test('there is no file if the new code gets another result', async (t) =>
+{
+	t.mock.method(ExpUtils, 'calculateRoleplayExp', () => 1);
+	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, award: true });
+	assert.equal(error, null);
+	assert.deepEqual([dm.length, dm[0].files], [1, undefined]);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+	assert.equal(debug.length, 1);
+	assert.equal(debug[0].embeds[0].title, 'Scene shadow: different');
+	assert.match(debug[0].embeds[0].description, /has no award file/);
 });
 
 // "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in

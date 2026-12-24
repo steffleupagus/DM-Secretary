@@ -150,11 +150,12 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
 
-		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed
+		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed. A changed post must lose its award
+		// file (the empty list of attachments), because Edit doesn't change what is in it
 		edit: async () =>
 		{
 			let update = null;
-			const message = { ...dmMessage(), edit: async ({ embeds }) => { update = embeds[0]; } };
+			const message = { ...dmMessage(), edit: async ({ embeds, attachments }) => { assert.deepEqual(attachments, []); update = embeds[0]; } };
 			await SceneUtils.handleEdit(makeInteraction({ message }));
 			return update && readEntries(update);
 		},
