@@ -11,7 +11,7 @@ const LevelUtils = require(`./levelUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial, askAbort } = require(`./awards/prompts.js`);
-const { addReaction } = require(`./awards/posts.js`);
+const { addReaction, dailyCapField } = require(`./awards/posts.js`);
 const { duelExp } = require(`./awards/rules/exp.js`);
 const { awardDuel } = require(`./awards/types/duel/award.js`);
 const { getDuelData, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
@@ -907,17 +907,10 @@ async function postApprovedExp(message, duelData, user, finish, progress)
 	if (!rejected)
 		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
 
-	//When the day's cap resets. The same for both players, so it is shown once. A rejected duel uses none of the cap, so it has none.
-	//A duel approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line under it saying why
+	//When the day's cap resets. The same for both players, so it is shown once. A rejected duel uses none of the cap, so it has none
 	const { reset } = duelData.winner.xp;
 	if (reset)
-	{
-		const late = reset * 1000 <= Date.now();
-		let value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
-		if (late)
-			value += `\n*Approved after reset. Counted against the closing day's cap.*`;
-		logEmbed.addFields([{name:"Daily Cap", value}]);
-	}
+		logEmbed.addFields([dailyCapField(reset)]);
 
 	//The DMs' note above "Log Your Rewards" (or last without it), and a line if a DM changed the duel (awards/notes.js, awards/edit.js)
 	logEmbed = progress.showNote(logEmbed);

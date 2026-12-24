@@ -2,8 +2,9 @@
 /// The daily cap record: how much of each day's cap a character's awards have used.
 ///
 /// Approving an award adds a "contribution" for each character to that character's record, under the day the session was
-/// closed, however late it is approved. A contribution says how much of that day's cap the award used, as a part of the
-/// cap (1 is one full duel cap), so a level-up later in the day leaves the share already used as it was.
+/// closed, however late it is approved. A contribution says how much of the character's exp limit for that type the award used
+/// (CAP.DUEL.EXP or CAP.SCENE.EXP): 1 is the limit once, which is a day's cap for duels, while scenes can use 3 a day (DAY_MULT). So a
+/// level-up later in the day leaves the share already used as it was.
 ///
 /// Usage is never stored as a total: it is added up from the contributions each time (usedOn), so it can't drift.
 /// Adding a contribution twice changes nothing the second time, so an approval cut off by a restart can be carried on.
@@ -27,7 +28,7 @@ function usedOn(day, type)
 	return tidy(counted.reduce((sum, c) => sum + c.appliedMult, 0));
 }
 
-/// A type's daily cap, as a part of the per-duel limit. Throws for a type without one, so a typo can't give a cap of 0
+/// A type's daily cap, as a part of the type's exp limit. Throws for a type without one, so a typo can't give a cap of 0
 function dayCap(type)
 {
 	const cap = CAP[String(type).toUpperCase()]?.DAY_MULT;
@@ -73,9 +74,9 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	/// Characters are done one after the other, and the same award can never be counted twice for a character: a second
 	/// call gets back what the first one counted.
 	/// @awardId: The award's DM approval post
-	/// @type: Whose cap it uses: 'duel'
+	/// @type: Whose cap it uses: 'duel' or 'scene'
 	/// @closedAt: When the session was closed (ms). Its day is the one that is used
-	/// @entries: [{ user, char, earned }]: what each character earned, as a part of the per-duel limit
+	/// @entries: [{ user, char, earned }]: what each character earned, as a part of the type's exp limit
 	/// → for each entry, in the same order: { prevMult, appliedMult }
 	///     prevMult      how much of that day's cap was already used before this award
 	///     appliedMult   how much of `earned` fitted under the cap. Scale the exp by appliedMult / earned
@@ -110,7 +111,7 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 
 	///
 	/// Take an award back out of each character's cap (Undo), so that the cap it used is free again. Only this award's own
-	/// contributions are removed: duels approved after it keep the share they got.
+	/// contributions are removed: awards approved after it keep the share they got.
 	/// Taking out one that isn't there changes nothing, so an Undo cut off by a restart can be carried on. A forgiven one is
 	/// taken out too: it no longer counted, so that frees nothing more.
 	/// @awardId, @type, @closedAt: As for charge. The day it was closed is the one it is taken from
@@ -144,7 +145,7 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	}
 
 	///
-	/// How much of one type's cap each of a player's characters used on a day, as a part of the per-duel limit (for /expcap).
+	/// How much of one type's cap each of a player's characters used on a day, as a part of the type's exp limit (for /expcap).
 	/// Read in one go, because /expcap shows every character at once
 	/// @key: The day, as time.dayKey gives it. Today if not given. Staff can look at the days the record still keeps
 	/// → { char: mult }. Characters with no record are left out

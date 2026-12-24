@@ -1,7 +1,7 @@
 ///
 /// Small helpers for the Discord messages around an award's approval post, shared by the files that handle its buttons and by
 /// funcsDuel.js: finding a message that may be gone, deleting one, putting the bot's reaction on one or taking it off, and telling
-/// the clicking DM something privately.
+/// the clicking DM something privately. Also the field in an exp log post that says when the daily cap resets.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
 const { LAYOUT, THUMB } = require('./constants.js');
@@ -78,6 +78,18 @@ async function changeReaction(client, where, change)
 	}
 }
 
+///
+/// The field in an exp log post that says when the cap of the session's day resets.
+/// A session approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line saying why
+/// @reset: When it resets, in seconds
+///
+function dailyCapField(reset)
+{
+	const late = reset * 1000 <= Date.now();
+	const value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
+	return { name: 'Daily Cap', value: late ? `${value}\n*Approved after reset. Counted against the closing day's cap.*` : value };
+}
+
 /// Tell the DM who clicked why nothing happened, or what happened instead
 /// @thumb: The small picture beside it, from THUMB
 async function tell(interaction, text, thumb = THUMB.DUEL)
@@ -85,4 +97,4 @@ async function tell(interaction, text, thumb = THUMB.DUEL)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: thumb } }] });
 }
 
-module.exports = { REFUSAL, fetchMessage, deleteMessage, addReaction, removeReaction, tell };
+module.exports = { REFUSAL, fetchMessage, deleteMessage, addReaction, removeReaction, dailyCapField, tell };

@@ -69,48 +69,55 @@ async function getExpData(user, chars = null, ago = 0) {
 		}
 	})
 
-	// Duels are counted in the cap record instead of dailyExp, so they are read there
-	await addDuelsFromRecord(user, data, ago)
+	// Types that are counted in the cap record instead of dailyExp are read there
+	await addFromRecord(user, data, ago)
 
 	return data;
 }
 
-/// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp
+/// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp. Scenes only use the
+/// record when they have an award file, so when the setting is "on"
 function fromRecord(type) {
-	return type === "duel"
+	return type === "duel" || (type === "scene" && config.FEATURES.AWARDS.SCENE === "on")
 }
 
 ///
-/// Put each character's duel exp for a day from the cap record (utilities/awards/ledger.js) in place of dailyExp's.
-/// The record keeps the share of the day's cap used, so it is shown as exp at the character's level now
+/// Put each character's exp for a day from the cap record (utilities/awards/ledger.js) in place of dailyExp's, for every type in it.
+/// The record keeps the share of the exp limit used, so it is shown as exp at the character's level now
 /// @ago: How many days back. 0 is today
 ///
-async function addDuelsFromRecord(user, data, ago = 0) {
+async function addFromRecord(user, data, ago = 0) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
 	const { createLedger } = require(`../../utilities/awards/ledger.js`)
 	const { CAP } = require(`../../utilities/awards/constants.js`)
+	const { roundTo } = require(`../../utilities/awards/rules/round.js`)
 	const time = require(`../../utilities/awards/time.js`)
 
 	// A time on that day. The cap's clock has a fixed offset, so every day is exactly one DAY_MS long
 	const onDay = Date.now() - ago * time.DAY_MS
-	const used = await createLedger().usedOnDay(user, "duel", time.dayKey(onDay))
 	// In seconds, for Discord's countdown
 	const reset = Math.floor(time.nextReset(onDay) / 1000)
-	Object.values(data).forEach(char => {
-		const limit = CAP.DUEL.EXP[char.level] ?? 0
-		const mult = used[char.name] ?? 0
-		if (mult > 0)
-			char.xp.duel = {exp:Math.round(mult * limit), cap:limit * CAP.DUEL.DAY_MULT, reset}
-		else
-			delete char.xp.duel
-	})
+	for (const type of Object.keys(typeEmoji).filter(fromRecord))
+	{
+		// What one character can earn at each level, and what the exp is rounded to. Duels give whole exp
+		const { EXP, DAY_MULT, ROUND = 1 } = CAP[type.toUpperCase()]
+		const used = await createLedger().usedOnDay(user, type, time.dayKey(onDay))
+		Object.values(data).forEach(char => {
+			const limit = EXP[char.level] ?? 0
+			const mult = used[char.name] ?? 0
+			if (mult > 0)
+				char.xp[type] = {exp:roundTo(mult * limit, ROUND), cap:limit * DAY_MULT, reset}
+			else
+				delete char.xp[type]
+		})
+	}
 }
 
 ///
-/// Give a character their full duel cap back for today in the new cap record. Today's entries are kept but no longer count,
-/// so that an approved duel can still be undone
+/// Give a character their full cap back for today in the cap record, for every type. Today's entries are kept but no longer count,
+/// so that an approved award can still be undone
 ///
-async function forgiveDuels(user, char) {
+async function forgiveToday(user, char) {
 	const { createLedger } = require(`../../utilities/awards/ledger.js`)
 	await createLedger().forgive(user, char)
 }
@@ -253,8 +260,8 @@ async function handleInteraction(interaction) {
 		case `resetchar`:
 			char = { user, name:interaction.values[0] }
 			await expUtils.resetDailyExp(char)
-			//Duels are in the cap record
-			await forgiveDuels(user, char.name)
+			//And the cap record
+			await forgiveToday(user, char.name)
 			await updateEmbed(interaction, user, staff)
 			break;
 		default:

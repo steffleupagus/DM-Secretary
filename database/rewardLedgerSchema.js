@@ -13,8 +13,8 @@ const reqString = { type: String, required: true };
 const contribution = new mongoose.Schema({
 	awardId: reqString,									// The award's DM approval post
 	pid: reqString,										// The character in that award: 'user:char'
-	ledger: reqString,									// Whose cap it uses: 'duel' for now
-	appliedMult: { type: Number, required: true, min: 0 },	// How much of the day's cap it used (1 = one full duel cap)
+	ledger: reqString,									// Whose cap it uses: 'duel' or 'scene'
+	appliedMult: { type: Number, required: true, min: 0 },	// How much of the day's cap it used (1 = the type's exp limit once)
 	prevMult: { type: Number, default: 0 },				// How much was already used that day when it was added
 	forgiven: { type: Boolean, default: false },		// Staff reset the cap afterwards, so it no longer counts
 	at: { type: Number, required: true },				// When it was added (ms)

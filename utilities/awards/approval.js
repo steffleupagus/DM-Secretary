@@ -314,7 +314,7 @@ async function backdateDuel(interaction)
 			return await tell(interaction, REFUSAL.DECIDED);
 		award.loggedAt -= 24 * 60 * 60 * 1000;
 		await saveAward(message, award, {});
-		await tell(interaction, `Moved back a day: this duel now counts on ${dayName(time.dayKey(award.loggedAt))}.`);
+		await tell(interaction, `Moved back a day: this duel now counts on ${time.dayName(time.dayKey(award.loggedAt))}.`);
 	}
 	catch (error)
 	{
@@ -379,17 +379,6 @@ async function capSides(award, awardId, button, sides)
 		const xp = earned > 0 ? Math.round(side.xp.xp * appliedMult / earned) : 0;
 		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset } };
 	});
-}
-
-///
-/// A cap day ('YYYY-MM-DD') as read in DEV's Day Back reply, such as "Dec 14". Written out as text rather than a Discord timestamp, which
-/// would show the date in each player's own time zone, and so the day before for some of them
-///
-function dayName(key)
-{
-	const [y, m, d] = key.split('-').map(Number);
-	// Read in UTC, where Date.UTC puts the day, so the host's time zone can't change it
-	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 ///

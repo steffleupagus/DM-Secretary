@@ -66,6 +66,16 @@ test('counting the same award twice changes nothing', async () => {
 	assert.equal(await alderToday(ledger), 0.6);
 });
 
+/// Scenes can use three times the limit a day, and duels once. Neither uses up the other's
+test('duels and scenes have a cap of their own', async () => {
+	const { ledger } = makeLedger();
+	await ledger.charge(duel('A', 1));
+	const scene = (awardId, earned) => ({ ...duel(awardId, earned), type: 'scene' });
+	assert.deepEqual(await ledger.charge(scene('B', 2.5)), [{ prevMult: 0, appliedMult: 2.5 }]);
+	assert.deepEqual(await ledger.charge(scene('C', 2.5)), [{ prevMult: 2.5, appliedMult: 0.5 }]);
+	assert.equal(await alderToday(ledger), 1);
+});
+
 /// Both characters of a duel are counted, each on their own record
 test('each character of a duel is counted on their own record', async () => {
 	const { ledger, store } = makeLedger();

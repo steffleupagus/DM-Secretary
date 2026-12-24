@@ -18,6 +18,7 @@ const fileActions = {
 	"scene.undo":    { run: (interaction) => loadApproval().undoScene(interaction) },
 	"scene.edit":    { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).editScene(interaction), isPublic: true },
 	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).noteClick(interaction), popup: true },
+	"scene.backdate": { run: (interaction) => loadApproval().backdateScene(interaction), dev: true },
 	"scene.break":   { run: (interaction) => loadApproval().breakScene(interaction), dev: true },
 }
 

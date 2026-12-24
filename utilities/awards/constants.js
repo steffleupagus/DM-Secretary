@@ -25,6 +25,8 @@ const CAP =
 		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
 		/// Exp is rounded to a multiple of this
 		ROUND: 10,
+		/// How much a character can earn from scenes in one day, as a part of the exp above
+		DAY_MULT: 3,
 	},
 };
 
@@ -49,7 +51,7 @@ const LEDGER =
 	/// How often a save is tried again when another approval changed the same record at the same moment
 	RETRIES: 5,
 	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved.
-	/// A duel can be approved this late and still be counted against the day it was closed
+	/// An award can be approved this late and still be counted against the day it was closed
 	DAYS: 7,
 };
 

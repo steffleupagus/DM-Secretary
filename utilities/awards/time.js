@@ -65,4 +65,15 @@ function age(key, now = Date.now())
 	return Math.round((utc(dayKey(now)) - utc(key)) / DAY_MS);
 }
 
-module.exports = { DAY_MS, dayKey, nextReset, age, toServerClock, fromServerClock };
+///
+/// A cap day ('YYYY-MM-DD') as read in DEV's Day Back reply, such as "Dec 14". Written out as text rather than a Discord timestamp, which
+/// would show the date in each player's own time zone, and so the day before for some of them
+///
+function dayName(key)
+{
+	const [y, m, d] = key.split('-').map(Number);
+	// Read in UTC, where Date.UTC puts the day, so the host's time zone can't change it
+	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+module.exports = { DAY_MS, dayKey, dayName, nextReset, age, toServerClock, fromServerClock };

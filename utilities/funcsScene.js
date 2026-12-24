@@ -351,7 +351,11 @@ async function updateStatus(interaction, content)
 }
 
 ///
-///
+/// Make a character's field in the exp log post. This also gives an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
+/// unless the cap was counted already: a scene with an award file brings the result as data.capped: { xp, total, cap } (countCap in
+/// awards/types/scene/approval.js)
+/// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
+/// Returns: the field, { name, value }
 ///
 async function generatePlayerXPField(interaction, data, idx)
 {
@@ -370,6 +374,12 @@ async function generatePlayerXPField(interaction, data, idx)
 	if (data.level && data.xpMod > 0)
 	{		
 		//Apply daily exp cap
+		if (data.capped)
+		{
+			data.xp = data.xpMod = data.capped.xp;
+			data.xpData = data.capped;
+		}
+		else
 		{
 			const cmd = `scene${config.DEV ? "dev" : ""}`						
 			const cap = 3 * ExpUtils.getRPExpCap(level);
@@ -611,8 +621,8 @@ async function handleUndoExp(interaction, message)
 
 
 ///
-/// Send a decided scene's exp log post. For an approval, this also uses up the daily cap and pays the RPP of NPCs, so it must run only
-/// once for each approval. It says approved or rejected by which button was clicked
+/// Send a decided scene's exp log post. For an approval, this also pays the RPP of NPCs, and uses up the old daily cap for characters
+/// without data.capped (see generatePlayerXPField), so it must run only once for each approval. It says approved or rejected by which button was clicked
 /// @interaction: The click on Approve or Reject, already answered
 /// @data: The characters, as retrieveData gives them. They are changed
 /// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there

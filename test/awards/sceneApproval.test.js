@@ -52,9 +52,12 @@ Ask.askText = async (interaction, { value }) =>
 		editReply: async (view) => { note.told = view.embeds[0].description; } } };
 };
 Ask.askRejection = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
+const { createLedger } = require('../../utilities/awards/ledger.js');
+const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const StatusStore = require('../../utilities/awards/statusStore.js');
+const time = require('../../utilities/awards/time.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
-const { memoryStatus } = require('./memoryStore.js');
+const { memoryStatus, memoryStore } = require('./memoryStore.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
@@ -75,15 +78,17 @@ function makeRoleplay()
 ///
 /// Close SCENE, and set up its approval post for clicking.
 ///   withFile   whether the post has an award file. Without one, it has Data links, and the buttons use those
+///   paysRpp    whether the scene pays RPP: the Innkeeper's player has no characters. Otherwise the Innkeeper waits for a choice, as Guard does
+///   store      the cap record, if something is to be in it already
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign NPC XP, in order: a list with the menu's choice, or a button's name. A function is
 ///              run first, and gives the answer
-/// → { post, award, logs, debug, capped, status, click }: the approval post as it is now, a function that reads its file, the exp log
-///   posts that are there, the debug channel's posts, the exp counted against the daily cap, the rewardStatus records, and a function
+/// → { post, award, logs, debug, capped, store, status, click }: the approval post as it is now, a function that reads its file, the exp log
+///   posts that are there, the debug channel's posts, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
+async function makeScene(t, { withFile = true, paysRpp = true, store = memoryStore(), breaks = {}, answers = [] } = {})
 {
 	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
@@ -116,7 +121,7 @@ async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay());
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
 		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
-		({ match: SCENE[name]?.match ?? null, matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
+		({ match: SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 }), matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
 	t.mock.method(Prompt, 'collectAllInteractions', async () =>
 	{
 		const answer = answers.shift();
@@ -124,6 +129,7 @@ async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 	});
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
 	t.mock.method(StatusStore, 'mongoStatus', () => status);
+	t.mock.method(LedgerStore, 'mongoStore', () => store);
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 	await command.autoClose({ channel, guild, client, url: 'https://example.com/last' });
 	assert.deepEqual(debug, [], 'The scene should close with a file');
@@ -177,7 +183,7 @@ async function makeScene(t, { withFile = true, breaks = {}, answers = [] } = {})
 						  edit: async ({ embeds }) => { fail('logEdit'); log.embeds = embeds; } };
 		return await click('scene.npc', { user, message });
 	};
-	return { post, award: () => JSON.parse(file), logs, debug, capped, status, click, assign };
+	return { post, award: () => JSON.parse(file), logs, debug, capped, store, status, click, assign };
 }
 
 /// An exp log post without what is different each time
@@ -189,8 +195,23 @@ const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().componen
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
-/// The buttons of a waiting post. DEV has one more
-const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.break', false]] : [])];
+/// Everything in the cap record: [character, day, how much of the limit it used]
+const usage = (store) => [...store.records.values()].flatMap(({ char, days }) =>
+	Object.entries(days).flatMap(([day, { awards }]) => awards.map(({ appliedMult }) => [char, day, appliedMult])));
+
+/// The exp each character got, from the file: [character, exp]
+const given = (award) => award.participants.map(({ char, reward }) => [char, reward.xp.applied]);
+
+/// A cap record in which something else used `mult` of Corin Vale's limit today
+async function usedToday(mult, type = 'scene')
+{
+	const store = memoryStore();
+	await createLedger({ store }).charge({ awardId: 'other', type, closedAt: Date.now(), entries: [{ user: CORIN, char: 'Corin Vale', earned: mult }] });
+	return store;
+}
+
+/// The buttons of a waiting post. DEV has two more
+const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.backdate', false], ['scene.break', false]] : [])];
 /// And of a decided one: only Travel, Note and Undo can be clicked
 const DECIDED = [['scene.approve', true], ['scene.decline', true], ['scene.edit', true], ['scene.note', false], [TRAVEL, false], ['scene.undo', false]];
 
@@ -206,7 +227,7 @@ const noteIn = (view) => view.embeds[0].toJSON().fields.find(field => field.name
 
 // ── Approve ─────────────────────────────────────────────────────────────
 
-// The measure is the old way: the same exp log post, exp and payments
+// The measure is the old way: the same exp log post, exp and payments. Only the cap is counted in another place, and the post says when it resets
 test('approving gives the same from the file as from the Data links', async (t) =>
 {
 	const results = [];
@@ -215,12 +236,18 @@ test('approving gives the same from the file as from the Data links', async (t) 
 		const scene = await makeScene(t, { withFile });
 		await scene.click('scene.approve');
 		assert.equal(scene.logs.size, 1);
-		results.push({ log: readLog([...scene.logs.values()][0]), capped: scene.capped, paid: [...paid], field: lastField(scene.post) });
+		const log = readLog([...scene.logs.values()][0]);
+		// With a file, nothing goes to the old cap, and without one, nothing to the record
+		assert.deepEqual([scene.capped.length, usage(scene.store).length], withFile ? [0, 1] : [1, 0]);
+		if (withFile)
+			assert.equal(log.embed.fields.pop().name, 'Daily Cap');
+		const exp = withFile ? given(scene.award()).filter(([, xp]) => xp > 0) : scene.capped;
+		results.push({ log, exp, paid: [...paid], field: lastField(scene.post) });
 		t.mock.restoreAll();
 	}
 	assert.deepEqual(results[1], results[0]);
 	// So that two empty results can't pass: Corin Vale's exp, and everyone but the skipped one on the post
-	assert.equal(results[1].capped.length, 1);
+	assert.equal(results[1].exp.length, 1);
 	assert.deepEqual(results[1].log.embed.fields.map(field => field.name), ['Corin Vale (6)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Scene']);
 	assert.deepEqual(results[1].log.buttons.map(button => button.custom_id), ['scene.npc']);
 	// Only the live bot pays
@@ -243,42 +270,54 @@ test('an approved scene is saved in the file, and Travel stays clickable', async
 
 test('a scene that is decided can\'t be decided again', async (t) =>
 {
-	const { logs, capped, click } = await makeScene(t);
+	const { logs, store, click } = await makeScene(t);
 	answerWith({ reason: null, silent: false });
 	await click('scene.approve');
 	assert.match(await click('scene.approve'), /already been decided/);
 	assert.match(await click('scene.decline'), /already been decided/);
 	// The DM wasn't asked for a reason
-	assert.deepEqual([logs.size, capped.length, rejection.shown], [1, 1, []]);
+	assert.deepEqual([logs.size, usage(store).length, rejection.shown], [1, 1, []]);
 });
 
 // Everything was given by then, so the next click only finishes the approval post
 test('an approval cut off after the exp log post is finished without paying again', async (t) =>
 {
-	const { post, award, logs, debug, capped, status, click } = await makeScene(t, { breaks: { edit: 1 } });
+	const { post, award, logs, debug, store, status, click } = await makeScene(t, { breaks: { edit: 1 } });
 	assert.match(await click('scene.approve'), /Something went wrong/);
 	assert.deepEqual([award().status, debug.length], ['pending', 1]);
 	const before = paid.length;
 
 	assert.match(await click('scene.approve'), /finished now/);
-	assert.deepEqual([award().status, logs.size, capped.length, paid.length, status.records.size], ['approved', 1, 1, before, 0]);
+	assert.deepEqual([award().status, logs.size, usage(store).length, paid.length, status.records.size], ['approved', 1, 1, before, 0]);
 	assert.deepEqual(buttonsOf(post), DECIDED);
+	// The file still gets the exp that was given
+	assert.ok(given(award())[0][1] > 0);
 });
 
-// Nobody knows what was given, so Approve refuses. Reject still works, and then Undo starts afresh
-test('an approval cut off before the exp log post is never repeated by Approve', async (t) =>
+// Nobody knows whether the RPP was given, so Approve refuses. Reject still works and gives the cap back, and then Undo starts afresh
+test('an approval that pays RPP and is cut off before the exp log post is never repeated by Approve', async (t) =>
 {
-	const { award, logs, capped, status, click } = await makeScene(t, { breaks: { log: 1 } });
+	const { award, logs, store, status, click } = await makeScene(t, { breaks: { log: 1 } });
 	assert.match(await click('scene.approve'), /Something went wrong/);
 	assert.match(await click('scene.approve'), /may have been given already/);
-	assert.deepEqual([logs.size, capped.length], [0, 1]);
+	assert.deepEqual([logs.size, usage(store).length], [0, 1]);
 
 	answerWith({ reason: null, silent: true });
 	assert.equal(await click('scene.decline'), null);
-	assert.deepEqual([award().status, status.records.size], ['rejected', 0]);
+	assert.deepEqual([award().status, status.records.size, usage(store)], ['rejected', 0, []]);
 	await click('scene.undo');
 	assert.equal(await click('scene.approve'), null);
 	assert.equal(award().status, 'approved');
+});
+
+// Without RPP every step can be done again, so any DM's click finishes it. It stays the first DM's decision
+test('an approval without RPP carries on after a cut-off, and counts the cap once', async (t) =>
+{
+	const { award, logs, store, status, click } = await makeScene(t, { paysRpp: false, breaks: { log: 1 } });
+	assert.match(await click('scene.approve'), /Something went wrong/);
+	assert.equal(await click('scene.approve', { user: ALDER }), null);
+	assert.deepEqual([award().status, award().decision.by], ['approved', DM]);
+	assert.deepEqual([logs.size, usage(store).length, status.records.size], [1, 1, 0]);
 });
 
 // The lock stands for another click that is still being handled
@@ -292,11 +331,68 @@ test('a second click at the same time is refused', async (t) =>
 	assert.equal(logs.size, 0);
 });
 
+// ── The daily cap ───────────────────────────────────────────────────────
+
+/// Corin Vale's part of the exp log post
+const corinsLine = (logs) => [...logs.values()][0].embeds[0].toJSON().fields[0].value;
+
+// Level 6 can earn 600 three times a day. Half of what this scene earned still fits
+test('a scene that goes over the cap gives only what is left', async (t) =>
+{
+	const { mult } = (await makeScene(t)).award().participants[0];
+	t.mock.restoreAll();
+	const { award, logs, click } = await makeScene(t, { store: await usedToday(3 - mult / 2) });
+	await click('scene.approve');
+	const { calc, applied } = award().participants[0].reward.xp;
+	// Rounded to 10, as all scene exp. The file keeps what was earned as well
+	assert.equal(applied, 10 * Math.round(calc / 20));
+	assert.ok(applied > 0 && applied < calc);
+	assert.match(corinsLine(logs), new RegExp(`Gain: \`${applied}\`xp \\[Cap: \\|\\|\`1800\` / \`1800\``));
+	// The others earned no exp
+	assert.deepEqual(given(award()).slice(1).map(([, xp]) => xp), [0, 0, 0]);
+});
+
+test('a scene gives no exp once the cap is reached', async (t) =>
+{
+	const { award, logs, click } = await makeScene(t, { store: await usedToday(3) });
+	await click('scene.approve');
+	assert.equal(given(award())[0][1], 0);
+	assert.match(corinsLine(logs), /Gain: `0`xp/);
+});
+
+test('duels use none of the cap for scenes', async (t) =>
+{
+	const { award, click } = await makeScene(t, { store: await usedToday(1, 'duel') });
+	await click('scene.approve');
+	const { calc, applied } = award().participants[0].reward.xp;
+	assert.equal(applied, calc);
+});
+
+// DEV's Day Back closes the scene a day earlier, as if it was approved late
+test('Day Back makes a scene count on the day before in DEV, and does nothing on the live bot', async (t) =>
+{
+	const { post, award, logs, store, click } = await makeScene(t);
+	const day = time.dayKey(award().loggedAt), reply = await click('scene.backdate');
+	assert.deepEqual(buttonsOf(post), WAITING);
+	if (!config.DEV)
+		return assert.deepEqual([reply, time.dayKey(award().loggedAt)], [null, day]);
+
+	assert.match(reply, /^Moved back a day: this scene now counts on /);
+	assert.equal(time.age(time.dayKey(award().loggedAt), award().loggedAt + time.DAY_MS), 1);
+	await click('scene.approve');
+	assert.equal(usage(store)[0][1], time.dayKey(award().loggedAt));
+	const { name, value } = [...logs.values()][0].embeds[0].toJSON().fields.at(-1);
+	assert.equal(name, 'Daily Cap');
+	assert.match(value, /^Reset .*\n\*Approved after reset/);
+	// It is counted now, so it can't be moved any more
+	assert.match(await click('scene.backdate'), /already been decided/);
+});
+
 // ── Reject ──────────────────────────────────────────────────────────────
 
 test('a rejection with a reason pays nothing, and saves the reason as the note', async (t) =>
 {
-	const { post, award, logs, capped, click } = await makeScene(t);
+	const { post, award, logs, capped, store, click } = await makeScene(t);
 	answerWith({ reason: 'Not a scene', silent: false });
 	assert.equal(await click('scene.decline'), null);
 	assert.deepEqual(rejection.shown, [['scene', null]]);
@@ -306,7 +402,7 @@ test('a rejection with a reason pays nothing, and saves the reason as the note',
 	assert.deepEqual(namesOf(log).slice(-2), ['📝 Note', 'Scene']);
 	assert.deepEqual(namesOf(post).slice(-3), ['📝 Note', 'Scene', '❌ Scene Rejected']);
 	assert.equal(log.content, '');		// Nobody is pinged
-	assert.deepEqual([capped, paid, award().status], [[], [], 'rejected']);
+	assert.deepEqual([capped, usage(store), paid, award().status], [[], [], [], 'rejected']);
 	assert.deepEqual(award().comments.map(note => [note.user, note.text]), [[DM, 'Not a scene']]);
 	assert.equal(lastField(post).name, '❌ Scene Rejected');
 	assert.deepEqual(buttonsOf(post), DECIDED);
@@ -345,10 +441,13 @@ test('a reason that comes too late is given back', async (t) =>
 
 test('undoing puts the post back, and it can be decided again', async (t) =>
 {
-	const { post, award, logs, click } = await makeScene(t);
+	const { post, award, logs, store, click } = await makeScene(t);
 	const before = { fields: post.embeds[0].fields, buttons: buttonsOf(post), award: award() };
 	await click('scene.approve');
+	assert.equal(usage(store).length, 1);
 	assert.equal(await click('scene.undo'), null);
+	// The cap is free again, and the exp that was given is out of the file
+	assert.deepEqual(usage(store), []);
 	assert.deepEqual({ fields: post.embeds[0].fields, buttons: buttonsOf(post), award: award() }, before);
 	assert.equal(logs.size, 0);
 
@@ -359,6 +458,19 @@ test('undoing puts the post back, and it can be decided again', async (t) =>
 	answerWith(null);
 	await click('scene.decline');
 	assert.deepEqual(rejection.shown, [['scene', 'Not a scene']]);
+});
+
+test('approving again after Undo gives the same', async (t) =>
+{
+	const { award, logs, store, click } = await makeScene(t, { store: await usedToday(2.5) });
+	const results = [];
+	for (let i = 0; i < 2; i++)
+	{
+		await click('scene.approve');
+		results.push([given(award()), corinsLine(logs), usage(store)]);
+		await click('scene.undo');
+	}
+	assert.deepEqual(results[1], results[0]);
 });
 
 test('an undo that fails can be clicked again', async (t) =>
@@ -535,8 +647,9 @@ test('Assign NPC XP reads the file', async (t) =>
 	const { logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
-	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene']);
-	assert.deepEqual(capped.map(([char]) => char), ['Corin Vale', 'Alder']);
+	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Daily Cap']);
+	// An NPC's exp still uses the old cap
+	assert.deepEqual(capped.map(([char]) => char), ['Alder']);
 	assert.deepEqual([debug, status.records.size], [[], 0]);
 	// Someone without a waiting NPC
 	assert.match(await assign(CORIN), /do not have any pending NPCs/);
@@ -549,7 +662,7 @@ test('an NPC\'s exp is never given twice after a cut-off, until the scene is und
 	await click('scene.approve');
 	assert.match(await assign(), /Something went wrong/);
 	assert.match(await assign(), /cut off/);
-	assert.deepEqual([capped.length, debug.length, status.records.size], [2, 1, 1]);
+	assert.deepEqual([capped.length, debug.length, status.records.size], [1, 1, 1]);
 	await click('scene.undo');
 	assert.equal(status.records.size, 0);
 });

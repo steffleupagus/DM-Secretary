@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-18 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-24 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1030,7 +1030,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        (decided 2026-12-14): it comes with Table 2, when tables have exp to show.
      - Staff's reset forgives today's duel entries whatever the setting, and still deletes the old `dailyExp` records. It stays
        "reset all": there is no choice of one duel to forgive (§16.44).
-     - Duels are shown as a total, not one by one. The list of sessions comes with Scene 3, for duels and scenes together.
+     - Duels are shown as a total, not one by one. That stays so for scenes too (decision 68).
      - Staff and Moderators get a row of day buttons, "⏮️ Prev", "🔄 Today" and "⏭️ Next" (asked 2026-12-15, for testing and review),
        and a line "📅 Showing the day that began <t:…:F>". They step through the days the record keeps (`LEDGER.DAYS`), read with
        `ledger.usedOnDay`. Each button's id carries the day it goes to (`expcap.prev.2`), so the view keeps nothing. Past days show
@@ -1645,13 +1645,13 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
   - The award is compared with the live result first (`compare` in `shadow.js`). If they differ, there is no file, and the comparison is posted with the data.
   - A scene with several approval posts has one award per post, with the characters shown on it: the posts are approved separately, as today. This
     replaces the single file on the last page (§6) until the owner decides otherwise.
-- *Part 2, the buttons (built; tests not run yet):* `types/scene/approval.js`. `cmd_EndScene.js` sends it the clicks on posts with a file. Others use the old handlers.
+- *Part 2, the buttons (built; tests pass on Replit, 2026-12-23):* `types/scene/approval.js`. `cmd_EndScene.js` sends it the clicks on posts with a file. Others use the old handlers.
   - `sendExpLog` in `funcsScene.js` makes the exp log post for both ways. It still pays RPP and uses up `dailyExp` while it does.
   - An approval has a `rewardStatus` record. Cut off after the exp log post: the next Approve or Reject finishes it. Before: Approve refuses, as nobody knows what was
     given, and Reject ends it. Scenes 3 and 4 make each step repeatable, so that it can carry on instead. The record needs no `type`: the button's
     command says it.
   - A rejection and Undo have no record: they give nothing, and can be clicked again.
-  - The file gets `decision: { button, by, at, log }`, and a rejection's reason as the note. `applied` comes with Scene 3, the first to read it.
+  - The file gets `decision: { button, by, at, log }`, and a rejection's reason as the note. `applied` comes with Scene 3 (decision 70).
   - The Note button (decision 67) uses `notes.js`, which now serves both kinds, by the first part of the button's id. Approval posts keep room for a note, so a long
     scene may be split a little earlier.
   - Travel is kept as it is on the post, instead of being built again. So it can't fail, and it stays right.
@@ -1684,18 +1684,53 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
 
 As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp rounds to 10 (decision 21). DEV posts get the Day Back button (decision 65).
 
+**Three parts, as in `plan_awards.md` (steps agreed with the owner, 2026-12-24).**
+
+- *Part 1, approving (built 2026-12-24; tests not run on Replit yet):* `countCap` and `freeCap` in `types/scene/approval.js`.
+  - `CAP.SCENE.DAY_MULT` is 3, and `charge` in `ledger.js` is called with the type `'scene'`. `earned` is the character's `mult`, which is already a share of the level's
+    limit. The exp given is `reward.xp.calc` × applied / earned, rounded to 10. Only characters with a level and some exp are charged.
+  - `approveScene` charges first, under the approval post's id and `award.loggedAt`, and hands the result to `sendExpLog`. `generatePlayerXPField` calls
+    `updateDailyExp` only when it gets no such result, so for posts without a file.
+  - A `rewardStatus` record without an exp log post no longer always means `CUT_OFF`. If nobody in the award has RPP (`reward.rpp.calc`), the approval
+    carries on: `charge` gives back what it counted before. With RPP it stays `CUT_OFF` until Scene 4 can tell whether it was paid.
+  - A stop in the instant between sending the exp log post and noting it would post it twice, as for duels (Duel 7, part 4).
+  - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
+  - Day Back for scenes is `backdateScene`. It shares only `dayName`, now in `time.js`. The "Daily Cap" field is `dailyCapField` in `posts.js`, for duels too.
+  - Reject on an approval that was cut off before its exp log post calls `freeCap`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
+- *Part 2, Undo and Assign NPC XP:*
+  - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `charge` takes
+    an optional `pid`. Without that, a character who was in the scene already has an entry for this award, and the second would be
+    ignored as counted before.
+  - `earned` is the merged mult minus the mult the character had, as the exp is today. It counts on `award.loggedAt`, not the exp log post's date.
+  - **`release` finds entries by the award,** in all records of each of its players (`store.forUser`), on any day. The questions offer only the player's own characters, so this finds
+    an assigned NPC's entry too, without saving the assignment in the file. `charge` also looks for an old entry on any day. Both are needed for the move to UTC:
+    entries keep the day key they were saved under, and a session closed between midnight and 6:00 UTC now gets the next day's.
+  - `undoScene` releases before it deletes the exp log post. Every step can be repeated, so it still needs no record of its own.
+  - Assign NPC XP on a post without a file keeps using `dailyExp`.
+- *Part 3, UTC, `/expcap`, Staff's reset and the reset message:* the four points below.
+- **`applied` in a scene's file (decision 70).** Approving saves `reward.xp.applied` with the decision, in the same edit, and Undo deletes it, as for duels. The cap record drops
+  the amount after 7 days, and Duel 15 (Calcs and Inspect) and Finish 3 (the cap check) will want it. Exp that a player assigns from an NPC later isn't in it: until
+  Scene 5, that is only in the exp log post and the cap record.
+
 - **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
   players beforehand: the day of the switch is 6 hours shorter. *Done when:* duels and scenes reset at midnight UTC, and `/expcap` and the
   exp log posts show it.
-- **`/expcap` lists each session (asked 2026-12-14).** Once duels and scenes are both on the cap record, `/expcap` lists each of
-  today's duels and scenes under its type, with the exp it used and a link to its exp log post. The total and the reset stay. Forgiven
-  and undone entries aren't listed (they don't count).
-  - **The link goes to the exp log post,** not the DM approval post (`awardId`), which most players can't open.
-  - **The record keeps the log post.** A contribution gets an optional `logPost` (the message link, or its channel and id), saved when
-    the award is charged and the exp log post goes out. Entries saved before this have none, and are listed without a link. Undo
-    (Duel 7) deletes the post, but its entry no longer counts by then, so a dead link isn't shown.
-  - *Done when:* two duels and a scene on one day are listed with working links; an entry without `logPost` shows without a link; a
-    reset or an undo takes the entry off the list.
+- **`/expcap` shows totals and one reset (decision 68).** Each character has one line per type with the day's total, read from the record, also on past days. As both
+  types now reset together, the reset is shown once for the whole view and not under each line. *Done when:* the totals and the one reset are right
+  for today and for past days.
+- **Staff's reset asks what to reset (decision 69).** The character menu gets a Cancel option. Picking a character replaces the menu with a row of buttons: Duels, Scenes, Both
+  and Cancel. Cancel in either step goes back to the plain view.
+  - `forgive` in `ledger.js` gets the types to free. It marks only today's entries of those types, as before.
+  - The old `dailyExp` records are deleted for the same types only. In DEV their scene type is `scenedev`, not `scene`.
+  - Each button's id carries the character, so the view keeps nothing. The name goes last in the id, because it may contain a `.`.
+  - Tables get their own button with Table 2, when `/expcap` gets a table line.
+  - *Done when:* each choice frees only its own types, Cancel frees nothing in either step, and an award approved before the reset can still be undone.
+- **The reset message (decision 43; moved here from Scene 5).** A new timer in `handlers/timers/`, which `bot.js` loads by itself, posts at each `time.nextReset`: the daily
+  caps have reset, and when the next reset is, as a Discord countdown. The channel is `chan.xpLog`, or `debug.xpLog` in DEV; both settings exist already. No ping.
+  - It plans only the next midnight and does nothing at start-up, so a restart can't post twice. If the bot is down at midnight, that message is left out.
+  - A timer can fire a moment early. The next run is therefore worked out from the reset it was planned for, not from the time it fired.
+  - A message that can't be sent is reported in the debug channel, and the next one is still planned.
+  - On the shelf: `resetJob.js` has the timer. Leave out its clean-up, which comes with Scene 5.
 
 ### Scene 4 — RPP paid on approval
 
@@ -1710,15 +1745,12 @@ On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
 The rules are §8.3 and decisions 13, 15 and 18.
 
-- **Nightly clean-up (moved here from Duel 6, §16.40).** `resetJob.js`, started by `handlers/timers/awardReset.js`: at the cap's
+- **Nightly clean-up (moved here from Duel 6, §16.40).** Added to Scene 3's reset timer: at the cap's
   midnight (`time.nextReset`, midnight UTC by then, §16.42), and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and
   deletes records left empty (§7). It never removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before
   the day goes. *Done when:* the job prunes at the next midnight and at start-up, keeps days with pending entries, and starting it twice
   leaves one timer.
-- **Reset message (wanted, 2026-12-14, §16.43).** At each midnight the job also posts a short message in a channel to tell players that the
-  daily caps have reset, with the time of the next reset as a Discord countdown. Only at midnight, not at start-up, and once per reset,
-  even if the bot restarts around midnight. The channel is a new setting in both configs; DEV posts in a debug channel. *To settle with
-  the owner when built:* which channel, and whether it pings a role.
+- **Reset message (§16.43):** moved to Scene 3 (2026-12-24).
 
 - **Assign action.** The generic `assign` action using
   `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
@@ -2237,8 +2269,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     resetting together. The day of that switch is 6 hours shorter, and nothing is counted twice. The old cap (`dailyExp`) keeps reading
     the host through `Utils.getDate` until it is removed (Finish 2). This narrows 7.
 
-43. **A reset message — decided (2026-12-14).** Once the daily reset job exists (Scene 5), it posts in a channel at each reset to tell
-    players their daily caps have reset. Which channel, and whether it pings anyone, is settled when it is built.
+43. **A reset message — decided (2026-12-14; settled 2026-12-24).** At each reset the bot posts a message that the daily caps have reset. It comes with Scene 3 instead of
+    Scene 5, once duels and scenes reset together. It goes to `chan.xpLog` on live and `debug.xpLog` in DEV, and pings nobody.
 
 44. **Forgiving one session — decided (2026-12-14): no, the `/expcap` reset stays "reset all".** Choosing one duel to forgive was
     considered once the record kept each duel apart. It was left out because Undo (Duel 7) already takes one wrongly counted session
@@ -2326,6 +2358,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     was never closed properly, and a break in the channel would interrupt the scene going on after it. Don't "fix" this.
 67. **Scenes have a Note button — decided (2026-12-23).** The same single note as duels (47, 48): any DM can add, change or remove it, in every status. It shows
     above the Scene field on the approval post and in the exp log post. A rejection's reason is that note, so the "DM Note" footer goes.
+68. **`/expcap` shows totals, not sessions — decided (2026-12-24).** It shows each type's total for the day and the one reset they share. This replaces the list with links to
+    the exp log posts, asked for on 2026-12-14, so the cap record doesn't keep those links either.
+69. **Staff's reset by type — decided (2026-12-24).** After picking a character, Staff choose to reset the day's duels, scenes or both, or cancel. The character menu has a
+    Cancel too. This narrows 44: the reset no longer always frees everything, but one session still can't be picked.
+70. **A scene's file keeps the exp that was given — decided (2026-12-24).** `applied`, the exp after the daily cap, is saved on approval, as for duels.
 
 ## 17. Risks
 
