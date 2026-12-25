@@ -3,7 +3,7 @@
 /// It says what has been done so far, so that a click after a restart can carry on instead of starting again. The award
 /// itself stays in the post's award.json, which is edited once, at the end; the record is then deleted.
 /// Assign NPC XP on a scene's exp log post keeps one too, only to notice that it was cut off (assignNPC in funcsScene.js).
-/// Read and written only through utilities/awards/statusStore.js.
+/// Read and written only through utilities/awards/statusRecordDB.js.
 ///
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);

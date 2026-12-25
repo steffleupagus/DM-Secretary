@@ -1,5 +1,5 @@
 ///
-/// A stand-in for the cap record's database, for tests: it keeps records in memory and works like ledgerStore.js, so a save
+/// A stand-in for the cap record's database, for tests: it keeps records in memory and works like capRecordDB.js, so a save
 /// from an old copy is refused.
 /// `busy` refuses that many saves first, as if another approval had saved the record in between.
 /// → the store, with `records` to look inside: 'user:char' → record
@@ -9,16 +9,16 @@ function memoryStore({ busy = 0 } = {})
 	const records = new Map();
 	return {
 		records,
-		async get(user, char)
+		async loadCapRecord(user, char)
 		{
 			const rec = records.get(`${user}:${char}`);
 			return rec ? structuredClone(rec) : { user, char, rev: null, days: {} };
 		},
-		async forUser(user)
+		async loadPlayerCapRecords(user)
 		{
 			return [...records.values()].filter(rec => rec.user === user).map(rec => structuredClone(rec));
 		},
-		async put(rec)
+		async saveCapRecord(rec)
 		{
 			const saved = records.get(`${rec.user}:${rec.char}`);
 			if (busy-- > 0 || (saved?.rev ?? null) !== rec.rev)
@@ -31,7 +31,7 @@ function memoryStore({ busy = 0 } = {})
 
 ///
 /// A stand-in for the database of approvals in progress (rewardStatus), for tests: it keeps records in memory and works like
-/// statusStore.js.
+/// statusRecordDB.js.
 /// `removeFails` makes that many deletes fail first, as if the bot restarted right after the post's last edit.
 /// → the store, with `records` to look inside: award id → record
 ///
@@ -40,11 +40,11 @@ function memoryStatus({ removeFails = 0 } = {})
 	const records = new Map();
 	return {
 		records,
-		async get(awardId)
+		async loadStatus(awardId)
 		{
 			return records.has(awardId) ? structuredClone(records.get(awardId)) : null;
 		},
-		async start({ awardId, action, by, at, reason, silent })
+		async startStatus({ awardId, action, by, at, reason, silent })
 		{
 			if (records.has(awardId))
 				throw new Error(`${awardId} already has a record`);
@@ -53,12 +53,12 @@ function memoryStatus({ removeFails = 0 } = {})
 			records.set(awardId, structuredClone(fields));
 			return fields;
 		},
-		async note(awardId, fields)
+		async updateStatus(awardId, fields)
 		{
 			if (records.has(awardId))
 				Object.assign(records.get(awardId), structuredClone(fields));
 		},
-		async remove(awardId)
+		async deleteStatus(awardId)
 		{
 			if (removeFails-- > 0)
 				throw new Error('Restarted');

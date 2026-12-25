@@ -4,19 +4,19 @@ const assert = require('node:assert/strict');
 
 // The same config report.js picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
-const { checkAward, createAward, createParticipant, createSceneCharacter } = require('../../utilities/awards/record.js');
+const { checkAward, createAward, createDuelCharacter, createSceneCharacter } = require('../../utilities/awards/record.js');
 const { Refusal } = require('../../utilities/awards/errors.js');
 const { reportFault } = require('../../utilities/awards/report.js');
-const { toFile } = require('../../utilities/awards/store.js');
-const { calculate } = require('../../utilities/awards/types/duel/calc.js');
+const { createJsonAttachment } = require('../../utilities/awards/awardFile.js');
+const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
 
 /// A duel in which Alder (5) beat Corin (6)
 function makeDuel()
 {
 	const award = createAward({ type: 'duel', sources: [{ channel: '20', start: '50' }] });
 	award.participants.push(
-		createParticipant({ user: '1', char: 'Alder', level: 5, hp: 47 }),
-		createParticipant({ user: '2', char: 'Corin', level: 6, hp: 0 }));
+		createDuelCharacter({ user: '1', char: 'Alder', level: 5, hp: 47 }),
+		createDuelCharacter({ user: '2', char: 'Corin', level: 6, hp: 0 }));
 	award.participants[0].win = true;
 	award.participants[1].win = false;
 	return award;
@@ -56,7 +56,7 @@ test('new characters have earned nothing, and share nothing with each other', ()
 /// right exp and gold.
 test('the duel maths can fill in an award', () => {
 	const award = makeDuel();
-	calculate(award);
+	populateDuelRewards(award);
 	assert.deepEqual(award.participants.map(p => [p.char, p.reward.xp.calc, p.reward.gp.calc]), [['Alder', 450, 16], ['Corin', 150, 6]]);
 });
 
@@ -64,7 +64,7 @@ test('the duel maths can fill in an award', () => {
 /// exactly what the award did.
 test('an award can be attached as JSON without losing anything', () => {
 	const award = makeDuel();
-	const file = toFile(award);
+	const file = createJsonAttachment(award);
 	assert.equal(file.name, 'award.json');
 	assert.deepEqual(JSON.parse(file.attachment.toString()), award);
 });

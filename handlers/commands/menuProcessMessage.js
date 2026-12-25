@@ -3,7 +3,7 @@ const { ContextMenuCommandBuilder, MessageFlags } = require('discord.js')
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`)
 const Utils = require(`../../utilities/utilFuncs.js`)
-const { runSafely } = require(`../../utilities/messageHandlers.js`)
+const { runHandlerSafely } = require(`../../utilities/messageHandlers.js`)
 
 const requiredRoles = [ config.role.Moderator ];
 
@@ -36,7 +36,7 @@ async function execute(interaction)
 			return;
 
 		// A handler that breaks is named in the reply, and the others still run
-		const worked = await runSafely(handler, message, "Menu", async () =>
+		const worked = await runHandlerSafely(handler, message, "Menu", async () =>
 		{
 			const shouldHandle = await handler.shouldHandle(client, message);
 			if (shouldHandle)

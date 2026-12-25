@@ -8,7 +8,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { ask, askWinner, askAbort } = require('../../utilities/awards/prompts.js');
+const { postQuestion, askWinner, askAbort } = require('../../utilities/awards/closingPrompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
 /// Someone who isn't in the duel
@@ -44,7 +44,7 @@ function makeInteraction({ isPrivate, deleteFails = null })
 /// answer. The reply is filled in before the question is sent, or Discord would merge the two.
 test('a public command asks the players, and pings them', async () => {
 	const interaction = makeInteraction({ isPrivate: false });
-	const { users } = await ask(interaction, [ALDER, CORIN], { title: 'Q' });
+	const { users } = await postQuestion(interaction, [ALDER, CORIN], { title: 'Q' });
 	assert.deepEqual(users, [ALDER, CORIN]);
 
 	const [[first], [second, post]] = interaction.calls;
@@ -57,7 +57,7 @@ test('a public command asks the players, and pings them', async () => {
 /// From the message menu only the staff member who ran it sees the question. So only they are waited for, and nobody is pinged.
 test('a private command asks only whoever ran it', async () => {
 	const interaction = makeInteraction({ isPrivate: true });
-	const { users } = await ask(interaction, [ALDER, CORIN], { title: 'Q' });
+	const { users } = await postQuestion(interaction, [ALDER, CORIN], { title: 'Q' });
 	assert.deepEqual(users, [STAFF]);
 
 	const post = interaction.calls[1][1];
@@ -67,14 +67,14 @@ test('a private command asks only whoever ran it', async () => {
 
 /// A player who ran the command themselves is listed twice. They must be asked once, or the bot would wait for a third answer.
 test('nobody is asked twice', async () => {
-	const { users } = await ask(makeInteraction({ isPrivate: false }), [ALDER, CORIN, ALDER], { title: 'Q' });
+	const { users } = await postQuestion(makeInteraction({ isPrivate: false }), [ALDER, CORIN, ALDER], { title: 'Q' });
 	assert.deepEqual(users, [ALDER, CORIN]);
 });
 
 /// Buttons are added to the question, not to the command's reply, and removing it leaves the reply alone.
 test('changing or removing the question leaves the reply alone', async () => {
 	const interaction = makeInteraction({ isPrivate: true });
-	const { message } = await ask(interaction, [ALDER], { title: 'Q' });
+	const { message } = await postQuestion(interaction, [ALDER], { title: 'Q' });
 	await message.edit({ components: [] });
 	await message.delete();
 	assert.deepEqual(interaction.calls.slice(2), [['edit', { components: [], message: QUESTION }], ['delete', QUESTION]]);
@@ -84,7 +84,7 @@ test('changing or removing the question leaves the reply alone', async () => {
 test('a question that can\'t be removed doesn\'t stop the duel', async (t) => {
 	t.mock.method(console, 'error', () => {});	// The problem is logged
 	const interaction = makeInteraction({ isPrivate: false, deleteFails: new Error('Unknown Message') });
-	const { message } = await ask(interaction, [ALDER], { title: 'Q' });
+	const { message } = await postQuestion(interaction, [ALDER], { title: 'Q' });
 	await message.delete();
 });
 
@@ -269,12 +269,12 @@ test('only the players and staff can pick the winner', async () => {
 
 // ── Clicks ──────────────────────────────────────────────────────────────
 
-/// A click on 👍 also reaches /duel's own button code, which takes anything it doesn't know for a DM's decision. It must
-/// ignore the answers to a question, and still pass on the DM's buttons.
+/// A click on 👍 also reaches /duel's own button code. It must ignore the answers to a question, and still pass on
+/// the DM's buttons.
 test('answers to a question are never taken for a DM\'s approval', async (t) => {
 	const approved = [];
 	// What decides a duel is swapped for a stand-in that only notes the button
-	t.mock.method(command.fileActions.decide, 'run', () => async ({ customId }) => { approved.push(customId); });
+	t.mock.method(command.duelButtonActions['duel.approve'], 'run', () => async ({ customId }) => { approved.push(customId); });
 	const message = { attachments: [{ name: 'award.json' }] };
 	const click = (customId) => command.button({ customId, message, deferReply: async () => {} });
 

@@ -39,7 +39,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const Ask = require('../../utilities/awards/ask.js');
+const Ask = require('../../utilities/awards/approvalPrompts.js');
 /// The DM's answer to Reject's menu. Replaced before the scene code takes the function
 let rejection = null;
 /// What the DM sends in Note's pop-up, and what it started with. Replaced for the same reason
@@ -51,10 +51,10 @@ Ask.askText = async (interaction, { value }) =>
 	return { text: note.text, interaction: { deferReply: async () => {}, deleteReply: async () => {},
 		editReply: async (view) => { note.told = view.embeds[0].description; } } };
 };
-Ask.askRejection = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
-const { createLedger } = require('../../utilities/awards/ledger.js');
-const LedgerStore = require('../../utilities/awards/ledgerStore.js');
-const StatusStore = require('../../utilities/awards/statusStore.js');
+Ask.askRejectionReason = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
+const { createLedger } = require('../../utilities/awards/capTracker.js');
+const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
+const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const time = require('../../utilities/awards/time.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const { memoryStatus, memoryStore } = require('./memoryStore.js');
@@ -131,8 +131,8 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		return typeof answer === 'function' ? await answer() : answer;
 	});
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
-	t.mock.method(StatusStore, 'mongoStatus', () => status);
-	t.mock.method(LedgerStore, 'mongoStore', () => store);
+	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
+	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 	await command.autoClose({ channel, guild, client, url: 'https://example.com/last' });
 	assert.deepEqual(debug, [], 'The scene should close with a file');
@@ -209,7 +209,7 @@ const given = (award) => award.participants.map(({ char, reward }) => [char, rew
 async function usedToday(mult, type = 'scene', { user, char } = { user: CORIN, char: 'Corin Vale' })
 {
 	const store = memoryStore();
-	await createLedger({ store }).charge({ awardId: 'other', type, closedAt: Date.now(), entries: [{ user, char, earned: mult }] });
+	await createLedger({ store }).countAwardAgainstCap({ awardId: 'other', type, closedAt: Date.now(), entries: [{ user, char, earned: mult }] });
 	return store;
 }
 
@@ -375,15 +375,15 @@ test('duels use none of the cap for scenes', async (t) =>
 test('Day Back makes a scene count on the day before in DEV, and does nothing on the live bot', async (t) =>
 {
 	const { post, award, logs, store, click } = await makeScene(t);
-	const day = time.dayKey(award().loggedAt), reply = await click('scene.backdate');
+	const day = time.getDayKey(award().loggedAt), reply = await click('scene.backdate');
 	assert.deepEqual(buttonsOf(post), WAITING);
 	if (!config.DEV)
-		return assert.deepEqual([reply, time.dayKey(award().loggedAt)], [null, day]);
+		return assert.deepEqual([reply, time.getDayKey(award().loggedAt)], [null, day]);
 
 	assert.match(reply, /^Moved back a day: this scene now counts on /);
-	assert.equal(time.age(time.dayKey(award().loggedAt), award().loggedAt + time.DAY_MS), 1);
+	assert.equal(time.getCapDayAge(time.getDayKey(award().loggedAt), award().loggedAt + time.DAY_MS), 1);
 	await click('scene.approve');
-	assert.equal(usage(store)[0][1], time.dayKey(award().loggedAt));
+	assert.equal(usage(store)[0][1], time.getDayKey(award().loggedAt));
 	const { name, value } = [...logs.values()][0].embeds[0].toJSON().fields.at(-1);
 	assert.equal(name, 'Daily Cap');
 	assert.match(value, /^Reset .*\n\*Approved after reset/);
@@ -666,7 +666,7 @@ test('Assign NPC XP reads the file, and counts in the cap record', async (t) =>
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
 	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Daily Cap']);
-	assert.deepEqual([gainOn(scene, 'Alder (5)'), alderUsed(store)], [[500, 500, 1500], [[time.dayKey(), 1]]]);
+	assert.deepEqual([gainOn(scene, 'Alder (5)'), alderUsed(store)], [[500, 500, 1500], [[time.getDayKey(), 1]]]);
 	// Nothing goes to the old cap
 	assert.deepEqual([capped, debug, status.records.size], [[], [], 0]);
 	// Someone without a waiting NPC
@@ -689,7 +689,7 @@ test('a second NPC given to the same character only adds its own exp', async (t)
 	await scene.assign();
 	await scene.assign();
 	assert.deepEqual(gainOn(scene, 'Alder (5)'), [1000, 1000, 1500]);
-	assert.deepEqual(alderUsed(scene.store), [[time.dayKey(), 1], [time.dayKey(), 1]]);
+	assert.deepEqual(alderUsed(scene.store), [[time.getDayKey(), 1], [time.getDayKey(), 1]]);
 });
 
 // Edit makes the Guard Alder first. The cap leaves Alder 250 for the scene, so the NPC adds nothing, and the post still says what they got

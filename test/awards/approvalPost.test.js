@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const messageDelete = require('../../handlers/events/messageDelete.js');
 const handler = require('../../handlers/message/approvalPostMsg.js');
-const LedgerStore = require('../../utilities/awards/ledgerStore.js');
-const StatusStore = require('../../utilities/awards/statusStore.js');
+const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
+const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const { memoryStatus } = require('./memoryStore.js');
 
 const APPROVALS = config.DEV ? config.debug.dmPing : config.chan.dmPing;
@@ -24,9 +24,9 @@ async function deletePost(t, { id = POST, channelId = APPROVALS, author = { bot:
 {
 	const status = memoryStatus({ removeFails });
 	for (const awardId of [POST, OTHER_POST])
-		await status.start({ awardId, action: 'approve', by: '1', at: 0 });
-	t.mock.method(StatusStore, 'mongoStatus', () => status);
-	t.mock.method(LedgerStore, 'mongoStore', () => { throw new Error('The cap records were used'); });
+		await status.startStatus({ awardId, action: 'approve', by: '1', at: 0 });
+	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
+	t.mock.method(CapRecordDB, 'awardCapDB', () => { throw new Error('The cap records were used'); });
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 
 	const debug = [];

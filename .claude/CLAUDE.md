@@ -40,19 +40,21 @@ RPP awards that DMs approve.
 ## Code map (awards)
 
 - **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3, being built).
-  - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `awardDuel` before a duel is closed. Without an award, the duel stays open.
+  - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
+  - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
   - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Their questions and Assign NPC XP
     are still in `funcsScene.js`, but `approval.js` counts an assigned NPC's exp against the cap.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
-  - `prompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
+  - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
     `funcsScene.js`).
+  - `replies.js` has the texts that tell a DM why a click did nothing, or what happened instead: `CLICK_REPLY`, grouped by button.
   - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
 - **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`
   (`/expcap`), `menuConclude.js` (message menu).

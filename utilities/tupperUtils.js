@@ -117,7 +117,7 @@ async function getTupperData(message)
 /// @message: The post that Tupper made
 /// Returns: the log message, or null if it isn't one of the first 100 after the post. Throws if the log channel can't be read
 ///
-async function findTupperLog(client, message)
+async function findTupperLogMessage(client, message)
 {
 	const channel = await client.channels.fetch(config.chan.tupperLog);
 	const messages = await channel.messages.fetch({ limit: 100, cache: false, after: message.id });
@@ -142,7 +142,7 @@ module.exports = {
 	isTupperLogMessage,
 	logTupperMessage,
 	getTupperData,
-	findTupperLog,
+	findTupperLogMessage,
 	deleteTupperProxyMessage,
 	cleanTupperData
 }

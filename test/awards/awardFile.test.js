@@ -2,27 +2,27 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createAward, createParticipant } = require('../../utilities/awards/record.js');
-const { calculate } = require('../../utilities/awards/types/duel/calc.js');
-const { toFile, hasAward, readAward, saveAward } = require('../../utilities/awards/store.js');
+const { createAward, createDuelCharacter } = require('../../utilities/awards/record.js');
+const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
+const { createJsonAttachment, hasAwardFile, readAwardForChange, saveAwardToPost } = require('../../utilities/awards/awardFile.js');
 
 /// A finished duel in which Alder (5) beat Corin (6)
 function makeDuel()
 {
 	const award = createAward({ type: 'duel', sources: [{ channel: '20', start: '50' }] });
 	award.participants.push(
-		createParticipant({ user: '1', char: 'Alder', level: 5, hp: 47 }),
-		createParticipant({ user: '2', char: 'Corin', level: 6, hp: 0 }));
+		createDuelCharacter({ user: '1', char: 'Alder', level: 5, hp: 47 }),
+		createDuelCharacter({ user: '2', char: 'Corin', level: 6, hp: 0 }));
 	award.participants[0].win = true;
 	award.participants[1].win = false;
-	calculate(award);
+	populateDuelRewards(award);
 	return award;
 }
 
 ///
 /// A post that behaves like Discord's: each edit can take files off and add others, and every new copy of the post has new
 /// links. A link from an older copy has expired.
-///   files    the files on it at the start, from toFile
+///   files    the files on it at the start, from createJsonAttachment
 ///   status   what a download with a good link answers
 /// → { post, files, edits }: the post, what is on it now, and every edit made
 ///
@@ -59,36 +59,36 @@ function makePost(t, { files = [], status = 200 } = {})
 /// Everything about an award must survive being saved. Starts with the post as it is first sent.
 test('an award reads back exactly as it was saved', async (t) => {
 	const award = makeDuel();
-	const { post } = makePost(t, { files: [toFile(award)] });
-	assert.deepEqual(await readAward(post), award);
+	const { post } = makePost(t, { files: [createJsonAttachment(award)] });
+	assert.deepEqual(await readAwardForChange(post), award);
 });
 
 /// Saving a change replaces the old file, and the text changes in the same edit.
 test('saving replaces the file and the text together', async (t) => {
 	const award = makeDuel();
-	const state = makePost(t, { files: [toFile(award)] });
+	const state = makePost(t, { files: [createJsonAttachment(award)] });
 	award.status = 'approved';
-	await saveAward(state.post, award, { embeds: ['new text'], components: [] });
+	await saveAwardToPost(state.post, award, { embeds: ['new text'], components: [] });
 
 	assert.equal(state.edits.length, 1);
 	assert.deepEqual([state.edits[0].embeds, state.edits[0].components], [['new text'], []]);
 	assert.equal(state.files.length, 1);
 	// The post in hand is now out of date, and reading must not be fooled by that
-	assert.equal((await readAward(state.post)).status, 'approved');
+	assert.equal((await readAwardForChange(state.post)).status, 'approved');
 });
 
 /// This is how a click knows whether the post can still be used.
 test('a post is recognized by its file', (t) => {
-	assert.equal(hasAward(makePost(t, { files: [toFile(makeDuel())] }).post), true);
-	assert.equal(hasAward(makePost(t).post), false);
-	assert.equal(hasAward(makePost(t, { files: [{ name: 'picture.png' }] }).post), false);
+	assert.equal(hasAwardFile(makePost(t, { files: [createJsonAttachment(makeDuel())] }).post), true);
+	assert.equal(hasAwardFile(makePost(t).post), false);
+	assert.equal(hasAwardFile(makePost(t, { files: [{ name: 'picture.png' }] }).post), false);
 });
 
 /// A missing file and a failed download are different problems, so each says which it was and on which post.
 test('a missing file or a failed download is an error that says so', async (t) => {
-	await assert.rejects(readAward(makePost(t).post), { message: /no award\.json on https:\/\/example\.com\/post/ });
-	const failing = makePost(t, { files: [toFile(makeDuel())], status: 500 });
-	await assert.rejects(readAward(failing.post), { message: /Could not download.*status 500/ });
+	await assert.rejects(readAwardForChange(makePost(t).post), { message: /no award\.json on https:\/\/example\.com\/post/ });
+	const failing = makePost(t, { files: [createJsonAttachment(makeDuel())], status: 500 });
+	await assert.rejects(readAwardForChange(failing.post), { message: /Could not download.*status 500/ });
 });
 
 /// Each of these would pay a wrong amount or break halfway. Reading must refuse it, and so must saving, with the good file
@@ -110,10 +110,10 @@ test('an award with something wrong in it is neither read nor saved', async (t) 
 	{
 		const bad = makeDuel();
 		spoil(bad);
-		await assert.rejects(readAward(makePost(t, { files: [toFile(bad)] }).post), { message: new RegExp(field) });
+		await assert.rejects(readAwardForChange(makePost(t, { files: [createJsonAttachment(bad)] }).post), { message: new RegExp(field) });
 
-		const state = makePost(t, { files: [toFile(makeDuel())] });
-		await assert.rejects(saveAward(state.post, bad, {}), { message: new RegExp(field) });
+		const state = makePost(t, { files: [createJsonAttachment(makeDuel())] });
+		await assert.rejects(saveAwardToPost(state.post, bad, {}), { message: new RegExp(field) });
 		assert.equal(state.edits.length, 0);
 	}
 });
@@ -123,5 +123,5 @@ test('every mistake is listed at once', async (t) => {
 	const bad = makeDuel();
 	bad.status = 'maybe';
 	bad.participants[0].level = null;
-	await assert.rejects(readAward(makePost(t, { files: [toFile(bad)] }).post), { message: /status.*Alder.*level/s });
+	await assert.rejects(readAwardForChange(makePost(t, { files: [createJsonAttachment(bad)] }).post), { message: /status.*Alder.*level/s });
 });

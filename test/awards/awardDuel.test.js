@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const LevelUtils = require('../../utilities/levelUtils.js');
-const { awardDuel } = require('../../utilities/awards/types/duel/award.js');
+const { createDuelAward } = require('../../utilities/awards/types/duel/award.js');
 const time = require('../../utilities/awards/time.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', RP = '200000000000000001', MECH = '200000000000000002';
@@ -35,7 +35,7 @@ const DETAILS = { rp: { [ALDER]: { posts: 10, length: 5000 } }, roleplay: { chan
 ///   levels    the level on record for each character now; anyone else has none
 ///   owners    who plays each character, on record
 ///   fails     an error that looking up a level throws
-/// → { award, changed, problem, sent }: what awardDuel gives back, and what reached the debug channel
+/// → { award, changed, problem, sent }: what createDuelAward gives back, and what reached the debug channel
 ///
 async function makeAward(t, { duel = makeDuel(), levels = { 'Alder': 5, 'Corin Vale': 6 }, owners = {}, fails = null } = {})
 {
@@ -54,7 +54,7 @@ async function makeAward(t, { duel = makeDuel(), levels = { 'Alder': 5, 'Corin V
 		assert.equal(id, config.debug.duel);
 		return { send: async (post) => { sent.push(post); } };
 	} } };
-	return { ...await awardDuel(client, duel, DETAILS), sent };
+	return { ...await createDuelAward(client, duel, DETAILS), sent };
 }
 
 /// An award that can be made: the amounts, when the duel was closed in real time, and the details. The debug channel stays quiet

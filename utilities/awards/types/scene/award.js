@@ -12,21 +12,21 @@ const { NOTE } = require('../../constants.js');
 const { checkAward, createAward, createSceneCharacter } = require('../../record.js');
 const { consolidateData } = require('../../participants/roleplay.js');
 const { reportFault } = require('../../report.js');
-const { toFile } = require('../../store.js');
-const { calculate } = require('./calc.js');
-const { compare, post } = require('./shadow.js');
+const { createJsonAttachment } = require('../../awardFile.js');
+const { calcSceneRewards } = require('./calc.js');
+const { compareSceneRewards, postSceneComparison } = require('./shadow.js');
 
 /// The invisible character that consolidateData puts between the names of a merged character
 const NAME_SEPARATOR = '\u200B';
 
 /// The fields at the end of an approval post. Every other field is a character
-const END_FIELDS = ['Scene', 'Approval'];
+const METADATA_FIELDS = ['Scene', 'Approval'];
 
 /// The link at the end of a character's field (generateDMEmbed in funcsScene.js)
-const DATA_LINK = / \| \[Data\]\(.*\)$/;
+const DATA_LINK_REGEX = / \| \[Data\]\(.*\)$/;
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
-const NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
+const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
 
 /// DEV only: the row under the usual buttons of a waiting post with a file. Day Back moves the scene's close time back a day, to try a late
 /// approval, and Break breaks on purpose, to try the error report
@@ -35,7 +35,7 @@ const DEV_ROWS = config.DEV ? [{ type: ComponentType.ActionRow, components: [
 	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '💥' }, label: 'Break (DEV)', custom_id: 'scene.break' }] }] : [];
 
 /// The first line of the debug channel's post when the two results differ
-const NO_FILE = 'The approval post has no award file, and works from its Data link.';
+const MISMATCH_TEXT = 'The approval post has no award file, and works from its Data link.';
 
 ///
 /// Make the award. Never throws: whatever goes wrong is posted in the debug channel, and the approval post then goes out without a file.
@@ -45,25 +45,25 @@ const NO_FILE = 'The approval post has no award file, and works from its Data li
 /// @scene: The scene, as for shadowScene in shadow.js: { channel, start, live, characters }. characters is used up
 /// → the award, or null if there is none
 ///
-async function awardScene(client, scene)
+async function createSceneAward(client, scene)
 {
 	let step = 'score';
 	try
 	{
 		const characters = consolidateData(scene.characters);
-		const result = calculate(characters);
-		const comparison = compare(scene.live, result);
+		const result = calcSceneRewards(characters);
+		const comparison = compareSceneRewards(scene.live, result);
 		if (!comparison.same)
 		{
 			step = 'post';
-			await post(client, scene, comparison, { live: scene.live, new: result }, NO_FILE);
+			await postSceneComparison(client, scene, comparison, { live: scene.live, new: result }, MISMATCH_TEXT);
 			return null;
 		}
 
 		step = 'characters';
 		// A message link ends with the message's id
 		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
-		award.participants = toParticipants(characters, result);
+		award.participants = buildSceneCharacters(characters, result);
 		return checkAward(award);
 	}
 	catch (error)
@@ -73,14 +73,14 @@ async function awardScene(client, scene)
 	}
 }
 
-/// Everyone for the award. @characters: The merged characters. @result: What calculate gives for them, in the same order
-function toParticipants(characters, result)
+/// Everyone for the award. @characters: The merged characters. @result: What calcSceneRewards gives for them, in the same order
+function buildSceneCharacters(characters, result)
 {
-	return characters.map((character, i) => toParticipant(character, result[i]));
+	return characters.map((character, i) => buildSceneCharacter(character, result[i]));
 }
 
-/// One character for the award: who they are and what they wrote from the live bot, and what that earns from calculate
-function toParticipant({ name, rp, daily }, { user, char, level, mult, xp, rpp })
+/// One character for the award: who they are and what they wrote from the live bot, and what that earns from calcSceneRewards
+function buildSceneCharacter({ name, rp, daily }, { user, char, level, mult, xp, rpp })
 {
 	const p = createSceneCharacter({ user, char, level, names: name.split(NAME_SEPARATOR),
 		rp: { posts: rp.posts, length: rp.length, days: rp.days, dates: daily } });
@@ -90,8 +90,8 @@ function toParticipant({ name, rp, daily }, { user, char, level, mult, xp, rpp }
 	return p;
 }
 
-/// The award's characters in the shape that the live bot's code works with, the same as in the post's Data links
-function toLiveData(award)
+/// The scene from its award: a list of its characters, in the shape that the live bot's code works with, the same as in the post's Data links
+function getSceneFromAward(award)
 {
 	return award.participants.map(({ user, char, names, level, rp: { posts, length, days, dates }, mult, reward }) => ({
 		name: names.join(NAME_SEPARATOR), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
@@ -104,32 +104,32 @@ function toLiveData(award)
 /// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
 /// the characters on its post. These posts don't need the Data links, and get the Note button, and in DEV a second row of buttons.
 /// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
-/// @award: The award for the whole scene, from awardScene
+/// @award: The award for the whole scene, from createSceneAward
 /// → for each post { post, award }: the post to send with its file, and the award in it
 ///
-function addFiles(posts, award)
+function attachAwardFiles(posts, award)
 {
 	let next = 0;
 	return posts.map(({ embeds: [embed], components: [buttons], ...rest }) =>
 	{
 		// The characters are on the posts in the same order as in the award
 		const { fields = [], ...page } = embed.toJSON();
-		const count = fields.filter(field => !END_FIELDS.includes(field.name)).length;
+		const count = fields.filter(field => !METADATA_FIELDS.includes(field.name)).length;
 		const own = { ...award, participants: award.participants.slice(next, next + count) };
 		next += count;
 
 		// Note goes right after Edit, so that Travel, if the scene has it, stays last
 		const row = buttons.toJSON();
 		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
-		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, NOTE_BUTTON) }, ...DEV_ROWS];
-		return { award: own, post: { ...rest, embeds: [new EmbedBuilder({ ...page, fields: dropLinks(fields) })], components, files: [toFile(own)] } };
+		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON) }, ...DEV_ROWS];
+		return { award: own, post: { ...rest, embeds: [new EmbedBuilder({ ...page, fields: removeDataLinks(fields) })], components, files: [createJsonAttachment(own)] } };
 	});
 }
 
 /// An approval post's fields without the Data links that a post without a file works from
-function dropLinks(fields)
+function removeDataLinks(fields)
 {
-	return fields.map(field => ({ ...field, value: field.value.replace(DATA_LINK, '') }));
+	return fields.map(field => ({ ...field, value: field.value.replace(DATA_LINK_REGEX, '') }));
 }
 
-module.exports = { DEV_ROWS, NOTE_BUTTON, addFiles, awardScene, dropLinks, toLiveData, toParticipants };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, removeDataLinks, getSceneFromAward, buildSceneCharacters };

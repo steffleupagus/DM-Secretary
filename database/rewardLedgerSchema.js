@@ -1,6 +1,6 @@
 ///
 /// The daily cap record: one per character, with how much of each day's cap their awards used.
-/// Read and written only through utilities/awards/ledgerStore.js. What goes in it is decided in utilities/awards/ledger.js.
+/// Read and written only through utilities/awards/capRecordDB.js. What goes in it is decided in utilities/awards/capTracker.js.
 ///
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);

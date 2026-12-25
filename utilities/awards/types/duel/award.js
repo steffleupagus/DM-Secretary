@@ -8,14 +8,14 @@ const config = require(`../../../../config/${mod}_config.json`);
 const LevelUtils = require('../../../levelUtils.js');
 const { THUMB } = require('../../constants.js');
 const { Refusal } = require('../../errors.js');
-const { checkAward, createAward, createParticipant } = require('../../record.js');
+const { checkAward, createAward, createDuelCharacter } = require('../../record.js');
 const { reportFault } = require('../../report.js');
-const { DATA_FILE, toFile } = require('../../store.js');
+const { DEBUG_FILE_NAME, createJsonAttachment } = require('../../awardFile.js');
 const time = require('../../time.js');
-const { calculate } = require('./calc.js');
+const { populateDuelRewards } = require('./calc.js');
 
 /// What whoever closes a duel is told when something broke. A refusal has its own reason
-const FAULT = 'Something went wrong while working out the exp.';
+const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 
 ///
 /// Make the award. Nothing has been posted in the duel's channels yet. Never throws: whatever goes wrong is posted in the debug channel.
@@ -23,42 +23,42 @@ const FAULT = 'Something went wrong while working out the exp.';
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
 ///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]
-/// @details: The roleplay: { rp, roleplay }, see addDetails
+/// @details: The roleplay: { rp, roleplay }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
 ///     { award }
 ///     { changed }   a level changed since the players confirmed. Nothing is wrong: the duel only has to be closed again
 ///     { problem }   the duel was refused, or something broke. The debug channel has been told more by then
 ///
-async function awardDuel(client, duel, details)
+async function createDuelAward(client, duel, details)
 {
 	// Kept outside the try, so that an error post can say how far it got and attach the award if there is one
 	let award = null, step = 'characters';
 	try
 	{
 		award = createAward({ type: 'duel', sources: [{ channel: duel.channel, start: duel.id }] });
-		await addCharacters(award, duel);
+		await addDuelCharacters(award, duel);
 		// Both stop here with a refusal if something is wrong
 		checkParticipants(award);
-		setWinner(award, duel);
+		setOutcome(award, duel);
 		const changed = findNewLevels(award, duel);
 		if (changed)
 			return { changed };
 		step = 'score';
 		// Fill in each character's exp and gold
-		calculate(award);
-		return { award: checkAward(addDetails(award, duel, details)) };
+		populateDuelRewards(award);
+		return { award: checkAward(addDuelDetails(award, duel, details)) };
 	}
 	catch (error)
 	{
 		// The duel breaks one of the rules. Nothing broke, so there is no call stack to show, only the reason
 		if (error instanceof Refusal)
 		{
-			await postRefusal(client, duel, error);
+			await postDuelRefusal(client, duel, error);
 			return { problem: error.message };
 		}
 		// Anything else means that something broke
 		await reportFault(error, { client, type: 'duel', channel: duel.channel, step, award, data: duel });
-		return { problem: FAULT };
+		return { problem: DUEL_FAULT_TEXT };
 	}
 }
 
@@ -66,7 +66,7 @@ async function awardDuel(client, duel, details)
 /// Put the duel's characters in the award, with the level they have on record now. Everyone without one is only listed by name: those
 /// are companions, summons and monsters, or a character who was never set up.
 ///
-async function addCharacters(award, { rounds, combatants })
+async function addDuelCharacters(award, { rounds, combatants })
 {
 	award.meta.rounds = Number(rounds);
 	// Kept for looking into problems
@@ -77,7 +77,7 @@ async function addCharacters(award, { rounds, combatants })
 		const data = await LevelUtils.getLevelData({ name, user });
 		// The player on record is used, because the messages may not have shown one
 		if (data?.user && data.level)
-			award.participants.push(createParticipant({ user: data.user, char: name, level: data.level, hp: Number(hp), maxHp: Number(maxHp) }));
+			award.participants.push(createDuelCharacter({ user: data.user, char: name, level: data.level, hp: Number(hp), maxHp: Number(maxHp) }));
 		else
 			award.meta.leftOut.push(name);
 	}
@@ -105,7 +105,7 @@ function checkParticipants(award)
 /// Mark the confirmed winner and loser. Refuses the duel if one of them isn't in the award with the same player, rather than give the
 /// exp to someone else.
 ///
-function setWinner(award, { winner, loser })
+function setOutcome(award, { winner, loser })
 {
 	for (const [side, win] of [[winner, true], [loser, false]])
 	{
@@ -119,7 +119,7 @@ function setWinner(award, { winner, loser })
 ///
 /// Find levels that changed since the players confirmed. The levels are looked up again for the award, so one that was updated with
 /// !xp while the players were being asked would give other exp than the one they saw.
-/// @award: The award, with the levels as they are now. setWinner has made sure that it has both characters
+/// @award: The award, with the levels as they are now. setOutcome has made sure that it has both characters
 /// @duel: What was confirmed, with a winner and a loser
 /// → what changed, in plain words, or null if both levels are the same
 ///
@@ -144,7 +144,7 @@ function findNewLevels(award, { winner, loser })
 /// The transcript isn't posted yet. funcsDuel.js fills in the id of its first post afterwards. It stays null for a test
 /// → the same award
 ///
-function addDetails(award, duel, { rp, roleplay })
+function addDuelDetails(award, duel, { rp, roleplay })
 {
 	award.loggedAt = time.fromServerClock(duel.logDate);
 	Object.assign(award.sources[0], { roleplay, transcript: null });
@@ -158,7 +158,7 @@ function addDetails(award, duel, { rp, roleplay })
 /// @refusal: Its code, its reason, and the award as far as it got, or null if it was refused before there was one
 /// Attaches that award as award.json, and the duel as it was confirmed as data.json
 ///
-async function postRefusal(client, duel, { code, message, award })
+async function postDuelRefusal(client, duel, { code, message, award })
 {
 	try
 	{
@@ -169,11 +169,11 @@ async function postRefusal(client, duel, { code, message, award })
 				thumbnail: { url: THUMB.DUEL },
 				description: `<#${duel.channel}> · Not closed: the duel stays open\n\n${message}`,
 			}],
-			files: [...(award ? [toFile(award)] : []), toFile(duel, DATA_FILE)],
+			files: [...(award ? [createJsonAttachment(award)] : []), createJsonAttachment(duel, DEBUG_FILE_NAME)],
 			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 		});
 	}
 	catch (error) { await reportFault(error, { client, type: 'duel', channel: duel.channel, step: 'post', data: duel }); }
 }
 
-module.exports = { awardDuel };
+module.exports = { createDuelAward };

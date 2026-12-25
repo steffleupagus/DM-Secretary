@@ -8,27 +8,27 @@
 ///
 
 /// The fields a record can have, so that a record read back has nothing of the database's own (_id, __v)
-const FIELDS = ['awardId', 'action', 'by', 'at', 'log', 'reason', 'silent'];
+const STATUS_FIELDS = ['awardId', 'action', 'by', 'at', 'log', 'reason', 'silent'];
 
 /// The records in the database. The schema is loaded on first use, so loading this file never needs the database
-function mongoStatus()
+function awardStatusDB()
 {
 	const model = () => require('../../database/rewardStatusSchema.js');
 
 	return {
 		/// The record of a post's approval in progress, or null if none is
-		async get(awardId)
+		async loadStatus(awardId)
 		{
 			const doc = await model().findOne({ awardId }).lean();
 			if (!doc)
 				return null;
 			// Only the fields that are there: a step not done yet stays missing
-			return Object.fromEntries(FIELDS.filter(field => doc[field] !== undefined).map(field => [field, doc[field]]));
+			return Object.fromEntries(STATUS_FIELDS.filter(field => doc[field] !== undefined).map(field => [field, doc[field]]));
 		},
 
 		/// Start a record for a post, from the first click, and for a rejection the DM's answer (reason, silent). Throws if it
-		/// already has one, which the per-post lock in approval.js should never allow. → the record, as get would read it back
-		async start({ awardId, action, by, at, reason, silent })
+		/// already has one, which the per-post lock in approval.js should never allow. → the record, as loadStatus would read it back
+		async startStatus({ awardId, action, by, at, reason, silent })
 		{
 			// Only what was given: a reason not known yet stays missing, while null is a known "none"
 			const fields = Object.fromEntries(Object.entries({ awardId, action, by, at, reason, silent }).filter(([, v]) => v !== undefined));
@@ -39,17 +39,17 @@ function mongoStatus()
 		},
 
 		/// Save what a step has done, such as { log: { channel, id } }, without touching the rest of the record
-		async note(awardId, fields)
+		async updateStatus(awardId, fields)
 		{
 			await model().updateOne({ awardId }, { $set: fields }, { runValidators: true });
 		},
 
 		/// Delete a post's record, once its approval has finished or the post is deleted. Nothing happens if it has none
-		async remove(awardId)
+		async deleteStatus(awardId)
 		{
 			await model().deleteOne({ awardId });
 		},
 	};
 }
 
-module.exports = { mongoStatus };
+module.exports = { awardStatusDB };

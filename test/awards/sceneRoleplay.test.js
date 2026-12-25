@@ -33,8 +33,8 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const Questions = require('../../utilities/awards/prompts.js');
-const StatusStore = require('../../utilities/awards/statusStore.js');
+const Questions = require('../../utilities/awards/closingPrompts.js');
+const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const SceneUtils = require('../../utilities/funcsScene.js');
 const { memoryStatus } = require('./memoryStore.js');
 
@@ -121,13 +121,13 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
 	const status = memoryStatus();
-	t.mock.method(StatusStore, 'mongoStatus', () => status);
+	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
 	// Nothing was earned earlier that day
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => ({ ...data, xp: { ...data.xp, total: data.xp.xp } }));
 	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) => { asked.push(describeQuestion(prompt.post)); return answers.shift() ?? null; });
 	t.mock.method(Prompt, 'promptUserPing', async () => { pinged.push(true); return ping; });
 	// From the message menu, the staff member closes it for real
-	t.mock.method(Questions, 'askOfficial', async () => 'official');
+	t.mock.method(Questions, 'askCloseType', async () => 'official');
 	CharUtils.charCache = CHARACTERS;
 	paid.length = 0;
 

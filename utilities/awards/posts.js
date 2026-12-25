@@ -6,16 +6,6 @@
 const { RESTJSONErrorCodes } = require('discord.js');
 const { LAYOUT, THUMB } = require('./constants.js');
 
-/// What every award button can say when a click can't go through. Only the clicking DM sees it
-const REFUSAL =
-{
-	BUSY: 'Another click on this post is being handled. Try again in a moment.',
-	FAILED: 'Something went wrong, and the debug channel has the details.',
-	// What the DM typed when it wasn't saved, so it isn't lost. `what` is what it was: a note or a reason. ``` inside the text would
-	// end the code block early
-	COPY: (what, text) => `Your ${what} wasn't saved. Here it is, to copy:\n\`\`\`\n${text.replaceAll('```', "'''")}\n\`\`\``,
-};
-
 ///
 /// A message the bot needs again, or null if it is gone: deleted, or its channel deleted. Anything else is a real fault
 /// @where: { channel, id }, both ids
@@ -83,18 +73,18 @@ async function changeReaction(client, where, change)
 /// A session approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line saying why
 /// @reset: When it resets, in seconds
 ///
-function dailyCapField(reset)
+function buildDailyCapField(reset)
 {
 	const late = reset * 1000 <= Date.now();
 	const value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
 	return { name: 'Daily Cap', value: late ? `${value}\n*Approved after reset. Counted against the closing day's cap.*` : value };
 }
 
-/// Tell the DM who clicked why nothing happened, or what happened instead
+/// Tell the DM who clicked why nothing happened, or what happened instead. Most of the texts are in replies.js
 /// @thumb: The small picture beside it, from THUMB
-async function tell(interaction, text, thumb = THUMB.DUEL)
+async function sendClickReply(interaction, text, thumb = THUMB.DUEL)
 {
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: thumb } }] });
 }
 
-module.exports = { REFUSAL, fetchMessage, deleteMessage, addReaction, removeReaction, dailyCapField, tell };
+module.exports = { fetchMessage, deleteMessage, addReaction, removeReaction, buildDailyCapField, sendClickReply };

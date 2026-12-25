@@ -1,7 +1,7 @@
 ///
 /// What an award looks like: one finished session, who took part, and what each character earned.
 /// Three functions build empty ones for the other files to fill in, and one checks a whole award. An award is plain data, so it
-/// can be saved as JSON (see store.js).
+/// can be saved as JSON (see awardFile.js).
 /// For a duel: types/duel/award.js builds the award and adds both characters, then types/duel/calc.js fills in the amounts.
 /// For a scene: types/scene/award.js does all of that, with the amounts from types/scene/calc.js.
 ///
@@ -28,7 +28,7 @@ function createAward({ type, sources = [] })
 		loggedAt: Date.now(),		// When the session was closed (ms, the real time). The daily cap goes by its day
 		sources,
 		meta: {},					// Extras that only some types have (duels: the number of rounds, who was left out, and draw: true for a draw)
-		participants: [],			// From createParticipant, or createSceneCharacter for a scene
+		participants: [],			// From createDuelCharacter, or createSceneCharacter for a scene
 	};
 }
 
@@ -38,12 +38,12 @@ function createAward({ type, sources = [] })
 ///   hp, maxHp           what the character had left at the end, and at most
 ///   rp                  how much the player wrote: { posts, length }, or null if that wasn't read
 ///
-function createParticipant({ user, char, level, hp, maxHp = null, rp = null })
+function createDuelCharacter({ user, char, level, hp, maxHp = null, rp = null })
 {
 	return {
 		// Who they are and what was read about them, kept as given
 		user, char, level, hp, maxHp, rp,
-		// Not known yet when a character is added: setWinner in types/duel/award.js sets `win`, and calc.js sets the rest
+		// Not known yet when a character is added: setOutcome in types/duel/award.js sets `win`, and calc.js sets the rest
 		win: null,					// true or false once the winner is known
 		mult: 0,					// The exp as a part of the character's limit (see rules/exp.js)
 		// `calc` is the calculated amount. Later ones go next to it: `override`, set by hand (edit.js), and `applied`, what
@@ -66,7 +66,7 @@ function createSceneCharacter({ user, char, names, level, rp })
 }
 
 /// What a character gets of one kind (see REWARDS) before the daily limit: the amount set by hand, or else the calculated one
-function effective(p, kind)
+function getRewardBeforeCap(p, kind)
 {
 	const { calc, override } = p.reward[kind];
 	return override ?? calc;
@@ -137,4 +137,4 @@ function checkAward(award)
 	return award;
 }
 
-module.exports = { createAward, createParticipant, createSceneCharacter, effective, checkAward };
+module.exports = { createAward, createDuelCharacter, createSceneCharacter, getRewardBeforeCap, checkAward };

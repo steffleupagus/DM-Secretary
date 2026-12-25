@@ -2,8 +2,8 @@
 /// Scores a duel: works out what each character earns and writes it on the award.
 /// Only maths: it reads nothing but the award.
 ///
-const { duelExp } = require('../../rules/exp.js');
-const { duelGold } = require('../../rules/gold.js');
+const { calcDuelExp } = require('../../rules/exp.js');
+const { calcDuelGold } = require('../../rules/gold.js');
 
 ///
 /// Fill in both characters' exp and gold. Changes the award it is given.
@@ -16,7 +16,7 @@ const { duelGold } = require('../../rules/gold.js');
 ///     reward.xp.calc     filled in: exp, before the daily limit
 ///     reward.gp.calc     filled in: gold, before the daily limit
 ///
-function calculate(award)
+function populateDuelRewards(award)
 {
 	// Both characters, in whichever order they were listed
 	const all = award.participants;
@@ -26,7 +26,7 @@ function calculate(award)
 
 	// Start from nothing, so that working the same award out again can't leave old amounts behind
 	for (const p of all)
-		setReward(p, 0, 0, 0);
+		setCalcReward(p, 0, 0, 0);
 
 	// Without a winner and a loser, nobody earns anything yet
 	const winner = all.find(p => p.win === true), loser = all.find(p => p.win === false);
@@ -35,16 +35,16 @@ function calculate(award)
 
 	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
 	const draw = award.meta?.draw === true;
-	const exp = duelExp(winner.level, loser.level, draw), gold = duelGold(winner.level, loser.level, draw);
+	const exp = calcDuelExp(winner.level, loser.level, draw), gold = calcDuelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award
-	setReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
-	setReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
+	setCalcReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
+	setCalcReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
 /// The winner by the standard rule: the only character still standing. Used by Edit's Recalculate
 /// (edit.js)
 /// → one of the participants, or null if both or neither are standing, as the HP can't tell then
-function lastStanding(participants)
+function findLastStanding(participants)
 {
 	const standing = participants.filter(p => p.hp > 0);
 	return standing.length === 1 ? standing[0] : null;
@@ -53,11 +53,11 @@ function lastStanding(participants)
 /// Write one character's amounts.
 /// Every calculated amount goes through here, so clearing and filling in always cover the same three values. An amount set by
 /// hand (reward.xp.override) isn't calculated, so it is left alone here: edit.js clears it when the winner or a level changes.
-function setReward(p, mult, xp, gp)
+function setCalcReward(p, mult, xp, gp)
 {
 	p.mult = mult;
 	p.reward.xp.calc = xp;
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { calculate, lastStanding };
+module.exports = { populateDuelRewards, findLastStanding };

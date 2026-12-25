@@ -3,7 +3,7 @@ const SceneUtils = require(`../../utilities/funcsScene.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const Activity  = require(`../../utilities/activityUtils.js`)
-const { hasAward } = require(`../../utilities/awards/store.js`)
+const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
 
 ///
 /// What the buttons on an approval post with an award file do, by customId. Loaded on the click, so that a problem in it can't stop /scene
@@ -11,15 +11,15 @@ const { hasAward } = require(`../../utilities/awards/store.js`)
 /// the click itself. isPublic is for one that everyone in the channel can see. dev is for DEV only: the live bot ignores
 /// the click. Travel and Assign NPC XP aren't here, because they work the same with and without a file.
 ///
-const loadApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
-const fileActions = {
-	"scene.approve": { run: (interaction) => loadApproval().approveScene(interaction) },
-	"scene.decline": { run: (interaction) => loadApproval().rejectScene(interaction) },
-	"scene.undo":    { run: (interaction) => loadApproval().undoScene(interaction) },
+const loadSceneApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
+const sceneButtonActions = {
+	"scene.approve": { run: (interaction) => loadSceneApproval().approveScene(interaction) },
+	"scene.decline": { run: (interaction) => loadSceneApproval().rejectScene(interaction) },
+	"scene.undo":    { run: (interaction) => loadSceneApproval().undoScene(interaction) },
 	"scene.edit":    { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).editScene(interaction), isPublic: true },
-	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).noteClick(interaction), popup: true },
-	"scene.backdate": { run: (interaction) => loadApproval().backdateScene(interaction), dev: true },
-	"scene.break":   { run: (interaction) => loadApproval().breakScene(interaction), dev: true },
+	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).editNote(interaction), popup: true },
+	"scene.backdate": { run: (interaction) => loadSceneApproval().backdateScene(interaction), dev: true },
+	"scene.break":   { run: (interaction) => loadSceneApproval().breakScene(interaction), dev: true },
 }
 
 async function execute(interaction, message=null) {
@@ -60,7 +60,7 @@ async function button(interaction) {
 	const subCommand = interaction.customId;
 	console.log(subCommand)
 
-	const action = hasAward(interaction.message) ? fileActions[subCommand] : null;
+	const action = hasAwardFile(interaction.message) ? sceneButtonActions[subCommand] : null;
 	if (action) {
 		if (action.dev && !config.DEV) return;
 		//Answered first, and privately, so that only the DM who clicked sees what it says

@@ -2,7 +2,7 @@
 /// How much a character's roleplay is worth, as a multiplier: 1 is the full exp for their level. Only maths: no Discord, no database.
 /// The same sums as calculateHybridRPMult in expUtils.js, step for step, with the numbers taken from MULT in constants.js.
 ///
-const { floorTo2, roundTo } = require('./round.js');
+const { truncateFloat, roundToStep } = require('./round.js');
 
 ///
 /// The multiplier for an amount of roleplay.
@@ -12,24 +12,24 @@ const { floorTo2, roundTo } = require('./round.js');
 /// @settings: The numbers for the kind of session, such as MULT.SCENE
 /// → 0 for too little roleplay, up to 3 for a lot of it over 3 days or more
 ///
-function roleplayMult(length, days, settings)
+function calcRoleplayMult(length, days, settings)
 {
-	const mult = days === 1 || length < settings.SWITCH ? singleDay(length, settings.SINGLE) : multiDay(length, settings.MULTI);
-	return floorTo2(Math.min(Math.max(0, mult), days));
+	const mult = days === 1 || length < settings.MULTI_DAY_MIN ? calcSingleDayMult(length, settings.SINGLE_DAY) : calcMultiDayMult(length, settings.MULTI_DAY);
+	return truncateFloat(Math.min(Math.max(0, mult), days), 2);
 }
 
-/// The curve for one day: it rises quickly, then flattens. Below LOW it is negative, which roleplayMult turns into 0
-function singleDay(length, { A, B, LOW, HIGH, ROUND })
+/// The curve for one day: it rises quickly, then flattens. Below MIN_LENGTH it is negative, which calcRoleplayMult turns into 0
+function calcSingleDayMult(length, { A, B, MIN_LENGTH, LENGTH_SCALE, ROUND_TO })
 {
-	const x = ((length - LOW) / HIGH) * 2 * Math.PI;
-	return roundTo(((x * A) / Math.sqrt(x * x + A * A)) * B, ROUND);
+	const x = ((length - MIN_LENGTH) / LENGTH_SCALE) * 2 * Math.PI;
+	return roundToStep(((x * A) / Math.sqrt(x * x + A * A)) * B, ROUND_TO);
 }
 
-/// The curve for several days: an S shape that flattens at CAP
-function multiDay(length, { A, B, CAP, HIGH, ROUND })
+/// The curve for several days: an S shape that flattens at MAX_MULT
+function calcMultiDayMult(length, { A, B, MAX_MULT, LENGTH_SCALE, ROUND_TO })
 {
-	const x = A * (length / HIGH) - B;
-	return roundTo((B / (1 + Math.exp(-1 * x))) - (B - CAP), ROUND);
+	const x = A * (length / LENGTH_SCALE) - B;
+	return roundToStep((B / (1 + Math.exp(-1 * x))) - (B - MAX_MULT), ROUND_TO);
 }
 
-module.exports = { roleplayMult };
+module.exports = { calcRoleplayMult };

@@ -2,8 +2,8 @@
 /// Works out what each character in a scene earns. Only maths: it changes nothing, and needs no Discord or database.
 ///
 const { LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
-const { sceneExp } = require('../../rules/exp.js');
-const { roleplayMult } = require('../../rules/mult.js');
+const { calcSceneExp } = require('../../rules/exp.js');
+const { calcRoleplayMult } = require('../../rules/mult.js');
 
 ///
 /// What everyone earns, before the daily cap.
@@ -14,18 +14,18 @@ const { roleplayMult } = require('../../rules/mult.js');
 ///     xp      exp, for a character with a level
 ///     rpp     RPP, for an NPC whose player has no character to give the exp to. For other NPCs the player chooses later
 ///
-function calculate(characters)
+function calcSceneRewards(characters)
 {
 	return characters.map(({ user, char, level: known, rp, rpp: takesRpp }) =>
 	{
-		const mult = roleplayMult(rp.length, rp.days, MULT.SCENE);
+		const mult = calcRoleplayMult(rp.length, rp.days, MULT.SCENE);
 		const level = mult > 0 ? known : LEVEL.SKIP;
 		return {
 			user, char, level, mult,
-			xp: level > 0 ? sceneExp(level, mult) : 0,
-			rpp: level === LEVEL.NPC && takesRpp ? mult * ROLEPLAY.NPC_RPP : 0,
+			xp: level > 0 ? calcSceneExp(level, mult) : 0,
+			rpp: level === LEVEL.NPC && takesRpp ? mult * ROLEPLAY.RPP_MULT : 0,
 		};
 	});
 }
 
-module.exports = { calculate };
+module.exports = { calcSceneRewards };

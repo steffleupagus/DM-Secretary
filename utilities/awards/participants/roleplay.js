@@ -46,7 +46,7 @@ async function processData(interaction, stats)
 			charRPData.rp	 = { length: charRPData.length, posts: charRPData.posts };
 			charRPData.daily = Object.keys(charRPData.dates);
 		if (user) delete stats[user].char[char];
-		if (charRPData.length < ROLEPLAY.MIN_LENGTH)
+		if (charRPData.length < ROLEPLAY.MIN_TOTAL_LENGTH)
 			continue;
 
 		charRPData = await processCharData(interaction, charRPData);
@@ -94,7 +94,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 		console.log(charRPData)
 
 		const matchRating = charRPData.match?.rating || 0;
-		if (matchRating < ROLEPLAY.MATCH || forcePrompt)
+		if (matchRating < ROLEPLAY.MIN_NAME_MATCH || forcePrompt)
 		{
 			const numChars = charRPData.matches?.length || 0;
 			if (numChars > 0)
@@ -202,7 +202,7 @@ function assignExperience(expData)
 		if (mult < 0) mult = 0
 		expData[idx].xp = mult;
 		if (charRPData.rpp && mult > 0)
-			expData[idx].rpp = mult * ROLEPLAY.NPC_RPP;
+			expData[idx].rpp = mult * ROLEPLAY.RPP_MULT;
 
 		if (mult <= 0)
 			expData[idx].level = SKIP;

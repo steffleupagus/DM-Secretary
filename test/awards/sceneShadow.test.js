@@ -12,8 +12,8 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ExpUtils = require('../../utilities/expUtils.js');
 const { MULT } = require('../../utilities/awards/constants.js');
 const { assignExperience, consolidateData } = require('../../utilities/awards/participants/roleplay.js');
-const { sceneExp } = require('../../utilities/awards/rules/exp.js');
-const { roleplayMult } = require('../../utilities/awards/rules/mult.js');
+const { calcSceneExp } = require('../../utilities/awards/rules/exp.js');
+const { calcRoleplayMult } = require('../../utilities/awards/rules/mult.js');
 const { shadowScene } = require('../../utilities/awards/types/scene/shadow.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
@@ -30,7 +30,7 @@ test('the multiplier is the live bot\'s, for 0 to 60,000 characters over 1 to 5 
 		for (let length = 0; length <= 60000; ++length)
 		{
 			// Only call assert when they differ: 300,000 calls would be slow
-			const live = ExpUtils.calculateHybridRPMult(length, days), result = roleplayMult(length, days, MULT.SCENE);
+			const live = ExpUtils.calculateHybridRPMult(length, days), result = calcRoleplayMult(length, days, MULT.SCENE);
 			if (live !== result)
 				assert.fail(`${length} characters over ${days} days: ${live} live, ${result} new`);
 		}
@@ -49,7 +49,7 @@ test('the multiplier at the edges', () =>
 		[5000, 2, 1],		// Where the curve for several days starts
 	];
 	for (const [length, days, expected] of EDGES)
-		assert.equal(roleplayMult(length, days, MULT.SCENE), expected, `${length} characters over ${days} days`);
+		assert.equal(calcRoleplayMult(length, days, MULT.SCENE), expected, `${length} characters over ${days} days`);
 });
 
 // Every multiplier with 2 decimals, from 0 to 3
@@ -57,9 +57,9 @@ test('the exp is the live bot\'s at every level', () =>
 {
 	for (let level = 0; level <= 20; ++level)
 		for (let i = 0; i <= 300; ++i)
-			assert.equal(sceneExp(level, i / 100), ExpUtils.calculateRoleplayExp(level, i / 100), `level ${level}, ${i / 100}x`);
+			assert.equal(calcSceneExp(level, i / 100), ExpUtils.calculateRoleplayExp(level, i / 100), `level ${level}, ${i / 100}x`);
 	// A level that doesn't exist earns nothing
-	assert.equal(sceneExp(21, 1), 0);
+	assert.equal(calcSceneExp(21, 1), 0);
 });
 
 // --- The comparison ---

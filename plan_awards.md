@@ -221,7 +221,7 @@ Rejecting asks how to explain it: a written reason, none, or no exp log post at 
 - **Groundwork for Notes (owner's request, 2026-12-16):** the parts the reason and notes share are built in the shape notes need, with
   nothing new on the live bot: the reason saved as a comment in the file, one text pop-up for both, and a way for any button to open with
   a pop-up. The Note button and the notes post stay in Duel 9.
-- **Four parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the menu and the pop-up (`ask.js`, built);
+- **Four parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the menu and the pop-up (`approvalPrompts.js`, built);
   2. Reject asks with them, and saves the reason as a comment (built); 3. Reopen (built); 4. a button can open with a pop-up (built).
 
 - **Changed in Duel 9 (decision 48):** the reason is the duel's note, so Reopen no longer removes it.
@@ -273,7 +273,7 @@ left (decision 56).
 
 - **Where:** "Reverse Last Change" and "Clear All Changes" in Edit's first menu, once there is something to take back. Reverse says the exp it goes
   back to, or "Undo winner override" (owner, 2026-12-21: no names there). Each is done as soon as it is picked. Clear All can't be undone.
-- **One part,** as it is small: a new file, `reverse.js`, and small changes in `edit.js` and `ask.js`.
+- **One part,** as it is small: a new file, `reverse.js`, and small changes in `edit.js` and `approvalPrompts.js`.
 - **Way back:** revert the pull request. Nothing new is saved in the file.
 - **Also (owner, 2026-12-21):** the exp log post pings only players who got exp, so a rejection, or a player set to 0, pings nobody.
   This is in the live code (`postApprovedExp` in `funcsDuel.js`), so it applies to posts without a file too.
