@@ -2,60 +2,47 @@
 /// What Approve, Reject and Undo do on a scene's approval post that has an award file. cmd_EndScene.js sends the clicks here.
 /// Works like approval.js and undo.js do for duels: one click at a time, the file read fresh, and the decision saved in it.
 ///
-/// Approving counts the scene against the daily cap (ledger.js) before anything else, on the day the scene was closed. The live bot's code
-/// (sendExpLog in funcsScene.js) then makes the exp log post, and pays the RPP while it does. So:
-///   - an approval keeps a rewardStatus record (statusStore.js) while it runs. If it is cut off, the next click carries on: the cap is never
+/// Approving counts the scene against the daily cap (capTracker.js) before anything else, on the day the scene was closed. The live bot's code
+/// (sendPlayerAwardLog in funcsScene.js) then makes the exp log post, and pays the RPP while it does. So:
+///   - an approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click carries on: the cap is never
 ///     counted twice. Paying RPP can't be repeated yet, so a scene that pays it is refused then, until Scene 4 changes that
 ///   - Undo gives the cap back, but not the RPP
 /// A rejection pays nothing, so it can simply be clicked again.
-/// The exp of an NPC that a player gives to a character afterwards (assignNPC in funcsScene.js) is counted here too (countNPC), and Undo gives
+/// The exp of an NPC that a player gives to a character afterwards (assignNPC in funcsScene.js) is counted here too (countNPCAgainstCap), and Undo gives
 /// that cap back as well.
 /// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const Mutex = require('../../../mutexUtils.js');
 const SceneUtils = require('../../../funcsScene.js');
-const { askRejection } = require('../../ask.js');
-const { CAP, STATUS, THUMB } = require('../../constants.js');
-const { createLedger } = require('../../ledger.js');
-const { noteOf, placeNote, setNote } = require('../../notes.js');
-const { REFUSAL: COMMON, dailyCapField, deleteMessage, fetchMessage, tell: tellDM } = require('../../posts.js');
+const { askRejectionReason } = require('../../approvalPrompts.js');
+const { CAP, PREFIX, STATUS, THUMB } = require('../../constants.js');
+const { createLedger } = require('../../capTracker.js');
+const { getNote, placeNote, setNote } = require('../../notes.js');
+const { buildDailyCapField, deleteMessage, fetchMessage, sendClickReply } = require('../../posts.js');
+const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
-const { sceneExp } = require('../../rules/exp.js');
-const { roundTo } = require('../../rules/round.js');
+const { calcSceneExp } = require('../../rules/exp.js');
+const { roundToStep } = require('../../rules/round.js');
 // Called through the file, so that tests can swap the database for one in memory
-const StatusStore = require('../../statusStore.js');
-const { readAward, saveAward } = require('../../store.js');
+const StatusRecordDB = require('../../statusRecordDB.js');
+const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
-const { DEV_ROWS, NOTE_BUTTON, toLiveData } = require('./award.js');
+const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward } = require('./award.js');
 
 /// What the button that decides is called in the file and in a rewardStatus record, and how the post shows the decision
 const APPROVE = { id: 'approve', status: STATUS.APPROVED, title: '✅ Scene Approved' };
 const REJECT = { id: 'decline', status: STATUS.REJECTED, title: '❌ Scene Rejected' };
 
 /// The post's last field while it waits for a DM. A decision takes its place
-const WAITING = { name: 'Approval', value: '*Pending*', inline: true };
+const PENDING_FIELD = { name: 'Approval', value: '*Pending*', inline: true };
 
 /// The row that a decided post gets below its own buttons
-const UNDO_ROW = { type: ComponentType.ActionRow, components: [
+const SCENE_UNDO_ROW = { type: ComponentType.ActionRow, components: [
 	{ type: ComponentType.Button, style: ButtonStyle.Primary, emoji: { name: '↩️' }, label: 'Undo', custom_id: 'scene.undo' }] };
 
-/// What the clicking DM is told when a click can't go through. Only they see it
-const REFUSAL =
-{
-	...COMMON,
-	DECIDED: 'This scene has already been decided.',
-	NOT_DECIDED: 'This scene isn\'t decided, so there is nothing to undo.',
-	NOT_REJECTED: 'Nothing was rejected.',
-	NOTE_CHANGED: 'Someone else changed the note while you were writing. Click Reject again to see it.',
-	FINISHED: 'This scene had already been approved, but the bot was cut off before it could say so here. That is finished now, and nothing was given twice.',
-	CUT_OFF: 'This scene was cut off while it was being approved, so its RPP may have been given already. Check the players\' balances first.\n'
-		+ 'To give the rest by hand, reject the scene. To approve it again in full, reject it, click Undo, and approve it.',
-	UNDO_AGAIN: 'Click Undo again to finish undoing it.',
-};
-
 /// Tell the clicking DM something, with the scenes' picture
-const tell = (interaction, text) => tellDM(interaction, text, THUMB.SCENE);
+const sendSceneClickReply = (interaction, text) => sendClickReply(interaction, text, THUMB.SCENE);
 
 ///
 /// Run an action on a post: one click at a time, with its award read fresh. A fault is reported in the debug channel, and the DM told.
@@ -68,20 +55,20 @@ async function runLocked(interaction, step, action, onFault = '')
 {
 	const { message, client } = interaction;
 	if (Mutex.test(message.id))
-		return await tell(interaction, REFUSAL.BUSY);
+		return await sendSceneClickReply(interaction, CLICK_REPLY.COMMON.BUSY);
 	Mutex.lock(message.id);
 	// Kept outside the try, so that an error report can attach it
 	let award = null;
 	try
 	{
-		award = await readAward(message);
+		award = await readAwardForChange(message);
 		const text = await action(award);
-		await (text ? tell(interaction, text) : interaction.deleteReply());
+		await (text ? sendSceneClickReply(interaction, text) : interaction.deleteReply());
 	}
 	catch (error)
 	{
 		await reportFault(error, { client, type: 'scene', channel: message.channelId, post: message.url, step, award });
-		await tell(interaction, `${REFUSAL.FAILED}\n${onFault}`);
+		await sendSceneClickReply(interaction, `${CLICK_REPLY.COMMON.FAILED}\n${onFault}`);
 	}
 	finally
 	{
@@ -101,23 +88,23 @@ async function approveScene(interaction)
 	await runLocked(interaction, 'approve', async (award) =>
 	{
 		if (award.status !== STATUS.PENDING)
-			return REFUSAL.DECIDED;
-		const status = StatusStore.mongoStatus();
-		const record = await status.get(message.id);
-		if (record && await finishApproval(interaction, award, record))
-			return REFUSAL.FINISHED;
+			return CLICK_REPLY.COMMON.ALREADY_DECIDED('scene');
+		const status = StatusRecordDB.awardStatusDB();
+		const record = await status.loadStatus(message.id);
+		if (record && await finishSceneDecision(interaction, award, record))
+			return CLICK_REPLY.SCENE_DECISION.APPROVAL_FINISHED;
 		// Cut off before the exp log post was noted. Whether RPP was paid by then isn't known, so only a scene without any carries on
 		if (record && award.participants.some(p => p.reward.rpp.calc > 0))
-			return REFUSAL.CUT_OFF;
+			return CLICK_REPLY.SCENE_DECISION.RPP_MAY_BE_PAID;
 
 		// An approval that carries on is still the first DM's
-		const { by, at } = record ?? await status.start({ awardId: message.id, action: APPROVE.id, by: user.id, at: Date.now() });
-		const { paid, live } = await countCap(message, award);
+		const { by, at } = record ?? await status.startStatus({ awardId: message.id, action: APPROVE.id, by: user.id, at: Date.now() });
+		const { paid, live } = await countSceneAgainstCap(message, award);
 		// Assign NPC XP finds this post again by the id in the exp log post's footer
-		const log = await SceneUtils.sendExpLog(interaction, live, message.id, (embed) => showCap(showNote(award)(embed), award));
-		await status.note(message.id, { log: { channel: log.channelId, id: log.id } });
-		await saveDecision(message, paid, APPROVE, { by, at, log });
-		await forget(interaction, award);
+		const log = await SceneUtils.sendPlayerAwardLog(interaction, live, message.id, (embed) => placeCapReset(placeNote(embed, award), award));
+		await status.updateStatus(message.id, { log: { channel: log.channelId, id: log.id } });
+		await saveSceneDecisionToPost(message, paid, APPROVE, { by, at, log });
+		await deleteSceneStatus(interaction, award);
 	}, 'Click Approve again: it finishes the approval, or says what to check. Nothing is given twice.');
 }
 
@@ -127,36 +114,36 @@ async function approveScene(interaction)
 /// @message: The approval post. The scene is counted under its id
 /// → { paid, live }
 ///     paid   a copy of the award with the exp that each character gets (reward.xp.applied)
-///     live   the characters for sendExpLog. The ones who earned exp have capped: { xp, total, cap }: what they get, what their day comes
+///     live   the characters for sendPlayerAwardLog. The ones who earned exp have capped: { xp, total, cap }: what they get, what their day comes
 ///            to with it, and the most a day can give
 ///
-async function countCap(message, award)
+async function countSceneAgainstCap(message, award)
 {
 	// NPCs, skipped characters and levels 0-2 earn no exp, so they use none of the cap
 	const earners = award.participants.filter(p => p.reward.xp.calc > 0);
 	const entries = earners.map(({ user, char, mult }) => ({ user, char, earned: mult }));
-	const counted = await createLedger().charge({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
+	const counted = await createLedger().countAwardAgainstCap({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
 
-	const capped = new Map(earners.map((p, i) => [p, toCapped(p.level, p.reward.xp.calc, p.mult, counted[i])]));
+	const capped = new Map(earners.map((p, i) => [p, calcCappedExp(p.level, p.reward.xp.calc, p.mult, counted[i])]));
 
 	const participants = award.participants.map(p =>
 		({ ...p, reward: { ...p.reward, xp: { ...p.reward.xp, applied: capped.get(p)?.xp ?? 0 } } }));
-	const live = toLiveData(award).map((data, i) => ({ ...data, capped: capped.get(award.participants[i]) }));
+	const live = getSceneFromAward(award).map((data, i) => ({ ...data, capped: capped.get(award.participants[i]) }));
 	return { paid: { ...award, participants }, live };
 }
 
 ///
 /// What someone gets of the exp they earned, for the exp log post.
 /// @xp, @mult: The exp they earned before the daily cap, and its multiplier
-/// @counted: What charge gave back for it: { prevMult, appliedMult }
-/// → capped, as for countCap
+/// @counted: What countAwardAgainstCap gave back for it: { prevMult, appliedMult }
+/// → capped, as for countSceneAgainstCap
 ///
-function toCapped(level, xp, mult, { prevMult, appliedMult })
+function calcCappedExp(level, xp, mult, { prevMult, appliedMult })
 {
-	const { EXP, DAY_MULT, ROUND } = CAP.SCENE;
+	const { EXP, DAY_MULT, ROUND_TO } = CAP.SCENE;
 	const limit = EXP[level];
 	// The exp is scaled by how much of what they earned fitted under the cap
-	return { xp: mult > 0 ? roundTo(xp * appliedMult / mult, ROUND) : 0, total: roundTo((prevMult + appliedMult) * limit, ROUND), cap: limit * DAY_MULT };
+	return { xp: mult > 0 ? roundToStep(xp * appliedMult / mult, ROUND_TO) : 0, total: roundToStep((prevMult + appliedMult) * limit, ROUND_TO), cap: limit * DAY_MULT };
 }
 
 ///
@@ -167,10 +154,10 @@ function toCapped(level, xp, mult, { prevMult, appliedMult })
 /// @logId: The exp log post that was clicked
 /// @npc: The NPC's name in the award
 /// @to: Who gets the exp, and how much the NPC adds for them: { user, char, level, mult }
-/// @begin: Called just before anything is counted, to note that it started
-/// → capped, as for countCap. null if the scene was undone, or a DM is changing it right now: then nothing was counted
+/// @markStarted: Called just before anything is counted, to note that it started
+/// → capped, as for countSceneAgainstCap. null if the scene was undone, or a DM is changing it right now: then nothing was counted
 ///
-async function countNPC(message, logId, npc, { user, char, level, mult }, begin)
+async function countNPCAgainstCap(message, logId, npc, { user, char, level, mult }, markStarted)
 {
 	if (Mutex.test(message.id))
 		return null;
@@ -178,15 +165,15 @@ async function countNPC(message, logId, npc, { user, char, level, mult }, begin)
 	try
 	{
 		// An undone scene has no decision, and one that was approved again has another exp log post
-		const award = await readAward(message);
+		const award = await readAwardForChange(message);
 		if (award.decision?.log?.id !== logId)
 			return null;
-		await begin();
+		await markStarted();
 		// Levels 0-2 can't earn exp, so they use none of the cap
-		const xp = sceneExp(level, mult), earned = xp > 0 ? mult : 0;
-		const [counted] = await createLedger().charge({ awardId: message.id, type: 'scene', closedAt: award.loggedAt,
+		const xp = calcSceneExp(level, mult), earned = xp > 0 ? mult : 0;
+		const [counted] = await createLedger().countAwardAgainstCap({ awardId: message.id, type: 'scene', closedAt: award.loggedAt,
 			entries: [{ user, char, earned, pid: `${user}:${npc}` }] });
-		return toCapped(level, xp, earned, counted);
+		return calcCappedExp(level, xp, earned, counted);
 	}
 	finally
 	{
@@ -195,9 +182,9 @@ async function countNPC(message, logId, npc, { user, char, level, mult }, begin)
 }
 
 /// Give back the daily cap that a scene used, also for the exp of NPCs. Does nothing if none was used
-async function freeCap(message, award)
+async function refundSceneCap(message, award)
 {
-	await createLedger().release({ awardId: message.id, users: award.participants.map(p => p.user) });
+	await createLedger().refundAwardCap({ awardId: message.id, users: award.participants.map(p => p.user) });
 }
 
 ///
@@ -205,15 +192,15 @@ async function freeCap(message, award)
 /// @record: Its rewardStatus record
 /// → whether it was finished. false if there is no exp log post, so that nobody knows what was given
 ///
-async function finishApproval(interaction, award, { by, at, log: where })
+async function finishSceneDecision(interaction, award, { by, at, log: where })
 {
 	const log = where ? await fetchMessage(interaction.client, where) : null;
 	if (!log)
 		return false;
 	// Counted already, so this only gives the amounts again, for the file
-	const { paid } = await countCap(interaction.message, award);
-	await saveDecision(interaction.message, paid, APPROVE, { by, at, log });
-	await forget(interaction, award);
+	const { paid } = await countSceneAgainstCap(interaction.message, award);
+	await saveSceneDecisionToPost(interaction.message, paid, APPROVE, { by, at, log });
+	await deleteSceneStatus(interaction, award);
 	return true;
 }
 
@@ -230,41 +217,41 @@ async function rejectScene(interaction)
 	await runLocked(interaction, 'reject', async (award) =>
 	{
 		isWaiting = award.status === STATUS.PENDING;
-		note = noteOf(award) ?? null;
-		return isWaiting ? 'One moment…' : REFUSAL.DECIDED;
+		note = getNote(award) ?? null;
+		return isWaiting ? 'One moment…' : CLICK_REPLY.COMMON.ALREADY_DECIDED('scene');
 	});
 	if (!isWaiting)
 		return;
-	const answer = await askRejection(interaction, 'scene', note?.text ?? null);
+	const answer = await askRejectionReason(interaction, 'scene', note?.text ?? null);
 	if (!answer)
-		return await tell(interaction, REFUSAL.NOT_REJECTED);
+		return await sendSceneClickReply(interaction, CLICK_REPLY.COMMON.NOTHING_REJECTED);
 
 	// A typed reason that isn't used is given back, so it isn't lost
-	const giveBack = answer.reason ? `\n${REFUSAL.COPY('reason', answer.reason)}` : '';
+	const giveBack = answer.reason ? `\n${CLICK_REPLY.COMMON.RETURN_TYPED_TEXT('reason', answer.reason)}` : '';
 	await runLocked(interaction, 'reject', async (award) =>
 	{
 		if (award.status !== STATUS.PENDING)
-			return `${REFUSAL.DECIDED}\n${giveBack}`;
-		// An approval that was cut off, but had given everything, is finished instead. Any other may be rejected, as CUT_OFF says
-		const record = await StatusStore.mongoStatus().get(message.id);
-		if (record && await finishApproval(interaction, award, record))
-			return `${REFUSAL.FINISHED}\n${giveBack}`;
+			return `${CLICK_REPLY.COMMON.ALREADY_DECIDED('scene')}\n${giveBack}`;
+		// An approval that was cut off, but had given everything, is finished instead. Any other may be rejected, as RPP_MAY_BE_PAID says
+		const record = await StatusRecordDB.awardStatusDB().loadStatus(message.id);
+		if (record && await finishSceneDecision(interaction, award, record))
+			return `${CLICK_REPLY.SCENE_DECISION.APPROVAL_FINISHED}\n${giveBack}`;
 
 		// The typed reason replaces the note, which must still be the one the pop-up showed. Otherwise it would be lost unseen
-		if (answer.reason && noteOf(award)?.at !== note?.at)
-			return `${REFUSAL.NOTE_CHANGED}\n${giveBack}`;
+		if (answer.reason && getNote(award)?.at !== note?.at)
+			return `${CLICK_REPLY.COMMON.NOTE_CHANGED('Reject')}\n${giveBack}`;
 
 		// One that was cut off without an exp log post may have used the cap already
 		if (record)
-			await freeCap(message, award);
+			await refundSceneCap(message, award);
 		const at = Date.now();
 		if (answer.reason)
 			setNote(award, { user: user.id, text: answer.reason, at });
 		const log = answer.silent ? null
-			: await SceneUtils.sendExpLog(interaction, toLiveData(award), null, showNote(award));
-		await saveDecision(message, award, REJECT, { by: user.id, at, log });
+			: await SceneUtils.sendPlayerAwardLog(interaction, getSceneFromAward(award), null, (embed) => placeNote(embed, award));
+		await saveSceneDecisionToPost(message, award, REJECT, { by: user.id, at, log });
 		if (record)
-			await forget(interaction, award);
+			await deleteSceneStatus(interaction, award);
 	}, giveBack);
 }
 
@@ -280,23 +267,23 @@ async function undoScene(interaction)
 	await runLocked(interaction, 'undo', async (award) =>
 	{
 		if (award.status === STATUS.PENDING)
-			return REFUSAL.NOT_DECIDED;
+			return CLICK_REPLY.SCENE_DECISION.NOT_DECIDED;
 		// One left over from the approval would keep the scene from being approved again
-		const status = StatusStore.mongoStatus();
-		await status.remove(message.id);
-		await freeCap(message, award);
+		const status = StatusRecordDB.awardStatusDB();
+		await status.deleteStatus(message.id);
+		await refundSceneCap(message, award);
 		if (award.decision.log)
 		{
 			await deleteMessage(client, award.decision.log);
 			// Assign NPC XP keeps one for the exp log post, which nobody can click any more
-			await status.remove(award.decision.log.id);
+			await status.deleteStatus(award.decision.log.id);
 		}
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		for (const p of award.participants)
 			delete p.reward.xp.applied;
-		await saveAward(message, award, makeView(message, award, WAITING, [buttons(message, false), ...DEV_ROWS]));
-	}, REFUSAL.UNDO_AGAIN);
+		await saveAwardToPost(message, award, buildSceneApprovalPost(message, award, PENDING_FIELD, [buildSceneButtons(message, false), ...DEV_ROWS]));
+	}, CLICK_REPLY.COMMON.CLICK_UNDO_AGAIN);
 }
 
 ///
@@ -310,11 +297,11 @@ async function backdateScene(interaction)
 	await runLocked(interaction, 'backdate', async (award) =>
 	{
 		// Once a DM has clicked, it may already be counted on its day
-		if (award.status !== STATUS.PENDING || await StatusStore.mongoStatus().get(message.id))
-			return REFUSAL.DECIDED;
+		if (award.status !== STATUS.PENDING || await StatusRecordDB.awardStatusDB().loadStatus(message.id))
+			return CLICK_REPLY.COMMON.ALREADY_DECIDED('scene');
 		award.loggedAt -= time.DAY_MS;
-		await saveAward(message, award, {});
-		return `Moved back a day: this scene now counts on ${time.dayName(time.dayKey(award.loggedAt))}.`;
+		await saveAwardToPost(message, award, {});
+		return `Moved back a day: this scene now counts on ${time.formatCapDay(time.getDayKey(award.loggedAt))}.`;
 	});
 }
 
@@ -326,34 +313,42 @@ async function breakScene(interaction)
 
 ///
 /// Save a decision: the file and the post in one edit, so the two can't disagree.
+/// @award: The award, still waiting. For an approval, with the exp that each character gets (countSceneAgainstCap)
 /// @decision: APPROVE or REJECT
-/// @by, @at: Who clicked, and when
-/// @log: The exp log post, or null for a silent rejection
+/// @click: { by, at, log }: who clicked, when, and the exp log post, or null for a silent rejection
 ///
-async function saveDecision(message, award, { id, status, title }, { by, at, log })
+async function saveSceneDecisionToPost(message, award, decision, click)
 {
-	// Written on a copy, so that if the edit fails, an error report still shows the award as it is on the post
-	const decided = { ...award, status, decision: { button: `scene.${id}`, by, at, log: log ? { channel: log.channelId, id: log.id } : null } };
-	const field = { name: title, value: `<@${by}>${log ? ` [Link](${log.url})` : ''}` };
-	await saveAward(message, decided, makeView(message, decided, field, [buttons(message, true), UNDO_ROW]));
+	const decided = buildDecidedScene(award, decision, click);
+	const { by, log } = click;
+	const field = { name: decision.title, value: `<@${by}>${log ? ` [Link](${log.url})` : ''}` };
+	await saveAwardToPost(message, decided, buildSceneApprovalPost(message, decided, field, [buildSceneButtons(message, true), SCENE_UNDO_ROW]));
+}
+
+///
+/// Make a copy of the award with the decision in it. Nothing is saved or posted here (saveSceneDecisionToPost does that). A copy, so that if
+/// the edit fails, an error report still shows the award as it is on the post.
+/// @decision, @click: As for saveSceneDecisionToPost
+/// → the copy
+///
+function buildDecidedScene(award, { id, status }, { by, at, log })
+{
+	return { ...award, status, decision: { button: PREFIX.SCENE + id, by, at, log: log ? { channel: log.channelId, id: log.id } : null } };
 }
 
 /// Delete a finished approval's record. The scene is decided and saved by then, so a failure is only reported. Undo deletes a leftover
-async function forget({ message, client }, award)
+async function deleteSceneStatus({ message, client }, award)
 {
-	await StatusStore.mongoStatus().remove(message.id).catch(error =>
+	await StatusRecordDB.awardStatusDB().deleteStatus(message.id).catch(error =>
 		reportFault(error, { client, type: 'scene', channel: message.channelId, post: message.url, step: 'tidy', award }));
 }
 
-/// Puts the award's note in the exp log post before it is sent
-const showNote = (award) => (embed) => placeNote(embed, award);
-
 /// Adds when the cap of the scene's day resets to its exp log post, as the last field
-const showCap = (embed, award) => embed.addFields([dailyCapField(Math.floor(time.nextReset(award.loggedAt) / 1000))]);
+const placeCapReset = (embed, award) => embed.addFields([buildDailyCapField(Math.floor(time.getNextCapReset(award.loggedAt) / 1000))]);
 
 /// The approval post with the note as it is in the award, another last field, and other rows of buttons. The ping above it goes once a
 /// DM has clicked
-function makeView(message, award, lastField, components)
+function buildSceneApprovalPost(message, award, lastField, components)
 {
 	const embed = message.embeds[0].toJSON();
 	const changed = new EmbedBuilder({ ...embed, fields: [...embed.fields.slice(0, -1), lastField] });
@@ -361,11 +356,11 @@ function makeView(message, award, lastField, components)
 }
 
 /// The post's first row of buttons, with Approve, Reject and Edit greyed out or not. Note and Travel always stay clickable
-function buttons(message, disabled)
+function buildSceneButtons(message, disabled)
 {
 	const row = message.components[0].toJSON();
-	const isDeciding = ({ custom_id: id }) => id.startsWith('scene.') && id !== NOTE_BUTTON.custom_id;
+	const isDeciding = ({ custom_id: id }) => id.startsWith(PREFIX.SCENE) && id !== SCENE_NOTE_BUTTON.custom_id;
 	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
 }
 
-module.exports = { REFUSAL, approveScene, rejectScene, undoScene, backdateScene, breakScene, countNPC, runLocked, tell };
+module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, countNPCAgainstCap, runLocked, sendSceneClickReply };

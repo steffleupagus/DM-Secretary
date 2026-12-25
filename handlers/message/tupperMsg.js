@@ -54,7 +54,7 @@ async function handleMenu(client, message)
 	if (known)
 		return `Already recorded for <@${known.aId}>`;
 
-	const log = await Tupper.findTupperLog(client, message);
+	const log = await Tupper.findTupperLogMessage(client, message);
 	if (!log)
 		return "Not recorded: Tupper's log message wasn't found";
 	await handleCreate(client, log);

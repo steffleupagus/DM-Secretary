@@ -5,11 +5,11 @@
 const util = require('util');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { DATA_FILE, toFile } = require('./store.js');
+const { DEBUG_FILE_NAME, createJsonAttachment } = require('./awardFile.js');
 
 /// Most of an error to show. Discord allows 4096 characters in an embed's description.
 /// The rest is left spare for the code block around it, and the log is not cut to this length.
-const MAX_LENGTH = 3500;
+const MAX_ERROR_LENGTH = 3500;
 
 ///
 /// Report a fault. Never throws, because a failed report must not cause more trouble.
@@ -32,14 +32,14 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 	try
 	{
 		// The JSON to look into. If it broke before anything was known, nothing is attached
-		const files = award ? [toFile(award)] : data ? [toFile(data, DATA_FILE)] : [];
+		const files = award ? [createJsonAttachment(award)] : data ? [createJsonAttachment(data, DEBUG_FILE_NAME)] : [];
 		// Each kind of session has its own debug channel
 		const debugChannel = await client.channels.fetch(config.debug[type]);
 		await debugChannel.send({
 			embeds: [{
 				title: `${config.emoji.no} Award error: ${type}`,
 				// Colored as JavaScript, so the call stack is easier to read. ``` inside the details would end the code block early
-				description: `\`\`\`js\n${details.replaceAll('```', "'''").slice(0, MAX_LENGTH)}\n\`\`\``,
+				description: `\`\`\`js\n${details.replaceAll('```', "'''").slice(0, MAX_ERROR_LENGTH)}\n\`\`\``,
 				// Where it happened, and how far it got
 				fields: [
 					{ name: 'Channel', value: `<#${channel}>`, inline: true },

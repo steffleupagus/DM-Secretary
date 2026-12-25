@@ -70,55 +70,46 @@ async function getExpData(user, chars = null, ago = 0) {
 	})
 
 	// Types that are counted in the cap record instead of dailyExp are read there
-	await addFromRecord(user, data, ago)
+	await addCapRecordExp(user, data, ago)
 
 	return data;
 }
 
 /// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp. Scenes only use the
 /// record when they have an award file, so when the setting is "on"
-function fromRecord(type) {
+function usesCapRecord(type) {
 	return type === "duel" || (type === "scene" && config.FEATURES.AWARDS.SCENE === "on")
 }
 
 ///
-/// Put each character's exp for a day from the cap record (utilities/awards/ledger.js) in place of dailyExp's, for every type in it.
+/// Put each character's exp for a day from the cap record (utilities/awards/capTracker.js) in place of dailyExp's, for every type in it.
 /// The record keeps the share of the exp limit used, so it is shown as exp at the character's level now. All its types reset together,
-/// which the view shows once (dayView), so they have no reset of their own here
+/// which the view shows once (buildDayView), so they have no reset of their own here
 /// @ago: How many days back. 0 is today
 ///
-async function addFromRecord(user, data, ago = 0) {
+async function addCapRecordExp(user, data, ago = 0) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
-	const { createLedger } = require(`../../utilities/awards/ledger.js`)
+	const { createLedger } = require(`../../utilities/awards/capTracker.js`)
 	const { CAP } = require(`../../utilities/awards/constants.js`)
-	const { roundTo } = require(`../../utilities/awards/rules/round.js`)
+	const { roundToStep } = require(`../../utilities/awards/rules/round.js`)
 	const time = require(`../../utilities/awards/time.js`)
 
 	// A time on that day. The cap's clock has a fixed offset, so every day is exactly one DAY_MS long
 	const onDay = Date.now() - ago * time.DAY_MS
-	for (const type of Object.keys(typeEmoji).filter(fromRecord))
+	for (const type of Object.keys(typeEmoji).filter(usesCapRecord))
 	{
 		// What one character can earn at each level, and what the exp is rounded to. Duels give whole exp
-		const { EXP, DAY_MULT, ROUND = 1 } = CAP[type.toUpperCase()]
-		const used = await createLedger().usedOnDay(user, type, time.dayKey(onDay))
+		const { EXP, DAY_MULT, ROUND_TO = 1 } = CAP[type.toUpperCase()]
+		const used = await createLedger().getCharCapUsed(user, type, time.getDayKey(onDay))
 		Object.values(data).forEach(char => {
 			const limit = EXP[char.level] ?? 0
 			const mult = used[char.name] ?? 0
 			if (mult > 0)
-				char.xp[type] = {exp:roundTo(mult * limit, ROUND), cap:limit * DAY_MULT}
+				char.xp[type] = {exp:roundToStep(mult * limit, ROUND_TO), cap:limit * DAY_MULT}
 			else
 				delete char.xp[type]
 		})
 	}
-}
-
-///
-/// Give a character their full cap back for today in the cap record, for every type. Today's entries are kept but no longer count,
-/// so that an approved award can still be undone
-///
-async function forgiveToday(user, char) {
-	const { createLedger } = require(`../../utilities/awards/ledger.js`)
-	await createLedger().forgive(user, char)
 }
 
 ///
@@ -143,7 +134,7 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 		types.forEach(type => {
 			let xp = expData[char.name].xp[type]
 			//Past days are only kept for types in the cap record
-			const kept = ago === 0 || fromRecord(type)
+			const kept = ago === 0 || usesCapRecord(type)
 			type = `${typeEmoji[type]} \`${type}\``
 			//A lock beside the amount once the day's cap is reached
 			const lock = xp && xp.cap > 0 && xp.exp >= xp.cap ? " 🔒" : ""
@@ -180,7 +171,7 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 		components.push(select)
 	}
 
-	const day = dayView(ago, prefix)
+	const day = buildDayView(ago, prefix)
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
 									.setDescription(staff ? `${day.began}\n${day.resets}` : day.resets)
 									.setFooter({text:user})
@@ -193,20 +184,20 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 
 ///
 /// The line saying when the caps reset, and for Staff the day buttons and the line saying which day is shown. Each button's id
-/// carries the day it goes to, so the view keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS) can be reached
+/// carries the day it goes to, so the view keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS_KEPT) can be reached
 /// @ago: The day shown, in days back. 0 is today
 /// → { began, resets, row }: the two lines, and the buttons. resets always comes last, so it ends with the blank line that makes the embed wide
 ///
-function dayView(ago, prefix) {
+function buildDayView(ago, prefix) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
 	const { LAYOUT, LEDGER } = require(`../../utilities/awards/constants.js`)
 	const time = require(`../../utilities/awards/time.js`)
 
 	// When the day began, in seconds for Discord: its reset, one day earlier
 	const onDay = Date.now() - ago * time.DAY_MS
-	const reset = Math.floor(time.nextReset(onDay) / 1000)
+	const reset = Math.floor(time.getNextCapReset(onDay) / 1000)
 	const start = reset - time.DAY_MS / 1000
-	const oldest = LEDGER.DAYS - 1
+	const oldest = LEDGER.DAYS_KEPT - 1
 	const row = Prompt.createButtonRow([
 		{style:ButtonStyle.Secondary, emoji:"⏮️", label:"Prev", custom_id:`${prefix}prev.${ago + 1}`, disabled:ago >= oldest},
 		{style:ButtonStyle.Primary, emoji:"🔄", label:"Today", custom_id:`${prefix}today`, disabled:ago === 0},
@@ -247,7 +238,7 @@ async function handleInteraction(interaction) {
 	{
 		// Only Staff are shown the buttons, so anyone else just gets today
 		const { LEDGER } = require(`../../utilities/awards/constants.js`)
-		const ago = staff ? Math.min(Math.max(Number(days) || 0, 0), LEDGER.DAYS - 1) : 0
+		const ago = staff ? Math.min(Math.max(Number(days) || 0, 0), LEDGER.DAYS_KEPT - 1) : 0
 		await updateEmbed(interaction, user, staff, null, ago)
 		return
 	}
@@ -263,8 +254,9 @@ async function handleInteraction(interaction) {
 		case `resetchar`:
 			char = { user, name:interaction.values[0] }
 			await expUtils.resetDailyExp(char)
-			//And the cap record
-			await forgiveToday(user, char.name)
+			//And the cap record. Today's entries stay but no longer count, so that an approved award can still be undone.
+			//Loaded here, so that a problem in the new code can't stop /expcap from loading
+			await require(`../../utilities/awards/capTracker.js`).createLedger().resetDayCap(user, char.name)
 			await updateEmbed(interaction, user, staff)
 			break;
 		default:

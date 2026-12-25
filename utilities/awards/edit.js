@@ -7,8 +7,8 @@
 ///                  start. Also Recalculate, in this menu and Set Exp's: the same, with the winner by HP
 ///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
 ///   setLevel       Level Correction: sets one character's level for this duel, and works out what both earn again
-///   placeMark      puts the "Manually updated" line in an embed, or takes it out: the approval post's, or the exp log post's
-///   placeReminder  adds a line to the exp log post for a character whose level was corrected: run !xp
+///   placeEditedMark     puts the "Manually updated" line in an embed, or takes it out: the approval post's, or the exp log post's
+///   placeLevelReminder  adds a line to the exp log post for a character whose level was corrected: run !xp
 /// Taking changes back, also in Edit's menu, is in reverse.js.
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
 /// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
@@ -20,40 +20,22 @@ const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const Utils = require('../utilFuncs.js');
 const { CAP, EDIT, LAYOUT, STATUS } = require('./constants.js');
-const { askEdit } = require('./ask.js');
-const { REFUSAL: COMMON, tell } = require('./posts.js');
-const { effective } = require('./record.js');
+const { askDuelEditDetails } = require('./approvalPrompts.js');
+const { sendClickReply } = require('./posts.js');
+const { getRewardBeforeCap } = require('./record.js');
+const { CLICK_REPLY } = require('./replies.js');
 const { reportFault } = require('./report.js');
-const { clearAll, mayReverse, reverseKinds, reverseLatest } = require('./reverse.js');
+const { reverseAllEdits, canReverseEdits, getReverseOptions, reverseLatestEdit } = require('./reverse.js');
 // Called through the file, so that tests can swap the database for one in memory
-const StatusStore = require('./statusStore.js');
-const { readAward, saveAward } = require('./store.js');
-const { calculate, lastStanding } = require('./types/duel/calc.js');
+const StatusRecordDB = require('./statusRecordDB.js');
+const { readAwardForChange, saveAwardToPost } = require('./awardFile.js');
+const { populateDuelRewards, findLastStanding } = require('./types/duel/calc.js');
 
 /// The highest level a character can have: the last one in the exp table
 const MAX_LEVEL = CAP.DUEL.EXP.length - 1;
 
 /// Who may edit a duel. Everyone else who sees the approval post can still approve, reject and write the note
-const EDITORS = [config.role.Staff, config.role.Moderator, config.role.Builder];
-
-/// What the person who clicked is told when nothing was changed. Only they see it
-const REFUSAL =
-{
-	...COMMON,
-	NOT_ALLOWED: 'Only Staff, Moderators and Builders can edit a duel.',
-	DECIDED: 'This duel has already been decided. Undo or reopen it first, then edit it.',
-	DECIDING: 'This duel was cut off while being decided. Click Approve or Reject to finish that first.',
-	CHANGED: 'Someone else changed this duel while you were answering. Click Edit again to see it.',
-	BAD_AMOUNT: 'That isn\'t an amount of exp, so nothing was changed. Type a whole number up to 99,999, such as `450`.',
-	BAD_LEVEL: `That isn't a level, so nothing was changed. Type a whole number from 1 to ${MAX_LEVEL}.`,
-	NO_EXP: 'That character\'s level can\'t earn exp from duels, so nothing was changed. If the level is wrong, fix it with Level '
-		+ 'Correction first.',
-	SAME: 'That is what it was already, so nothing was changed.',
-	UNSETTLED: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
-		+ 'Change Outcome instead.',
-	NOT_YOURS: 'Cannot reverse someone else\'s change, so nothing was changed. Only Moderators and Builders can do that.',
-	UNCHANGED: 'Nothing was changed.',
-};
+const EDITOR_ROLES = [config.role.Staff, config.role.Moderator, config.role.Builder];
 
 ///
 /// The Edit button: ask what to change and why, or what to take back, then save it.
@@ -64,58 +46,58 @@ const REFUSAL =
 async function editDuel(interaction)
 {
 	const { message, client, user } = interaction;
-	if (!Utils.hasAnyRole(interaction.member, EDITORS))
-		return await tell(interaction, REFUSAL.NOT_ALLOWED);
+	if (!Utils.hasAnyRole(interaction.member, EDITOR_ROLES))
+		return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.NOT_ALLOWED);
 	// One click on a post at a time, as for every other button
 	if (Mutex.test(message.id))
-		return await tell(interaction, REFUSAL.BUSY);
+		return await sendClickReply(interaction, CLICK_REPLY.COMMON.BUSY);
 	// Kept outside the try, so that an error report can attach it
 	let award = null;
 	try
 	{
-		award = await readAward(message);
-		const early = await whyNot(message, award);
+		award = await readAwardForChange(message);
+		const early = await getDuelEditRefusal(message, award);
 		if (early)
-			return await tell(interaction, early);
+			return await sendClickReply(interaction, early);
 
-		const answer = await askEdit(interaction, [...kindsFor(award), ...reverseKinds(award)]);
+		const answer = await askDuelEditDetails(interaction, [...getEditOptions(award), ...getReverseOptions(award)]);
 		if (!answer)
-			return await tell(interaction, REFUSAL.UNCHANGED);
-		if (answer.who === EDIT.RECALCULATE().value && !lastStanding(award.participants))
-			return await tell(interaction, REFUSAL.UNSETTLED);
+			return await sendClickReply(interaction, CLICK_REPLY.COMMON.NOTHING_CHANGED);
+		if (answer.who === EDIT.RECALCULATE().value && !findLastStanding(award.participants))
+			return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.WINNER_UNCLEAR);
 		// Set Exp for a character who can't earn any. Recalculate, in the same menu, isn't for one character, so it finds nobody here
 		const person = answer.what === EDIT.EXP.value ? award.participants[Number(answer.who)] : null;
-		if (person && !canEarn(person))
-			return await tell(interaction, REFUSAL.NO_EXP);
+		if (person && !canEarnDuelExp(person))
+			return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.CANNOT_EARN_EXP);
 		// The changes that would be taken back: the latest, all of them, or none for any other choice
 		const undone = answer.what === EDIT.REVERSE.value ? award.corrections.slice(-1)
 			: answer.what === EDIT.CLEAR.value ? award.corrections : [];
-		if (!mayReverse(interaction.member, user.id, undone))
-			return await tell(interaction, REFUSAL.NOT_YOURS);
+		if (!canReverseEdits(interaction.member, user.id, undone))
+			return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.NOT_YOUR_CHANGE);
 		// The typed number: a level for Level Correction, otherwise exp
 		const isLevel = answer.what === EDIT.LEVEL.value;
 		const amount = answer.amount === null ? null : isLevel ? parseLevel(answer.amount) : parseExp(answer.amount);
 		if (Number.isNaN(amount))
-			return await tell(interaction, isLevel ? REFUSAL.BAD_LEVEL : REFUSAL.BAD_AMOUNT);
+			return await sendClickReply(interaction, isLevel ? CLICK_REPLY.DUEL_EDIT.BAD_LEVEL(MAX_LEVEL) : CLICK_REPLY.DUEL_EDIT.BAD_EXP);
 
 		// From here on, nobody else can decide or change the duel
 		if (Mutex.test(message.id))
-			return await tell(interaction, REFUSAL.BUSY);
+			return await sendClickReply(interaction, CLICK_REPLY.COMMON.BUSY);
 		Mutex.lock(message.id);
 		try
 		{
 			// Read again. If the changes aren't the same as when the menu was shown, this one was made without seeing that. They are
 			// compared whole, because one taken back and another made would leave as many as before
 			const seen = JSON.stringify(award.corrections);
-			award = await readAward(message);
-			const late = await whyNot(message, award) ?? (JSON.stringify(award.corrections) !== seen ? REFUSAL.CHANGED : null);
+			award = await readAwardForChange(message);
+			const late = await getDuelEditRefusal(message, award) ?? (JSON.stringify(award.corrections) !== seen ? CLICK_REPLY.DUEL_EDIT.CHANGED_MEANWHILE : null);
 			if (late)
-				return await tell(interaction, late);
+				return await sendClickReply(interaction, late);
 
-			if (!makeChange(award, answer, amount, user.id))
-				return await tell(interaction, REFUSAL.SAME);
+			if (!applyDuelEdit(award, answer, amount, user.id))
+				return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.ALREADY_SET);
 			// The file and the post's text in one edit. The buttons stay as they are
-			await saveAward(message, award, { embeds: [editedPost(message.embeds[0], award)] });
+			await saveAwardToPost(message, award, { embeds: [buildEditedDuelEmbed(message.embeds[0], award)] });
 		}
 		finally
 		{
@@ -127,42 +109,42 @@ async function editDuel(interaction)
 	catch (error)
 	{
 		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: 'edit', award });
-		await tell(interaction, REFUSAL.FAILED);
+		await sendClickReply(interaction, CLICK_REPLY.COMMON.FAILED);
 	}
 }
 
 /// Why a duel can't be changed now: it is decided, or a decision was cut off part way and has to be finished first. null if it can
-async function whyNot(message, award)
+async function getDuelEditRefusal(message, award)
 {
 	if (award.status !== STATUS.PENDING)
-		return REFUSAL.DECIDED;
-	return await StatusStore.mongoStatus().get(message.id) ? REFUSAL.DECIDING : null;
+		return CLICK_REPLY.DUEL_EDIT.UNDO_FIRST;
+	return await StatusRecordDB.awardStatusDB().loadStatus(message.id) ? CLICK_REPLY.DUEL_EDIT.DECISION_CUT_OFF : null;
 }
 
 ///
 /// Do what was picked in Edit's menus. Changes the award it is given.
-/// @answer: What askEdit gave back
+/// @answer: What askDuelEditDetails gave back
 /// @amount: The typed exp or level as a number, or null
 /// @user: The id of who picked it
 /// → false if nothing was changed, because it was like that already
 ///
-function makeChange(award, { what, who, reason }, amount, user)
+function applyDuelEdit(award, { what, who, reason }, amount, user)
 {
 	// Taking back always changes something: it is only offered for a duel that was changed
 	if (what === EDIT.REVERSE.value)
 	{
-		reverseLatest(award);
+		reverseLatestEdit(award);
 		return true;
 	}
 	if (what === EDIT.CLEAR.value)
 	{
-		clearAll(award);
+		reverseAllEdits(award);
 		return true;
 	}
 	// For whom: the character's place in the award, a draw, or Recalculate, which is the same change in Change Outcome's menu and Set Exp's
 	const recalculating = who === EDIT.RECALCULATE().value;
-	const chosen = recalculating ? lastStanding(award.participants)
-		: who === EDIT.DRAW.value ? null : award.participants[Number(who)];
+	const chosen = recalculating ? findLastStanding(award.participants)
+		: who === EDIT.DRAW_OPTION.value ? null : award.participants[Number(who)];
 	const why = { user, at: Date.now(), reason };
 	if (what === EDIT.LEVEL.value)
 		return setLevel(award, chosen, amount, why);
@@ -171,7 +153,7 @@ function makeChange(award, { what, who, reason }, amount, user)
 }
 
 /// Whether a character's level can earn exp from duels. Levels 0-2 have a limit of 0, so approving would cut any exp set for them to 0
-function canEarn({ level })
+function canEarnDuelExp({ level })
 {
 	return CAP.DUEL.EXP[level] > 0;
 }
@@ -179,27 +161,27 @@ function canEarn({ level })
 ///
 /// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. Then
 /// Level Correction, with only the characters. A character's value is their place in the award
-/// → the kinds of change, as askEdit takes them
+/// → the kinds of change, as askDuelEditDetails takes them
 ///
-function kindsFor(award)
+function getEditOptions(award)
 {
-	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER(p.char, p.win, award.meta.draw), value: String(i) }));
+	const winners = award.participants.map((p, i) => ({ ...EDIT.WINNER_OPTION(p.char, p.win, award.meta.draw), value: String(i) }));
 	const amounts = award.participants.map((p, i) =>
 	{
 		const { calc, override } = p.reward.xp;
 		// The box starts with the amount set by hand, if there is one. Emptying it goes back to the calculated one
-		const amount = { label: EDIT.AMOUNT(calc), value: override === undefined ? null : String(override) };
-		const option = { ...EDIT.AMOUNT_OF(p.char, calc, override), value: String(i), amount };
+		const amount = { label: EDIT.EXP_LABEL(calc), value: override === undefined ? null : String(override) };
+		const option = { ...EDIT.EXP_OPTION(p.char, calc, override), value: String(i), amount };
 		// For a level that can't earn any, the menu says so, and nothing more is asked
-		return canEarn(p) ? option : { ...option, description: EDIT.NO_EXP(p.level), blocked: true };
+		return canEarnDuelExp(p) ? option : { ...option, description: EDIT.EXP_UNAVAILABLE(p.level), blocked: true };
 	});
 	// The box starts with the level as it is
-	const levels = award.participants.map((p, i) => ({ ...EDIT.LEVEL_OF(p.char, p.level), value: String(i),
-		amount: { label: EDIT.NEW_LEVEL(MAX_LEVEL), value: String(p.level) } }));
+	const levels = award.participants.map((p, i) => ({ ...EDIT.LEVEL_OPTION(p.char, p.level), value: String(i),
+		amount: { label: EDIT.LEVEL_LABEL(MAX_LEVEL), value: String(p.level) } }));
 	// If the HP doesn't show who won, the menu says so, and no reason is asked
-	const byHp = lastStanding(award.participants);
+	const byHp = findLastStanding(award.participants);
 	const recalculate = { ...EDIT.RECALCULATE(byHp?.char), blocked: !byHp };
-	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW, recalculate] }, { ...EDIT.EXP, people: [...amounts, recalculate] },
+	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW_OPTION, recalculate] }, { ...EDIT.EXP, people: [...amounts, recalculate] },
 			{ ...EDIT.LEVEL, people: levels }];
 }
 
@@ -250,10 +232,10 @@ function changeOutcome(award, chosen, { user, at, reason }, recalculating = fals
 	if (chosen)
 		for (const p of award.participants)
 			p.win = p === chosen;
-	const cleared = clearByHand(award);
-	calculate(award);
+	const cleared = clearExpOverrides(award);
+	populateDuelRewards(award);
 	// The winner's name, or Draw. `recalculated` is only there for Recalculate
-	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW.label;
+	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW_OPTION.label;
 	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...cleared,
 						   ...(recalculating && { recalculated: true }), reason });
 	return true;
@@ -297,8 +279,8 @@ function setLevel(award, chosen, level, { user, at, reason })
 	if (level === before)
 		return false;
 	chosen.level = level;
-	const cleared = clearByHand(award);
-	calculate(award);
+	const cleared = clearExpOverrides(award);
+	populateDuelRewards(award);
 	addCorrection(award, { user, at, field: 'level', char: chosen.char, from: before, to: level, ...cleared, reason });
 	return true;
 }
@@ -308,7 +290,7 @@ function setLevel(award, chosen, level, { user, at, reason })
 /// → what was cleared, for the change's line in the log, so that Reverse can bring it back: { cleared: [{ char, xp }] }, or {} if
 ///   there was none
 ///
-function clearByHand(award)
+function clearExpOverrides(award)
 {
 	const cleared = [];
 	for (const { char, reward: { xp } } of award.participants)
@@ -331,18 +313,18 @@ function addCorrection(award, correction)
 /// "Manually updated" line. The rest stays.
 /// @embed: The post's embed as it is
 ///
-function editedPost(embed, award)
+function buildEditedDuelEmbed(embed, award)
 {
-	// The side in the shape sideFields in funcsDuel.js needs
+	// The side in the shape buildDuelResultFields in funcsDuel.js needs
 	const side = (won) =>
 	{
 		const p = award.participants.find(one => one.win === won);
 		return { uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
-				 xp: { xp: effective(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
+				 xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
 	};
 	const json = embed.toJSON();
-	const fields = [...DuelUtils.sideFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
-	return placeMark(new EmbedBuilder({ ...json, fields }), award);
+	const fields = [...DuelUtils.buildDuelResultFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
+	return placeEditedMark(new EmbedBuilder({ ...json, fields }), award);
 }
 
 ///
@@ -351,17 +333,17 @@ function editedPost(embed, award)
 /// @embed: The embed. It isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
-function placeMark(embed, award)
+function placeEditedMark(embed, award)
 {
 	const json = embed.toJSON();
 	const text = json.description ?? '';
 	const changed = award.corrections !== undefined;
 	// The line is there if it should be, and isn't if it shouldn't
-	if (changed === text.includes(EDIT.MARK))
+	if (changed === text.includes(EDIT.EDITED_MARK))
 		return new EmbedBuilder(json);
 	// What was there before the mark and the spacer, if anything, then the mark if it is needed, then the spacer again
-	const before = text.replace(EDIT.MARK, '').replace(LAYOUT.SPACER, '').trim();
-	return new EmbedBuilder({ ...json, description: [before, changed && EDIT.MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
+	const before = text.replace(EDIT.EDITED_MARK, '').replace(LAYOUT.SPACER, '').trim();
+	return new EmbedBuilder({ ...json, description: [before, changed && EDIT.EDITED_MARK, LAYOUT.SPACER].filter(Boolean).join('\n') });
 }
 
 ///
@@ -371,7 +353,7 @@ function placeMark(embed, award)
 /// @embed: The exp log post's embed. Its first two fields are the winner's and the loser's. It isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
-function placeReminder(embed, award)
+function placeLevelReminder(embed, award)
 {
 	const json = embed.toJSON();
 	const fields = json.fields.map((field, i) =>
@@ -379,9 +361,9 @@ function placeReminder(embed, award)
 		const p = i < 2 ? award.participants.find(one => one.win === (i === 0)) : null;
 		// The first correction of a character's level says what it was when the duel was closed
 		const first = p && award.corrections?.find(c => c.field === 'level' && c.char === p.char);
-		return first && first.from !== p.level ? { ...field, value: `${field.value}\n${EDIT.RUN_XP(config.chan.xpSpam)}` } : field;
+		return first && first.from !== p.level ? { ...field, value: `${field.value}\n${EDIT.LEVEL_REMINDER(config.chan.xpSpam)}` } : field;
 	});
 	return new EmbedBuilder({ ...json, fields });
 }
 
-module.exports = { editDuel, placeMark, placeReminder };
+module.exports = { editDuel, placeEditedMark, placeLevelReminder };

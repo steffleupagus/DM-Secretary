@@ -13,7 +13,7 @@ const Utils = require('../utilFuncs.js');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /// Throw unless a time is in milliseconds, because a time in seconds would silently give a day in 1970
-function checkMs(ms)
+function requireMilliseconds(ms)
 {
 	// Any time in milliseconds since 2001 is at least 1e12. One in seconds is about 1.7e9 today
 	if (!Number.isFinite(ms) || ms < 1e12)
@@ -24,7 +24,7 @@ function checkMs(ms)
 /// A real time moved onto funcsDuel.js's server clock: its date and hours read the server's time of day
 function toServerClock(ms)
 {
-	return Utils.getDate(checkMs(ms)).getTime();
+	return Utils.getDate(requireMilliseconds(ms)).getTime();
 }
 
 /// A time on funcsDuel.js's server clock back to the real time, for times it made (logDate)
@@ -37,10 +37,10 @@ function fromServerClock(serverMs)
 ///
 /// The day a real time falls on, on the cap's clock, as 'YYYY-MM-DD'. The cap record keeps its usage under these
 ///
-function dayKey(ms = Date.now())
+function getDayKey(ms = Date.now())
 {
 	// Moved by the offset, the UTC date is the cap clock's date, whatever the host's time zone
-	const d = new Date(checkMs(ms) + TIME.OFFSET);
+	const d = new Date(requireMilliseconds(ms) + TIME.OFFSET);
 	const pad = (n) => String(n).padStart(2, '0');
 	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
@@ -48,9 +48,9 @@ function dayKey(ms = Date.now())
 ///
 /// When the cap resets after a real time: the next midnight on the cap's clock, as a real time
 ///
-function nextReset(ms = Date.now())
+function getNextCapReset(ms = Date.now())
 {
-	const [y, m, d] = dayKey(ms).split('-').map(Number);
+	const [y, m, d] = getDayKey(ms).split('-').map(Number);
 	// The next midnight on the cap's clock. A day past the end of the month rolls over, so the 31st + 1 is the 1st
 	return Date.UTC(y, m - 1, d + 1) - TIME.OFFSET;
 }
@@ -58,22 +58,22 @@ function nextReset(ms = Date.now())
 ///
 /// How many days old a day is: 0 for today, 1 for yesterday. A day in the future is less than 0
 ///
-function age(key, now = Date.now())
+function getCapDayAge(key, now = Date.now())
 {
 	// Both days as midnight UTC, where every day is exactly as long
 	const utc = (k) => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); };
-	return Math.round((utc(dayKey(now)) - utc(key)) / DAY_MS);
+	return Math.round((utc(getDayKey(now)) - utc(key)) / DAY_MS);
 }
 
 ///
 /// A cap day ('YYYY-MM-DD') as read in DEV's Day Back reply, such as "Dec 14". Written out as text rather than a Discord timestamp, which
 /// would show the date in each player's own time zone, and so the day before for some of them
 ///
-function dayName(key)
+function formatCapDay(key)
 {
 	const [y, m, d] = key.split('-').map(Number);
 	// Read in UTC, where Date.UTC puts the day, so the host's time zone can't change it
 	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-module.exports = { DAY_MS, dayKey, dayName, nextReset, age, toServerClock, fromServerClock };
+module.exports = { DAY_MS, getDayKey, formatCapDay, getNextCapReset, getCapDayAge, toServerClock, fromServerClock };

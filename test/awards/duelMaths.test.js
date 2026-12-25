@@ -3,14 +3,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { CAP } = require('../../utilities/awards/constants.js');
-const { duelExp } = require('../../utilities/awards/rules/exp.js');
-const { duelGold } = require('../../utilities/awards/rules/gold.js');
-const { calculate } = require('../../utilities/awards/types/duel/calc.js');
+const { calcDuelExp } = require('../../utilities/awards/rules/exp.js');
+const { calcDuelGold } = require('../../utilities/awards/rules/gold.js');
+const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
 
 /// Every level there is: 0 to 20
 const LEVELS = Array.from({ length: 21 }, (_, level) => level);
 
-/// An award with two characters, holding only what calculate() uses. The first one wins unless `wins` says otherwise.
+/// An award with two characters, holding only what populateDuelRewards() uses. The first one wins unless `wins` says otherwise.
 function makeAward(levels, wins = [true, false])
 {
 	return { participants: levels.map((level, i) =>
@@ -40,11 +40,11 @@ test('each level pays the right exp', () => {
 	assert.deepEqual([CAP.DUEL.EXP.length, CAP.DUEL.GP.length], [21, 21]);
 	for (const level of LEVELS)
 	{
-		const { winner, loser } = duelExp(level, level);
+		const { winner, loser } = calcDuelExp(level, level);
 		assert.deepEqual([winner.xp, loser.xp], PAID[level], `level ${level}`);
 	}
 	// A level that doesn't exist earns nothing
-	assert.deepEqual(duelExp(21, 21), { winner: { xp: 0, mult: 0 }, loser: { xp: 0, mult: 0 } });
+	assert.deepEqual(calcDuelExp(21, 21), { winner: { xp: 0, mult: 0 }, loser: { xp: 0, mult: 0 } });
 });
 
 /// Works out the exp for all 441 pairings of levels 0 to 20, and checks both sides against the rule.
@@ -54,7 +54,7 @@ test('exp follows the rule for every pair of levels', () => {
 		{
 			// The loser's level sets both amounts, each held to that side's own limit
 			const [won, lost] = PAID[l];
-			const { winner, loser } = duelExp(w, l);
+			const { winner, loser } = calcDuelExp(w, l);
 			assert.equal(winner.xp, Math.min(won, CAP.DUEL.EXP[w]), `winner, ${w} beats ${l}`);
 			assert.equal(loser.xp, Math.min(lost, CAP.DUEL.EXP[l]), `loser, ${w} beats ${l}`);
 		}
@@ -67,22 +67,22 @@ test('a draw follows the rule for every pair of levels', () => {
 		for (const l of LEVELS)
 		{
 			const half = CAP.DUEL.EXP[l] / 2;
-			const { winner, loser } = duelExp(w, l, true);
+			const { winner, loser } = calcDuelExp(w, l, true);
 			assert.deepEqual([winner.xp, loser.xp], [Math.min(half, CAP.DUEL.EXP[w]), half], `${w} draws with ${l}`);
 			assert.ok(Number.isInteger(winner.xp) && Number.isInteger(loser.xp));
 		}
 	// Gold is shared the same way: half of the prize of 24 each
-	assert.deepEqual(duelGold(5, 6, true), { winner: 12, loser: 12 });
+	assert.deepEqual(calcDuelGold(5, 6, true), { winner: 12, loser: 12 });
 });
 
 /// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a
 /// winner at their limit, a loser below theirs, and a level whose limit is 0.
 test('mult is the exp as a part of the character\'s own limit', () => {
 	// 5 beats 8: the winner reaches their limit of 500, and the loser gets 225 of 900
-	const { winner, loser } = duelExp(5, 8);
+	const { winner, loser } = calcDuelExp(5, 8);
 	assert.deepEqual([winner, loser], [{ xp: 500, mult: 1 }, { xp: 225, mult: 0.25 }]);
 	// Level 2 has a limit of 0: the mult must be 0, not NaN
-	assert.equal(duelExp(2, 5).winner.mult, 0);
+	assert.equal(calcDuelExp(2, 5).winner.mult, 0);
 });
 
 // ── Gold ────────────────────────────────────────────────────────────────
@@ -99,39 +99,39 @@ const GOLD = [
 /// Runs one test for each row of the table above. The winner gets three quarters of the prize and the loser one quarter,
 /// and the rows cover the winner being held to their own limit and a loser's level that has no prize.
 for (const [label, w, l, winner, loser] of GOLD)
-	test(`gold: ${label}`, () => assert.deepEqual(duelGold(w, l), { winner, loser }));
+	test(`gold: ${label}`, () => assert.deepEqual(calcDuelGold(w, l), { winner, loser }));
 
 // ── The whole duel ──────────────────────────────────────────────────────
 
 /// Works out a whole duel, level 5 beating level 6, and checks both characters' exp and gold. Then does it again with
 /// the loser listed first: the amounts must follow who won, not the order.
-test('calculate fills in both characters, whichever is listed first', () => {
+test('populateDuelRewards fills in both characters, whichever is listed first', () => {
 	const award = makeAward([5, 6]);
-	calculate(award);
+	populateDuelRewards(award);
 	assert.deepEqual(amountsOf(award), [[450, 16], [150, 6]]);
 	assert.deepEqual(award.participants.map(p => p.mult), [0.9, 0.25]);
 
 	// The same duel with the loser listed first
 	const swapped = makeAward([6, 5], [false, true]);
-	calculate(swapped);
+	populateDuelRewards(swapped);
 	assert.deepEqual(amountsOf(swapped), [[150, 6], [450, 16]]);
 });
 
 /// If nobody has won, nobody earns anything. The duel is worked out once with a winner first, to check that those
 /// amounts are cleared and not left behind.
-test('calculate gives nothing without a winner, and clears earlier amounts', () => {
+test('populateDuelRewards gives nothing without a winner, and clears earlier amounts', () => {
 	// Worked out once with a winner, then again after the winner is withdrawn
 	const award = makeAward([5, 6]);
-	calculate(award);
+	populateDuelRewards(award);
 	for (const p of award.participants)
 		p.win = null;
-	calculate(award);
+	populateDuelRewards(award);
 	assert.deepEqual(amountsOf(award), [[0, 0], [0, 0]]);
 	assert.deepEqual(award.participants.map(p => p.mult), [0, 0]);
 });
 
 /// The duel maths only works for a 1v1. One character or three must give an error, not a wrong amount.
-test('calculate refuses anything but two characters', () => {
-	assert.throws(() => calculate(makeAward([5])), TypeError);
-	assert.throws(() => calculate(makeAward([5, 6, 7], [true, false, false])), TypeError);
+test('populateDuelRewards refuses anything but two characters', () => {
+	assert.throws(() => populateDuelRewards(makeAward([5])), TypeError);
+	assert.throws(() => populateDuelRewards(makeAward([5, 6, 7], [true, false, false])), TypeError);
 });

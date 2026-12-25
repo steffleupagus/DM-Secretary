@@ -12,8 +12,8 @@ const command = require('../../handlers/commands/cmd_ExpCap.js');
 const Daily = require('../../database/dailyExpSchema.js');
 const Level = require('../../database/levelSchema.js');
 const ExpUtils = require('../../utilities/expUtils.js');
-const { createLedger } = require('../../utilities/awards/ledger.js');
-const LedgerStore = require('../../utilities/awards/ledgerStore.js');
+const { createLedger } = require('../../utilities/awards/capTracker.js');
+const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const time = require('../../utilities/awards/time.js');
 const { LAYOUT, LEDGER } = require('../../utilities/awards/constants.js');
 const { memoryStore } = require('./memoryStore.js');
@@ -36,7 +36,7 @@ async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', re
 	config.FEATURES.AWARDS.SCENE = scenes;
 	t.mock.method(Level, 'find', async () => [{ name: 'Alder', user: ALDER, level: 5 }]);
 	t.mock.method(Daily, 'find', async () => daily);
-	t.mock.method(LedgerStore, 'mongoStore', () => store);
+	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
 	const resets = [];
 	t.mock.method(ExpUtils, 'resetDailyExp', async (char) => { resets.push(char); });
 
@@ -70,7 +70,7 @@ async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', re
 const id = (name) => `${command.data.name}.${name}`;
 
 /// When the day `ago` days back began, in seconds, as /expcap shows it
-const dayStart = (ago) => Math.floor((time.nextReset(Date.now() - ago * time.DAY_MS) - time.DAY_MS) / 1000);
+const dayStart = (ago) => Math.floor((time.getNextCapReset(Date.now() - ago * time.DAY_MS) - time.DAY_MS) / 1000);
 
 /// The text above the characters: for Staff which day is shown, and for everyone when its caps reset, then the spacer
 function above(ago, staff = true)
@@ -83,7 +83,7 @@ function above(ago, staff = true)
 /// A cap record in which Alder's duels, or scenes, used `mult` of the exp limit, today or `ago` days back
 async function recordWith(mult, ago = 0, store = memoryStore(), type = 'duel')
 {
-	await createLedger({ store }).charge({ awardId: `${type}${ago}`, type, closedAt: Date.now() - ago * time.DAY_MS,
+	await createLedger({ store }).countAwardAgainstCap({ awardId: `${type}${ago}`, type, closedAt: Date.now() - ago * time.DAY_MS,
 		entries: [{ user: ALDER, char: 'Alder', earned: mult }] });
 	return store;
 }
@@ -144,7 +144,7 @@ test('a reset gives the duel cap back and keeps the record', async (t) => {
 	const { duel, resets } = await expcap(t, { store, resetId: `${command.data.name}.resetchar` });
 	assert.ok(duel.includes('No Exp Today'), duel);
 	assert.deepEqual(resets, [{ user: ALDER, name: 'Alder' }]);
-	const [entry] = store.records.get(`${ALDER}:Alder`).days[time.dayKey()].awards;
+	const [entry] = store.records.get(`${ALDER}:Alder`).days[time.getDayKey()].awards;
 	assert.equal(entry.forgiven, true);
 });
 
@@ -173,9 +173,9 @@ test('a past day without duels', async (t) => {
 	assert.ok(duel.includes('No Exp That Day'), duel);
 });
 
-/// The record keeps LEDGER.DAYS days, so Prev stops at the oldest
+/// The record keeps LEDGER.DAYS_KEPT days, so Prev stops at the oldest
 test('Prev stops at the oldest day the record keeps', async (t) => {
-	const oldest = LEDGER.DAYS - 1;
+	const oldest = LEDGER.DAYS_KEPT - 1;
 	const { description, dayRow } = await expcap(t, { click: id(`prev.${oldest}`) });
 	assert.equal(description, above(oldest));
 	assert.equal(dayRow[id(`prev.${oldest + 1}`)], true);

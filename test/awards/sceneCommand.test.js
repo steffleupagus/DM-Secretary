@@ -25,7 +25,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const Questions = require('../../utilities/awards/prompts.js');
+const Questions = require('../../utilities/awards/closingPrompts.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
@@ -87,7 +87,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => { if (breaks === 'read') throw new Error('No messages'); return makeRoleplay(); });
 	t.mock.method(Prompt, 'confirmDialog', async () => { asked.push('players'); return confirmed; });
-	t.mock.method(Questions, 'askOfficial', async (_, type) => { asked.push(type); return choice; });
+	t.mock.method(Questions, 'askCloseType', async (_, type) => { asked.push(type); return choice; });
 	t.mock.method(Activity, 'updateActivity', async () => { active = true; });
 	CharUtils.charCache = CHARACTERS;
 
