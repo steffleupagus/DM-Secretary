@@ -9,30 +9,31 @@ const Embed = require(`../utilities/EmbedPaginator.js`)
 const Mutex = require(`../utilities/mutexUtils.js`)
 const Utils = require(`../utilities/utilFuncs.js`)
 const util = require('util')
-const { CANCELED, LAYOUT, LEVEL, LIMIT, ROLEPLAY, THUMB } = require(`../utilities/awards/constants.js`)
+const { COMMAND_CANCELED, LAYOUT, LEVEL, TEXT_LIMIT, ROLEPLAY, THUMB } = require(`../utilities/awards/constants.js`)
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
 //Called through the file, so that tests can answer the question
-const Questions = require(`../utilities/awards/prompts.js`)
+const Questions = require(`../utilities/awards/closingPrompts.js`)
 const { reportFault } = require(`../utilities/awards/report.js`)
-const { hasAward, readAward } = require(`../utilities/awards/store.js`)
+const { hasAwardFile, readAwardForChange } = require(`../utilities/awards/awardFile.js`)
 //Called through the file, so that tests can swap the database for one in memory
-const StatusStore = require(`../utilities/awards/statusStore.js`)
+const StatusRecordDB = require(`../utilities/awards/statusRecordDB.js`)
 const unbapi = require("unb-api")
 const unbClient = new unbapi.Client(process.env.UBTOKEN)
 
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);
 
-const NPC_RPP_AMOUNT = ROLEPLAY.NPC_RPP
+const NPC_RPP_AMOUNT = ROLEPLAY.RPP_MULT
 
 const ERROR_NORP_CHANNEL = "Cannot process scenes in this channel. (Not an RP channel)"
 const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` in the mechanics thread."
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
-const ERROR_CMD_CANCELED = CANCELED
+const ERROR_CMD_CANCELED = COMMAND_CANCELED
 const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
+const ERROR_NPC_UNDONE = "This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved."
 const ERROR_NPC_CUT_OFF = "The last attempt to assign an NPC here was cut off, so its exp or RPP may have been given already.\nPlease ask a DM to check it and give what is missing by hand."
 //What the command can answer without anything being broken. Any other error is reported in the debug channel
-const REFUSALS = [ERROR_NORP_CHANNEL, ERROR_DUEL_CHANNEL, ERROR_SCENE_LOCKED, ERROR_CMD_CANCELED]
+const UNREPORTED_ERRORS = [ERROR_NORP_CHANNEL, ERROR_DUEL_CHANNEL, ERROR_SCENE_LOCKED, ERROR_CMD_CANCELED]
 const SCENE_BREAK_CLOSER = "``` ```"
 const SCENE_COMMAND_TIME = (start, end, prefix='') => `${prefix}${Math.floor(end-start) / 1000} seconds.`
 
@@ -74,7 +75,7 @@ const dmRoles = [ config.role.Staff, config.role.Moderator ];
 ///
 async function autoCloseScene(message, force = false)
 {
-	try { await closeWithoutAsking(message, force); }
+	try { await processAutoClose(message, force); }
 	catch (error)
 	{
 		await reportFault(error, { client:message.client, type:"scene", channel:message.channel.id, post:message.url, step:"auto-close" });
@@ -83,7 +84,7 @@ async function autoCloseScene(message, force = false)
 }
 
 /// Does the work of autoCloseScene, which reports what goes wrong here
-async function closeWithoutAsking(message, force)
+async function processAutoClose(message, force)
 {
 	const channel = message.channel;
 	const channelId = channel.isThread() ? channel.parent.id : channel.id;
@@ -136,20 +137,20 @@ async function closeWithoutAsking(message, force)
 	}
 
 	//The scene is closed by now, so this can't stop it
-	await runShadow(message.client, { channel: channel.id, start, live: pcData, characters });
+	await runShadowIfEnabled(message.client, { channel: channel.id, start, live: pcData, characters });
 }
 
 ///
 /// Shadow mode: compare a closed scene with what the new award code makes of it (utilities/awards/types/scene/shadow.js). It saves and
 /// pays nothing. Never throws.
 /// config.FEATURES.AWARDS.SCENE turns it on and off. Restart after changing it:
-///   "on"       no comparison here: the approval post gets an award file instead (makeAward)
+///   "on"       no comparison here: the approval post gets an award file instead (createAwardIfEnabled)
 ///   "shadow"   post the comparison in the scene debug channel
 ///   "off"      nothing
 /// @client: The Discord client
 /// @scene: The closed scene, see shadowScene
 ///
-async function runShadow(client, scene)
+async function runShadowIfEnabled(client, scene)
 {
 	try
 	{
@@ -169,16 +170,16 @@ async function runShadow(client, scene)
 /// @rpData: The characters, not merged yet. Only copies of it are used, so it stays as it is
 /// Returns: the award, or null if there is none. The approval post then goes out without a file
 ///
-async function makeAward(interaction, start, rpData)
+async function createAwardIfEnabled(interaction, start, rpData)
 {
 	try
 	{
 		if (config.FEATURES.AWARDS.SCENE !== "on") return null;
-		//Loaded here for the same reason as in runShadow
-		const { awardScene } = require(`../utilities/awards/types/scene/award.js`);
+		//Loaded here for the same reason as in runShadowIfEnabled
+		const { createSceneAward } = require(`../utilities/awards/types/scene/award.js`);
 		const copy = () => JSON.parse(JSON.stringify(rpData));
 		const live = assignExperience(consolidateData(copy()));
-		return await awardScene(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() });
+		return await createSceneAward(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() });
 	}
 	catch (error)
 	{
@@ -199,18 +200,18 @@ async function processScene(interaction, message)
 {
 	//What is known about the scene, for the report. processLockedScene fills in the link to its last message
 	const known = { end:message?.url ?? null };
-	try { return await closeByCommand(interaction, message, known); }
+	try { return await lockAndProcessScene(interaction, message, known); }
 	catch (error)
 	{
-		if (REFUSALS.includes(error?.message)) throw error;
+		if (UNREPORTED_ERRORS.includes(error?.message)) throw error;
 		await reportFault(error, { client:interaction.client, type:"scene", channel:interaction.channel.id, post:known.end, step:"close" });
-		return makeReply("Scene Not Closed", "Something went wrong.\n\nPlease tell a DM on Duty. The bot's debug channel has the details.",
+		return buildSceneReply("Scene Not Closed", "Something went wrong.\n\nPlease tell a DM on Duty. The bot's debug channel has the details.",
 						 "No exp was awarded, and the scene is still open. Once this is fixed, run the command again.");
 	}
 }
 
 /// Checks the channel, and keeps it locked while the scene is closed. For the rest, see processScene
-async function closeByCommand(interaction, message, known)
+async function lockAndProcessScene(interaction, message, known)
 {
 	//Check to make sure it's an Exp eligible scene or early out.
 	const channel = interaction.channel
@@ -224,14 +225,14 @@ async function closeByCommand(interaction, message, known)
 	finally { Mutex.unlock(channel); }
 
 	//The scene is closed and unlocked by now, so this can't stop it
-	if (result.closed) await runShadow(interaction.client, result.closed);
+	if (result.closed) await runShadowIfEnabled(interaction.client, result.closed);
 	return result.reply;
 }
 
 ///
 /// The rest of processScene, once the channel is locked
 /// @known: Gets the link to the scene's last message, as end
-/// Returns: { reply, closed }: what processScene gives back, and the closed scene for runShadow. A scene that stays open has no closed
+/// Returns: { reply, closed }: what processScene gives back, and the closed scene for runShadowIfEnabled. A scene that stays open has no closed
 ///
 async function processLockedScene(interaction, message, known)
 {
@@ -272,13 +273,13 @@ async function processLockedScene(interaction, message, known)
 	//From the message menu, the staff member decides last whether this is for real. Nothing has been posted yet
 	if (message)
 	{
-		const choice = await Questions.askOfficial(interaction, "scene");
+		const choice = await Questions.askCloseType(interaction, "scene");
 		if (!choice)
-			return { reply:makeReply("Scene Canceled", "Nobody chose whether to close it for real.", "Nothing was posted. Run the command again to close this scene.") };
+			return { reply:buildSceneReply("Scene Canceled", "Nobody chose whether to close it for real.", "Nothing was posted. Run the command again to close this scene.") };
 		isTest = choice != "official";
 		withApproval = choice == "testApproval";
 	}
-	if (isTest && !withApproval) return { reply:showTestResult(pcData) };
+	if (isTest && !withApproval) return { reply:showSceneTestResult(pcData) };
 
 	//Once confirmed, send this to the DM ping channel
 	//The comparison at the end gets its own copy, because making the DMs' post changes the list
@@ -287,7 +288,7 @@ async function processLockedScene(interaction, message, known)
 	rpData.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
 	const posts = await sendDMApprovalMessage(interaction, start, rpData, SCENE_COMMAND_TIME(startTime, endTime), isTest);
 	if (isTest)
-		return { reply:makeReply("Scene Test", "The DMs got the approval post.", "Nothing was posted in the channel. The scene can still be closed officially.") };
+		return { reply:buildSceneReply("Scene Test", `The DMs got the approval post: ${buildApprovalPostLinks(posts)}`, "Nothing was posted in the channel. The scene can still be closed officially.") };
 
 	//From the message menu, only the staff member sees the break. They may be closing an earlier scene while another one is going on
 	if (message)
@@ -298,8 +299,14 @@ async function processLockedScene(interaction, message, known)
 	return { reply:true, closed:{ channel:channel.id, start, live:pcData, characters } };
 }
 
+/// Links to a scene's approval posts. A long scene has more than one, so then they are numbered
+function buildApprovalPostLinks(posts)
+{
+	return posts.map(({ url }, i) => `[${posts.length > 1 ? `Part ${i + 1}` : "Open it"}](${url})`).join(" · ");
+}
+
 /// A command's whole reply as one embed. The empty content and components clear what was there before
-function makeReply(title, text, footer)
+function buildSceneReply(title, text, footer)
 {
 	const embed = new EmbedBuilder().setTitle(title)
 									.setThumbnail(THUMB.SCENE)
@@ -313,7 +320,7 @@ function makeReply(title, text, footer)
 /// @characters: The merged characters, with their multiplier (assignExperience). They aren't changed
 /// Returns: the command's reply
 ///
-function showTestResult(characters)
+function showSceneTestResult(characters)
 {
 	const lines = characters.map(({ char, user, level, xp, rpp }) =>
 	{
@@ -325,7 +332,7 @@ function showTestResult(characters)
 	});
 	//Discord allows 4096 characters
 	const text = `This is what the scene would earn, before the daily cap.\n\n${lines.join("\n")}`.slice(0, 4000);
-	return makeReply("Scene Test", text, "Nothing was posted or logged. The scene can still be closed officially.");
+	return buildSceneReply("Scene Test", text, "Nothing was posted or logged. The scene can still be closed officially.");
 }
 
 ///
@@ -339,7 +346,7 @@ async function sendSceneBreak(client, channel, posts)
 	try { await channel.send(SCENE_BREAK_CLOSER); }
 	catch (error)
 	{
-		await deletePosts(client, posts);
+		await deleteSceneApprovalPosts(client, posts);
 		throw error;
 	}
 }
@@ -351,7 +358,11 @@ async function updateStatus(interaction, content)
 }
 
 ///
-///
+/// Make a character's field in the exp log post. This also gives an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
+/// unless the cap was counted already: a scene with an award file brings the result as data.capped: { xp, total, cap } (countSceneAgainstCap and
+/// countNPCAgainstCap in awards/types/scene/approval.js). With an NPC's exp, data.before is the exp the character already had from this scene
+/// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
+/// Returns: the field, { name, value }
 ///
 async function generatePlayerXPField(interaction, data, idx)
 {
@@ -367,9 +378,16 @@ async function generatePlayerXPField(interaction, data, idx)
 	console.log("Data: ",data)
 	
 	
-	if (data.level && data.xpMod > 0)
+	if (data.capped || (data.level && data.xpMod > 0))
 	{		
 		//Apply daily exp cap
+		if (data.capped)
+		{
+			data.xpMod = data.capped.xp;
+			data.xp = (data.before ?? 0) + data.capped.xp;
+			data.xpData = data.capped;
+		}
+		else
 		{
 			const cmd = `scene${config.DEV ? "dev" : ""}`						
 			const cap = 3 * ExpUtils.getRPExpCap(level);
@@ -485,9 +503,9 @@ module.exports = {
 	handleNPC,
 	handleReject,
 	handleUndo,
-	sendExpLog,		//For utilities/awards/types/scene/approval.js
-	askEdit,		//For utilities/awards/types/scene/edit.js
-	characterFields	//The same
+	sendPlayerAwardLog,			//For utilities/awards/types/scene/approval.js
+	askCharacterReassignment,	//For utilities/awards/types/scene/edit.js
+	buildSceneCharacterFields	//The same
 }
 
 
@@ -611,15 +629,15 @@ async function handleUndoExp(interaction, message)
 
 
 ///
-/// Send a decided scene's exp log post. For an approval, this also uses up the daily cap and pays the RPP of NPCs, so it must run only
-/// once for each approval. It says approved or rejected by which button was clicked
+/// Send a decided scene's exp log post, for a rejection too, which awards nothing. For an approval, this also pays the RPP of NPCs, and uses up the old daily cap for characters
+/// without data.capped (see generatePlayerXPField), so it must run only once for each approval. It says approved or rejected by which button was clicked
 /// @interaction: The click on Approve or Reject, already answered
 /// @data: The characters, as retrieveData gives them. They are changed
 /// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there
-/// @finish: Optionally, makes the last changes to the embed and returns it, such as adding the award's note
+/// @finishLogEmbed: Optionally, makes the last changes to the embed and returns it, such as adding the award's note
 /// Returns: the sent message
 ///
-async function sendExpLog(interaction, data, footer, finish = (embed) => embed)
+async function sendPlayerAwardLog(interaction, data, footer, finishLogEmbed = (embed) => embed)
 {
 	const reject = "scene.decline" == interaction.customId;
 	//Found first: without the channel, nothing is paid
@@ -627,15 +645,15 @@ async function sendExpLog(interaction, data, footer, finish = (embed) => embed)
 	if (!xpChan) throw new Error("The exp log channel wasn't found");
 
 	//Looked for before the embed is made, because that changes the data
-	const assignNPC = [];
+	const npcButtonRow = [];
 	if (!reject && data.find(x => unassignedNPC(x)))
-		assignNPC.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}]) )
+		npcButtonRow.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}]) )
 	const players = [...new Set(data.map(x => x.user))];
 	const pings = reject ? "" : `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
 
 	const start = interaction.message.embeds[0].fields.find( x => x.name === "Scene" || x.name === "Start");
 	const embed = await generateXPEmbed(interaction, start, data, null, footer);
-	return await xpChan.send({content:pings, embeds:[finish(embed)], components:assignNPC});
+	return await xpChan.send({content:pings, embeds:[finishLogEmbed(embed)], components:npcButtonRow});
 }
 
 ///
@@ -652,7 +670,7 @@ async function handleApprove(interaction)
 	const data  = retrieveData(embed)
 
 	const newField = {name:"✅ Scene Approved",value:`${interaction.user}`};
-	const message = await sendExpLog(interaction, data, interaction.message.id);
+	const message = await sendPlayerAwardLog(interaction, data, interaction.message.id);
 	newField.value += ` [Link](${message.url})`
 
 	const update = EmbedBuilder.from(embed)
@@ -676,7 +694,7 @@ async function handleApprove(interaction)
 /// Returns: { data, from, to }: a copy of the characters with that one changed but not merged yet, and its name before and after. null if
 ///   the DM cancelled or didn't answer
 ///
-async function askEdit(interaction, data)
+async function askCharacterReassignment(interaction, data)
 {
 	const copy = () => JSON.parse(JSON.stringify(data));
 	const changed = copy();
@@ -706,7 +724,7 @@ async function askEdit(interaction, data)
 	}
 	catch (error)
 	{
-		if (error?.message === CANCELED) return null;
+		if (error?.message === COMMAND_CANCELED) return null;
 		throw error;
 	}
 	finally
@@ -717,7 +735,7 @@ async function askEdit(interaction, data)
 }
 
 /// The fields that show the characters on an approval post. @data: The characters, as retrieveData gives them. They are changed
-function characterFields(data)
+function buildSceneCharacterFields(data)
 {
 	return generateDMEmbed(null, null, data, "").embeds().flatMap(embed => embed.data.fields ?? []);
 }
@@ -734,14 +752,14 @@ async function handleEdit(interaction)
 	{
 		await interaction.deferReply();
 		const embed = message.embeds[0];
-		const change = await askEdit(interaction, retrieveData(embed));
+		const change = await askCharacterReassignment(interaction, retrieveData(embed));
 		if (!change)
 		{
 			await interaction.editReply({content:"Cancelled Edit", embeds:[], components:[]})
 			return;
 		}
 
-		const update = EmbedBuilder.from(embed).setFields([...characterFields(change.data), ...embed.fields.slice(-2)]);
+		const update = EmbedBuilder.from(embed).setFields([...buildSceneCharacterFields(change.data), ...embed.fields.slice(-2)]);
 		await message.edit({embeds:[update]})
 
 		const edit = change.from != change.to ? `${change.from} => ${change.to}` : change.to
@@ -816,7 +834,7 @@ async function handleReject(interaction)
 	const footer = ("none" != response) ? `DM Note: ${response}` : "DM Note: [None]";
 	if ("silent" != response)
 	{
-		const message = await sendExpLog(interaction, data, footer);
+		const message = await sendPlayerAwardLog(interaction, data, footer);
 		newField.value += ` [Link](${message.url})`
 	}
 
@@ -859,17 +877,19 @@ async function handleNPC(interaction)
 }
 
 ///
-/// Does the work of handleNPC. The exp or RPP is given just before the exp log post is changed. So a rewardStatus record
-/// (awards/statusStore.js) is kept from before the one until after the other. If it is still there on a click, that was cut off, and it
-/// is refused, because nobody knows whether it was given
+/// Does the work of handleNPC. If the scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap
+/// in awards/types/scene/approval.js). Otherwise the old cap is used.
+/// The exp or RPP is given just before the exp log post is changed. So a rewardStatus record (awards/statusRecordDB.js) is kept from before the one
+/// until after the other. If it is still there on a click, that was cut off, and it is refused, because nobody knows whether it was given
 ///
 async function assignNPC(interaction)
 {
-	//Loaded here, as in makeAward
-	const { toLiveData } = require(`../utilities/awards/types/scene/award.js`);
+	//Loaded here, as in createAwardIfEnabled
+	const { getSceneFromAward } = require(`../utilities/awards/types/scene/award.js`);
+	const { countNPCAgainstCap } = require(`../utilities/awards/types/scene/approval.js`);
 	const logId = interaction.message.id;
-	const status = StatusStore.mongoStatus();
-	if (await status.get(logId))
+	const status = StatusRecordDB.awardStatusDB();
+	if (await status.loadStatus(logId))
 	{
 		const embed = new EmbedBuilder().setDescription(ERROR_NPC_CUT_OFF)
 		await interaction.editReply({embeds:[embed]});
@@ -885,7 +905,8 @@ async function assignNPC(interaction)
 	const dmMsgId = footer.split('|')[0] || null;
 	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId) || null;
 	//The award file on the approval post, or the Data links of a post without one
-	const xpData  = dmEmbed && hasAward(dmEmbed) ? toLiveData(await readAward(dmEmbed)) : retrieveData(dmEmbed);
+	const withFile = dmEmbed && hasAwardFile(dmEmbed);
+	const xpData  = withFile ? getSceneFromAward(await readAwardForChange(dmEmbed)) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	//Extract a list of pending NPCs and filter the data by the ones this person can edit
@@ -930,7 +951,7 @@ async function assignNPC(interaction)
 	let assignedName = editData.name;
 	try {	editData = await processCharData(interaction, {...editData, t:true}, true, true);	}
 	catch(err) { 
-		if (err?.message !== CANCELED) throw err;
+		if (err?.message !== COMMAND_CANCELED) throw err;
 		await interaction.editReply({content: "Cancelled Edit...", embeds:[], components:[]})
 		return;
 	}
@@ -945,39 +966,47 @@ async function assignNPC(interaction)
 	}
 	else	//They chose a PC to award their RP exp to. 
 	{
-		//Extract all the records from the original data that have been applied to this character
+		//Extract all the records that this character already got exp for: their own, and NPCs given to them earlier. Not this NPC, which may
+		//have the same name, nor an entry that was skipped
 			dupes = Utils.findAllIndexes(xpEmbed.fields, (field) => field.name.replace(` (${editData.level})`,"") == editData.char)
 
-		let cData = xpData.filter( (x,idx) => x.char == editData.char || dupes.includes(idx) )
-//						  .map(({char,level,...x}) => ({char:editData.char,level:editData.level,...x }));
-						  .map(({char,...x}) => ({char:editData.char,...x }));		
-			console.log(cData)
+		let cData = xpData.filter( (x,idx) => idx != index && x.user == editData.user &&
+											 ((x.char == editData.char && x.level > 0) || dupes.includes(idx)) )
+						  .map( x => ({...x, char:editData.char, level:editData.level}) );
 			cData = JSON.stringify(cData)
 		let before = JSON.parse(cData)
 			before = consolidateData(before);
 			before = assignExperience(before);
-			before = before.map(({xp,...x}) => ({xp:(0 == x.level ? 0 : xp),...x}));
-			// console.log("Before: ",before,"\n\n")
 		//Add the new data in and consolidate it		
 		let after  = JSON.parse(cData)
-			after = after.map(({char,level,...x}) => ({char:editData.char,level:editData.level,...x }));
 			after.push(editData);
 			after = consolidateData(after);
 			after = assignExperience(after);
-			// console.log("After: ",after,"\n\n")			
 		editData = after[0];
 		//Only award the difference in xp
 		const diff  = Utils.precise(editData.xp - (before?.[0]?.xp || 0) + 0.001, 1)
 		editData.xpMod = Math.max(0, diff);
-
-		// console.log(editData);
 	}
-	
+
 	xpData[index] = {...editData, edit:response}
 
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
-	await status.start({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
+	const markStarted = () => status.startStatus({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
+	if (withFile && editData.level != NPC)
+	{
+		const { user, char, level, xpMod } = editData;
+		editData.capped = await countNPCAgainstCap(dmEmbed, logId, response, { user, char, level, mult:xpMod }, markStarted);
+		if (!editData.capped)
+		{
+			const embed = new EmbedBuilder().setDescription(ERROR_NPC_UNDONE)
+			await interaction.editReply({content:"", embeds:[embed], components:[]});
+			return;
+		}
+		//The post says what they already got from this scene, after the cap
+		editData.before = Number(xpEmbed.fields[dupes[0]]?.value.match(/Gain: `(\d+)`xp/)?.[1] ?? 0);
+	}
+	else await markStarted();
 	const updateField = await generatePlayerXPField(interaction, editData, index);	
 	const update = EmbedBuilder.from(xpEmbed)
 							   .spliceFields(index,1,updateField)
@@ -997,7 +1026,7 @@ async function assignNPC(interaction)
 	if (hasNPC) component.push( Prompt.createButtonRow(npcButton) )
 	
 	await interaction.message.edit({embeds:[update]});	//, components:component})
-	await status.remove(logId);
+	await status.deleteStatus(logId);
 
 	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
 	response = new EmbedBuilder().setTitle("Edit Complete")
@@ -1042,7 +1071,7 @@ function generateDMEmbed(interaction, start, rpData, footer)
 							: 0
 
 	//With an award file, a DM can add a note later (awards/notes.js), so keep room for it: the text, and who wrote it and when
-	const noteLength = config.FEATURES.AWARDS.SCENE === "on" ? LIMIT.NOTE + 100 : 0;
+	const noteLength = config.FEATURES.AWARDS.SCENE === "on" ? TEXT_LIMIT.NOTE + 100 : 0;
 
 	const closeEmbed = (embed) => {
 		if (!interaction) return
@@ -1121,7 +1150,7 @@ function generateDMEmbed(interaction, start, rpData, footer)
 async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTest=false)
 {	
 	//Made first, because generating the embed changes the list
-	const award = await makeAward(interaction, start, rpData);
+	const award = await createAwardIfEnabled(interaction, start, rpData);
 	const embed = generateDMEmbed(interaction, start, rpData, footer)
 	const dmPingChan = await interaction.guild.channels.resolve(dmPingChannel);
 	if (!dmPingChan) throw new Error("The DMs' channel wasn't found");
@@ -1137,7 +1166,7 @@ async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTe
 	//Only the first post pings
 	const pings = `${isTest ? "🧪 Test close, the scene is still open · " : ""}<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`
 	const posts = embed.embeds().map((page, i) => ({ ...(i === 0 ? { content:pings } : {}), embeds:[page], components:[buttonRow] }));
-	return await sendApprovalPosts(dmPingChan, posts, award, { client:interaction.client, channel:interaction.channel.id });
+	return await sendSceneApprovalPosts(dmPingChan, posts, award, { client:interaction.client, channel:interaction.channel.id });
 }
 
 ///
@@ -1148,19 +1177,19 @@ async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTe
 /// @client, @channel: The Discord client, and the id of the scene's channel, for reports
 /// Returns: the sent posts
 ///
-async function sendApprovalPosts(dmChan, posts, award, { client, channel })
+async function sendSceneApprovalPosts(dmChan, posts, award, { client, channel })
 {
-	//Loaded here for the same reason as in runShadow
-	const withFiles = award ? require(`../utilities/awards/types/scene/award.js`).addFiles(posts, award) : [];
+	//Loaded here for the same reason as in runShadowIfEnabled
+	const withFiles = award ? require(`../utilities/awards/types/scene/award.js`).attachAwardFiles(posts, award) : [];
 	const sent = [];
 	try
 	{
 		for (const [i, post] of posts.entries())
-			sent.push(await sendApprovalPost(dmChan, post, withFiles[i], { client, channel }));
+			sent.push(await sendSceneApprovalPost(dmChan, post, withFiles[i], { client, channel }));
 	}
 	catch (error)
 	{
-		await deletePosts(client, sent);
+		await deleteSceneApprovalPosts(client, sent);
 		throw error;
 	}
 	return sent;
@@ -1169,9 +1198,9 @@ async function sendApprovalPosts(dmChan, posts, award, { client, channel })
 ///
 /// Send one approval post. If its file is what stops it, that is reported, and the post goes out without
 /// @post: The post without a file. It has the Data links instead
-/// @withFile: Optionally, { post, award }: the same post with its file, and the award in it (addFiles in awards/types/scene/award.js)
+/// @withFile: Optionally, { post, award }: the same post with its file, and the award in it (attachAwardFiles in awards/types/scene/award.js)
 ///
-async function sendApprovalPost(dmChan, post, withFile, { client, channel })
+async function sendSceneApprovalPost(dmChan, post, withFile, { client, channel })
 {
 	if (withFile)
 	{
@@ -1186,7 +1215,7 @@ async function sendApprovalPost(dmChan, post, withFile, { client, channel })
 }
 
 /// Delete a scene's approval posts, because it stays open. One that can't be deleted is reported, so that a DM can do it by hand
-async function deletePosts(client, posts)
+async function deleteSceneApprovalPosts(client, posts)
 {
 	for (const post of posts)
 	{

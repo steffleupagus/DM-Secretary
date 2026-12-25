@@ -4,8 +4,8 @@ const Utils		= require(`../../utilities/utilFuncs.js`)
 //const Log		= require(`../../utilities/loggerUtils.js`)
 const mod		= process.env.mod || "";
 const config	= require(`../../config/${mod}_config.json`);
-const { hasAward } = require(`../../utilities/awards/store.js`)
-const { LAYOUT, THUMB } = require(`../../utilities/awards/constants.js`)
+const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
+const { LAYOUT, PREFIX, THUMB } = require(`../../utilities/awards/constants.js`)
 const util		= require('util')
 
 async function execute(interaction, message=null) {
@@ -32,8 +32,8 @@ async function button(interaction) {
 	const subCommand = interaction.customId;
 
 	// Clicks on a question asked while closing a duel can land here too, because it belongs to this command. Their ids
-	// don't start with "duel.", and they are answered where the question was asked (utilities/awards/prompts.js)
-	if (!subCommand.startsWith("duel."))
+	// don't start with "duel.", and they are answered where the question was asked (utilities/awards/closingPrompts.js)
+	if (!subCommand.startsWith(PREFIX.DUEL))
 		return;
 
 	if ("duel.startDuel" == subCommand) {
@@ -42,30 +42,33 @@ async function button(interaction) {
 		return;
 	}
 	// Every other button is on an approval post, and works from its award file. Only posts from before Duel 5 have none
-	if (!hasAward(interaction.message)) {
-		await interaction.reply({embeds:[{description:`${NO_FILE}\n${LAYOUT.SPACER}`, thumbnail:{url:THUMB.DUEL}}], flags:MessageFlags.Ephemeral});
+	if (!hasAwardFile(interaction.message)) {
+		await interaction.reply({embeds:[{description:`${NO_AWARD_FILE}\n${LAYOUT.SPACER}`, thumbnail:{url:THUMB.DUEL}}], flags:MessageFlags.Ephemeral});
 		return;
 	}
-	await runFileAction(interaction, fileActions[subCommand] ?? fileActions.decide);
+	// A button that isn't in the list does nothing, so that it can't decide a duel by accident
+	const action = duelButtonActions[subCommand];
+	if (action)
+		await handleDuelButton(interaction, action);
 }
 
 /// What a DM is told who clicks a button on a post without an award file
-const NO_FILE = "This post is too old for its buttons to work: it has no award file. Nothing was changed."
+const NO_AWARD_FILE = "This post is too old for its buttons to work: it has no award file. Nothing was changed."
 
 ///
-/// What each button on an approval post does, by its customId. `decide` is for every other button: Approve, Reject, and the four old
-/// buttons that posts from before Edit can still show, which only bring the post's buttons up to date. Each action:
+/// What each button on an approval post does, by its customId. Each action:
 ///   run     gives the function that does it. It is loaded on the click, so that a problem in it can't stop /duel from loading
 ///   popup   it opens with a pop-up, so the click isn't answered first: Discord allows a pop-up only as a click's first answer.
 ///           The action must then answer the click itself, as Note does
 ///   dev     DEV only: the live bot ignores the click
 /// Every other action is answered privately first, so only the DM who clicked sees what it says
 ///
-const fileActions = {
-	"decide":        { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve or reject (Duel 5, 8)
+const duelButtonActions = {
+	"duel.approve":  { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// approve (Duel 5)
+	"duel.decline":  { run: () => require(`../../utilities/awards/approval.js`).decideDuel },	// reject, after asking how to explain it (Duel 8)
 	"duel.undo":     { run: () => require(`../../utilities/awards/undo.js`).undoDuel },		// take back an approval (Duel 7)
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
-	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).noteClick, popup: true },	// add, edit or remove the note (Duel 9)
+	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).editNote, popup: true },	// add, edit or remove the note (Duel 9)
 	"duel.edit":     { run: () => require(`../../utilities/awards/edit.js`).editDuel },		// change the winner or the exp by hand (Duel 10)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
@@ -76,7 +79,7 @@ const fileActions = {
 ///
 /// Run one of the actions above for a click on an approval post.
 ///
-async function runFileAction(interaction, action) {
+async function handleDuelButton(interaction, action) {
 	// A DEV-only button does nothing on the live bot
 	if (action.dev && !config.DEV)
 		return;
@@ -103,7 +106,7 @@ module.exports = {
 	execute: execute,
 	button: button,
 	// Exported for the tests, which add a pop-up action of their own
-	fileActions: fileActions,
+	duelButtonActions: duelButtonActions,
 
 	build:config.PRODUCTION || config.DEV
 };

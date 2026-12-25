@@ -13,41 +13,42 @@ const { EmbedBuilder } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
 const { STATUS } = require('./constants.js');
-const { createLedger } = require('./ledger.js');
-const { REFUSAL, deleteMessage, removeReaction, tell } = require('./posts.js');
+const { createLedger } = require('./capTracker.js');
+const { deleteMessage, removeReaction, sendClickReply } = require('./posts.js');
+const { CLICK_REPLY } = require('./replies.js');
 const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
-const StatusStore = require('./statusStore.js');
-const { readAward, saveAward } = require('./store.js');
+const StatusRecordDB = require('./statusRecordDB.js');
+const { readAwardForChange, saveAwardToPost } = require('./awardFile.js');
 const time = require('./time.js');
 
 /// What each button undoes, and what the DM is told when it can't, or is cut off
-const TAKE_BACK =
+const UNDO_TYPE =
 {
 	undo:
 	{
 		from: STATUS.APPROVED,
-		WRONG: 'This duel isn\'t approved, so there is nothing to undo.',
-		AGAIN: 'Click Undo again to finish undoing it.',
+		WRONG: CLICK_REPLY.DUEL_UNDO.NOT_APPROVED,
+		AGAIN: CLICK_REPLY.COMMON.CLICK_UNDO_AGAIN,
 	},
 	reopen:
 	{
 		from: STATUS.REJECTED,
-		WRONG: 'This duel isn\'t rejected, so there is nothing to reopen.',
-		AGAIN: 'Click Reopen again to finish reopening it.',
+		WRONG: CLICK_REPLY.DUEL_UNDO.NOT_REJECTED,
+		AGAIN: CLICK_REPLY.DUEL_UNDO.CLICK_REOPEN_AGAIN,
 	},
 };
 
 /// Undo an approved duel. @interaction: The click on Undo, already answered privately (deferReply)
 async function undoDuel(interaction)
 {
-	await takeBack(interaction, 'undo');
+	await reverseDecision(interaction, 'undo');
 }
 
 /// Put a rejected duel back up for approval. @interaction: The click on Reopen, already answered privately (deferReply)
 async function reopenDuel(interaction)
 {
-	await takeBack(interaction, 'reopen');
+	await reverseDecision(interaction, 'reopen');
 }
 
 ///
@@ -55,55 +56,52 @@ async function reopenDuel(interaction)
 /// Works in two steps: take back what the decision did, then put the post back in one edit, with the file saying it is waiting
 /// again. Nothing is worked out again: a change made with Edit (edit.js) is already in the file's amounts, and stays.
 /// @interaction: The click, already answered privately
-/// @kind: 'undo' or 'reopen', a key of TAKE_BACK
+/// @type: 'undo' or 'reopen', a key of UNDO_TYPE
 ///
-async function takeBack(interaction, kind)
+async function reverseDecision(interaction, type)
 {
 	const { message, client } = interaction;
-	const { from, WRONG, AGAIN } = TAKE_BACK[kind];
+	const { from, WRONG, AGAIN } = UNDO_TYPE[type];
 	// The same lock as deciding, so that this and an Approve can't run at once
 	if (Mutex.test(message.id))
-		return await tell(interaction, REFUSAL.BUSY);
+		return await sendClickReply(interaction, CLICK_REPLY.COMMON.BUSY);
 	Mutex.lock(message.id);
 	// Kept outside the try, so that an error report can attach it
 	let award = null;
 	try
 	{
-		award = await readAward(message);
+		award = await readAwardForChange(message);
 		if (award.status !== from)
-			return await tell(interaction, WRONG);
+			return await sendClickReply(interaction, WRONG);
 		// A record left over from deciding, if the bot stopped after its last edit. Deciding again must start afresh, not carry on
 		// with this one's action, exp log post and reason. The reaction it may not have added is taken off below anyway
-		await StatusStore.mongoStatus().remove(message.id);
+		await StatusRecordDB.awardStatusDB().deleteStatus(message.id);
 
 		// Give back the cap, under the same post the approval counted it under. A rejection used none
 		if (from === STATUS.APPROVED)
-		{
-			const entries = award.participants.map(p => ({ user: p.user, char: p.char }));
-			await createLedger().release({ awardId: message.id, type: 'duel', closedAt: award.loggedAt, entries });
-		}
+			await createLedger().refundAwardCap({ awardId: message.id, users: award.participants.map(p => p.user) });
 		// Take back what the decision posted
 		const { log, button } = award.decision;
 		if (log)
 			await deleteMessage(client, log);
 		const [{ channel, start }] = award.sources;
-		await removeReaction(client, { channel, id: start }, DuelUtils.decisionLabel(button).emoji);
+		await removeReaction(client, { channel, id: start }, DuelUtils.getDuelDecisionLabel(button).emoji);
 
 		// Waiting for a DM again: no decision, and no exp given yet. The view is worked out before the decision is cleared, which
 		// it needs. The note stays, also when it was written as a rejection's reason: any DM can change or remove it
-		const view = pendingView(message, award);
+		const view = buildDuelApprovalPost(message, award);
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		for (const p of award.participants)
 			delete p.reward.xp.applied;
-		await saveAward(message, award, view);
+		await saveAwardToPost(message, award, view);
 		await interaction.deleteReply();
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: kind, award });
+		await reportFault(error, { client, type: 'duel', channel: message.channelId, post: message.url, step: type, award });
 		// If it stopped while the duel was still decided, part of it may be taken back already, and another click finishes it
-		await tell(interaction, award?.status === from ? `${REFUSAL.FAILED}\n${AGAIN}` : REFUSAL.FAILED);
+		await sendClickReply(interaction, award?.status === from ? `${CLICK_REPLY.COMMON.FAILED}\n${AGAIN}` : CLICK_REPLY.COMMON.FAILED);
 	}
 	finally
 	{
@@ -120,14 +118,14 @@ async function takeBack(interaction, kind)
 /// @award: The award, still with its decision
 /// → { embeds, components }
 ///
-function pendingView(message, award)
+function buildDuelApprovalPost(message, award)
 {
 	const { log, button } = award.decision;
-	const { emoji, reply } = DuelUtils.decisionLabel(button);
+	const { emoji, reply } = DuelUtils.getDuelDecisionLabel(button);
 	const isDecision = (field) => (log ? field.value.includes(log.id) : field.name === `${emoji} ${reply}`);
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
-	embed.setFields(fields).setFooter({ text: DuelUtils.approvalFooter(time.toServerClock(award.loggedAt)) });
+	embed.setFields(fields).setFooter({ text: DuelUtils.buildDuelApprovalFooter(time.toServerClock(award.loggedAt)) });
 	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
 }
 

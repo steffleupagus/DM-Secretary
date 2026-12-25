@@ -1,6 +1,6 @@
 ///
 /// Runs the message handlers (handlers/message/) for a new, edited or deleted message. Used by the messageCreate, messageUpdate and
-/// messageDelete events, and runSafely by the "Process message" menu.
+/// messageDelete events, and runHandlerSafely by the "Process message" menu.
 /// A handler that breaks is logged, and the ones after it still run.
 ///
 
@@ -16,9 +16,9 @@ async function runHandlers(client, message, event, args = [message])
 	for (const handler of client.messageHandlers ?? [])
 	{
 		// Most handlers only have handleCreate. The others aren't asked about edits and deletions at all
-		if (!handler[action] || !isFor(handler, message))
+		if (!handler[action] || !isHandlerFor(handler, message))
 			continue;
-		await runSafely(handler, message, event, async () =>
+		await runHandlerSafely(handler, message, event, async () =>
 		{
 			if (await handler.shouldHandle(client, message, event))
 				await handler[action](client, ...args);
@@ -30,7 +30,7 @@ async function runHandlers(client, message, event, args = [message])
 /// Whether a handler is for messages by this kind of author, and is switched on.
 /// A handler with `bot` gets messages by bots only, with `bot` and `user` everyone's, and with neither only those by people
 ///
-function isFor(handler, message)
+function isHandlerFor(handler, message)
 {
 	if (handler.hasOwnProperty('build') && !handler.build)
 		return false;
@@ -45,7 +45,7 @@ function isFor(handler, message)
 /// @work: The async function that does the work
 /// → whether it went through
 ///
-async function runSafely(handler, message, event, work)
+async function runHandlerSafely(handler, message, event, work)
 {
 	try
 	{
@@ -59,4 +59,4 @@ async function runSafely(handler, message, event, work)
 	}
 }
 
-module.exports = { runHandlers, runSafely };
+module.exports = { runHandlers, runHandlerSafely };

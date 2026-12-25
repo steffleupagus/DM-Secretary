@@ -15,10 +15,10 @@ const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
 const { EDIT, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
-const LedgerStore = require('../../utilities/awards/ledgerStore.js');
+const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const { placeNote } = require('../../utilities/awards/notes.js');
 const { checkAward } = require('../../utilities/awards/record.js');
-const StatusStore = require('../../utilities/awards/statusStore.js');
+const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const time = require('../../utilities/awards/time.js');
 const { memoryStore, memoryStatus } = require('./memoryStore.js');
 const log = require('../../data/tests/duelMessages.json');
@@ -480,8 +480,8 @@ async function approve(t, { button = 'duel.approve', change = null, clicks = 1, 
 	status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
 	editAs = 'change', amountAs = '600', role = config.role.Staff, meanwhile = null, whileOpen = null, postGone = false } = {})
 {
-	t.mock.method(LedgerStore, 'mongoStore', () => store);
-	t.mock.method(StatusStore, 'mongoStatus', () => status);
+	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
+	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	if (fails)
 		t.mock.method(DuelUtils, 'approveDuel', async () => { throw fails; });
@@ -717,37 +717,6 @@ test('the exp log post shows the result and both sides\' exp', async (t) => {
 	assert.deepEqual(expLines(rejected.log), [`<@${ALDER}>\n- \`0\`xp [of \`500\` cap]`, `<@${CORIN}>\n- \`0\`xp [of \`600\` cap]`]);
 });
 
-/// The four buttons that Edit replaced, with how a duel approved with one was marked
-const OLD_BUTTONS = {
-	'duel.winOnly':  { emoji: '👑', reply: 'Duel Semi-Approved' },
-	'duel.lossOnly': { emoji: '💀', reply: 'Duel Semi-Approved' },
-	'duel.draw':     { emoji: '⚖️', reply: 'Draw Declared' },
-	'duel.reverse':  { emoji: '🔀', reply: 'Duel Reversed' },
-};
-
-/// Undo needs those marks, to take them off a duel that was approved with an old button
-test('the marks of the old buttons are still known, for Undo', () => {
-	for (const [button, label] of Object.entries(OLD_BUTTONS))
-		assert.deepEqual(DuelUtils.decisionLabel(button), label);
-});
-
-/// Posts made before Edit replaced the old buttons still show them. A click on one decides nothing: it gives the post
-/// the buttons and footer of today, and points to Edit. The award stays as it is, so it can be approved as usual afterwards
-test('an old button only brings the post\'s buttons up to date', async (t) => {
-	for (const button of Object.keys(OLD_BUTTONS))
-	{
-		const { log, replies, file, edits, embed, status, store } = await approve(t, { button });
-		assert.ok(replies[0].startsWith('Nothing was decided. ✏️ Edit has replaced that button'), replies[0]);
-		assert.deepEqual([file.status, log.length, status.records.size, store.records.size], ['pending', 0, 0, 0], button);
-		assert.equal(edits.length, 1);
-		assert.equal(edits[0].files, undefined);
-		assert.deepEqual(buttonIds(edits[0]), buttonIds({ components: DuelUtils.getApprovalButtons() }));
-		assert.ok(embed.footer.text.endsWith('✅ Approve | ❌ Reject (no exp)'), embed.footer.text);
-		assert.equal(embed.fields.length, 4);
-	}
-	assert.equal((await approve(t, { first: ['duel.winOnly'] })).file.status, 'approved');
-});
-
 // ── The daily cap ───────────────────────────────────────────────────────
 
 /// Alder earns 450 of their 500 cap in the first duel, so a second one that day gives only 50. Corin Vale's 150 of 600 fits
@@ -759,7 +728,7 @@ test('a second duel on one day gets only what is left of the cap', async (t) => 
 	assert.deepEqual(second.file.participants.map(p => p.reward.xp.applied), [50, 150]);
 
 	const [alder, corin] = expLines(second.log);
-	const reset = Math.floor(time.nextReset(second.file.loggedAt) / 1000);
+	const reset = Math.floor(time.getNextCapReset(second.file.loggedAt) / 1000);
 	assert.ok(alder.includes('Gain: `50`xp [Cap: ||`500` / `500`||]'), alder);
 	assert.equal(logField(second.log, 'Daily Cap').value, `Resets <t:${reset}:f> (<t:${reset}:R>)`);
 	assert.ok(corin.includes('Gain: `150`xp [Cap: ||`300` / `600`||]'), corin);
@@ -774,7 +743,7 @@ test('a duel approved a day late counts on the day it was closed', async (t) => 
 	const today = await approve(t, { store, postId: '600000000000000002' });
 	assert.deepEqual(today.file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual(Object.keys(store.records.get(`${ALDER}:Alder`).days).sort(),
-		[time.dayKey(late.file.loggedAt), time.dayKey(today.file.loggedAt)]);
+		[time.getDayKey(late.file.loggedAt), time.getDayKey(today.file.loggedAt)]);
 
 	assert.equal(logField(late.log, 'Daily Cap').value, lateCapField(late.file.loggedAt));
 });
@@ -782,7 +751,7 @@ test('a duel approved a day late counts on the day it was closed', async (t) => 
 /// The Daily Cap field of a duel approved after its day ended: that day's reset, and why it is in the past
 function lateCapField(loggedAt)
 {
-	const reset = Math.floor(time.nextReset(loggedAt) / 1000);
+	const reset = Math.floor(time.getNextCapReset(loggedAt) / 1000);
 	return `Reset <t:${reset}:f> (<t:${reset}:R>)\n`
 		+ `*Approved after reset. Counted against the closing day's cap.*`;
 }
@@ -790,7 +759,7 @@ function lateCapField(loggedAt)
 /// DEV's Day Back button moves a waiting duel back a day in its file, so approving it works as a late approval
 test('Day Back moves a waiting duel back a day in DEV', async (t) => {
 	const { file, log, replies } = await approve(t, { first: ['duel.backdate'], dev: true });
-	assert.equal(time.age(time.dayKey(file.loggedAt)), 1);
+	assert.equal(time.getCapDayAge(time.getDayKey(file.loggedAt)), 1);
 	assert.match(replies[0], /^Moved back a day: this duel now counts on /);
 	assert.equal(logField(log, 'Daily Cap').value, lateCapField(file.loggedAt));
 });
@@ -798,14 +767,14 @@ test('Day Back moves a waiting duel back a day in DEV', async (t) => {
 /// The live bot ignores the button, and has no such button on its posts
 test('Day Back does nothing on the live bot', async (t) => {
 	const { file, replies } = await approve(t, { first: ['duel.backdate'], dev: false });
-	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
+	assert.equal(time.getCapDayAge(time.getDayKey(file.loggedAt)), 0);
 	assert.equal(replies.length, 0);
 });
 
 /// A duel a DM has already clicked may be in the cap record on its day, so it can't be moved
 test('Day Back refuses a decided duel', async (t) => {
 	const { file, replies } = await approve(t, { then: 'duel.backdate', dev: true });
-	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
+	assert.equal(time.getCapDayAge(time.getDayKey(file.loggedAt)), 0);
 	assert.equal(replies.at(-1), 'This duel has already been decided.');
 });
 
@@ -848,7 +817,7 @@ test('an approval cut off by a restart is finished by the next click', async (t)
 	assert.deepEqual([log.length, asked.length], [1, 0]);
 	assert.equal(file.status, 'approved');
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
-	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
+	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.getDayKey(file.loggedAt)].awards.length, 1);
 	assert.equal(status.records.size, 0);
 });
 
@@ -861,16 +830,6 @@ test('a decision finished by another DM names the first one', async (t) => {
 		assert.ok(embed.fields.at(-1).value.startsWith(`<@${CORIN}>`), embed.fields.at(-1).value);
 		assert.ok(embed.footer.text.endsWith(`by ${CORIN}`), embed.footer.text);
 	}
-});
-
-/// A decision with an old button can have been cut off before Edit replaced it. Its amounts can't be worked out any more, so the click
-/// gives nobody exp and says why. The record stays, so nobody can approve the duel for other amounts by accident
-test('an old button that was cut off is refused, and gives nothing', async (t) => {
-	const status = memoryStatus(), awardId = '600000000000000001';
-	await status.start({ awardId, action: 'winOnly', by: ALDER, at: 1 });
-	const { log, replies, file, edits, store } = await approve(t, { status });
-	assert.match(replies[0], /cut off while being decided with `duel\.winOnly`/);
-	assert.deepEqual([log.length, edits.length, file.status, store.records.size, status.records.size], [0, 0, 'pending', 0, 1]);
 });
 
 /// A restart after the exp log post went out, before the post's last edit: the next click uses that exp log post instead of
@@ -929,7 +888,7 @@ test('reopen clears a leftover record, so approving afterwards starts afresh', a
 test('Day Back refuses a duel being approved', async (t) => {
 	const { file, replies } = await approve(t, { logCutOff: true, first: ['duel.approve', 'duel.backdate'], dev: true });
 	assert.equal(replies[1], 'This duel has already been decided.');
-	assert.equal(time.age(time.dayKey(file.loggedAt)), 0);
+	assert.equal(time.getCapDayAge(time.getDayKey(file.loggedAt)), 0);
 });
 
 /// The file then says what was decided: who, which button, the exp given, and where the exp log post is. A rejection's reason is the
@@ -1184,7 +1143,7 @@ test('approve, undo, approve gives the same result', async (t) => {
 	const [first, second] = again.log.filter(post => post.embeds);
 	assert.deepEqual(JSON.parse(JSON.stringify(second)), JSON.parse(JSON.stringify(first)));
 	// The same in the cap record, apart from when it was counted
-	const counted = ({ store, file }) => store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards
+	const counted = ({ store, file }) => store.records.get(`${ALDER}:Alder`).days[time.getDayKey(file.loggedAt)].awards
 		.map(({ at, ...contribution }) => contribution);
 	assert.deepEqual(counted(again), counted(once));
 	assert.deepEqual([...again.reactions], ['✅']);
@@ -1277,7 +1236,7 @@ test('reject, reopen, approve gives the full amounts', async (t) => {
 	assert.deepEqual(file.comments.map(c => c.text), ['Too little RP']);
 	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [450, 150]);
 	assert.deepEqual([...reactions], ['✅']);
-	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.dayKey(file.loggedAt)].awards.length, 1);
+	assert.equal(store.records.get(`${ALDER}:Alder`).days[time.getDayKey(file.loggedAt)].awards.length, 1);
 });
 
 /// A silent rejection has no exp log post to delete. Its field, which has no link, is found by its name and taken off
@@ -1318,7 +1277,7 @@ test('the note goes after the Data link that older posts have', () => {
 	for (const links of [['Start Links', 'Transcript', 'Data'], ['Start Links', 'Transcript']])
 	{
 		const embed = new EmbedBuilder({ fields: [...links, '✅ Duel Approved'].map(name => ({ name, value: 'x' })) });
-		assert.deepEqual(placeNote(embed, award, NOTE.AFTER).data.fields.map(field => field.name), [...links, '📝 Note', '✅ Duel Approved']);
+		assert.deepEqual(placeNote(embed, award, NOTE.FIELDS_ABOVE).data.fields.map(field => field.name), [...links, '📝 Note', '✅ Duel Approved']);
 	}
 });
 
@@ -1457,7 +1416,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
 	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
 	assert.deepEqual(rest.map(field => field.name), ['Start Links', 'Transcript']);
-	assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
 	assert.equal(edits.length, 1);
@@ -1474,7 +1433,7 @@ test('a changed duel is approved with the new amounts', async (t) => {
 	const post = log.find(one => one.embeds).embeds[0].data;
 	assert.equal(post.fields[0].name, '👑 Win: Corin Vale (Level 6)');
 	assert.ok(post.fields[0].value.includes('`375`xp'));
-	assert.equal(post.description, `✅ Duel Approved\n${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(post.description, `✅ Duel Approved\n${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(log).includes('HP was late'));
 
 	const unchanged = await approve(t);
@@ -1486,7 +1445,7 @@ test('changing the winner twice gives the first amounts back', async (t) => {
 	const { file, embed } = await approve(t, { first: ['duel.edit'], button: 'duel.edit' });
 	assert.deepEqual(results(file), AS_CLOSED);
 	assert.deepEqual(file.corrections.map(c => c.to), ['Corin Vale', 'Alder']);
-	assert.equal(embed.description.split(EDIT.MARK).length - 1, 1);
+	assert.equal(embed.description.split(EDIT.EDITED_MARK).length - 1, 1);
 	assert.equal(embed.fields.length, 4);
 });
 
@@ -1497,7 +1456,7 @@ test('undo and Reopen keep the changed winner', async (t) => {
 		const { file, embed } = await approve(t, { first: ['duel.edit', decide], button: back });
 		assert.equal(file.status, 'pending', back);
 		assert.deepEqual(results(file), CHANGED, back);
-		assert.ok(embed.description.includes(EDIT.MARK), back);
+		assert.ok(embed.description.includes(EDIT.EDITED_MARK), back);
 	}
 });
 
@@ -1558,7 +1517,7 @@ test('Edit sets one character\'s exp', async (t) => {
 	assert.deepEqual([user, field, char, calc, from, to, reason], [ALDER, 'xp', 'Alder', 450, null, 600, 'HP was late']);
 	assert.ok(embed.fields[0].value.includes('`600`xp'));
 	assert.ok(embed.fields[1].value.includes('`150`xp'));
-	assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.deepEqual(popups, [null]);
 });
 
@@ -1613,7 +1572,7 @@ test('changing the winner clears exp set by hand', async (t) => {
 	assert.ok(!('cleared' in (await approve(t, { button: 'duel.edit' })).file.corrections[0]));
 });
 
-/// A draw gives both the same exp as the ⏸️ button (OLD_BUTTONS): half of the 600 at stake, as Corin Vale is level 6. Both posts show
+/// A draw gives both the same exp: half of the 600 at stake, as Corin Vale is level 6. Both posts show
 /// a draw instead of a winner and a loser, and exp set by hand before it is cleared
 test('Edit can make a duel a draw', async (t) => {
 	const { file, embed, log } = await approve(t, { first: [{ button: 'duel.edit' }, { button: 'duel.edit' }], editAs: ['xp-0', 'outcome-draw'] });
@@ -1724,7 +1683,7 @@ test('Edit corrects a level, and both sides\' exp with it', async (t) => {
 			[ALDER, 'level', ['Alder', 'Corin Vale'][place], before, level, 'HP was late']);
 		assert.ok(embed.fields[place].name.endsWith(`(Level ${level})`), embed.fields[place].name);
 		amounts.forEach((amount, i) => assert.ok(embed.fields[i].value.includes(`\`${amount}\`xp`), embed.fields[i].value));
-		assert.equal(embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+		assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	}
 });
 
@@ -1814,7 +1773,7 @@ test('Reverse takes back one change at a time', async (t) => {
 	assert.deepEqual(exp(once.file), [[450, 600], [150, null]]);
 	assert.deepEqual(once.file.corrections.map(c => c.to), [600]);
 	assert.ok(once.embed.fields[0].value.includes('`600`xp'));
-	assert.equal(once.embed.description, `${EDIT.MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(once.embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.equal(once.popups.length, 2);
 
 	const twice = await approve(t, { ...editTimes(4), editAs: ['xp-0', 'xp-0', 'reverse'], amountAs: ['600', '700'] });
@@ -1938,10 +1897,10 @@ test('Edit notices another change even if there are as many as before', async (t
 async function route(t, customId, { withFile = true, extra = {} } = {})
 {
 	const ran = [], deferred = [], replies = [];
-	const saved = { ...command.fileActions };
+	const saved = { ...command.duelButtonActions };
 	for (const name of Object.keys(saved))
-		command.fileActions[name] = { ...saved[name], run: () => () => { ran.push(name); } };
-	Object.assign(command.fileActions, extra);
+		command.duelButtonActions[name] = { ...saved[name], run: () => () => { ran.push(name); } };
+	Object.assign(command.duelButtonActions, extra);
 	try
 	{
 		await command.button({
@@ -1952,22 +1911,26 @@ async function route(t, customId, { withFile = true, extra = {} } = {})
 	}
 	finally
 	{
-		for (const name of Object.keys(command.fileActions))
-			delete command.fileActions[name];
-		Object.assign(command.fileActions, saved);
+		for (const name of Object.keys(command.duelButtonActions))
+			delete command.duelButtonActions[name];
+		Object.assign(command.duelButtonActions, saved);
 	}
 	return { ran, deferred, replies };
 }
 
-/// Each button runs its own action, and any other button decides. Each is answered privately first
+/// Each button runs its own action, and is answered privately first
 test('each button on an approval post runs its own action, answered privately', async (t) => {
-	const cases = { 'duel.undo': 'duel.undo', 'duel.reopen': 'duel.reopen', 'duel.edit': 'duel.edit', 'duel.approve': 'decide', 'duel.decline': 'decide' };
-	for (const [customId, action] of Object.entries(cases))
+	for (const customId of ['duel.approve', 'duel.decline', 'duel.undo', 'duel.reopen', 'duel.edit'])
 	{
 		const { ran, deferred } = await route(t, customId);
-		assert.deepEqual(ran, [action], customId);
+		assert.deepEqual(ran, [customId]);
 		assert.deepEqual(deferred, [{ flags: MessageFlags.Ephemeral }], customId);
 	}
+});
+
+/// A button that the bot doesn't know, such as one that was removed, must not decide a duel
+test('an unknown button does nothing', async (t) => {
+	assert.deepEqual(await route(t, 'duel.winOnly'), { ran: [], deferred: [], replies: [] });
 });
 
 /// An action that opens with a pop-up gets the click unanswered, so it can show the pop-up first

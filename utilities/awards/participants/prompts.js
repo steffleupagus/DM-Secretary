@@ -1,11 +1,11 @@
 ///
 /// Asks who took part in a session when the names don't make it clear: which player it was, and which of their characters.
-/// Used by roleplay.js. The questions replace the text of the command's reply. prompts.js in the folder above asks a duel's questions.
+/// Used by roleplay.js. The questions replace the text of the command's reply. closingPrompts.js in the folder above asks a duel's questions.
 ///
 const { ButtonStyle, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../config/${mod}_config.json`);
-const { CANCELED, LAYOUT } = require('../constants.js');
+const { COMMAND_CANCELED, LAYOUT } = require('../constants.js');
 const Prompt = require('../../promptUtils.js');
 
 ///
@@ -30,7 +30,7 @@ async function assignUnknownUser(interaction, name)
 	if (response)
 	{
 		if (("cancel").includes(response))
-			throw new Error(CANCELED);
+			throw new Error(COMMAND_CANCELED);
 		if (("skip").includes(response))
 			return authorId;
 		authorId = response.match(/[0-9]+/g)[0];
@@ -171,7 +171,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 	if (("npc").includes(response))
 		return response
 	if (("cancel").includes(response))
-		throw new Error(CANCELED);
+		throw new Error(COMMAND_CANCELED);
 
 	response = (Array.isArray(response)) ? response[0] : response;
 	return charData[response] || null

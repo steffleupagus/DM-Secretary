@@ -24,7 +24,9 @@ const CAP =
 		//		 0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20
 		EXP:	[0,    0,    0,  150,  250,  500,  600,  750,  900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200, 4900, 5700],
 		/// Exp is rounded to a multiple of this
-		ROUND: 10,
+		ROUND_TO: 10,
+		/// How much a character can earn from scenes in one day, as a part of the exp above
+		DAY_MULT: 3,
 	},
 };
 
@@ -33,24 +35,25 @@ const MULT =
 {
 	SCENE:
 	{
-		/// Roleplay over more than one day uses the MULTI curve from this amount on. Anything else uses SINGLE
-		SWITCH: 5000,
-		/// One day: rises quickly, then flattens. Below LOW earns nothing. HIGH stretches the curve, A and B are its shape and height
-		SINGLE: { A: 1.4, B: 0.8, LOW: 500, HIGH: 10000, ROUND: 0.1 },
-		/// Several days: rises slowly, then quickly, then flattens at CAP. HIGH stretches the curve, A is how steep it is, and B how
-		/// late it rises
-		MULTI: { A: 10, B: 3.1, CAP: 3, HIGH: 20000, ROUND: 0.1 },
+		/// Roleplay over more than one day uses the MULTI_DAY curve from this amount on. Anything else uses SINGLE_DAY
+		MULTI_DAY_MIN: 5000,
+		/// LENGTH_SCALE, in both curves: how much text the curve is spread over. Doubling it means about twice the text for the same multiplier. It
+		/// is not a maximum: one day is full at about 4070 characters, and several days at about 14430
+		/// One day: rises quickly, then flattens. MIN_LENGTH or less earns nothing. A and B are the curve's shape and height
+		SINGLE_DAY: { A: 1.4, B: 0.8, MIN_LENGTH: 500, LENGTH_SCALE: 10000, ROUND_TO: 0.1 },
+		/// Several days: rises slowly, then quickly, then flattens at MAX_MULT. A is how steep it is, and B how late it rises
+		MULTI_DAY: { A: 10, B: 3.1, MAX_MULT: 3, LENGTH_SCALE: 20000, ROUND_TO: 0.1 },
 	},
 };
 
-/// The daily cap record (ledger.js)
+/// The daily cap record (capTracker.js)
 const LEDGER =
 {
-	/// How often a save is tried again when another approval changed the same record at the same moment
-	RETRIES: 5,
+	/// How many times a save is tried, the first one included, when other approvals change the same record at the same moment
+	MAX_SAVE_ATTEMPTS: 5,
 	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved.
-	/// A duel can be approved this late and still be counted against the day it was closed
-	DAYS: 7,
+	/// An award can be approved this late and still be counted against the day it was closed
+	DAYS_KEPT: 7,
 };
 
 /// Days for the daily cap (time.js)
@@ -65,7 +68,7 @@ const TIME =
 const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 
 /// Where an award is between being posted and being decided by a DM. An award being decided stays PENDING in its file, with a
-/// rewardStatus record (statusStore.js) until it is decided. An undone award is PENDING again
+/// rewardStatus record (statusRecordDB.js) until it is decided. An undone award is PENDING again
 const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' };
 
 /// A character's level when it isn't a real one: an NPC, or someone who is left out of the award
@@ -75,15 +78,15 @@ const LEVEL = { NPC: 0, SKIP: -1 };
 const ROLEPLAY =
 {
 	/// How alike a name and a character's name must be to skip the question. 1 is exactly the same
-	MATCH: 0.9,
-	/// The fewest characters of text a name must have written to be listed at all
-	MIN_LENGTH: 100,
+	MIN_NAME_MATCH: 0.9,
+	/// The fewest characters of text a name must have written, in all its posts together, to be listed at all
+	MIN_TOTAL_LENGTH: 100,
 	/// The RPP an NPC earns for a multiplier of 1
-	NPC_RPP: 1000,
+	RPP_MULT: 1000,
 };
 
 /// The error when someone cancels a question while a scene is being closed
-const CANCELED = 'Command cancelled.';
+const COMMAND_CANCELED = 'Command cancelled.';
 
 /// What the command's reply says while the bot is busy
 const STAGE =
@@ -93,24 +96,24 @@ const STAGE =
 	CLOSE: 'Closing the duel…',
 };
 
-/// The longest text a DM can type in a pop-up (ask.js): the note, which is also a rejection's reason. An embed field holds 1024
+/// The longest text a DM can type in a pop-up (approvalPrompts.js): the note, which is also a rejection's reason. An embed field holds 1024
 /// characters, and the writer and the date go in front of the note
-const LIMIT = { NOTE: 850 };
+const TEXT_LIMIT = { NOTE: 850 };
 
-/// How long a DM has to answer a question about an award (ms, ask.js). A click can be answered for 15 minutes, so two menus
+/// How long a DM has to answer a question about an award (ms, approvalPrompts.js). A click can be answered for 15 minutes, so two menus
 /// (Edit's) and then a pop-up must take less than that together. The pop-up gets longer, for typing
-const ASK = { MENU: 2 * 60 * 1000, TEXT: 10 * 60 * 1000 };
+const ANSWER_TIME = { MENU: 2 * 60 * 1000, POPUP: 10 * 60 * 1000 };
 
-/// What a DM is asked when rejecting an award (askRejection in ask.js). `type` is the award's kind, such as 'duel', so the same
+/// What a DM is asked when rejecting an award (askRejectionReason in approvalPrompts.js). `type` is the award's kind, such as 'duel', so the same
 /// words work for scenes and tables. Each option's value is what the menu answers. Explain's reason becomes the award's note; the
 /// other choices leave the note as it is
-const REJECT =
+const REJECT_PROMPT =
 {
 	QUESTION: (type) => `How should this ${type}'s rejection be explained?`,
 	PLACEHOLDER: 'Reason for rejection',
 	/// The pop-up for typing the reason: its title and the label above the box
-	TITLE: 'Rejection reason',
-	LABEL: (type) => `Why was this ${type} rejected?`,
+	POPUP_TITLE: 'Rejection reason',
+	POPUP_LABEL: (type) => `Why was this ${type} rejected?`,
 	OPTIONS:
 	[
 		{ value: 'explain', label: 'Explain', description: () => 'Write a reason for the players, as the note (opens a pop-up)' },
@@ -127,15 +130,15 @@ const NOTE =
 	/// for its id (types/scene/award.js)
 	BUTTON: { type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '📝' }, label: 'Note', custom_id: 'duel.note' },
 	/// The pop-up: its title, and the label above the box (45 characters at most each)
-	TITLE: 'Note',
-	LABEL: 'For DMs and players. Empty removes it',
+	POPUP_TITLE: 'Note',
+	POPUP_LABEL: 'For DMs and players. Empty removes it',
 	/// The name of the field that shows the note, on the approval post and in the exp log post
 	FIELD: '📝 Note',
 	/// The fields of a duel's approval post that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
-	AFTER: ['Transcript', 'Data'],
+	FIELDS_ABOVE: ['Transcript', 'Data'],
 };
 
-/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askEdit in ask.js)
+/// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askDuelEditDetails in approvalPrompts.js)
 const EDIT =
 {
 	/// On every waiting approval post. In Discord's own shape, as NOTE.BUTTON
@@ -156,7 +159,7 @@ const EDIT =
 	REVERSE: { value: 'reverse', label: 'Reverse Last Change', emoji: '↩️' },
 	/// Reverse's description (reverse.js): what taking back the latest change does. A name is cut, so that it fits in the 100
 	/// characters Discord allows
-	UNDO:
+	REVERSE_TEXT:
 	{
 		/// A change of winner, a draw or Recalculate. It doesn't name anyone
 		OUTCOME: 'Undo winner override',
@@ -171,19 +174,19 @@ const EDIT =
 	},
 	CLEAR: { value: 'clear', label: 'Clear All Changes', emoji: '🧹' },
 	/// Clear All's description. "change" for one, "changes" for more
-	TAKES_BACK_ALL: (count) => `Back to how the duel was closed. Reverses ${count} change${count === 1 ? '' : 's'}`,
+	CLEAR_TEXT: (count) => `Back to how the duel was closed. Reverses ${count} change${count === 1 ? '' : 's'}`,
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
 	/// @draw: Whether the duel is a draw now
-	WINNER: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),
+	WINNER_OPTION: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),
 	/// Change Outcome also has a draw, below the characters
-	DRAW: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
+	DRAW_OPTION: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
-	AMOUNT_OF: (char, calc, override) => ({ label: char.slice(0, 100),
+	EXP_OPTION: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
 	/// Set Exp's option for a character whose level can't earn exp from duels
-	NO_EXP: (level) => `Not possible: level ${level} can't earn exp from duels`,
+	EXP_UNAVAILABLE: (level) => `Not possible: level ${level} can't earn exp from duels`,
 	/// Level Correction's options, one for each character
-	LEVEL_OF: (char, level) => ({ label: char.slice(0, 100), description: `Currently: level ${level}` }),
+	LEVEL_OPTION: (char, level) => ({ label: char.slice(0, 100), description: `Currently: level ${level}` }),
 	/// Change Outcome's and Set Exp's menus can also start the duel over, below the characters
 	/// @winner: Who won by the HP, or undefined if it doesn't show that
 	RECALCULATE: (winner) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
@@ -192,16 +195,19 @@ const EDIT =
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
 	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp or a level change
 	/// has the box for a number
-	TITLE: 'Edit the duel',
-	AMOUNT: (calc) => `New exp (empty: as calculated, ${calc})`,
-	NEW_LEVEL: (max) => `Correct level (1 to ${max})`,
-	LABEL: 'Why? Only DMs see it, in the award file',
+	POPUP_TITLE: 'Edit the duel',
+	EXP_LABEL: (calc) => `New exp (empty: as calculated, ${calc})`,
+	LEVEL_LABEL: (max) => `Correct level (1 to ${max})`,
+	REASON_LABEL: 'Why? Only DMs see it, in the award file',
 	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
-	MARK: '✏️ *Manually updated by a DM*',
+	EDITED_MARK: '✏️ *Manually updated by a DM*',
 	/// In the exp log post, under the exp of a character whose level was corrected.
 	/// @channel: The id of the channel where Avrae's level posts update the bot's own record
-	RUN_XP: (channel) => `- Level overridden. Run \`!xp\` in <#${channel}>`,
+	LEVEL_REMINDER: (channel) => `- Level overridden. Run \`!xp\` in <#${channel}>`,
 };
+
+/// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click
+const PREFIX = { DUEL: 'duel.', SCENE: 'scene.' };
 
 /// The small picture in the corner of an embed
 const THUMB = { DUEL: 'https://i.imgur.com/2U90DwW.png', SCENE: 'https://i.imgur.com/pz8sI6M.png' };
@@ -214,4 +220,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ASK, CANCELED, CAP, EDIT, LAYOUT, LEDGER, LEVEL, LIMIT, MULT, NOTE, REJECT, ROLEPLAY, SHARE, STAGE, STATUS, THUMB, TIME };
+module.exports = { ANSWER_TIME, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+	TIME };

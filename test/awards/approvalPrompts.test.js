@@ -1,11 +1,11 @@
-/// Tests for the questions DMs are asked before an award button acts (utilities/awards/ask.js). No Discord: the click, the menu
+/// Tests for the questions DMs are asked before an award button acts (utilities/awards/approvalPrompts.js). No Discord: the click, the menu
 /// choice and the pop-up are stand-ins that answer as told and keep what the bot sent.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { TextInputStyle } = require('discord.js');
-const { askEdit, askRejection, askText } = require('../../utilities/awards/ask.js');
-const { EDIT, LIMIT } = require('../../utilities/awards/constants.js');
+const { askDuelEditDetails, askRejectionReason, askText } = require('../../utilities/awards/approvalPrompts.js');
+const { EDIT, TEXT_LIMIT } = require('../../utilities/awards/constants.js');
 
 ///
 /// A click on Reject, already answered privately, and what the DM does next.
@@ -61,21 +61,21 @@ const optionsOf = (edits, place = 0) => edits[place].components[0].toJSON().comp
 
 /// Each option gives its own answer: a typed reason, no reason, or nothing posted at all
 test('each way of rejecting gives its answer', async () => {
-	assert.deepEqual(await askRejection(makeReject({ pick: 'explain' }).click, 'duel'), { reason: 'Not enough roleplay', silent: false });
-	assert.deepEqual(await askRejection(makeReject({ pick: 'none' }).click, 'duel'), { reason: null, silent: false });
-	assert.deepEqual(await askRejection(makeReject({ pick: 'silent' }).click, 'duel'), { reason: null, silent: true });
+	assert.deepEqual(await askRejectionReason(makeReject({ pick: 'explain' }).click, 'duel'), { reason: 'Not enough roleplay', silent: false });
+	assert.deepEqual(await askRejectionReason(makeReject({ pick: 'none' }).click, 'duel'), { reason: null, silent: false });
+	assert.deepEqual(await askRejectionReason(makeReject({ pick: 'silent' }).click, 'duel'), { reason: null, silent: true });
 });
 
 /// Cancel, no answer, and a closed pop-up all mean the award isn't rejected
 test('cancelling, not answering or closing the pop-up gives no answer', async () => {
-	assert.equal(await askRejection(makeReject({ pick: 'cancel' }).click, 'duel'), null);
-	assert.equal(await askRejection(makeReject({ pick: null }).click, 'duel'), null);
-	assert.equal(await askRejection(makeReject({ pick: 'explain', text: null }).click, 'duel'), null);
+	assert.equal(await askRejectionReason(makeReject({ pick: 'cancel' }).click, 'duel'), null);
+	assert.equal(await askRejectionReason(makeReject({ pick: null }).click, 'duel'), null);
+	assert.equal(await askRejectionReason(makeReject({ pick: 'explain', text: null }).click, 'duel'), null);
 });
 
 /// The reply is private, but only the DM who clicked may answer anyway
 test('someone else\'s choice doesn\'t count', async () => {
-	assert.equal(await askRejection(makeReject({ by: '8' }).click, 'duel'), null);
+	assert.equal(await askRejectionReason(makeReject({ by: '8' }).click, 'duel'), null);
 });
 
 /// The menu goes once it is answered, or not, so that it can't be picked again
@@ -83,7 +83,7 @@ test('the menu is taken off the reply afterwards', async () => {
 	for (const pick of ['explain', 'none', 'silent', 'cancel', null])
 	{
 		const { click, edits } = makeReject({ pick });
-		await askRejection(click, 'duel');
+		await askRejectionReason(click, 'duel');
 		assert.deepEqual(edits.at(-1), { components: [] }, `after ${pick}`);
 	}
 });
@@ -91,7 +91,7 @@ test('the menu is taken off the reply afterwards', async () => {
 /// The words name the award's type, so scenes and tables can use the same question
 test('the question offers the four choices, in the type\'s words', async () => {
 	const { click, edits } = makeReject();
-	await askRejection(click, 'scene');
+	await askRejectionReason(click, 'scene');
 	assert.match(edits[0].embeds[0].description, /this scene's rejection/);
 	assert.deepEqual(optionsOf(edits).map(o => o.value), ['explain', 'none', 'silent', 'cancel']);
 	assert.match(optionsOf(edits).find(o => o.value === 'silent').description, /scene without posting/);
@@ -100,11 +100,11 @@ test('the question offers the four choices, in the type\'s words', async () => {
 /// Every choice is answered, so Discord doesn't show the DM an error. The pop-up answers Explain, and is answered itself
 test('the choice and the pop-up are both answered', async () => {
 	const none = makeReject({ pick: 'none' });
-	await askRejection(none.click, 'duel');
+	await askRejectionReason(none.click, 'duel');
 	assert.equal(none.choice.answered, true);
 
 	const explain = makeReject({ pick: 'explain' });
-	await askRejection(explain.click, 'duel');
+	await askRejectionReason(explain.click, 'duel');
 	assert.equal(explain.choice.answered, false, 'the pop-up is the answer to Explain');
 	assert.equal(explain.submits[0].answered, true);
 });
@@ -112,12 +112,12 @@ test('the choice and the pop-up are both answered', async () => {
 /// The reason's pop-up: one required box with room for a few lines, as long as a note can be, and named for the type
 test('the reason\'s pop-up asks for up to a note\'s length', async () => {
 	const { click, modals } = makeReject({ pick: 'explain' });
-	await askRejection(click, 'duel');
+	await askRejectionReason(click, 'duel');
 	const [{ title, components: [{ components: [box] }] }] = modals;
 	assert.equal(title, 'Rejection reason');
 	assert.deepEqual([box.label, box.style, box.required, box.min_length, box.max_length],
-		['Why was this duel rejected?', TextInputStyle.Paragraph, true, 1, LIMIT.NOTE]);
-	assert.equal(LIMIT.NOTE, 850);
+		['Why was this duel rejected?', TextInputStyle.Paragraph, true, 1, TEXT_LIMIT.NOTE]);
+	assert.equal(TEXT_LIMIT.NOTE, 850);
 });
 
 /// The reason is saved as the award's note, so its pop-up starts with the note there is, or empty without one
@@ -125,21 +125,21 @@ test('the reason\'s pop-up starts with the note', async () => {
 	for (const note of [null, 'Good fight'])
 	{
 		const { click, modals } = makeReject({ pick: 'explain' });
-		await askRejection(click, 'duel', note);
+		await askRejectionReason(click, 'duel', note);
 		assert.equal(modals[0].components[0].components[0].value ?? null, note);
 	}
 });
 
 /// The kinds of change Edit offers, as edit.js gives them: Change Outcome and Set Exp. Alder won, and has 600 exp set by hand
 const KINDS = [
-	{ ...EDIT.OUTCOME, people: [{ ...EDIT.WINNER('Alder', true), value: '0' }, { ...EDIT.WINNER('Corin Vale', false), value: '1' }] },
-	{ ...EDIT.EXP, people: [{ ...EDIT.AMOUNT_OF('Alder', 450, 600), value: '0', amount: { label: EDIT.AMOUNT(99999), value: '600' } }] },
+	{ ...EDIT.OUTCOME, people: [{ ...EDIT.WINNER_OPTION('Alder', true), value: '0' }, { ...EDIT.WINNER_OPTION('Corin Vale', false), value: '1' }] },
+	{ ...EDIT.EXP, people: [{ ...EDIT.EXP_OPTION('Alder', 450, 600), value: '0', amount: { label: EDIT.EXP_LABEL(99999), value: '600' } }] },
 ];
 
 /// Edit asks for the kind of change first, then for the character, each with Cancel below. The pop-up then asks why. Cancel, no
 /// answer and a closed pop-up give nothing, in either menu. The menu goes each time
 test('Edit asks what to change, then for whom, then why', async () => {
-	const ask = async (answers) => { const dm = makeReject(answers); return { ...dm, answer: await askEdit(dm.click, KINDS) }; };
+	const ask = async (answers) => { const dm = makeReject(answers); return { ...dm, answer: await askDuelEditDetails(dm.click, KINDS) }; };
 
 	const { answer, edits, modals } = await ask({ pick: ['outcome', '1'], text: 'HP was late' });
 	assert.deepEqual(answer, { what: 'outcome', who: '1', reason: 'HP was late', amount: null });
@@ -167,8 +167,8 @@ test('Edit asks what to change, then for whom, then why', async () => {
 /// A kind of change without people, such as taking one back, is done once it is picked: no second menu and no pop-up
 test('Edit asks no more for a kind without people', async () => {
 	const dm = makeReject({ pick: 'reverse' });
-	const kinds = [...KINDS, { ...EDIT.REVERSE, description: EDIT.UNDO.OUTCOME }];
-	assert.deepEqual(await askEdit(dm.click, kinds), { what: 'reverse', who: null, reason: null, amount: null });
+	const kinds = [...KINDS, { ...EDIT.REVERSE, description: EDIT.REVERSE_TEXT.OUTCOME }];
+	assert.deepEqual(await askDuelEditDetails(dm.click, kinds), { what: 'reverse', who: null, reason: null, amount: null });
 	assert.equal(dm.choice.answered, true);
 	assert.equal(dm.modals.length, 0);
 	// Only the first menu, and then taking it off
@@ -180,7 +180,7 @@ test('Edit asks no more for a kind without people', async () => {
 test('Edit asks no reason for a change that can\'t be made', async () => {
 	const kinds = [{ ...EDIT.EXP, people: [{ ...EDIT.RECALCULATE(), blocked: true }] }];
 	const dm = makeReject({ pick: ['xp', 'recalculate'] });
-	assert.deepEqual(await askEdit(dm.click, kinds), { what: 'xp', who: 'recalculate', reason: null, amount: null });
+	assert.deepEqual(await askDuelEditDetails(dm.click, kinds), { what: 'xp', who: 'recalculate', reason: null, amount: null });
 	assert.equal(dm.modals.length, 0);
 	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Not possible: the HP doesn\'t show who won');
 });
@@ -188,7 +188,7 @@ test('Edit asks no reason for a change that can\'t be made', async () => {
 /// A change that needs an amount gets a box for it above the reason's. It starts with the amount it is given, and may be sent empty
 test('Edit asks for an amount when the change needs one', async () => {
 	const dm = makeReject({ pick: ['xp', '0'], text: 'Half', amount: '225' });
-	assert.deepEqual(await askEdit(dm.click, KINDS), { what: 'xp', who: '0', reason: 'Half', amount: '225' });
+	assert.deepEqual(await askDuelEditDetails(dm.click, KINDS), { what: 'xp', who: '0', reason: 'Half', amount: '225' });
 	assert.equal(optionsOf(dm.edits, 1)[0].description, 'Currently: 600 (set by hand, calculated: 450)');
 	const [amount, reason] = dm.modals[0].components.map(row => row.components[0]);
 	assert.deepEqual([amount.value, amount.required, amount.style], ['600', false, TextInputStyle.Short]);

@@ -1,18 +1,20 @@
 ///
-/// Rounding for the reward maths. The same sums as mround and precise in utilFuncs.js, step for step, so that the results are exactly
-/// today's. They are here because the maths in rules/ shouldn't need Discord, which utilFuncs.js loads.
+/// Rounding for the reward maths. The same results as mround and precise in utilFuncs.js. Only below 0, which the rewards never are,
+/// does truncateFloat differ from precise. They are here because the maths in rules/ shouldn't need Discord, which utilFuncs.js loads.
 ///
 
-/// Round to the nearest multiple of a step: roundTo(563, 10) is 560
-function roundTo(value, step)
+/// Round to the nearest multiple of a step: roundToStep(563, 10) is 560
+function roundToStep(value, step)
 {
 	return step * Math.round(value / step);
 }
 
-/// Cut to 2 decimals: floorTo2(1.239) is 1.23
-function floorTo2(value)
+/// Cut a number off after some decimals, without rounding: truncateFloat(1.239, 2) is 1.23
+/// @decimals: How many decimals to keep
+function truncateFloat(value, decimals)
 {
-	return Math.floor(value * 100) / 100;
+	const factor = 10 ** decimals;
+	return Math.trunc(value * factor) / factor;
 }
 
-module.exports = { roundTo, floorTo2 };
+module.exports = { roundToStep, truncateFloat };

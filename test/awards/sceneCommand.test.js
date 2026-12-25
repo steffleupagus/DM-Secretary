@@ -25,7 +25,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const Questions = require('../../utilities/awards/prompts.js');
+const Questions = require('../../utilities/awards/closingPrompts.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
@@ -60,7 +60,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 		if (breaks === 'dm')
 			throw new Error('No posts here');
 		dm.push(post);
-		return { delete: async () => { dm.splice(dm.indexOf(post), 1); } };
+		return { url: `https://example.com/dm/${dm.length}`, delete: async () => { dm.splice(dm.indexOf(post), 1); } };
 	} };
 	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, isThread: () => false, toString: () => `<#${CHANNEL}>`, send: async (post) =>
@@ -87,7 +87,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => { if (breaks === 'read') throw new Error('No messages'); return makeRoleplay(); });
 	t.mock.method(Prompt, 'confirmDialog', async () => { asked.push('players'); return confirmed; });
-	t.mock.method(Questions, 'askOfficial', async (_, type) => { asked.push(type); return choice; });
+	t.mock.method(Questions, 'askCloseType', async (_, type) => { asked.push(type); return choice; });
 	t.mock.method(Activity, 'updateActivity', async () => { active = true; });
 	CharUtils.charCache = CHARACTERS;
 
@@ -142,12 +142,13 @@ test('a test shows what the scene would earn, and posts nothing', async (t) =>
 	assert.deepEqual([closed.dm, closed.channel, closed.seen, closed.debug, closed.active], [[], [], [], [], false]);
 });
 
-test('a test with approval sends the DMs a post that says so', async (t) =>
+test('a test with approval sends the DMs a post that says so, and links to it', async (t) =>
 {
 	const closed = await close(t, { fromMenu: true, choice: 'testApproval' });
 	assert.equal(titleOf(closed), 'Scene Test');
 	assert.equal(closed.dm.length, 1);
 	assert.match(closed.dm[0].content, /Test close, the scene is still open/);
+	assert.match(closed.reply.embeds[0].data.description, /\[Open it\]\(https:\/\/example\.com\/dm\/1\)/);
 	assert.deepEqual([closed.dm[0].files.length, closed.channel, closed.seen, closed.active], [1, [], [], false]);
 });
 

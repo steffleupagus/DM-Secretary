@@ -1,5 +1,5 @@
 ///
-/// Loads and saves the daily cap records in the database. The rules for what goes in them are in ledger.js.
+/// Loads and saves the daily cap records in the database. The rules for what goes in them are in capTracker.js.
 /// Kept apart so that the tests can use a store in memory with the same three functions.
 ///
 /// A record is { user, char, rev, days }. `rev` is how many times it had been saved when it was read: null for one that
@@ -8,30 +8,30 @@
 ///
 
 /// The database's error code for a second record where only one is allowed
-const DUPLICATE = 11000;
+const DUPLICATE_KEY_ERROR = 11000;
 
 /// The records in the database. The schema is loaded on first use, so loading this file never needs the database
-function mongoStore()
+function awardCapDB()
 {
 	const model = () => require('../../database/rewardLedgerSchema.js');
 
 	return {
 		/// A character's record, or a new empty one if they have none yet
-		async get(user, char)
+		async loadCapRecord(user, char)
 		{
 			const doc = await model().findOne({ user, char }).lean();
 			return doc ? { user, char, rev: doc.rev, days: doc.days ?? {} } : { user, char, rev: null, days: {} };
 		},
 
 		/// Every record a player has, one per character
-		async forUser(user)
+		async loadPlayerCapRecords(user)
 		{
 			const docs = await model().find({ user }).lean();
 			return docs.map(doc => ({ user, char: doc.char, rev: doc.rev, days: doc.days ?? {} }));
 		},
 
 		/// Save a record. → true, or false if someone else saved it since it was read
-		async put({ user, char, rev, days })
+		async saveCapRecord({ user, char, rev, days })
 		{
 			// A new record
 			if (rev === null)
@@ -46,7 +46,7 @@ function mongoStore()
 				catch (error)
 				{
 					// Another approval made it first. The caller reads it and tries again
-					if (error?.code === DUPLICATE)
+					if (error?.code === DUPLICATE_KEY_ERROR)
 						return false;
 					throw error;
 				}
@@ -58,4 +58,4 @@ function mongoStore()
 	};
 }
 
-module.exports = { mongoStore };
+module.exports = { awardCapDB };

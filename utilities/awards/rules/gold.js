@@ -10,7 +10,7 @@ const { CAP, SHARE } = require('../constants.js');
 /// @draw: Both get half of the prize instead
 /// → { winner, loser } in whole gold
 ///
-function duelGold(winnerLevel, loserLevel, draw = false)
+function calcDuelGold(winnerLevel, loserLevel, draw = false)
 {
 	// A level outside the table has no gold
 	const capOf = (level) => CAP.DUEL.GP[level] ?? 0;
@@ -19,4 +19,4 @@ function duelGold(winnerLevel, loserLevel, draw = false)
 	return { winner: part(draw ? 0.5 : SHARE.VICTOR, winnerLevel), loser: part(draw ? 0.5 : SHARE.DEFEAT, loserLevel) };
 }
 
-module.exports = { duelGold };
+module.exports = { calcDuelGold };

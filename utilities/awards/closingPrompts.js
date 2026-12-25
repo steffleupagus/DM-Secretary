@@ -13,7 +13,7 @@ const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
 /// Who may answer besides the players, when a question is public
-const STAFF = [config.role.Staff, config.role.Moderator];
+const ANSWER_ROLES = [config.role.Staff, config.role.Moderator];
 
 /// How a ping starts. DEV breaks it on purpose, so that testing never pings anyone
 const PING = config.DEV ? '<-' : '<@';
@@ -39,7 +39,7 @@ const describePlayer = (character) => `<@${character.user}> · ${describeHP(char
 ///   Discord message that promptUtils.js uses. Its edit and delete go through the interaction too, because a private
 ///   message can't be changed any other way
 ///
-async function ask(interaction, players, embed, components = [])
+async function postQuestion(interaction, players, embed, components = [])
 {
 	const isPrivate = interaction.ephemeral === true;
 	// A private question is only seen by whoever ran the command. This is always a new list, because promptUtils sorts it
@@ -72,11 +72,11 @@ async function ask(interaction, players, embed, components = [])
 /// @users: Ids of the people who may answer. Staff and Moderators always may
 /// → a function that Discord.js runs for every click. Only one that gives true counts
 ///
-function answersFrom(users)
+function buildAnswerFilter(users)
 {
 	return (choice) =>
 	{
-		const mayAnswer = users.includes(choice.user.id) || Utils.hasAnyRole(choice.member, STAFF);
+		const mayAnswer = users.includes(choice.user.id) || Utils.hasAnyRole(choice.member, ANSWER_ROLES);
 		// Discord shows an error for a choice that gets no response, so outsiders are told why nothing happened
 		const response = mayAnswer ? choice.deferUpdate()
 			: choice.reply({ content: 'Only the players in this duel and staff can answer this.', flags: MessageFlags.Ephemeral });
@@ -110,7 +110,7 @@ async function askWinner(interaction, players, characters)
 
 	// The menu's id has no dot, so that interactionCreate doesn't take it for a command's button
 	const menu = Prompt.createSelectRow('winner', options, 1, 1, 'Pick the winner');
-	const { message, users } = await ask(interaction, players, {
+	const { message, users } = await postQuestion(interaction, players, {
 		title: 'Who won the duel?',
 		thumbnail: { url: THUMB.DUEL },
 		description: `The HP left doesn't show it, so please pick the winner.\n${LAYOUT.SPACER}`,
@@ -120,7 +120,7 @@ async function askWinner(interaction, players, characters)
 
 	try
 	{
-		const choice = await message.awaitMessageComponent({ filter: answersFrom(users), time: Prompt.Time.Std });
+		const choice = await message.awaitMessageComponent({ filter: buildAnswerFilter(users), time: Prompt.Time.Std });
 		const [value] = choice.values;
 		if (value === 'cancel')
 			return { canceled: 'Winner selection was canceled.' };
@@ -139,8 +139,8 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
-/// How askOfficial words each kind of session: the small picture, and what the two ways to close it do
-const OFFICIAL =
+/// How askCloseType words each kind of session: the small picture, and what the two ways to close it do
+const CLOSE_TYPE_TEXT =
 {
 	duel: { thumb: THUMB.DUEL, official: 'posts the transcript and the scene breaks, and sends it to the DMs.',
 			test: 'shows the result and transcript only to you. The duel stays open.' },
@@ -156,9 +156,9 @@ const OFFICIAL =
 /// @type: 'duel' or 'scene'
 /// → 'official', 'test', 'testApproval' (DEV only), or null if there was no answer
 ///
-async function askOfficial(interaction, type = 'duel')
+async function askCloseType(interaction, type = 'duel')
 {
-	const { thumb, official, test } = OFFICIAL[type];
+	const { thumb, official, test } = CLOSE_TYPE_TEXT[type];
 	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
 	const buttons = Prompt.createButtonRow([
 		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
@@ -166,7 +166,7 @@ async function askOfficial(interaction, type = 'duel')
 		// DEV only: on the live bot, a DM could approve a test and give real exp
 		...(config.DEV ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: 'Test with Approval', custom_id: 'testApproval' }] : []),
 	]);
-	const choice = await askButton(interaction, [], {
+	const choice = await askWithButtons(interaction, [], {
 		title: `Close this ${type} for real?`,
 		description: `**Officially:** ${official}\n**As a test:** ${test}`
 			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : '')
@@ -191,7 +191,7 @@ async function askAbort(interaction, players, problem)
 		{ style: ButtonStyle.Danger, emoji: '🛑', label: 'Abort Duel', custom_id: 'abort' },
 		{ style: ButtonStyle.Secondary, label: 'Leave Open', custom_id: 'leave' },
 	]);
-	const choice = await askButton(interaction, players, {
+	const choice = await askWithButtons(interaction, players, {
 		title: 'This duel can\'t be closed',
 		description: `${problem}\n\n**Abort Duel:** ends it with no winner and no exp, and posts the scene breaks, so a new duel can start.\n`
 			+ `**Leave Open:** changes nothing, so it can be closed later.\n${LAYOUT.SPACER}`,
@@ -203,16 +203,16 @@ async function askAbort(interaction, players, problem)
 
 ///
 /// Ask a question with buttons, and remove it afterwards. The first answer counts.
-/// @interaction, @players, @embed: As for ask
+/// @interaction, @players, @embed: As for postQuestion
 /// @buttons: The question's row of buttons
 /// → the click, with its customId and user, or null if there was no answer
 ///
-async function askButton(interaction, players, embed, buttons)
+async function askWithButtons(interaction, players, embed, buttons)
 {
-	const { message, users } = await ask(interaction, players, embed, [buttons]);
+	const { message, users } = await postQuestion(interaction, players, embed, [buttons]);
 	try
 	{
-		return await message.awaitMessageComponent({ filter: answersFrom(users), time: Prompt.Time.Std });
+		return await message.awaitMessageComponent({ filter: buildAnswerFilter(users), time: Prompt.Time.Std });
 	}
 	catch (error)
 	{
@@ -225,4 +225,4 @@ async function askButton(interaction, players, embed, buttons)
 	}
 }
 
-module.exports = { showProgress, describeHP, describePlayer, ask, askWinner, askOfficial, askAbort };
+module.exports = { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort };
