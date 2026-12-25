@@ -31,6 +31,9 @@ function makeLedger(options)
 const duel = (awardId, earned, closedAt = at('2026-12-14', 9)) =>
 	({ awardId, type: 'duel', closedAt, entries: [{ user: '1', char: 'Alder', earned }] });
 
+/// What Undo gives to take one of Alder's awards out
+const undo = (awardId) => ({ awardId, users: ['1'] });
+
 /// How much of today's duel cap Alder has used
 const alderToday = async (ledger) => (await ledger.usedOnDay('1', 'duel')).Alder ?? 0;
 
@@ -140,7 +143,7 @@ test('a reset leaves other days alone', async () => {
 test('undo frees the cap, and approving again gets the same share', async () => {
 	const { ledger } = makeLedger();
 	const first = await ledger.charge(duel('A', 0.75));
-	assert.deepEqual(await ledger.release(duel('A')), [true]);
+	assert.equal(await ledger.release(undo('A')), 1);
 	assert.equal(await alderToday(ledger), 0);
 	assert.deepEqual(await ledger.charge(duel('A', 0.75)), first);
 });
@@ -150,8 +153,8 @@ test('undoing the same duel twice changes nothing', async () => {
 	const { ledger } = makeLedger();
 	await ledger.charge(duel('A', 0.5));
 	await ledger.charge(duel('B', 0.25));
-	assert.deepEqual(await ledger.release(duel('A')), [true]);
-	assert.deepEqual(await ledger.release(duel('A')), [false]);
+	assert.equal(await ledger.release(undo('A')), 1);
+	assert.equal(await ledger.release(undo('A')), 0);
 	assert.equal(await alderToday(ledger), 0.25);
 });
 
@@ -160,21 +163,21 @@ test('undoing one duel leaves the day\'s other duels alone', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.charge(duel('A', 0.75));
 	await ledger.charge(duel('B', 0.75));
-	await ledger.release(duel('A'));
+	await ledger.release(undo('A'));
 	const [b] = store.records.get('1:Alder').days['2026-12-14'].awards;
 	assert.deepEqual([b.awardId, b.prevMult, b.appliedMult], ['B', 0.75, 0.25]);
 	// What A used is free again, so a new duel gets it
 	assert.deepEqual(await ledger.charge(duel('C', 1)), [{ prevMult: 0.25, appliedMult: 0.75 }]);
 });
 
-/// Only the characters of the duel being undone are touched, each on their own record, and only on the day it was closed
-test('undo takes a duel out of each of its characters, on the day it was closed', async () => {
+/// Only the duel being undone is touched, on the record of each of its characters
+test('undo takes a duel out of each of its characters, and leaves other days alone', async () => {
 	const { ledger, store } = makeLedger();
 	const entries = [{ user: '1', char: 'Alder', earned: 0.75 }, { user: '2', char: 'Corin', earned: 0.25 }];
 	const closedAt = at('2026-12-13', 23);
 	await ledger.charge({ awardId: 'A', type: 'duel', closedAt, entries });
 	await ledger.charge(duel('B', 1));
-	assert.deepEqual(await ledger.release({ awardId: 'A', type: 'duel', closedAt, entries }), [true, true]);
+	assert.equal(await ledger.release({ awardId: 'A', users: ['1', '2'] }), 2);
 	// The emptied day is dropped, and today's duel is still there
 	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-14']);
 	assert.deepEqual(store.records.get('2:Corin').days, {});
@@ -183,8 +186,38 @@ test('undo takes a duel out of each of its characters, on the day it was closed'
 /// A duel the cap record never counted, or whose day was cleared long ago, has nothing to take out, and nothing is saved
 test('undoing a duel that isn\'t in the record saves nothing', async () => {
 	const { ledger, store } = makeLedger();
-	assert.deepEqual(await ledger.release(duel('A')), [false]);
+	assert.equal(await ledger.release(undo('A')), 0);
 	assert.equal(store.records.size, 0);
+	await ledger.charge(duel('B', 0.5));
+	const { rev } = store.records.get('1:Alder');
+	assert.equal(await ledger.release(undo('A')), 0);
+	assert.equal(store.records.get('1:Alder').rev, rev);
+});
+
+/// The exp of an NPC is counted next to what the character earned in the same scene. Counting it again changes nothing, and Undo also finds it
+/// on a character who wasn't in the scene
+test('an NPC\'s exp is counted under the NPC\'s name, and undo finds it', async () => {
+	const { ledger, store } = makeLedger();
+	const scene = (entry) => ledger.charge({ awardId: 'A', type: 'scene', closedAt: at('2026-12-14'), entries: [{ user: '1', ...entry }] });
+	await scene({ char: 'Alder', earned: 1 });
+	const guard = { char: 'Alder', earned: 0.5, pid: '1:Guard' };
+	assert.deepEqual(await scene(guard), [{ prevMult: 1, appliedMult: 0.5 }]);
+	assert.deepEqual(await scene(guard), [{ prevMult: 1, appliedMult: 0.5 }]);
+	await scene({ char: 'Brann', earned: 1, pid: '1:Innkeeper' });
+	assert.deepEqual(await ledger.usedOnDay('1', 'scene'), { Alder: 1.5, Brann: 1 });
+
+	assert.equal(await ledger.release(undo('A')), 3);
+	assert.deepEqual([...store.records.values()].map(rec => rec.days), [{}, {}]);
+});
+
+/// When the time of the reset moves, a closing time can fall on another day than the one it was counted on. Here a later closing time stands for that
+test('an award is found on the day it was counted, also when its day would be another one now', async () => {
+	const { ledger, store } = makeLedger();
+	const first = await ledger.charge(duel('A', 0.6, at('2026-12-13')));
+	assert.deepEqual(await ledger.charge(duel('A', 0.6, at('2026-12-14'))), first);
+	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-13']);
+	assert.equal(await ledger.release(undo('A')), 1);
+	assert.deepEqual(store.records.get('1:Alder').days, {});
 });
 
 /// A duel forgiven by Staff's reset can still be undone. It no longer counted, so that frees nothing more
@@ -193,7 +226,7 @@ test('a forgiven duel can be undone', async () => {
 	await ledger.charge(duel('A', 1));
 	await ledger.forgive('1', 'Alder');
 	await ledger.charge(duel('B', 0.5));
-	assert.deepEqual(await ledger.release(duel('A')), [true]);
+	assert.equal(await ledger.release(undo('A')), 1);
 	assert.equal(await alderToday(ledger), 0.5);
 	assert.deepEqual(store.records.get('1:Alder').days['2026-12-14'].awards.map(c => c.awardId), ['B']);
 });

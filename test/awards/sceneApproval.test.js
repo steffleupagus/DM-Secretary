@@ -63,14 +63,16 @@ const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 /// The roleplay of SCENE, in the shape that getRoleplayData gives it
-function makeRoleplay()
+/// @apart: Whether the Innkeeper wrote on another day than the others. Then two NPCs together earn more than one does
+function makeRoleplay(apart)
 {
 	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
 	for (const [name, { user, date = '01.01.2026' }] of Object.entries(SCENE))
 	{
 		roleplay[0].char[name] = { uId: user, t: true };
 		roleplay[user] ??= { char: {} };
-		roleplay[user].char[name] = { length: 10000, posts: 10, t: true, chan: [CHANNEL], dates: { [date]: {} } };
+		const day = apart && name === 'Innkeeper' ? '03.01.2026' : date;
+		roleplay[user].char[name] = { length: 10000, posts: 10, t: true, chan: [CHANNEL], dates: { [day]: {} } };
 	}
 	return roleplay;
 }
@@ -79,6 +81,7 @@ function makeRoleplay()
 /// Close SCENE, and set up its approval post for clicking.
 ///   withFile   whether the post has an award file. Without one, it has Data links, and the buttons use those
 ///   paysRpp    whether the scene pays RPP: the Innkeeper's player has no characters. Otherwise the Innkeeper waits for a choice, as Guard does
+///   apart      whether the Innkeeper wrote on another day, as for makeRoleplay
 ///   store      the cap record, if something is to be in it already
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
@@ -88,7 +91,7 @@ function makeRoleplay()
 ///   posts that are there, the debug channel's posts, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, paysRpp = true, store = memoryStore(), breaks = {}, answers = [] } = {})
+async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [] } = {})
 {
 	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
@@ -118,7 +121,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, store = memorySto
 	t.mock.method(console, 'log', () => {});	// The live code logs every character
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	t.mock.method(ChannelMeta, 'findOne', async () => null);
-	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay());
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(apart));
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
 		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
 		({ match: SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 }), matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
@@ -202,11 +205,11 @@ const usage = (store) => [...store.records.values()].flatMap(({ char, days }) =>
 /// The exp each character got, from the file: [character, exp]
 const given = (award) => award.participants.map(({ char, reward }) => [char, reward.xp.applied]);
 
-/// A cap record in which something else used `mult` of Corin Vale's limit today
-async function usedToday(mult, type = 'scene')
+/// A cap record in which something else used `mult` of a character's limit today: Corin Vale's, unless another is given
+async function usedToday(mult, type = 'scene', { user, char } = { user: CORIN, char: 'Corin Vale' })
 {
 	const store = memoryStore();
-	await createLedger({ store }).charge({ awardId: 'other', type, closedAt: Date.now(), entries: [{ user: CORIN, char: 'Corin Vale', earned: mult }] });
+	await createLedger({ store }).charge({ awardId: 'other', type, closedAt: Date.now(), entries: [{ user, char, earned: mult }] });
 	return store;
 }
 
@@ -642,29 +645,128 @@ test('a failed Edit is reported, and can be tried again', async (t) =>
 
 // ── Assign NPC XP ───────────────────────────────────────────────────────
 
-test('Assign NPC XP reads the file', async (t) =>
+/// Alder, who can get the exp of the Guard and the Innkeeper. Level 5 earns 500 for a full multiplier, and up to 1500 a day
+const TO_ALDER = { user: ALDER, char: 'Alder' };
+
+/// What the exp log post says a character gained: [exp, the day's total, the day's cap]. null if it says no exp
+const gainOn = ({ logs }, name) =>
 {
-	const { logs, debug, capped, status, click, assign } = await makeScene(t, { answers: [['Alder']] });
+	const field = [...logs.values()][0].embeds[0].toJSON().fields.find(field => field.name === name);
+	return field.value.match(/Gain: `(\d+)`xp \[Cap: \|\|`(\d+)` \/ `(\d+)`/)?.slice(1).map(Number) ?? null;
+};
+
+/// What Alder's awards used in the cap record: [day, how much of the limit]
+const alderUsed = (store) => usage(store).filter(([char]) => char === 'Alder').map(([, day, mult]) => [day, mult]);
+
+// The exp log post is from January, so this also shows that the exp counts on the day the scene was closed
+test('Assign NPC XP reads the file, and counts in the cap record', async (t) =>
+{
+	const scene = await makeScene(t, { answers: [['Alder']] });
+	const { logs, debug, capped, store, status, click, assign } = scene;
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
 	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Daily Cap']);
-	// An NPC's exp still uses the old cap
-	assert.deepEqual(capped.map(([char]) => char), ['Alder']);
-	assert.deepEqual([debug, status.records.size], [[], 0]);
+	assert.deepEqual([gainOn(scene, 'Alder (5)'), alderUsed(store)], [[500, 500, 1500], [[time.dayKey(), 1]]]);
+	// Nothing goes to the old cap
+	assert.deepEqual([capped, debug, status.records.size], [[], [], 0]);
 	// Someone without a waiting NPC
 	assert.match(await assign(CORIN), /do not have any pending NPCs/);
 });
 
-// The exp was given, but the post still says the NPC is waiting
+test('an NPC\'s exp only gets what is left of the cap', async (t) =>
+{
+	const scene = await makeScene(t, { store: await usedToday(2.5, 'scene', TO_ALDER), answers: [['Alder']] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	assert.deepEqual(gainOn(scene, 'Alder (5)'), [250, 1500, 1500]);
+});
+
+// Together they earn 2 times the limit, and the first already got 1, so the second adds 1. The post shows both together
+test('a second NPC given to the same character only adds its own exp', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, apart: true, answers: [['Guard'], ['Alder'], ['Alder']] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.assign();
+	assert.deepEqual(gainOn(scene, 'Alder (5)'), [1000, 1000, 1500]);
+	assert.deepEqual(alderUsed(scene.store), [[time.dayKey(), 1], [time.dayKey(), 1]]);
+});
+
+// Edit makes the Guard Alder first. The cap leaves Alder 250 for the scene, so the NPC adds nothing, and the post still says what they got
+test('an NPC can be given to a character who was in the scene', async (t) =>
+{
+	for (const [used, gain] of [[0, [1000, 1000, 1500]], [2.5, [250, 1500, 1500]]])
+	{
+		const store = used ? await usedToday(used, 'scene', TO_ALDER) : memoryStore();
+		const scene = await makeScene(t, { paysRpp: false, apart: true, store, answers: [['Guard'], ['Alder'], ['Alder']] });
+		await scene.click('scene.edit');
+		await scene.click('scene.approve');
+		assert.match(await scene.assign(), /Innkeeper => Alder/);
+		assert.deepEqual([gainOn(scene, 'Alder (5)'), scene.debug], [gain, []]);
+		t.mock.restoreAll();
+	}
+});
+
+// Both wrote on the same day, so together they earn no more than one of them
+test('an NPC that adds nothing is still marked as given', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, answers: [['Guard'], ['Alder'], ['Alder']] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	assert.match(await scene.assign(), /Innkeeper => Alder/);
+	assert.deepEqual([gainOn(scene, 'Alder (5)'), scene.debug, scene.status.records.size], [[500, 500, 1500], [], 0]);
+});
+
+// The day's other scene stays. Approving again then gives the same
+test('Undo frees the cap that an NPC\'s exp used', async (t) =>
+{
+	const { award, store, click, assign } = await makeScene(t, { store: await usedToday(0.5, 'scene', TO_ALDER), answers: [['Alder'], ['Alder']] });
+	const before = usage(store);
+	await click('scene.approve');
+	await assign();
+	const after = usage(store);
+	assert.equal(after.length, 3);
+	await click('scene.undo');
+	assert.deepEqual([usage(store), given(award())[0][1]], [before, undefined]);
+	await click('scene.approve');
+	await assign();
+	assert.deepEqual(usage(store), after);
+});
+
+test('RPP for an NPC uses none of the cap', async (t) =>
+{
+	const { store, debug, click, assign } = await makeScene(t, { answers: ['npc'] });
+	await click('scene.approve');
+	const before = usage(store);
+	assert.match(await assign(), /Edit Complete|Guard/);
+	assert.deepEqual([usage(store), debug], [before, []]);
+});
+
+// Otherwise the exp would count for a scene that isn't approved. The lock stands for a DM's click that is still being handled
+for (const [what, meanwhile] of [['undone', (click) => click('scene.undo')], ['being changed', () => Mutex.lock(POST)]])
+{
+	test(`an NPC's exp isn't given when the scene is ${what} meanwhile`, async (t) =>
+	{
+		const answers = [];
+		const { store, status, debug, click, assign } = await makeScene(t, { answers });
+		t.after(() => Mutex.unlock(POST));
+		await click('scene.approve');
+		answers.push(async () => { await meanwhile(click); return ['Alder']; });
+		assert.match(await assign(), /nothing was given/);
+		assert.deepEqual([alderUsed(store), status.records.size, debug], [[], 0, []]);
+	});
+}
+
+// The exp was counted, but the post still says the NPC is waiting
 test('an NPC\'s exp is never given twice after a cut-off, until the scene is undone', async (t) =>
 {
-	const { debug, capped, status, click, assign } = await makeScene(t, { breaks: { logEdit: 1 }, answers: [['Alder'], ['Alder']] });
+	const { debug, store, status, click, assign } = await makeScene(t, { breaks: { logEdit: 1 }, answers: [['Alder'], ['Alder']] });
 	await click('scene.approve');
 	assert.match(await assign(), /Something went wrong/);
 	assert.match(await assign(), /cut off/);
-	assert.deepEqual([capped.length, debug.length, status.records.size], [1, 1, 1]);
+	assert.deepEqual([alderUsed(store).length, debug.length, status.records.size], [1, 1, 1]);
 	await click('scene.undo');
-	assert.equal(status.records.size, 0);
+	assert.deepEqual([usage(store), status.records.size], [[], 0]);
 });
 
 // ── Break ───────────────────────────────────────────────────────────────

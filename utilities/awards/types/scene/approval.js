@@ -8,6 +8,8 @@
 ///     counted twice. Paying RPP can't be repeated yet, so a scene that pays it is refused then, until Scene 4 changes that
 ///   - Undo gives the cap back, but not the RPP
 /// A rejection pays nothing, so it can simply be clicked again.
+/// The exp of an NPC that a player gives to a character afterwards (assignNPC in funcsScene.js) is counted here too (countNPC), and Undo gives
+/// that cap back as well.
 /// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
@@ -19,6 +21,7 @@ const { createLedger } = require('../../ledger.js');
 const { noteOf, placeNote, setNote } = require('../../notes.js');
 const { REFUSAL: COMMON, dailyCapField, deleteMessage, fetchMessage, tell: tellDM } = require('../../posts.js');
 const { reportFault } = require('../../report.js');
+const { sceneExp } = require('../../rules/exp.js');
 const { roundTo } = require('../../rules/round.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusStore = require('../../statusStore.js');
@@ -134,14 +137,7 @@ async function countCap(message, award)
 	const entries = earners.map(({ user, char, mult }) => ({ user, char, earned: mult }));
 	const counted = await createLedger().charge({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
 
-	const { EXP, DAY_MULT, ROUND } = CAP.SCENE;
-	const capped = new Map(earners.map((p, i) =>
-	{
-		const { prevMult, appliedMult } = counted[i], limit = EXP[p.level];
-		// The exp is scaled by how much of what they earned fitted under the cap
-		return [p, { xp: roundTo(p.reward.xp.calc * appliedMult / p.mult, ROUND), total: roundTo((prevMult + appliedMult) * limit, ROUND),
-					 cap: limit * DAY_MULT }];
-	}));
+	const capped = new Map(earners.map((p, i) => [p, toCapped(p.level, p.reward.xp.calc, p.mult, counted[i])]));
 
 	const participants = award.participants.map(p =>
 		({ ...p, reward: { ...p.reward, xp: { ...p.reward.xp, applied: capped.get(p)?.xp ?? 0 } } }));
@@ -149,11 +145,59 @@ async function countCap(message, award)
 	return { paid: { ...award, participants }, live };
 }
 
-/// Give back the daily cap that an approval used, under the same post it was counted under. Does nothing if none was used
+///
+/// What someone gets of the exp they earned, for the exp log post.
+/// @xp, @mult: The exp they earned before the daily cap, and its multiplier
+/// @counted: What charge gave back for it: { prevMult, appliedMult }
+/// → capped, as for countCap
+///
+function toCapped(level, xp, mult, { prevMult, appliedMult })
+{
+	const { EXP, DAY_MULT, ROUND } = CAP.SCENE;
+	const limit = EXP[level];
+	// The exp is scaled by how much of what they earned fitted under the cap
+	return { xp: mult > 0 ? roundTo(xp * appliedMult / mult, ROUND) : 0, total: roundTo((prevMult + appliedMult) * limit, ROUND), cap: limit * DAY_MULT };
+}
+
+///
+/// Count the exp of an NPC against the daily cap of the character that a player gave it to (assignNPC in funcsScene.js), on the day the scene
+/// was closed. It is counted under the NPC's name, next to what the character may have earned in the scene. Undo frees both.
+/// The approval post is locked meanwhile, so that a DM can't undo the scene halfway.
+/// @message: The approval post
+/// @logId: The exp log post that was clicked
+/// @npc: The NPC's name in the award
+/// @to: Who gets the exp, and how much the NPC adds for them: { user, char, level, mult }
+/// @begin: Called just before anything is counted, to note that it started
+/// → capped, as for countCap. null if the scene was undone, or a DM is changing it right now: then nothing was counted
+///
+async function countNPC(message, logId, npc, { user, char, level, mult }, begin)
+{
+	if (Mutex.test(message.id))
+		return null;
+	Mutex.lock(message.id);
+	try
+	{
+		// An undone scene has no decision, and one that was approved again has another exp log post
+		const award = await readAward(message);
+		if (award.decision?.log?.id !== logId)
+			return null;
+		await begin();
+		// Levels 0-2 can't earn exp, so they use none of the cap
+		const xp = sceneExp(level, mult), earned = xp > 0 ? mult : 0;
+		const [counted] = await createLedger().charge({ awardId: message.id, type: 'scene', closedAt: award.loggedAt,
+			entries: [{ user, char, earned, pid: `${user}:${npc}` }] });
+		return toCapped(level, xp, earned, counted);
+	}
+	finally
+	{
+		Mutex.unlock(message.id);
+	}
+}
+
+/// Give back the daily cap that a scene used, also for the exp of NPCs. Does nothing if none was used
 async function freeCap(message, award)
 {
-	const entries = award.participants.map(({ user, char }) => ({ user, char }));
-	await createLedger().release({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
+	await createLedger().release({ awardId: message.id, users: award.participants.map(p => p.user) });
 }
 
 ///
@@ -225,9 +269,9 @@ async function rejectScene(interaction)
 }
 
 ///
-/// Take a decision back: free the daily cap the scene used, delete its exp log post, and put the approval post back as it was, waiting for a
-/// DM. RPP that was given isn't taken back (see the top of this file), nor is the exp of an NPC that a player gave to a character. Every step
-/// does nothing the second time, so Undo can be clicked again after a fault.
+/// Take a decision back: free the daily cap the scene and its NPCs used, delete its exp log post, and put the approval post back as it was, waiting for a
+/// DM. RPP that was given isn't taken back (see the top of this file). Every step does nothing the second time, so Undo can be clicked again
+/// after a fault.
 /// @interaction: The click on Undo, already answered privately (deferReply)
 ///
 async function undoScene(interaction)
@@ -324,4 +368,4 @@ function buttons(message, disabled)
 	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
 }
 
-module.exports = { REFUSAL, approveScene, rejectScene, undoScene, backdateScene, breakScene, runLocked, tell };
+module.exports = { REFUSAL, approveScene, rejectScene, undoScene, backdateScene, breakScene, countNPC, runLocked, tell };

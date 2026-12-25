@@ -10,6 +10,9 @@
 /// Adding a contribution twice changes nothing the second time, so an approval cut off by a restart can be carried on.
 /// Undoing an award takes its contributions out again (release), which frees the cap it used.
 ///
+/// An award's contributions are found by the award, whatever day they are under. They keep the day they were saved under, also when the time
+/// of the reset (TIME.OFFSET) changes, and then the day worked out from the closing time could be another one.
+///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -45,6 +48,23 @@ function prune(rec, now, keep)
 			delete rec.days[key];
 }
 
+/// Take an award's contributions out of a record (not saved yet). → what update needs: how many there were, and whether to save
+function takeOut(rec, awardId)
+{
+	let removed = 0;
+	for (const [key, day] of Object.entries(rec.days))
+	{
+		const kept = day.awards.filter(c => c.awardId !== awardId);
+		removed += day.awards.length - kept.length;
+		// An emptied day is dropped, so the record doesn't keep days with nothing in them
+		if (kept.length)
+			day.awards = kept;
+		else
+			delete rec.days[key];
+	}
+	return { save: removed > 0, removed };
+}
+
 ///
 /// The cap record.
 ///   store   where records are kept: the database, unless a test passes one in memory
@@ -76,7 +96,8 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	/// @awardId: The award's DM approval post
 	/// @type: Whose cap it uses: 'duel' or 'scene'
 	/// @closedAt: When the session was closed (ms). Its day is the one that is used
-	/// @entries: [{ user, char, earned }]: what each character earned, as a part of the type's exp limit
+	/// @entries: [{ user, char, earned, pid }]: what each character earned, as a part of the type's exp limit. pid is only given for the exp
+	///   of an NPC that goes to this character: 'user:npc name'. It is counted next to what the character earned in the same award
 	/// → for each entry, in the same order: { prevMult, appliedMult }
 	///     prevMult      how much of that day's cap was already used before this award
 	///     appliedMult   how much of `earned` fitted under the cap. Scale the exp by appliedMult / earned
@@ -85,13 +106,12 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	{
 		const key = time.dayKey(closedAt);
 		const results = [];
-		for (const { user, char, earned } of entries)
+		for (const { user, char, earned, pid = `${user}:${char}` } of entries)
 		{
-			const pid = `${user}:${char}`;
 			results.push(await update(user, char, (rec) =>
 			{
 				// Counted already, for example before a restart: give back the same as then
-				const old = rec.days[key]?.awards.find(c => c.awardId === awardId && c.pid === pid);
+				const old = Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid);
 				if (old)
 					return { save: false, prevMult: old.prevMult, appliedMult: old.appliedMult };
 
@@ -110,38 +130,23 @@ function createLedger({ store = LedgerStore.mongoStore(), clock = Date.now } = {
 	}
 
 	///
-	/// Take an award back out of each character's cap (Undo), so that the cap it used is free again. Only this award's own
-	/// contributions are removed: awards approved after it keep the share they got.
+	/// Take an award back out of its characters' caps (Undo), so that the cap it used is free again. Only this award's own
+	/// contributions are removed: awards approved after it keep the share they got. All records of its players are looked through, because
+	/// the exp of an NPC may be counted on a character who wasn't in the scene.
 	/// Taking out one that isn't there changes nothing, so an Undo cut off by a restart can be carried on. A forgiven one is
 	/// taken out too: it no longer counted, so that frees nothing more.
-	/// @awardId, @type, @closedAt: As for charge. The day it was closed is the one it is taken from
-	/// @entries: [{ user, char }]
-	/// → for each entry, in the same order: true if it was taken out, false if it wasn't there. A day older than the record
-	///   keeps (LEDGER.DAYS) was cleared already, so its awards are no longer there to take out
+	/// @awardId: The award's DM approval post
+	/// @users: The players in the award. One who is in it more than once may be given more than once
+	/// → how many contributions were taken out. A day older than the record keeps (LEDGER.DAYS) was cleared already, so its awards are no
+	///   longer there to take out
 	///
-	async function release({ awardId, type, closedAt, entries })
+	async function release({ awardId, users })
 	{
-		const key = time.dayKey(closedAt);
-		const results = [];
-		for (const { user, char } of entries)
-		{
-			const pid = `${user}:${char}`;
-			results.push(await update(user, char, (rec) =>
-			{
-				const day = rec.days[key];
-				const kept = (day?.awards ?? []).filter(c => !(c.awardId === awardId && c.pid === pid && c.ledger === type));
-				// Not there: already taken out, never counted, or its day was cleared
-				if (!day || kept.length === day.awards.length)
-					return { save: false, removed: false };
-				// An emptied day is dropped, so the record doesn't keep days with nothing in them
-				if (kept.length)
-					day.awards = kept;
-				else
-					delete rec.days[key];
-				return { removed: true };
-			}));
-		}
-		return results.map(r => r.removed);
+		let removed = 0;
+		for (const user of new Set(users))
+			for (const { char } of await store.forUser(user))
+				removed += (await update(user, char, (rec) => takeOut(rec, awardId))).removed;
+		return removed;
 	}
 
 	///

@@ -12,7 +12,7 @@ const reqString = { type: String, required: true };
 /// One award's share of a character's day. The award and the character together say which one it is
 const contribution = new mongoose.Schema({
 	awardId: reqString,									// The award's DM approval post
-	pid: reqString,										// The character in that award: 'user:char'
+	pid: reqString,										// Who earned it in that award: 'user:char', or an NPC whose exp went to this character
 	ledger: reqString,									// Whose cap it uses: 'duel' or 'scene'
 	appliedMult: { type: Number, required: true, min: 0 },	// How much of the day's cap it used (1 = the type's exp limit once)
 	prevMult: { type: Number, default: 0 },				// How much was already used that day when it was added

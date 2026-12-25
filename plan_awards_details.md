@@ -1697,7 +1697,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
   - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
   - Day Back for scenes is `backdateScene`. It shares only `dayName`, now in `time.js`. The "Daily Cap" field is `dailyCapField` in `posts.js`, for duels too.
   - Reject on an approval that was cut off before its exp log post calls `freeCap`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
-- *Part 2, Undo and Assign NPC XP:*
+- *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests not run on Replit yet):* `countNPC` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
   - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `charge` takes
     an optional `pid`. Without that, a character who was in the scene already has an entry for this award, and the second would be
     ignored as counted before.
@@ -1707,6 +1707,10 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
     entries keep the day key they were saved under, and a session closed between midnight and 6:00 UTC now gets the next day's.
   - `undoScene` releases before it deletes the exp log post. Every step can be repeated, so it still needs no record of its own.
   - Assign NPC XP on a post without a file keeps using `dailyExp`.
+  - `countNPC` locks the approval post while it counts, and reads the file again. If the scene isn't approved any more, or was approved again with another exp log
+    post, nothing is counted. Otherwise an Undo while the player is choosing would leave cap used for a scene that isn't approved.
+  - What the character already had is worked out from their own entry and the NPCs given to them earlier. Before, a second NPC given to a character who wasn't in the
+    scene used the cap for the first again. The exp log post shows what it said before plus what the NPC added, both after the cap.
 - *Part 3, UTC, `/expcap`, Staff's reset and the reset message:* the four points below.
 - **`applied` in a scene's file (decision 70).** Approving saves `reward.xp.applied` with the decision, in the same edit, and Undo deletes it, as for duels. The cap record drops
   the amount after 7 days, and Duel 15 (Calcs and Inspect) and Finish 3 (the cap check) will want it. Exp that a player assigns from an NPC later isn't in it: until

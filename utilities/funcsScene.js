@@ -30,6 +30,7 @@ const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` 
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
 const ERROR_CMD_CANCELED = CANCELED
 const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
+const ERROR_NPC_UNDONE = "This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved."
 const ERROR_NPC_CUT_OFF = "The last attempt to assign an NPC here was cut off, so its exp or RPP may have been given already.\nPlease ask a DM to check it and give what is missing by hand."
 //What the command can answer without anything being broken. Any other error is reported in the debug channel
 const REFUSALS = [ERROR_NORP_CHANNEL, ERROR_DUEL_CHANNEL, ERROR_SCENE_LOCKED, ERROR_CMD_CANCELED]
@@ -358,8 +359,8 @@ async function updateStatus(interaction, content)
 
 ///
 /// Make a character's field in the exp log post. This also gives an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
-/// unless the cap was counted already: a scene with an award file brings the result as data.capped: { xp, total, cap } (countCap in
-/// awards/types/scene/approval.js)
+/// unless the cap was counted already: a scene with an award file brings the result as data.capped: { xp, total, cap } (countCap and
+/// countNPC in awards/types/scene/approval.js). With an NPC's exp, data.before is the exp the character already had from this scene
 /// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
 /// Returns: the field, { name, value }
 ///
@@ -377,12 +378,13 @@ async function generatePlayerXPField(interaction, data, idx)
 	console.log("Data: ",data)
 	
 	
-	if (data.level && data.xpMod > 0)
+	if (data.capped || (data.level && data.xpMod > 0))
 	{		
 		//Apply daily exp cap
 		if (data.capped)
 		{
-			data.xp = data.xpMod = data.capped.xp;
+			data.xpMod = data.capped.xp;
+			data.xp = (data.before ?? 0) + data.capped.xp;
 			data.xpData = data.capped;
 		}
 		else
@@ -875,14 +877,16 @@ async function handleNPC(interaction)
 }
 
 ///
-/// Does the work of handleNPC. The exp or RPP is given just before the exp log post is changed. So a rewardStatus record
-/// (awards/statusStore.js) is kept from before the one until after the other. If it is still there on a click, that was cut off, and it
-/// is refused, because nobody knows whether it was given
+/// Does the work of handleNPC. If the scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPC
+/// in awards/types/scene/approval.js). Otherwise the old cap is used.
+/// The exp or RPP is given just before the exp log post is changed. So a rewardStatus record (awards/statusStore.js) is kept from before the one
+/// until after the other. If it is still there on a click, that was cut off, and it is refused, because nobody knows whether it was given
 ///
 async function assignNPC(interaction)
 {
 	//Loaded here, as in makeAward
 	const { toLiveData } = require(`../utilities/awards/types/scene/award.js`);
+	const { countNPC } = require(`../utilities/awards/types/scene/approval.js`);
 	const logId = interaction.message.id;
 	const status = StatusStore.mongoStatus();
 	if (await status.get(logId))
@@ -901,7 +905,8 @@ async function assignNPC(interaction)
 	const dmMsgId = footer.split('|')[0] || null;
 	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId) || null;
 	//The award file on the approval post, or the Data links of a post without one
-	const xpData  = dmEmbed && hasAward(dmEmbed) ? toLiveData(await readAward(dmEmbed)) : retrieveData(dmEmbed);
+	const withFile = dmEmbed && hasAward(dmEmbed);
+	const xpData  = withFile ? toLiveData(await readAward(dmEmbed)) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	//Extract a list of pending NPCs and filter the data by the ones this person can edit
@@ -961,39 +966,47 @@ async function assignNPC(interaction)
 	}
 	else	//They chose a PC to award their RP exp to. 
 	{
-		//Extract all the records from the original data that have been applied to this character
+		//Extract all the records that this character already got exp for: their own, and NPCs given to them earlier. Not this NPC, which may
+		//have the same name, nor an entry that was skipped
 			dupes = Utils.findAllIndexes(xpEmbed.fields, (field) => field.name.replace(` (${editData.level})`,"") == editData.char)
 
-		let cData = xpData.filter( (x,idx) => x.char == editData.char || dupes.includes(idx) )
-//						  .map(({char,level,...x}) => ({char:editData.char,level:editData.level,...x }));
-						  .map(({char,...x}) => ({char:editData.char,...x }));		
-			console.log(cData)
+		let cData = xpData.filter( (x,idx) => idx != index && x.user == editData.user &&
+											 ((x.char == editData.char && x.level > 0) || dupes.includes(idx)) )
+						  .map( x => ({...x, char:editData.char, level:editData.level}) );
 			cData = JSON.stringify(cData)
 		let before = JSON.parse(cData)
 			before = consolidateData(before);
 			before = assignExperience(before);
-			before = before.map(({xp,...x}) => ({xp:(0 == x.level ? 0 : xp),...x}));
-			// console.log("Before: ",before,"\n\n")
 		//Add the new data in and consolidate it		
 		let after  = JSON.parse(cData)
-			after = after.map(({char,level,...x}) => ({char:editData.char,level:editData.level,...x }));
 			after.push(editData);
 			after = consolidateData(after);
 			after = assignExperience(after);
-			// console.log("After: ",after,"\n\n")			
 		editData = after[0];
 		//Only award the difference in xp
 		const diff  = Utils.precise(editData.xp - (before?.[0]?.xp || 0) + 0.001, 1)
 		editData.xpMod = Math.max(0, diff);
-
-		// console.log(editData);
 	}
-	
+
 	xpData[index] = {...editData, edit:response}
 
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
-	await status.start({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
+	const begin = () => status.start({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
+	if (withFile && editData.level != NPC)
+	{
+		const { user, char, level, xpMod } = editData;
+		editData.capped = await countNPC(dmEmbed, logId, response, { user, char, level, mult:xpMod }, begin);
+		if (!editData.capped)
+		{
+			const embed = new EmbedBuilder().setDescription(ERROR_NPC_UNDONE)
+			await interaction.editReply({content:"", embeds:[embed], components:[]});
+			return;
+		}
+		//The post says what they already got from this scene, after the cap
+		editData.before = Number(xpEmbed.fields[dupes[0]]?.value.match(/Gain: `(\d+)`xp/)?.[1] ?? 0);
+	}
+	else await begin();
 	const updateField = await generatePlayerXPField(interaction, editData, index);	
 	const update = EmbedBuilder.from(xpEmbed)
 							   .spliceFields(index,1,updateField)

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-24 · **Live on `main`:** Duels 1-13, Scenes 1 and 2 (the setting for scene files is still `"shadow"` there) · **Now:** Scene 3 (part 1 built on `scene_cap`; tests pass on Replit) · **Next:** Scene 4
+**Updated:** 2026-12-24 · **Live on `main`:** Duels 1-13, Scenes 1 and 2 (the setting for scene files is still `"shadow"` there) · **Now:** Scene 3 (parts 1 and 2 built on `scene_cap`; part 2's tests not run on Replit yet) · **Next:** Scene 4
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -63,7 +63,7 @@ publish → watch it live → next piece.
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). Still to do: set `FEATURES.AWARDS.SCENE` to `"on"` in `_config.json`. Until then live posts get no file |
-| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **In progress.** Part 1 is built, and its tests pass on Replit |
+| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **In progress.** Parts 1 and 2 are built. Part 1's tests pass on Replit; part 2's aren't run there yet |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -532,9 +532,11 @@ doesn't take it back. That is Scene 4.
      Also in this part, as each took only a line or two: Undo frees what the scene's own characters used, rejecting a scene whose approval was cut off frees it too, and `/expcap`
      shows scenes on past days. Added after the owner's review (2026-12-24): `/expcap` shows the reset once, above the characters, and the private reply to Test with
      Approval links to the scene's approval post.
-  2. **Undo and Assign NPC XP use the record.** Undo also frees what an NPC's exp used on another
+  2. **Undo and Assign NPC XP use the record (built 2026-12-25; tests not run on Replit yet).** Undo also frees what an NPC's exp used on another
      character. Assign NPC XP counts only the exp that the NPC adds, on the character who gets it, as a separate entry, so it also works for a character who
      was in the scene. An assignment that was cut off still says to ask a DM.
+     If the scene is undone while a player is still choosing, nothing is given.
+     Fixed on the way, also for posts without a file: a second NPC given to a character who wasn't in the scene used the cap for the first one's exp again.
   3. **Midnight UTC, `/expcap` and the reset message.** The reset moves to midnight UTC for both types at once. `/expcap` shows each type's total for the
      day, also for scenes on past days, and the reset once for everything, not under each line. Sessions aren't listed one by one (owner, 2026-12-24,
      decision 68). At each reset the bot posts a short message that the daily caps have reset, with a countdown to the next one. It goes to `chan.xpLog`

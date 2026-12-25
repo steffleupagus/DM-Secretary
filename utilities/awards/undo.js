@@ -78,10 +78,7 @@ async function takeBack(interaction, kind)
 
 		// Give back the cap, under the same post the approval counted it under. A rejection used none
 		if (from === STATUS.APPROVED)
-		{
-			const entries = award.participants.map(p => ({ user: p.user, char: p.char }));
-			await createLedger().release({ awardId: message.id, type: 'duel', closedAt: award.loggedAt, entries });
-		}
+			await createLedger().release({ awardId: message.id, users: award.participants.map(p => p.user) });
 		// Take back what the decision posted
 		const { log, button } = award.decision;
 		if (log)
