@@ -195,11 +195,11 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 /// The line saying when the caps reset, and for Staff the day buttons and the line saying which day is shown. Each button's id
 /// carries the day it goes to, so the view keeps nothing itself. Only days the cap record still keeps (LEDGER.DAYS) can be reached
 /// @ago: The day shown, in days back. 0 is today
-/// → { began, resets, row }: the two lines, and the buttons
+/// → { began, resets, row }: the two lines, and the buttons. resets always comes last, so it ends with the blank line that makes the embed wide
 ///
 function dayView(ago, prefix) {
 	// Loaded here, so that a problem in the new code can't stop /expcap from loading
-	const { LEDGER } = require(`../../utilities/awards/constants.js`)
+	const { LAYOUT, LEDGER } = require(`../../utilities/awards/constants.js`)
 	const time = require(`../../utilities/awards/time.js`)
 
 	// When the day began, in seconds for Discord: its reset, one day earlier
@@ -215,7 +215,7 @@ function dayView(ago, prefix) {
 	])
 	return {
 		began:`📅 Showing the day that began <t:${start}:F>`,
-		resets:`⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)`,
+		resets:`⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)\n${LAYOUT.SPACER}`,
 		row,
 	}
 }

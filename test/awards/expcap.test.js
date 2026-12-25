@@ -15,7 +15,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const { createLedger } = require('../../utilities/awards/ledger.js');
 const LedgerStore = require('../../utilities/awards/ledgerStore.js');
 const time = require('../../utilities/awards/time.js');
-const { LEDGER } = require('../../utilities/awards/constants.js');
+const { LAYOUT, LEDGER } = require('../../utilities/awards/constants.js');
 const { memoryStore } = require('./memoryStore.js');
 
 const ALDER = '100000000000000001';
@@ -72,11 +72,11 @@ const id = (name) => `${command.data.name}.${name}`;
 /// When the day `ago` days back began, in seconds, as /expcap shows it
 const dayStart = (ago) => Math.floor((time.nextReset(Date.now() - ago * time.DAY_MS) - time.DAY_MS) / 1000);
 
-/// The text above the characters: for Staff which day is shown, and for everyone when its caps reset
+/// The text above the characters: for Staff which day is shown, and for everyone when its caps reset, then the spacer
 function above(ago, staff = true)
 {
 	const reset = dayStart(ago - 1);
-	const resets = `⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)`;
+	const resets = `⏰ Cap Reset <t:${reset}:F> (<t:${reset}:R>)\n${LAYOUT.SPACER}`;
 	return staff ? `📅 Showing the day that began <t:${dayStart(ago)}:F>\n${resets}` : resets;
 }
 
