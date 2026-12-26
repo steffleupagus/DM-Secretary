@@ -28,14 +28,16 @@ const ALDER = '100000000000000001';
 ///   store     the cap record
 ///   scenes    the setting for scenes. Only "on" uses the cap record
 ///   click     if given, this button is clicked on the view instead, such as a day button
-///   pick      with click, this is picked in the menu with that id
+///   pick      with click, this is picked in the menu with that id. A list picks several
+///   on        with click, the view that it is clicked on, as an earlier call gave it back. A pick in the second reset menu needs it
 ///   staff     whether the one using it is Staff
 ///   chars     the characters on record. Without it, one called `name`
-/// → { duel, scene, resets, description, dayRow, menu, choices, embed, rows }: the line of each type, what was deleted from the old cap, the text above
-///   the characters, the day buttons as { id: disabled }, or null when they aren't shown, the options of the menu, the ids of the buttons that
-///   answer a question about a character, and the whole embed and rows of buttons and menus
+/// → { duel, scene, resets, description, dayRow, menu, types, choices, embed, rows }: the line of each type, what was deleted from the old cap, the text above
+///   the characters, the day buttons as { id: disabled }, or null when they aren't shown, the options of the first menu, those of the menu that
+///   asks what to reset (null when it isn't shown), the ids of the buttons that ask whether to remove, and the whole embed and rows of
+///   buttons and menus
 ///
-async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', click = null, pick = null, staff = true, name = 'Alder', chars = null } = {})
+async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', click = null, pick = null, on = null, staff = true, name = 'Alder', chars = null } = {})
 {
 	config.FEATURES.AWARDS.SCENE = scenes;
 	t.mock.method(Level, 'find', async () => chars ?? [{ name, user: ALDER, level: 5 }]);
@@ -52,9 +54,11 @@ async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', cl
 		editReply: async (reply) => { embed = reply.embeds[0]; components = reply.components; },
 	};
 	t.mock.method(console, 'log', () => {});	// Each click is logged
-	const message = { embeds: [{ footer: { text: ALDER } }] };
+	// On a message, discord.js gives each part's id as customId
+	const shown = (on?.rows ?? []).map(row => ({ components: row.map(({ custom_id, ...part }) => ({ ...part, customId: custom_id })) }));
+	const message = { embeds: [{ footer: { text: ALDER } }], components: shown };
 	if (pick)
-		await command.select({ ...interaction, customId: click, values: [pick], message });
+		await command.select({ ...interaction, customId: click, values: [pick].flat(), message });
 	else if (click)
 		await command.button({ ...interaction, customId: click, message });
 	else
@@ -67,9 +71,12 @@ async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', cl
 	const rows = components.map(row => JSON.parse(JSON.stringify(row)).components);
 	const days = rows.find(row => row.some(button => button.custom_id.endsWith('.today')));
 	const dayRow = days ? Object.fromEntries(days.map(button => [button.custom_id, button.disabled ?? false])) : null;
-	const menu = rows.flat().find(({ options }) => options)?.options.map(({ value }) => value) ?? [];
-	const choices = rows.flat().map(button => button.custom_id).filter(name => /\.(reset|delete)\./.test(name));
-	return { duel: find('duel'), scene: find('scene'), resets, description: embed.data.description ?? null, dayRow, menu, choices, embed: embed.data, rows };
+	const menus = rows.flat().filter(({ options }) => options);
+	const values = (list) => list?.options.map(({ value }) => value);
+	const menu = values(menus[0]) ?? [];
+	const types = values(menus.find(({ custom_id }) => custom_id === id('resettype'))) ?? null;
+	const choices = rows.flat().map(button => button.custom_id).filter(name => name?.startsWith(id('delete.')));
+	return { duel: find('duel'), scene: find('scene'), resets, description: embed.data.description ?? null, dayRow, menu, types, choices, embed: embed.data, rows };
 }
 
 /// The id of one of /expcap's buttons
@@ -86,11 +93,11 @@ function above(ago, staff = true)
 	return staff ? `📅 Showing the day that began <t:${dayStart(ago)}:F>\n${resets}` : resets;
 }
 
-/// A cap record in which Alder's duels, or scenes, used `mult` of the exp limit, today or `ago` days back
-async function recordWith(mult, ago = 0, store = memoryStore(), type = 'duel')
+/// A cap record in which a character's duels, or scenes, used `mult` of the exp limit, today or `ago` days back
+async function recordWith(mult, ago = 0, store = memoryStore(), type = 'duel', char = 'Alder')
 {
-	await createLedger({ store }).countAwardAgainstCap({ awardId: `${type}${ago}`, type, closedAt: Date.now() - ago * time.DAY_MS,
-		entries: [{ user: ALDER, char: 'Alder', earned: mult }] });
+	await createLedger({ store }).countAwardAgainstCap({ awardId: `${type}${ago}${char}`, type, closedAt: Date.now() - ago * time.DAY_MS,
+		entries: [{ user: ALDER, char, earned: mult }] });
 	return store;
 }
 
@@ -142,62 +149,96 @@ test('scenes with award files come from the cap record, also on past days', asyn
 /// What a reset deletes from the old cap. In DEV its types end in "dev"
 const oldCap = (...types) => [{ user: ALDER, name: 'Alder', type: { $in: types.flatMap(type => [type, `${type}dev`]) } }];
 
-/// First the character, with a Cancel. Then what to reset. Nothing is reset yet, and the question names the character
-test('a reset asks for the character, and then what to reset', async (t) => {
-	const store = await recordWith(1);
-	const first = await expcap(t, { store, click: id('reset') });
-	assert.deepEqual([first.menu, first.choices], [['Alder', '❌ Cancel'], []]);
-	const second = await expcap(t, { store, click: id('resetchar'), pick: 'Alder' });
-	assert.deepEqual(second.choices, [id('reset.duel.Alder'), id('reset.scene.Alder'), id('reset.both.Alder'), id('reset.cancel')]);
-	assert.ok(second.description.startsWith('**What should be reset today for Alder?**\n📅'), second.description);
-	assert.deepEqual([first.resets, second.resets, second.menu], [[], [], []]);
-	assert.ok(second.duel.includes('[`500` / `500`]'), second.duel);
+/// Three characters: Alder has a duel and a scene today, Birch a duel, and Cedar nothing
+const three = ['Alder', 'Birch', 'Cedar'].map(name => ({ name, user: ALDER, level: 5 }));
+const threeRecords = async () => recordWith(1, 0, await recordWith(2, 0, await recordWith(1), 'scene'), 'duel', 'Birch');
+
+/// The exp a view shows for a character, as one text
+const shownFor = (view, name) => view.embed.fields.find(field => field.name.startsWith(name)).value;
+
+/// Only characters with exp today are listed, with a Cancel, and several can be picked. Picking changes nothing yet, and the picked ones stay marked
+test('a reset asks for the characters, and then what to reset', async (t) => {
+	const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+	const first = await expcap(t, { ...setup, click: id('reset') });
+	assert.deepEqual([first.menu, first.types, first.description], [['Alder', 'Birch', '❌ Cancel'], null, above(0)]);
+	const second = await expcap(t, { ...setup, click: id('resetchar'), pick: ['Alder', 'Birch'], on: first });
+	assert.ok(second.description.startsWith('**What should be reset today'), second.description);
+	const { options, max_values } = second.rows.flat().find(({ custom_id }) => custom_id === id('resetchar'));
+	assert.deepEqual([options.filter(option => option.default).map(({ value }) => value), max_values], [['Alder', 'Birch'], 3]);
+	assert.deepEqual([second.types, second.resets], [['duel', 'scene', 'both', '❌ Cancel'], []]);
+	assert.ok(shownFor(second, 'Alder').includes('[`500` / `500`]'));
+	assertFits(second);
 });
 
-/// Each choice gives back only its own cap, in the record and in the old cap. The view after it has no question any more
-for (const [choice, types] of [['duel', ['duel']], ['scene', ['scene']], ['both', ['duel', 'scene']]])
+/// Only the types that a picked character has exp for are offered, and Both only with both
+test('the second menu leaves out types without exp', async (t) => {
+	const { types } = await expcap(t, { store: await threeRecords(), scenes: 'on', chars: three, click: id('resetchar'), pick: 'Birch' });
+	assert.deepEqual(types, ['duel', '❌ Cancel']);
+});
+
+/// Each choice gives back only its own cap, in the record and in the old cap, for every picked character. The view after it has no menu any more
+for (const [choice, picked] of [['duel', ['duel']], ['scene', ['scene']], ['both', ['duel', 'scene']]])
 {
 	test(`a reset gives back only what was picked: ${choice}`, async (t) => {
-		const store = await recordWith(1, 0, await recordWith(2, 0, memoryStore(), 'scene'));
-		const shown = await expcap(t, { store, scenes: 'on', click: id(`reset.${choice}.Alder`) });
+		const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+		const on = await expcap(t, { ...setup, click: id('resetchar'), pick: ['Alder', 'Birch'] });
+		const after = await expcap(t, { ...setup, click: id('resettype'), pick: choice, on });
 		for (const type of ['duel', 'scene'])
-			assert.equal(shown[type].includes('No Exp Today'), types.includes(type), shown[type]);
-		assert.deepEqual([shown.resets, shown.choices, shown.description], [oldCap(...types), [], above(0)]);
+			assert.equal(after[type].includes('No Exp Today'), picked.includes(type), after[type]);
+		assert.equal(shownFor(after, 'Birch').includes('[`500` / `500`]'), !picked.includes('duel'));
+		assert.deepEqual(after.resets, ['Alder', 'Birch'].map(name => ({ ...oldCap(...picked)[0], name })));
+		assert.deepEqual([after.menu, after.description], [[], above(0)]);
 	});
 }
 
-/// Cancel in either step shows the plain view again. The Remove menu has the same Cancel, and removes nobody
+/// Characters who weren't picked keep their cap used
+test('a reset leaves the other characters alone', async (t) => {
+	const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+	const on = await expcap(t, { ...setup, click: id('resetchar'), pick: 'Birch' });
+	const after = await expcap(t, { ...setup, click: id('resettype'), pick: 'duel', on });
+	assert.ok(shownFor(after, 'Alder').includes('[`500` / `500`]'));
+	assert.ok(!shownFor(after, 'Birch').includes('[`500` / `500`]'));
+});
+
+/// Cancel in either menu shows the plain view again, also when it is picked with a character. The Remove menu has the same Cancel, and removes nobody
 test('Cancel resets nothing', async (t) => {
 	const store = await recordWith(1);
 	t.mock.method(LevelUtils, 'PurgeChar', async () => assert.fail('Nobody should be removed'));
-	for (const cancel of [{ click: id('resetchar'), pick: '❌ Cancel' }, { click: id('reset.cancel') }, { click: id('deletechar'), pick: '❌ Cancel' }])
+	const on = await expcap(t, { store, click: id('resetchar'), pick: 'Alder' });
+	for (const cancel of [{ click: id('resetchar'), pick: ['Alder', '❌ Cancel'] }, { click: id('resettype'), pick: '❌ Cancel', on },
+		{ click: id('deletechar'), pick: '❌ Cancel' }])
 	{
-		const { duel, resets, menu, choices, description } = await expcap(t, { store, ...cancel });
+		const { duel, resets, menu, description } = await expcap(t, { store, ...cancel });
 		assert.ok(duel.includes('[`500` / `500`]'), duel);
-		assert.deepEqual([resets, menu, choices, description], [[], [], [], above(0)]);
+		assert.deepEqual([resets, menu, description], [[], [], above(0)]);
 	}
 });
 
-/// The name is the last part of the button's id, where a dot must not cut it off
-test('a character with a dot in their name can be reset', async (t) => {
-	const { choices } = await expcap(t, { name: 'Dr. B. Vale', click: id('resetchar'), pick: 'Dr. B. Vale' });
-	const { resets } = await expcap(t, { name: 'Dr. B. Vale', click: choices[0] });
-	assert.equal(resets[0].name, 'Dr. B. Vale');
+/// The Reset button is off when nobody has exp today. On a past day it stays on, and says so when it is clicked
+test('nobody has exp to reset', async (t) => {
+	const isOff = ({ rows }) => rows.flat().find(({ custom_id }) => custom_id === id('reset')).disabled ?? false;
+	assert.equal(isOff(await expcap(t)), true);
+	assert.equal(isOff(await expcap(t, { store: await recordWith(1) })), false);
+	assert.equal(isOff(await expcap(t, { click: id('prev.1') })), false);
+	const { menu, description } = await expcap(t, { click: id('reset') });
+	assert.deepEqual([menu, description], [[], `**Nobody has exp to reset today.**\n${above(0)}`]);
 });
 
-/// Others never get these buttons, and their ids do nothing if they are sent anyway
+/// Others never get these menus, and their ids do nothing if they are sent anyway
 test('only Staff can reset', async (t) => {
 	const store = await recordWith(1);
-	const { choices } = await expcap(t, { store, click: id('resetchar'), pick: 'Alder', staff: false });
-	const { duel, resets } = await expcap(t, { store, click: id('reset.both.Alder'), staff: false });
-	assert.deepEqual([choices, resets], [[], []]);
+	const { menu } = await expcap(t, { store, click: id('resetchar'), pick: 'Alder', staff: false });
+	const on = await expcap(t, { store, click: id('resetchar'), pick: 'Alder' });
+	const { duel, resets } = await expcap(t, { store, click: id('resettype'), pick: 'both', on, staff: false });
+	assert.deepEqual([menu, resets], [[], []]);
 	assert.ok(duel.includes('[`500` / `500`]'), duel);
 });
 
 /// What was approved stays in the record, only marked, so that it can still be undone
 test('a reset keeps the record', async (t) => {
 	const store = await recordWith(1);
-	await expcap(t, { store, click: id('reset.duel.Alder') });
+	const on = await expcap(t, { store, click: id('resetchar'), pick: 'Alder' });
+	await expcap(t, { store, click: id('resettype'), pick: 'duel', on });
 	const [entry] = store.records.get(`${ALDER}:Alder`).days[time.getDayKey()].awards;
 	assert.equal(entry.forgiven, true);
 });
@@ -246,15 +287,23 @@ function assertFits({ embed, rows })
 /// With 30 characters, 24 are shown and listed, and the view says how many aren't. Long names (75) and every step still fit in Discord's limits
 test('30 characters with long names fit in every step', async (t) => {
 	const chars = many(30, 75);
-	for (const step of [{}, { click: id('reset') }, { click: id('delete') }, { click: id('resetchar'), pick: chars[0].name }, { click: id('deletechar'), pick: chars[0].name }])
+	// All of them have a duel and a scene today, so that the reset menus are full
+	const store = memoryStore();
+	for (const { name } of chars)
+		await recordWith(3, 0, await recordWith(1, 0, store, 'duel', name), 'scene', name);
+	const all = { chars, store, scenes: 'on' };
+	for (const step of [{}, { click: id('reset') }, { click: id('delete') }, { click: id('resetchar'), pick: chars.slice(0, 24).map(({ name }) => name) }, { click: id('deletechar'), pick: chars[0].name }])
 	{
-		const view = await expcap(t, { chars, ...step });
+		const view = await expcap(t, { ...all, ...step });
 		assertFits(view);
 		assert.equal(view.embed.fields.length, 25);
 		assert.ok(view.embed.fields.at(-1).value.startsWith('-# **6 more not shown.**'), view.embed.fields.at(-1).value);
 	}
-	const { menu } = await expcap(t, { chars, click: id('delete') });
-	assert.deepEqual([menu.length, menu.at(-1)], [25, '❌ Cancel']);
+	for (const which of ['reset', 'delete'])
+	{
+		const { menu } = await expcap(t, { ...all, click: id(which) });
+		assert.deepEqual([menu.length, menu.at(-1)], [25, '❌ Cancel']);
+	}
 });
 
 /// 24 characters all fit, so nothing is said about others

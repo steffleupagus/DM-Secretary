@@ -16,7 +16,8 @@ const staffRoles = [ config.role.Staff, config.role.Moderator ];
 
 const typeEmoji = {"duel":"⚔️","scene":config.emoji.xp}
 
-/// What Staff can reset for a character, by the word in the button's id: the button's text, and the types it gives the cap back for
+/// What Staff can reset, by the option's value in the menu: its text, and the types it gives the cap back for. A choice is only offered when
+/// each of its types has exp to reset
 const resetChoices = {
 	duel:  {label:"Duels",  types:["duel"]},
 	scene: {label:"Scenes", types:["scene"]},
@@ -128,12 +129,13 @@ async function addCapRecordExp(user, data, ago = 0) {
 
 ///
 /// Show the view.
-/// @subcmd: "delete" or "reset" adds the menu to pick a character for it
+/// @subcmd: "delete" adds the menu to pick a character to remove, and "reset" the menus for Staff's reset
 /// @ago: Which day to show, in days back (Staff's day buttons). 0 is today
-/// @ask: A question about the character that was picked, from askWhatToReset or askToRemove: { text, row }. The text goes above the
-///       characters, and its row has the buttons that answer it
+/// @ask: A question about the character that was picked, from askToRemove: { text, row }. The text goes above the characters, and its row
+///       has the buttons that answer it
+/// @picked: With "reset", the names of the characters picked so far. With any, the menu that asks what to reset is added
 ///
-async function updateEmbed(interaction, user, staff = false, subcmd = null, ago = 0, ask = null)
+async function updateEmbed(interaction, user, staff = false, subcmd = null, ago = 0, ask = null, picked = [])
 {
 	// Get character / level and daily exp data
 	const { chars, hidden } = pickShownChars(await getChars(user))
@@ -179,22 +181,33 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 	const components = []
 	const buttons = [{style:ButtonStyle.Secondary, emoji:"❌", label:"Remove", custom_id:`${prefix}delete`}]
 	if (staff)
-		buttons.push({style:ButtonStyle.Secondary, emoji:"⏰", label:"Reset Daily Exp ", custom_id:`${prefix}reset`});
+	{
+		//Nothing to click when nobody has exp to reset. A past day doesn't show whether someone has exp today, so there it always works
+		const disabled = ago === 0 && !chars.some(({name}) => getResettableTypes(expData[name]).length)
+		buttons.push({style:ButtonStyle.Secondary, emoji:"⏰", label:"Reset Daily Exp ", custom_id:`${prefix}reset`, disabled});
+	}
 	const buttonRow = Prompt.createButtonRow(buttons)
 	components.push(buttonRow)
 
-	if (null != subcmd)
+	if (subcmd === "delete")
 	{
 		options.push(Prompt.createSelectOption(CANCEL, null, CANCEL))
-		const select = Prompt.createSelectRow(`${prefix}${subcmd}char`,options,1,1,`Select a character to ${subcmd}`)
+		const select = Prompt.createSelectRow(`${prefix}deletechar`,options,1,1,`Select a character to delete`)
 		components.push(select)
+	}
+	let text = ask?.text
+	if (subcmd === "reset" && staff)
+	{
+		const menus = buildResetMenus(chars, expData, picked)
+		components.push(...menus.rows)
+		text = menus.text
 	}
 	if (ask)
 		components.push(ask.row)
 
 	const day = buildDayView(ago, prefix)
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
-									.setDescription([ask?.text, staff && day.began, day.resets].filter(Boolean).join("\n"))
+									.setDescription([text, staff && day.began, day.resets].filter(Boolean).join("\n"))
 									.setFooter({text:user})
 
 	//Staff can step through the days the cap record keeps, and see which day is shown
@@ -215,20 +228,52 @@ function pickShownChars(all) {
 }
 
 ///
-/// Ask Staff what to reset for a character. Each button's id carries the character, so the view keeps nothing itself. The name comes
-/// last, because it may have a dot in it
-/// → { text, row }: the question and its buttons
+/// The types that a character has exp for today, so that Staff can reset
+/// @data: The character's entry from getExpData, for today
 ///
-function askWhatToReset(char) {
-	const prefix = `${data.name}.reset.`
-	const buttons = Object.entries(resetChoices).map(([choice, {label}]) =>
-		({style:ButtonStyle.Primary, label, custom_id:`${prefix}${choice}.${char}`}))
-	buttons.push({style:ButtonStyle.Secondary, label:CANCEL, custom_id:`${prefix}cancel`})
-	return { text:`**What should be reset today for ${char}?**`, row:Prompt.createButtonRow(buttons) }
+function getResettableTypes(data) {
+	return Object.keys(typeEmoji).filter(type => data.xp[type]?.exp > 0)
 }
 
 ///
-/// Ask whether to remove a character, before anything is deleted. The ids work as in askWhatToReset
+/// Staff's reset: a menu to pick one or more characters, and once some are picked, a second one that asks what to reset for them. Both leave out
+/// what has nothing to reset, because Discord can't disable single options. The first menu stays, with the picked characters marked in it.
+/// That is where the answer to the second finds them (getPickedChars), as they wouldn't all fit in its id
+/// @picked: The names picked so far
+/// → { text, rows }: what to say above the characters, or null, and the menus
+///
+function buildResetMenus(chars, expData, picked) {
+	const prefix = `${data.name}.`
+	const cancel = Prompt.createSelectOption(CANCEL, null, CANCEL)
+	const resettable = chars.filter(({name}) => getResettableTypes(expData[name]).length)
+	if (!resettable.length)
+		return { text:"**Nobody has exp to reset today.**", rows:[] }
+
+	//The characters. Several can be picked, and Cancel counts even when others are picked with it
+	const options = resettable.map(({name, level}) =>
+		({...Prompt.createSelectOption(`${name} (${level})`, null, name), default:picked.includes(name)}))
+	options.push(cancel)
+	const rows = [Prompt.createSelectRow(`${prefix}resetchar`, options, 1, options.length, "Select characters to reset")]
+
+	//What to reset: each type that at least one of the picked characters has
+	const types = resettable.filter(({name}) => picked.includes(name)).flatMap(({name}) => getResettableTypes(expData[name]))
+	if (!types.length)
+		return { text:null, rows }
+	const choices = Object.entries(resetChoices).filter(([, choice]) => choice.types.every(type => types.includes(type)))
+		.map(([value, {label}]) => Prompt.createSelectOption(label, null, value))
+	rows.push(Prompt.createSelectRow(`${prefix}resettype`, [...choices, cancel], 1, 1, "Select what to reset"))
+	return { text:"**What should be reset today for the characters picked below?**", rows }
+}
+
+/// The characters picked in the first reset menu: the options that buildResetMenus marked in it on the message
+function getPickedChars(message) {
+	const menu = message.components.flatMap(row => row.components).find(({customId}) => customId === `${data.name}.resetchar`)
+	return menu?.options.filter(option => option.default).map(({value}) => value) ?? []
+}
+
+///
+/// Ask whether to remove a character, before anything is deleted. The button's id carries the character, so the view keeps
+/// nothing itself. The name comes last, because it may have a dot in it
 /// → { text, row }: the question and its buttons
 ///
 function askToRemove(char) {
@@ -312,16 +357,6 @@ async function handleInteraction(interaction) {
 		return
 	}
 
-	//What Staff picked to reset: "reset.<choice>.<character>", or "reset.cancel", which only shows the view again
-	if (step === "reset" && command !== "reset")
-	{
-		const types = resetChoices[detail]?.types
-		if (staff && types)
-			await resetCharCap(user, rest.join("."), types)
-		await updateEmbed(interaction, user, staff)
-		return
-	}
-
 	//The answer to whether to remove: "delete.yes.<character>", or "delete.cancel", which only shows the view again
 	if (step === "delete" && command !== "delete")
 	{
@@ -333,8 +368,8 @@ async function handleInteraction(interaction) {
 		return
 	}
 
-	//Cancel in a character menu
-	if (interaction.values?.[0] === CANCEL)
+	//Cancel in a menu, also when it is picked together with characters
+	if (interaction.values?.includes(CANCEL))
 	{
 		await updateEmbed(interaction, user, staff)
 		return
@@ -347,8 +382,15 @@ async function handleInteraction(interaction) {
 			await updateEmbed(interaction, user, staff, null, 0, askToRemove(interaction.values[0]))
 			break;
 		case `resetchar`:
-			//A character is picked. Next, ask what to reset
-			await updateEmbed(interaction, user, staff, null, 0, staff ? askWhatToReset(interaction.values[0]) : null)
+			//Characters are picked. Next, ask what to reset
+			await updateEmbed(interaction, user, staff, "reset", 0, null, interaction.values)
+			break;
+		case `resettype`:
+			//What to reset is picked. The characters are the ones marked in the first menu
+			if (staff)
+				for (const name of getPickedChars(message))
+					await resetCharCap(user, name, resetChoices[interaction.values[0]].types)
+			await updateEmbed(interaction, user, staff)
 			break;
 		default:
 			await updateEmbed(interaction, user, staff, command)

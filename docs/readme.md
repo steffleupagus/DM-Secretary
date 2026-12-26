@@ -753,8 +753,11 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `resetChoices`, `CANCEL` | What Staff can reset, and the last option of the character menus | This file | New (Scene 3) |
 | `MAX_CHARS` | The most characters shown and listed in the menus (24) | `pickShownChars` | New (Scene 3) |
 | `pickShownChars(all)` | The characters that fit in the view, and how many are left out | `updateEmbed` | New (Scene 3) |
-| `updateEmbed(interaction, user, staff, subcmd, ago, ask)` | Shows the view and its buttons | `execute`, `handleInteraction` | Changed (6, Scene 3) |
-| `askWhatToReset(char)`, `askToRemove(char)` | The question about a picked character, with its buttons | `handleInteraction` | New (Scene 3) |
+| `updateEmbed(interaction, user, staff, subcmd, ago, ask, picked)` | Shows the view and its buttons | `execute`, `handleInteraction` | Changed (6, Scene 3) |
+| `getResettableTypes(data)` | The types a character has exp for today | `updateEmbed`, `buildResetMenus` | New (Scene 3) |
+| `buildResetMenus(chars, expData, picked)` | Staff's reset: the menu of characters, and the one that asks what to reset | `updateEmbed` | New (Scene 3) |
+| `getPickedChars(message)` | The characters picked in the first reset menu | `handleInteraction` | New (Scene 3) |
+| `askToRemove(char)` | The question before a character is removed, with its buttons | `handleInteraction` | New (Scene 3) |
 | `resetCharCap(user, name, types)` | Gives a character today's cap back, in the old cap and the record | `handleInteraction` | New (Scene 3) |
 | `buildDayView(ago, prefix)` | Staff's Prev, Today and Next buttons, and which day is shown | `updateEmbed` | New (6) |
 | `handleInteraction(interaction)` | Handles the buttons and the menu | Discord | Changed (6) |
