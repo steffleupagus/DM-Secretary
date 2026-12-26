@@ -1,4 +1,4 @@
-const { EmbedBuilder, ButtonStyle, MessageMentions, TextInputStyle } = require('discord.js')
+const { EmbedBuilder, ButtonStyle, MessageMentions, RESTJSONErrorCodes, TextInputStyle } = require('discord.js')
 const { SortOrder } = require(`../utilities/enums.js`)
 const ChannelMeta = require(`../database/chanMetaSchema.js`)
 const ChanUtils = require(`../utilities/channelUtils.js`)
@@ -15,6 +15,7 @@ const { processData, processCharData, consolidateData, assignExperience } = requ
 const Questions = require(`../utilities/awards/closingPrompts.js`)
 const { reportFault } = require(`../utilities/awards/report.js`)
 const { hasAwardFile, readAwardForChange } = require(`../utilities/awards/awardFile.js`)
+const { CLICK_REPLY } = require(`../utilities/awards/replies.js`)
 //Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require(`../utilities/awards/statusRecordDB.js`)
 const unbapi = require("unb-api")
@@ -30,7 +31,6 @@ const ERROR_DUEL_CHANNEL = "Cannot process scenes in this channel.\nRun `/duel` 
 const ERROR_SCENE_LOCKED = "Already processing this scene. Please be patient."
 const ERROR_CMD_CANCELED = COMMAND_CANCELED
 const ERROR_NO_ROLEPLAY = "No roleplay to award. Either no post in this scene is long enough, or this isn't an RP channel."
-const ERROR_NPC_UNDONE = "This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved."
 const ERROR_NPC_CUT_OFF = "The last attempt to assign an NPC here was cut off, so its exp or RPP may have been given already.\nPlease ask a DM to check it and give what is missing by hand."
 //What the command can answer without anything being broken. Any other error is reported in the debug channel
 const UNREPORTED_ERRORS = [ERROR_NORP_CHANNEL, ERROR_DUEL_CHANNEL, ERROR_SCENE_LOCKED, ERROR_CMD_CANCELED]
@@ -891,8 +891,10 @@ async function handleNPC(interaction)
 }
 
 ///
-/// Does the work of handleNPC. If the scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap
-/// in awards/types/scene/assignNPC.js), and RPP is paid so that Undo can take it back (payNPCRpp there). Otherwise the live bot's own code gives both.
+/// Does the work of handleNPC. If the scene's award file has NPCs that are marked for a choice, chooseForNPC does it all (awards/types/scene/assignNPC.js).
+/// The rest is for older scenes, until Scene 10.
+/// If an older scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap in assignNPC.js),
+/// and RPP is paid so that Undo can take it back (payNPCRpp there). Otherwise the live bot's own code gives both.
 /// The exp or RPP is given just before the exp log post is changed. So a rewardStatus record (awards/statusRecordDB.js) is kept from before the one
 /// until after the other. If it is still there on a click, that was cut off, and it is refused, because nobody knows whether it was given
 ///
@@ -900,7 +902,7 @@ async function assignNPC(interaction)
 {
 	//Loaded here, as in createAwardIfEnabled
 	const { getSceneFromAward } = require(`../utilities/awards/types/scene/award.js`);
-	const { countNPCAgainstCap, payNPCRpp } = require(`../utilities/awards/types/scene/assignNPC.js`);
+	const { chooseForNPC, countNPCAgainstCap, payNPCRpp } = require(`../utilities/awards/types/scene/assignNPC.js`);
 	const logId = interaction.message.id;
 	const status = StatusRecordDB.awardStatusDB();
 	if (await status.loadStatus(logId))
@@ -917,10 +919,23 @@ async function assignNPC(interaction)
 	const xpEmbed = interaction?.message?.embeds?.[0];
 	const footer  = xpEmbed?.footer?.text;
 	const dmMsgId = footer.split('|')[0] || null;
-	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId) || null;
+	const dmEmbed = await dmChan?.messages?.fetch(dmMsgId).catch(error =>
+	{
+		if (error?.code === RESTJSONErrorCodes.UnknownMessage) return null;
+		throw error;
+	});
+	if (!dmEmbed)
+	{
+		const embed = new EmbedBuilder().setDescription(CLICK_REPLY.SCENE_CHOICE.POST_DELETED)
+		await interaction.editReply({embeds:[embed]});
+		return;
+	}
 	//The award file on the approval post, or the Data links of a post without one
-	const withFile = dmEmbed && hasAwardFile(dmEmbed);
-	const xpData  = withFile ? getSceneFromAward(await readAwardForChange(dmEmbed)) : retrieveData(dmEmbed);
+	const withFile = hasAwardFile(dmEmbed);
+	const award = withFile ? await readAwardForChange(dmEmbed) : null;
+	if (award?.participants.some(p => p.reassign))
+		return await chooseForNPC(interaction, dmEmbed, award, modDM);
+	const xpData  = withFile ? getSceneFromAward(award) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
 	//Extract a list of pending NPCs and filter the data by the ones this person can edit
@@ -934,7 +949,7 @@ async function assignNPC(interaction)
 	//Early out if we have no pending NPCs this user can edit
 	if (!data.length)
 	{
-		const embed = new EmbedBuilder().setDescription("You do not have any pending NPCs in this scene.")		
+		const embed = new EmbedBuilder().setDescription(CLICK_REPLY.SCENE_CHOICE.NONE_WAITING)
 		await interaction.editReply({embeds:[embed]});
 		return;
 	}
@@ -1016,7 +1031,7 @@ async function assignNPC(interaction)
 			editData.capped = await countNPCAgainstCap(dmEmbed, logId, response, { user, char, level, mult:xpMod }, markStarted);
 		if (!editData.isRppPaid && !editData.capped)
 		{
-			const embed = new EmbedBuilder().setDescription(ERROR_NPC_UNDONE)
+			const embed = new EmbedBuilder().setDescription(CLICK_REPLY.SCENE_CHOICE.UNDONE)
 			await interaction.editReply({content:"", embeds:[embed], components:[]});
 			return;
 		}

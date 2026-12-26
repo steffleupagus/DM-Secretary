@@ -18,6 +18,7 @@ const contribution = new mongoose.Schema({
 	prevMult: { type: Number, default: 0 },				// How much was already used that day when it was added
 	forgiven: { type: Boolean, default: false },		// Staff reset the cap afterwards, so it no longer counts
 	rppPaid: { type: Number, default: undefined, min: 0 },	// The RPP this character's player was paid for the award (payout.js). 0 once it was taken back
+	waiting: { type: Boolean, default: undefined },		// A waiting note: this NPC's player still has to choose who gets the exp. Missing otherwise
 	at: { type: Number, required: true },				// When it was added (ms)
 }, { _id: false });
 

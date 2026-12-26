@@ -73,6 +73,16 @@ const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' 
 /// A character's level when it isn't a real one: an NPC, or someone who is left out of the award
 const LEVEL = { NPC: 0, SKIP: -1 };
 
+/// Who can get the exp of an NPC (types/scene/assignNPC.js)
+const ASSIGN =
+{
+	/// What the award file says instead of a character's name when the player took RPP
+	RPP: 'rpp',
+	/// The levels a character must have to get it. The server starts at level 3
+	MIN_LEVEL: 3,
+	MAX_LEVEL: 20,
+};
+
 /// Recognizing who took part in a session's roleplay (participants/)
 const ROLEPLAY =
 {
@@ -219,5 +229,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

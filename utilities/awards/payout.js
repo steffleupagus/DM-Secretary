@@ -64,16 +64,20 @@ async function payAwardRpp({ awardId, type, closedAt, entries })
 }
 
 ///
-/// Take back the RPP of an approval that was cut off, so that the award can be rejected. Its file doesn't say yet what was paid, but the notes in the cap
-/// record do. Exactly that goes back, once: after that, there is nothing left to take.
+/// Take back the RPP of an approval that was cut off, so that the award can be rejected, or of one NPC's choice that was cut off, so that the player can
+/// choose something else. The file doesn't say yet what was paid, but the notes in the cap record do. Exactly that goes back, once: after that, there
+/// is nothing left to take.
 /// @awardId, @type, @closedAt: As for payAwardRpp
 /// @users: The players in the award
+/// @npc: Only the RPP of the NPC with this name. All of it if not given
 ///
-async function takeBackNotedRpp({ awardId, type, closedAt, users })
+async function takeBackNotedRpp({ awardId, type, closedAt, users, npc = null })
 {
 	const ledger = createLedger();
 	for (const { user, char, amount } of await ledger.getRppPaid({ awardId, users }))
 	{
+		if (npc !== null && char !== npc)
+			continue;
 		await changeBalance(user, -amount);
 		await ledger.saveRppPaid({ awardId, type, closedAt, user, char, amount: 0 });
 	}

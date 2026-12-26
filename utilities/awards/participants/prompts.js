@@ -45,7 +45,7 @@ async function assignUnknownUser(interaction, name)
 }
 
 ///
-/// Make the question about which character a name is: the player's characters, and what happens if nobody answers.
+/// Make the question about which character a name is: the player's characters, what Default picks, and what happens if nobody answers.
 /// @charRPData: As for assignUnknownCharacter
 /// @showPctMatch: Whether to show how close each name is
 /// @npcAssign: Whether an NPC's exp is being assigned, which changes the choices
@@ -65,7 +65,10 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 		footer += "❌ Cancel update.\n"
 	else
 		footer += "❌ Cancel to stop processing the scene.\n"
-	footer += "☑️ Default will be chosen if no selection is made in 30 seconds."
+	if (npcAssign)
+		footer += "You can only choose once. Nothing changes if no selection is made in 30 seconds."
+	else
+		footer += "☑️ Default will be chosen if no selection is made in 30 seconds."
 
 	charRPData.matches.forEach(function(match,idx)
 	{
@@ -102,7 +105,8 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 
 ///
 /// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the closest name, else the player's
-/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped.
+/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped. For an NPC's exp, only the Default button picks
+/// those: no answer is the same as Cancel, because a player can choose only once.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the closest one in match
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
@@ -144,8 +148,9 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		//Post the emebed and collect responses
 		let userping = interaction.user.id != charRPData.user ? `<@${charRPData.user}>` : ""
 		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign)
+		//Discord refuses an empty menu. Without characters, there are only the buttons
 		let prompt = await interaction.editReply({	content:`${interaction.user}${userping}`,				//.followUp(
-													embeds:[embed], components:[charSelect,buttonRow],
+													embeds:[embed], components:charList.length ? [charSelect,buttonRow] : [buttonRow],
 													ephemeral: interaction.ephemeral });
 
 		//In DEV, a question from the message menu ends at once and takes the default
@@ -158,6 +163,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 								  	});
 	}
 
+	if (!response && npcAssign)
+		throw new Error(COMMAND_CANCELED);
 	if (!response || ("default").includes(response))
 	{
 		if (charRPData.match)

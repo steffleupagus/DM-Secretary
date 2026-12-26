@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-25 · **On `main`:** Duels 1-13, Scenes 1-4 (scene files are `"on"`) · **Now:** Scene 5 (part 1 is built on `scene_npc`) · **Next:** Scene 5 part 2
+**Updated:** 2026-12-25 · **On `main`:** Duels 1-13, Scenes 1-4 (scene files are `"on"`) · **Now:** Scene 5 (parts 1 and 2 are built on `scene_npc`) · **Next:** Scene 5 part 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -65,7 +65,7 @@ publish → watch it live → next piece.
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25) |
-| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **In progress.** Two pull requests: NPCs, then Level 20s. Part 1 of 4 is built on `scene_npc`; its tests still have to pass on Replit |
+| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **In progress.** Two pull requests: NPCs, then Level 20s. Parts 1 and 2 of 4 are built on `scene_npc`. Part 1's tests pass on Replit; part 2's still have to |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
@@ -607,9 +607,9 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
 
 - **Two pull requests,** built in four parts that are reviewed one at a time. About 380 lines together:
   - *Pull request 1, NPCs:*
-    1. **The nightly clean-up (built 2026-12-25; still to be run on Replit).** Scene 3's reset timer also removes cap days older than 30 days, at midnight UTC and at start-up. A day that
+    1. **The nightly clean-up (built 2026-12-25; tests pass on Replit).** Scene 3's reset timer also removes cap days older than 30 days, at midnight UTC and at start-up. A day that
        something was added to in the last 30 days stays, so that a late approval that was cut off isn't paid twice.
-    2. **The choice is saved in the award file:** what was chosen, by whom, what it gave, and whether the player's turn is used. The exp log post is made from the file and its text isn't
+    2. **The choice is saved in the award file (built 2026-12-25; still to be run on Replit and in DEV):** what was chosen, by whom, what it gave, and whether the player's turn is used. The exp log post is made from the file and its text isn't
        read back any more. Approving marks each undecided entry in the file as waiting, and puts a waiting note in the cap record for Scene 6. A day with such a note is never cleared. Undo deletes the exp log post first.
     3. **Staff change or reset a choice.** Changing it takes back what the old one gave first. Undo keeps the choice, and approving again applies it.
   - *Pull request 2, Level 20s:*
@@ -623,6 +623,9 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
 - **If the approval post was deleted,** its file is gone, so a player who clicks is told to ask a DM. A waiting note that is left over does no harm, and Scene 6's job removes it (decision 77).
 - **Not in this piece (decision 76):** an Assign button on the approval post. DMs can already move an entry with Edit.
 - **Way back:** revert the pull request. Choices already made stay paid. Days that the clean-up removed don't come back, but nothing needs them.
+- **Test part 2 in DEV:** close a scene with two NPCs whose player has characters, and approve it. `award.json` has `"reassign": { "to": null }` for both. Click Assign NPC XP and wait 30 seconds: nothing
+  changes. Give the first to a character: the exp log post shows them with the exp, and the file says who, how much and `playerUsed`. Take RPP for the second: one console line with a plus. Click again: the choice
+  was already made. Undo: the exp log post goes, and one line with a minus. Approve again and open the question, have the scene undone, then answer: nothing is given. An exp log post from before this still works as it did.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.
 
@@ -709,6 +712,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 **Scenes and tables**
 - NPC and Level 20 awards wait for the player's choice. After 30 days they become RPP and are locked. (18, 20, 74)
 - A player chooses once per award. Staff can reset that. (15) No answer changes nothing. (79)
+- When Staff choose for a player, that is final for the player too. Staff can re-assign it. (80)
 - Old Assign NPC XP buttons work as they did until Scene 10. (78)
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)

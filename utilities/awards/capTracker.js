@@ -19,6 +19,9 @@
 /// A contribution also notes the RPP that was paid for it (payout.js), so that it is paid once. RPP uses none of the cap, so
 /// an NPC that only gets RPP has a contribution of 0, in a record under the NPC's own name.
 ///
+/// An NPC whose player hasn't chosen yet who gets the exp has a contribution of 0 too, marked as waiting: a "waiting note". It says whose choice is
+/// still open, without opening every award file. A day with a waiting note is never cleared.
+///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -46,21 +49,25 @@ function getDailyCapMult(type)
 	return cap;
 }
 
+/// Whether a day has a waiting note, so that it must stay
+const hasWaitingNote = (day) => day.awards.some(c => c.waiting);
+
 /// Take days that are too old out of a record (not saved yet). `keep` is the day being written, which stays however old
 function removeExpiredDays(rec, now, keep)
 {
-	for (const key of Object.keys(rec.days))
-		if (key !== keep && time.getCapDayAge(key, now) >= LEDGER.DAYS_KEPT)
+	for (const [key, day] of Object.entries(rec.days))
+		if (key !== keep && time.getCapDayAge(key, now) >= LEDGER.DAYS_KEPT && !hasWaitingNote(day))
 			delete rec.days[key];
 }
 
-/// Take an award's contributions out of a record (not saved yet). → what updateCapRecord needs: how many there were, and whether to save
-function removeAwardFromCapRecord(rec, awardId)
+/// Take contributions out of a record (not saved yet). @shouldRemove: Says for a contribution whether it goes
+/// → what updateCapRecord needs: how many there were, and whether to save
+function removeContributions(rec, shouldRemove)
 {
 	let removed = 0;
 	for (const [key, day] of Object.entries(rec.days))
 	{
-		const kept = day.awards.filter(c => c.awardId !== awardId);
+		const kept = day.awards.filter(c => !shouldRemove(c));
 		removed += day.awards.length - kept.length;
 		// An emptied day is dropped, so the record doesn't keep days with nothing in them
 		if (kept.length)
@@ -116,8 +123,9 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		{
 			results.push(await updateCapRecord(user, char, (rec) =>
 			{
-				// Counted already, for example before a restart: give back the same as then
-				const old = Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid);
+				// Counted already, for example before a restart: give back the same as then. A waiting note isn't exp that was counted. It can have
+				// the same pid, if an NPC has the name of the character who gets its exp
+				const old = Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid && !c.waiting);
 				if (old)
 					return { save: false, prevMult: old.prevMult, appliedMult: old.appliedMult };
 
@@ -152,8 +160,59 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		let removed = 0;
 		for (const user of new Set(users))
 			for (const { char } of await store.loadPlayerCapRecords(user))
-				removed += (await updateCapRecord(user, char, (rec) => removeAwardFromCapRecord(rec, awardId))).removed;
+				removed += (await updateCapRecord(user, char, (rec) => removeContributions(rec, c => c.awardId === awardId))).removed;
 		return removed;
+	}
+
+	///
+	/// Take back the exp that was counted for one NPC of an award, whichever of the player's characters got it. Everything else stays: the rest of
+	/// the award, the NPC's waiting note, and the note of RPP that was paid.
+	/// @awardId: The award's DM approval post
+	/// @user, @npc: The player and the NPC's name
+	///
+	async function refundNPCCap({ awardId, user, npc })
+	{
+		const isItsExp = (c) => c.awardId === awardId && c.pid === `${user}:${npc}` && !c.waiting && !c.rppPaid;
+		for (const { char } of await store.loadPlayerCapRecords(user))
+			await updateCapRecord(user, char, (rec) => removeContributions(rec, isItsExp));
+	}
+
+	///
+	/// Write a waiting note for each NPC whose player still has to choose, under the NPC's own name. One that has a contribution already keeps it.
+	/// @awardId, @type, @closedAt: As for countAwardAgainstCap
+	/// @entries: [{ user, char }]: the NPCs
+	///
+	async function saveWaitingNotes({ awardId, type, closedAt, entries })
+	{
+		const key = time.getDayKey(closedAt);
+		for (const { user, char } of entries)
+			await updateCapRecord(user, char, (rec) =>
+			{
+				const pid = `${user}:${char}`;
+				if (Object.values(rec.days).some(day => day.awards.some(c => c.awardId === awardId && c.pid === pid)))
+					return { save: false };
+				removeExpiredDays(rec, clock(), key);
+				const day = rec.days[key] ??= { awards: [] };
+				day.awards.push({ awardId, pid, ledger: type, appliedMult: 0, prevMult: 0, forgiven: false, waiting: true, at: clock() });
+				return { save: true };
+			});
+	}
+
+	///
+	/// Remove an NPC's waiting note, once its choice is saved in the award file. If RPP was paid for the NPC, that stays noted, and only the mark goes.
+	/// Nothing happens if there is no note.
+	/// @awardId, @user, @npc: As for refundNPCCap
+	///
+	async function removeWaitingNote({ awardId, user, npc })
+	{
+		await updateCapRecord(user, npc, (rec) =>
+		{
+			const isNote = (c) => c.awardId === awardId && c.waiting;
+			const paid = Object.values(rec.days).flatMap(day => day.awards).filter(c => isNote(c) && c.rppPaid > 0);
+			paid.forEach(c => { delete c.waiting; });
+			const { removed } = removeContributions(rec, isNote);
+			return { save: removed > 0 || paid.length > 0 };
+		});
 	}
 
 	///
@@ -231,13 +290,14 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	///
 	/// The nightly clean-up (handlers/timers/capReset.js): take the days that are too old out of every record, and delete records with no days left.
 	/// A day stays while something was added to it in the last LEDGER.DAYS_KEPT days. That is an old award that was approved late: if the bot stops
-	/// halfway through that, the next click needs the notes of what was counted and paid, or it would pay the RPP again.
+	/// halfway through that, the next click needs the notes of what was counted and paid, or it would pay the RPP again. A day with a waiting note
+	/// stays too, however old.
 	/// A record that an approval saves at the same moment is left for the next night. Doing this twice changes nothing more.
 	///
 	async function clearOldDays()
 	{
 		const now = clock();
-		const isOld = ([key, day]) => time.getCapDayAge(key, now) >= LEDGER.DAYS_KEPT
+		const isOld = ([key, day]) => time.getCapDayAge(key, now) >= LEDGER.DAYS_KEPT && !hasWaitingNote(day)
 			&& day.awards.every(c => now - c.at >= LEDGER.DAYS_KEPT * time.DAY_MS);
 		for (const rec of await store.loadAllCapRecords())
 		{
@@ -249,7 +309,8 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		}
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap, clearOldDays };
+	return { countAwardAgainstCap, refundAwardCap, refundNPCCap, saveWaitingNotes, removeWaitingNote, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap,
+		clearOldDays };
 }
 
 module.exports = { createLedger, sumDayCapUsed };

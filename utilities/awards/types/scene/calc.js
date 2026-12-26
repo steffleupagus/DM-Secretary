@@ -1,9 +1,10 @@
 ///
-/// Works out what each character in a scene earns. Only maths: it changes nothing, and needs no Discord or database.
+/// Works out what each character in a scene earns, before and after the daily cap. Only maths: it changes nothing, and needs no Discord or database.
 ///
-const { LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
+const { CAP, LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
 const { calcSceneExp } = require('../../rules/exp.js');
 const { calcRoleplayMult } = require('../../rules/mult.js');
+const { roundToStep } = require('../../rules/round.js');
 
 ///
 /// What everyone earns, before the daily cap.
@@ -28,4 +29,18 @@ function calcSceneRewards(characters)
 	});
 }
 
-module.exports = { calcSceneRewards };
+///
+/// What someone gets of the exp they earned, for the exp log post.
+/// @xp, @mult: The exp they earned before the daily cap, and its multiplier
+/// @counted: What countAwardAgainstCap (capTracker.js) gave back for it: { prevMult, appliedMult }
+/// → { xp, total, cap }: what they get, what their day comes to with it, and the most a day can give
+///
+function calcCappedExp(level, xp, mult, { prevMult, appliedMult })
+{
+	const { EXP, DAY_MULT, ROUND_TO } = CAP.SCENE;
+	const limit = EXP[level];
+	// The exp is scaled by how much of what they earned fitted under the cap
+	return { xp: mult > 0 ? roundToStep(xp * appliedMult / mult, ROUND_TO) : 0, total: roundToStep((prevMult + appliedMult) * limit, ROUND_TO), cap: limit * DAY_MULT };
+}
+
+module.exports = { calcSceneRewards, calcCappedExp };
