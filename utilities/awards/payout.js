@@ -4,7 +4,7 @@
 ///
 /// The award file is only saved once, at the end of a click. Until then the database says what was done, so that a click after a cut-off doesn't do it
 /// again:
-///   Approve   notes each payment in the cap record (saveRppPaid in capTracker.js)
+///   Approve   notes each payment in the cap record (saveRppPaid in capTracker.js). So does Take RPP for an NPC (types/scene/assignNPC.js)
 ///   Undo      reads from the file what was paid, and keeps a list of whose RPP was taken back in a rewardStatus record (statusRecordDB.js). The file has no
 ///             time limit, so neither has Undo, while the notes in the cap record are cleared after LEDGER.DAYS_KEPT days
 /// One gap can't be closed: if a payment went through but couldn't be noted, because the bot stopped right then or the answer was lost, the next click
@@ -85,9 +85,9 @@ async function takeBackNotedRpp({ awardId, type, closedAt, users })
 /// @awardId: The award's DM approval post
 /// @by: The DM who clicked Undo
 /// @decidedAt: When the award was approved (ms). An award can be approved and undone again, so this says which approval a list is for
-/// @entries: [{ user, char, amount }]: what was paid, from the file
+/// @entries: [{ user, char, amount }]: what was paid
 ///
-async function takeBackRppFromFile({ awardId, by, decidedAt, entries })
+async function takeBackDecidedRpp({ awardId, by, decidedAt, entries })
 {
 	if (!entries.length)
 		return;
@@ -116,4 +116,4 @@ async function takeBackRppFromFile({ awardId, by, decidedAt, entries })
 /// What an Undo's rewardStatus record is kept under. Not the post itself, because a record there means that an approval is in progress
 const getRppUndoId = (awardId) => `undo-${awardId}`;
 
-module.exports = { getRppUndoId, payAwardRpp, takeBackNotedRpp, takeBackRppFromFile };
+module.exports = { getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp };

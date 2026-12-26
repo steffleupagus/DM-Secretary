@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-25 · **Live on `main`:** Duels 1-13, Scenes 1-3 (scene files are `"on"`) · **Now:** Scene 4 (part 1 is built on `scene_rpp`) · **Next:** Scene 4 part 2
+**Updated:** 2026-12-25 · **Live on `main`:** Duels 1-13, Scenes 1-3 (scene files are `"on"`) · **Now:** Scene 4 (both parts are built on `scene_rpp`) · **Next:** Scene 5
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -64,7 +64,7 @@ publish → watch it live → next piece.
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
-| **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **In progress.** Part 1 is built on `scene_rpp`; its tests still have to pass on Replit |
+| **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **In progress.** Both parts are built on `scene_rpp`; their tests still have to pass on Replit |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 30 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
@@ -583,8 +583,8 @@ paid once, and Undo takes back exactly that. Only posts with a file work this wa
   1. **Approve, Reject and Undo (built 2026-12-25; still to be run on Replit).** `payout.js` pays and takes back. Undo takes back the RPP that approving paid, and so does
      rejecting a scene whose approval was cut off. An approval with RPP that was cut off now carries on with the next click. If a payment fails, the approval stops,
      the DM is told, and the debug channel says whose payment it was. Before, that went unnoticed and the post said the RPP was given.
-  2. **Take RPP on the exp log post.** It uses the same payments, is refused when the scene was undone meanwhile, and Undo takes it back too. Until then it works
-     as before: Undo leaves that RPP with the player.
+  2. **Take RPP on the exp log post (built 2026-12-25; still to be run on Replit).** It uses the same payments, is refused when the scene was undone meanwhile, and Undo takes it back too.
+     If the payment fails, the player is told and can click again. If the bot is cut off after paying, the button is refused until a DM undoes the scene, as with exp.
 - **What players notice:** Undo takes RPP off their balance, which can go below 0 if they have spent it.
 - **Known effects:** RPP that was paid before this update isn't noted in the file, so Undo doesn't take it back. If a payment goes through but can't be noted (the bot stops in that instant,
   or the answer is lost), the next click pays or takes it again. The notes are cleared after 30 days with the rest of the cap record.
@@ -596,6 +596,8 @@ paid once, and Undo takes back exactly that. Only posts with a file work this wa
   the Undo, and the next click finishes it; Undo still takes the RPP back, once, after the cap record is cleared; an Undo that stops between two players carries on with the second; DEV pays nobody.
 - **Test part 1 in DEV:** close a scene with an NPC whose player has no characters. Approve, undo and approve it: the console says "not paid in DEV" each time, with a minus for Undo.
   `/expcap` stays the same for the NPC. Approve a scene without an NPC. Close another with such an NPC, set `LEDGER.DAYS_KEPT` to 2 for the test (not committed), click Day Back twice and approve it: Undo works as usual, with a minus in the console. **On live, check the first real payment by hand,** and undo and approve it once.
+- **Test part 2 in DEV:** close a scene with an NPC whose player has characters, and approve it. Click Assign NPC XP and choose NPC: one console line with a plus, the exp log post shows the RPP, and
+  `award.json` has it as `paid`. Undo: one line with a minus. Approve it again and give the exp to a character instead: no RPP. Open the menu, have a DM undo the scene, then choose NPC: nothing is given.
 
 #### All scene pieces
 

@@ -51,7 +51,7 @@ RPP awards that DMs approve.
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
   - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Edit's questions and Assign NPC XP
-    are still in `funcsScene.js`, but `approval.js` counts an assigned NPC's exp against the cap.
+    are still in `funcsScene.js`, but `types/scene/assignNPC.js` counts an assigned NPC's exp against the cap, or pays the RPP.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
@@ -83,7 +83,7 @@ RPP awards that DMs approve.
 - **Buttons:** the part of a customId before the first `.` must be a command's name (`duel.approve` goes to `duel`'s
   `button()`).
 - **`Mutex.unlock(ch, err)` throws `err`.** In new code, unlock in a `finally`.
-- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`), for posts without a file and for Take RPP.
+- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`), for posts without a file.
   Don't copy that: building a message should change nothing.
 - **Tables:** `roleplayUtils.js` uses names that are never defined, so table rewards fail today.
 - **Times:** new code uses milliseconds only.

@@ -904,28 +904,78 @@ test('Undo frees the cap that an NPC\'s exp used', async (t) =>
 	assert.deepEqual(usage(store), after);
 });
 
-test('RPP for an NPC uses none of the cap', async (t) =>
+/// What the Guard's player gets when they take RPP for them: the same as the Innkeeper's, as both wrote as much
+const GUARD_RPP = INNKEEPER_RPP;
+
+/// The payments in the file: [character, RPP]
+const paidInFile = (award) => award.participants.filter(p => p.reward.rpp.paid !== undefined).map(({ char, reward }) => [char, reward.rpp.paid]);
+
+// The file and the note say it, so Undo takes it back with the RPP that approving paid. Then the player can choose again
+test('RPP that a player takes for an NPC uses none of the cap, and Undo takes it back', async (t) =>
 {
-	const { store, debug, click, assign } = await makeScene(t, { answers: ['npc'] });
+	const { post, award, logs, store, status, debug, click, assign } = await makeScene(t, { answers: ['npc', 'npc'] });
 	await click('scene.approve');
-	const before = usage(store);
-	assert.match(await assign(), /Edit Complete|Guard/);
-	assert.deepEqual([usage(store), debug], [before, []]);
+	const before = usage(store), buttons = buttonsOf(post);
+	assert.match(await assign(), /Guard/);
+	assert.match([...logs.values()][0].embeds[0].toJSON().fields[1].value, /`1000`/);
+	assert.deepEqual([usage(store), debug, status.records.size, buttonsOf(post)], [before, [], 0, buttons]);
+	assert.deepEqual(paidInFile(award()).toSorted(), [['Guard', GUARD_RPP], ['Innkeeper', INNKEEPER_RPP]]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, GUARD_RPP]]));
+	// It is given now, so there is nothing left to choose
+	assert.match(await assign(), /do not have any pending NPCs/);
+
+	await click('scene.undo');
+	assert.deepEqual([paidInFile(award()), notedRpp(store)], [[], []]);
+	assert.deepEqual(paid.slice(2), onLive([[ALDER, -GUARD_RPP], [ALDER, -INNKEEPER_RPP]]));
+	await click('scene.approve');
+	await assign();
+	assert.deepEqual(paid.slice(4), onLive([[ALDER, INNKEEPER_RPP], [ALDER, GUARD_RPP]]));
+});
+
+// The payment is noted, but the file doesn't say it yet. A second click must not pay again, and Undo must still find it
+test('RPP that was paid but not saved in the file is never paid twice, and Undo takes it back', async (t) =>
+{
+	const breaks = {};
+	const { award, status, click, assign } = await makeScene(t, { breaks, paysRpp: false, answers: [['Guard'], 'npc'] });
+	await click('scene.approve');
+	breaks.edit = 1;
+	assert.match(await assign(), /Something went wrong/);
+	assert.deepEqual(paidInFile(award()), []);
+	assert.match(await assign(), /cut off/);
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid, onLive([[ALDER, GUARD_RPP], [ALDER, -GUARD_RPP]]));
+});
+
+// DEV makes no payments, so none can fail there
+test('a player can click again when their RPP could not be paid', { skip: config.DEV }, async (t) =>
+{
+	const { award, debug, status, click, assign } = await makeScene(t, { paysRpp: false, answers: [['Guard'], 'npc', ['Guard'], 'npc'] });
+	await click('scene.approve');
+	failedPayments = 1;
+	assert.match(await assign(), /Something went wrong/);
+	assert.deepEqual([paid, paidInFile(award()), debug.length, status.records.size], [[], [], 1, 0]);
+	assert.match(await assign(), /Guard/);
+	assert.deepEqual([paid, paidInFile(award())], [[[ALDER, GUARD_RPP]], [['Guard', GUARD_RPP]]]);
 });
 
 // Otherwise the exp would count for a scene that isn't approved. The lock stands for a DM's click that is still being handled
 for (const [what, meanwhile] of [['undone', (click) => click('scene.undo')], ['being changed', () => Mutex.lock(POST)]])
 {
-	test(`an NPC's exp isn't given when the scene is ${what} meanwhile`, async (t) =>
+	for (const [reward, choice] of [['exp', ['Alder']], ['RPP', 'npc']])
 	{
-		const answers = [];
-		const { store, status, debug, click, assign } = await makeScene(t, { answers });
-		t.after(() => Mutex.unlock(POST));
-		await click('scene.approve');
-		answers.push(async () => { await meanwhile(click); return ['Alder']; });
-		assert.match(await assign(), /nothing was given/);
-		assert.deepEqual([alderUsed(store), status.records.size, debug], [[], 0, []]);
-	});
+		test(`an NPC's ${reward} isn't given when the scene is ${what} meanwhile`, async (t) =>
+		{
+			const answers = [];
+			const { store, status, debug, click, assign } = await makeScene(t, { answers });
+			t.after(() => Mutex.unlock(POST));
+			await click('scene.approve');
+			answers.push(async () => { await meanwhile(click); return choice; });
+			assert.match(await assign(), /nothing was given/);
+			assert.deepEqual([alderUsed(store), status.records.size, debug], [[], 0, []]);
+			assert.deepEqual(paid.filter(([, amount]) => amount > 0), onLive([[ALDER, INNKEEPER_RPP]]));
+		});
+	}
 }
 
 // The exp was counted, but the post still says the NPC is waiting

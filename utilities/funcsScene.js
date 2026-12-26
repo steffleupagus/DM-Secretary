@@ -359,8 +359,8 @@ async function updateStatus(interaction, content)
 
 ///
 /// Make a character's field in the exp log post. This also pays an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
-/// unless that was done already. A scene with an award file brings the exp as data.capped: { xp, total, cap } (countSceneAgainstCap and
-/// countNPCAgainstCap in awards/types/scene/approval.js), and data.isRppPaid if its RPP was paid (giveSceneRewards there).
+/// unless that was done already. A scene with an award file brings the exp as data.capped: { xp, total, cap } (countSceneAgainstCap in
+/// awards/types/scene/approval.js, countNPCAgainstCap in assignNPC.js there), and data.isRppPaid if its RPP was paid (giveSceneRewards and payNPCRpp).
 /// With an NPC's exp, data.before is the exp the character already had from this scene
 /// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
 /// Returns: the field, { name, value }
@@ -892,7 +892,7 @@ async function handleNPC(interaction)
 
 ///
 /// Does the work of handleNPC. If the scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap
-/// in awards/types/scene/approval.js). Otherwise the old cap is used.
+/// in awards/types/scene/assignNPC.js), and RPP is paid so that Undo can take it back (payNPCRpp there). Otherwise the live bot's own code gives both.
 /// The exp or RPP is given just before the exp log post is changed. So a rewardStatus record (awards/statusRecordDB.js) is kept from before the one
 /// until after the other. If it is still there on a click, that was cut off, and it is refused, because nobody knows whether it was given
 ///
@@ -900,7 +900,7 @@ async function assignNPC(interaction)
 {
 	//Loaded here, as in createAwardIfEnabled
 	const { getSceneFromAward } = require(`../utilities/awards/types/scene/award.js`);
-	const { countNPCAgainstCap } = require(`../utilities/awards/types/scene/approval.js`);
+	const { countNPCAgainstCap, payNPCRpp } = require(`../utilities/awards/types/scene/assignNPC.js`);
 	const logId = interaction.message.id;
 	const status = StatusRecordDB.awardStatusDB();
 	if (await status.loadStatus(logId))
@@ -1007,18 +1007,21 @@ async function assignNPC(interaction)
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
 	const markStarted = () => status.startStatus({ awardId:logId, action:"npc", by:interaction.user.id, at:Date.now() });
-	if (withFile && editData.level != NPC)
+	if (withFile)
 	{
-		const { user, char, level, xpMod } = editData;
-		editData.capped = await countNPCAgainstCap(dmEmbed, logId, response, { user, char, level, mult:xpMod }, markStarted);
-		if (!editData.capped)
+		const { user, char, level, xpMod, rpp } = editData;
+		if (level == NPC)
+			editData.isRppPaid = await payNPCRpp(dmEmbed, logId, index, rpp, markStarted);
+		else
+			editData.capped = await countNPCAgainstCap(dmEmbed, logId, response, { user, char, level, mult:xpMod }, markStarted);
+		if (!editData.isRppPaid && !editData.capped)
 		{
 			const embed = new EmbedBuilder().setDescription(ERROR_NPC_UNDONE)
 			await interaction.editReply({content:"", embeds:[embed], components:[]});
 			return;
 		}
 		//The post says what they already got from this scene, after the cap
-		editData.before = Number(xpEmbed.fields[dupes[0]]?.value.match(/Gain: `(\d+)`xp/)?.[1] ?? 0);
+		editData.before = Number(xpEmbed.fields[dupes?.[0]]?.value.match(/Gain: `(\d+)`xp/)?.[1] ?? 0);
 	}
 	else await markStarted();
 	const updateField = await generatePlayerXPField(interaction, editData, index);	

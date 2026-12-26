@@ -7,8 +7,7 @@
 /// An approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click on Approve carries on, because nothing is
 /// counted or paid twice. Undo takes back the RPP and gives the cap back, and so does rejecting a scene whose approval was cut off.
 /// A rejection gives nothing, so it can simply be clicked again.
-/// The exp of an NPC that a player gives to a character afterwards (assignNPC in funcsScene.js) is counted here too (countNPCAgainstCap), and Undo gives
-/// that cap back as well. RPP that a player takes for an NPC there is still paid by the live bot's code, and Undo doesn't take it back yet (Scene 4 part 2).
+/// What a player chooses for an NPC afterwards, exp or RPP, is given in assignNPC.js. Undo takes that back as well.
 /// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
@@ -18,11 +17,10 @@ const { askRejectionReason } = require('../../approvalPrompts.js');
 const { CAP, PREFIX, STATUS, THUMB } = require('../../constants.js');
 const { createLedger } = require('../../capTracker.js');
 const { getNote, placeNote, setNote } = require('../../notes.js');
-const { getRppUndoId, payAwardRpp, takeBackNotedRpp, takeBackRppFromFile } = require('../../payout.js');
+const { getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp } = require('../../payout.js');
 const { buildDailyCapField, deleteMessage, fetchMessage, sendClickReply } = require('../../posts.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
-const { calcSceneExp } = require('../../rules/exp.js');
 const { roundToStep } = require('../../rules/round.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
@@ -161,42 +159,8 @@ function calcCappedExp(level, xp, mult, { prevMult, appliedMult })
 }
 
 ///
-/// Count the exp of an NPC against the daily cap of the character that a player gave it to (assignNPC in funcsScene.js), on the day the scene
-/// was closed. It is counted under the NPC's name, next to what the character may have earned in the scene. Undo frees both.
-/// The approval post is locked meanwhile, so that a DM can't undo the scene halfway.
-/// @message: The approval post
-/// @logId: The exp log post that was clicked
-/// @npc: The NPC's name in the award
-/// @to: Who gets the exp, and how much the NPC adds for them: { user, char, level, mult }
-/// @markStarted: Called just before anything is counted, to note that it started
-/// → capped, as for countSceneAgainstCap. null if the scene was undone, or a DM is changing it right now: then nothing was counted
-///
-async function countNPCAgainstCap(message, logId, npc, { user, char, level, mult }, markStarted)
-{
-	if (Mutex.test(message.id))
-		return null;
-	Mutex.lock(message.id);
-	try
-	{
-		// An undone scene has no decision, and one that was approved again has another exp log post
-		const award = await readAwardForChange(message);
-		if (award.decision?.log?.id !== logId)
-			return null;
-		await markStarted();
-		// Levels 0-2 can't earn exp, so they use none of the cap
-		const xp = calcSceneExp(level, mult), earned = xp > 0 ? mult : 0;
-		const [counted] = await createLedger().countAwardAgainstCap({ awardId: message.id, type: 'scene', closedAt: award.loggedAt,
-			entries: [{ user, char, earned, pid: `${user}:${npc}` }] });
-		return calcCappedExp(level, xp, earned, counted);
-	}
-	finally
-	{
-		Mutex.unlock(message.id);
-	}
-}
-
-///
-/// Take back what a scene gave: the RPP that approving paid, and the daily cap it used, also for the exp of NPCs. Does nothing if nothing was given.
+/// Take back what a scene gave: the RPP, also what players took for their NPCs, and the daily cap it used, also for the exp of NPCs. Does nothing if
+/// nothing was given.
 /// @by: The DM who clicked
 ///
 async function takeBackSceneRewards(message, award, by)
@@ -205,8 +169,11 @@ async function takeBackSceneRewards(message, award, by)
 	// The RPP goes first, because the notes of its payments go with the cap
 	if (award.decision)
 	{
-		const entries = award.participants.map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.paid })).filter(({ amount }) => amount > 0);
-		await takeBackRppFromFile({ awardId, by, decidedAt: award.decision.at, entries });
+		const inFile = award.participants.map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.paid })).filter(({ amount }) => amount > 0);
+		// RPP that a player took is missing from the file if the bot was cut off before saving it, but it was noted
+		const noted = await createLedger().getRppPaid({ awardId, users });
+		const missing = noted.filter(({ user, char }) => !inFile.some(p => p.user === user && p.char === char));
+		await takeBackDecidedRpp({ awardId, by, decidedAt: award.decision.at, entries: [...inFile, ...missing] });
 	}
 	else	// An approval that was cut off isn't in the file yet, so only the notes say what was paid
 		await takeBackNotedRpp({ awardId, type: 'scene', closedAt: award.loggedAt, users });
@@ -370,7 +337,7 @@ function buildDecidedScene(award, { id, status }, { by, at, log })
 
 ///
 /// Delete the record of an approval or an Undo that has finished. The file is saved by then, so a failure is only reported. One left over does no harm:
-/// Undo deletes an approval's, and takeBackRppFromFile (payout.js) an Undo's.
+/// Undo deletes an approval's, and takeBackDecidedRpp (payout.js) an Undo's.
 /// @id: What the record is kept under: the post, or for an Undo getRppUndoId
 ///
 async function deleteSceneStatus({ message, client }, award, id = message.id)
@@ -399,4 +366,4 @@ function buildSceneButtons(message, disabled)
 	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
 }
 
-module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, countNPCAgainstCap, runLocked, sendSceneClickReply };
+module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, calcCappedExp, runLocked, sendSceneClickReply };

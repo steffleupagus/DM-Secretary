@@ -1756,19 +1756,22 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 **Two parts, as in `plan_awards.md`.**
 
 - *Part 1, Approve, Reject and Undo (built 2026-12-25; still to be run on Replit):*
-  - `payout.js` has `payAwardRpp`, `takeBackRppFromFile` (Undo) and `takeBackNotedRpp` (Reject after a cut-off), simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
+  - `payout.js` has `payAwardRpp`, `takeBackDecidedRpp` (Undo) and `takeBackNotedRpp` (Reject after a cut-off), simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
     but it is noted as if it was made, in DEV's own cap record.
   - The note is `rppPaid` on the contribution (`saveRppPaid` and `getRppPaid` in `capTracker.js`). An NPC has no contribution, so it gets one of 0, in a record under the NPC's name.
     `/expcap` shows only the player's characters, so it isn't seen there.
-  - **The notes are cleared after `LEDGER.DAYS_KEPT` days, like all of the record,** so Undo doesn't use them (decision 73). `takeBackRppFromFile` reads
+  - **The notes are cleared after `LEDGER.DAYS_KEPT` days, like all of the record,** so Undo doesn't depend on them (decision 73). `takeBackDecidedRpp` takes back
     `reward.rpp.paid` from the file, and lists whose RPP it took back in a `rewardStatus` record (`rppTaken`, action `'undo'`, kept under `undo-<post>`). The record is deleted once the file
-    is saved. It has the time of the approval, so that one left over isn't used for a later Undo. Only a Reject after a cut-off uses the notes, because the file doesn't say yet what was paid.
+    is saved. It has the time of the approval, so that one left over isn't used for a later Undo. Only a Reject after a cut-off relies on the notes, because the file doesn't say yet what was paid.
   - `giveSceneRewards` in `types/scene/approval.js` counts the cap, then pays, and the exp log post comes last. `takeBackSceneRewards` does the reverse, for Undo and for Reject after a
     cut-off: the RPP first, because the note goes with the contribution.
   - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what Undo takes back.
-  - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Posts without a file, and Take RPP on the exp log post, still pay there.
-- *Part 2, Take RPP on the exp log post:* pay with `payAwardRpp`, under the approval post's id, with that post locked as in `countNPCAgainstCap`. Also save the amount in the
-  file (`reward.rpp.paid`): Undo takes back what the file says.
+  - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Only posts without a file still pay there.
+- *Part 2, Take RPP on the exp log post (built 2026-12-25; still to be run on Replit):* `payNPCRpp` in the new `types/scene/assignNPC.js`, where `countNPCAgainstCap` moved too. Both lock
+  the approval post and check that the scene is still approved with the same exp log post (`giveIfApproved`).
+  - It pays with `payAwardRpp` under the approval post's id, then saves `reward.rpp.paid` in the file. Nothing else on the approval post changes.
+  - If the payment fails, the `rewardStatus` record is deleted, so the player can click again. If saving the file fails, the record stays and later clicks are refused, as with exp.
+  - Undo takes back what the file says, and any noted payment that is missing from the file because of such a cut-off.
 
 ### Scene 5 — NPC and Level 20 choices
 
