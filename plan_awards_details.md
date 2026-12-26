@@ -1814,6 +1814,9 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **Other NPCs of the same character are worked out again when one is taken away.** They only got what they added to it, and what fitted under its cap, so without this the character would lose exp. This goes beyond "only this entry".
   - **The cap is the receiving character's,** at that character's level: their own exp and that of every NPC given to them share it (owner, 2026-12-26). An NPC has no cap.
   - Whoever may not choose any more is told what was chosen and by whom. Staff see the current choice in the question, with a Reset button.
+  - **Older scenes find the right NPC too (owner, 2026-12-26).** `assignNPC` in `funcsScene.js` told some players that they had no pending NPCs. It looked for the name that the NPC posted under instead of its own, and used the
+    place in the scene's data as the place on the exp log post, which differs when someone wrote too little. So a choice could also overwrite another player's NPC. `getLogFieldPlaces` gives the right place now. A post that
+    was already overwritten isn't repaired.
   - Staff can also change choices for their own NPCs. The approval post doesn't show a kept choice while the scene waits; `award.json` and the new exp log post do.
   - Undo keeps the choice and the used turn, and approving again applies it. Edit keeps them for the entries it doesn't change, although it makes every entry again today. This part must come out
     together with part 2: without a reset, a player's mistake couldn't be corrected.
@@ -2432,7 +2435,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     Edit is an idea for later (Scene 7).
 77. **Undecided entries are noted in the cap record from Scene 5 on — decided (2026-12-25).** The note uses none of the cap. Scene 6's job finds expiring entries by it, instead of opening every award file. It is written
     a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6).
-78. **Old Assign NPC XP buttons work as before until Scene 10 — decided (2026-12-25).** Old posts aren't converted. They only offer entries that still say "Pending". Known effect: Undo on a post without a file gives
+78. **Old Assign NPC XP buttons work as before until Scene 10 — decided (2026-12-25).** Only how they find an NPC was corrected (2026-12-26, Scene 5 part 3). Old posts aren't converted. They only offer entries that still say "Pending". Known effect: Undo on a post without a file gives
     back neither exp nor RPP, so approving it again can give an NPC's reward twice. DMs should not undo those.
 79. **No answer to Assign changes nothing — decided (2026-12-25).** The entry keeps waiting, and the player's turn isn't used. The Default button stays, because the question says what it picks.
 80. **A choice by Staff is final for the player — decided (2026-12-25).** It counts as if the player had made it, so the player can't choose after it. Staff can re-assign the entry any number of times, whoever chose

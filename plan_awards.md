@@ -612,6 +612,7 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
     2. **The choice is saved in the award file (built 2026-12-25; still to be run on Replit and in DEV):** what was chosen, by whom, what it gave, and whether the player's turn is used. The exp log post is made from the file and its text isn't
        read back any more. Approving marks each undecided entry in the file as waiting, and puts a waiting note in the cap record for Scene 6. A day with such a note is never cleared. Undo deletes the exp log post first.
     3. **Staff change or reset a choice (built 2026-12-26; still to be run on Replit and in DEV).** Changing it takes back what the old one gave first. If the character has other NPCs in the scene, those are worked out again. Undo keeps the choice, and approving again applies it.
+       Older scenes no longer tell a player wrongly that they have no pending NPCs, or overwrite another player's NPC.
   - *Pull request 2, Level 20s:*
     4. **Level 20s wait too,** with Keep as an extra choice. It can be reverted without touching NPCs.
 - **What players notice:** Level 20s no longer get their scene exp when a DM approves. They have to choose first. Tell them beforehand.
@@ -628,6 +629,7 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   was already made. Undo: the exp log post goes, and one line with a minus. Approve again: the same choices come back. Open the question, have the scene undone, then answer: nothing is given. An exp log post from before this still works as it did.
 - **Test part 3 in DEV:** after a player chose, click Assign NPC XP as Staff. Give the exp to another character: it moves on the exp log post and in `/expcap`. Change it to RPP and back: one console line with a plus, then one with a minus.
   Reset it: nothing changes on the post, and the player can choose once more. Undo, edit another character, and approve: the choice is still there.
+  For the older way, close a scene with `FEATURES.AWARDS.SCENE` set to `"off"` (not committed), with NPCs of two players and a character who wrote 100 to 500 letters. After the first player chose, the second can still choose.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.
 

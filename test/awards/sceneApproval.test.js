@@ -77,12 +77,12 @@ const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 function makeRoleplay(apart)
 {
 	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
-	for (const [name, { user, date = '01.01.2026' }] of Object.entries(SCENE))
+	for (const [name, { user, date = '01.01.2026', length = 10000 }] of Object.entries(SCENE))
 	{
 		roleplay[0].char[name] = { uId: user, t: true };
 		roleplay[user] ??= { char: {} };
 		const day = apart && name === 'Innkeeper' ? '03.01.2026' : date;
-		roleplay[user].char[name] = { length: 10000, posts: 10, t: true, chan: [CHANNEL], dates: { [day]: {} } };
+		roleplay[user].char[name] = { length, posts: 10, t: true, chan: [CHANNEL], dates: { [day]: {} } };
 	}
 	return roleplay;
 }
@@ -186,7 +186,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 			// The old code changes the post with this. The new code only tells the DM something
 			editReply: async (view) =>
 			{
-				if (!withFile)
+				if (!withFile && !['scene.edit', 'scene.npc'].includes(customId))
 					show(view);
 				else if (view.embeds?.length)
 					reply = (view.embeds[0].data ?? view.embeds[0]).description;
@@ -851,6 +851,9 @@ test('a failed Edit is reported, and can be tried again', async (t) =>
 /// A scene as makeScene gives it, but older
 const makeOlderScene = (t, options) => makeScene(t, { ...options, isOlder: true });
 
+/// The answer that picks the Guard from the menu with an older scene's NPCs: its place among the scene's characters
+const MENU_GUARD = ['1'];
+
 /// Alder, who can get the exp of the Guard and the Innkeeper. Level 5 earns 500 for a full multiplier, and up to 1500 a day
 const TO_ALDER = { user: ALDER, char: 'Alder' };
 
@@ -890,7 +893,7 @@ test('an NPC\'s exp only gets what is left of the cap', async (t) =>
 // Together they earn 2 times the limit, and the first already got 1, so the second adds 1. The post shows both together
 test('a second NPC given to the same character only adds its own exp', async (t) =>
 {
-	const scene = await makeOlderScene(t, { paysRpp: false, apart: true, answers: [['Guard'], ['Alder'], ['Alder']] });
+	const scene = await makeOlderScene(t, { paysRpp: false, apart: true, answers: [MENU_GUARD, ['Alder'], ['Alder']] });
 	await scene.click('scene.approve');
 	await scene.assign();
 	await scene.assign();
@@ -971,7 +974,7 @@ test('RPP that a player takes for an NPC uses none of the cap, and Undo takes it
 test('RPP that was paid but not saved in the file is never paid twice, and Undo takes it back', async (t) =>
 {
 	const breaks = {};
-	const { award, status, click, assign } = await makeOlderScene(t, { breaks, paysRpp: false, answers: [['Guard'], 'npc'] });
+	const { award, status, click, assign } = await makeOlderScene(t, { breaks, paysRpp: false, answers: [MENU_GUARD, 'npc'] });
 	await click('scene.approve');
 	breaks.edit = 1;
 	assert.match(await assign(), /Something went wrong/);
@@ -985,7 +988,7 @@ test('RPP that was paid but not saved in the file is never paid twice, and Undo 
 // DEV makes no payments, so none can fail there
 test('a player can click again when their RPP could not be paid', { skip: config.DEV }, async (t) =>
 {
-	const { award, debug, status, click, assign } = await makeOlderScene(t, { paysRpp: false, answers: [['Guard'], 'npc', ['Guard'], 'npc'] });
+	const { award, debug, status, click, assign } = await makeOlderScene(t, { paysRpp: false, answers: [MENU_GUARD, 'npc', MENU_GUARD, 'npc'] });
 	await click('scene.approve');
 	failedPayments = 1;
 	assert.match(await assign(), /Something went wrong/);
@@ -1471,6 +1474,85 @@ for (const [answers, kept] of [[[['Corin Vale'], ['Brann']], true], [[['Guard'],
 		assert.equal(award().participants.some(p => p.reassign), kept);
 		await click('scene.approve');
 		assert.deepEqual([alderUsed(store), waitingNotes(store)], [[[today(), 1]], []]);
+	});
+}
+
+// ── Finding the NPC of a player ─────────────────────────────────────────
+
+/// Change who is in SCENE for one test. @changes: { name: entry }. An entry replaces the one with that name
+function changeScene(t, changes)
+{
+	const before = { ...SCENE };
+	Object.assign(SCENE, changes);
+	t.after(() =>
+	{
+		for (const name of Object.keys(SCENE))
+			delete SCENE[name];
+		Object.assign(SCENE, before);
+	});
+}
+
+/// The characters on the exp log post, without the fields below them
+const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Daily Cap'].includes(name));
+
+// A choice works in three ways: without a file, with the file of an older scene, and with choices in the file. All must find the right NPC
+for (const [kind, options] of Object.entries({ 'without a file': { withFile: false }, 'on an older scene': { isOlder: true }, 'with choices in the file': {} }))
+{
+	// Someone who wrote too little isn't on the exp log post, but is in the scene's data, above the NPCs
+	test(`a choice doesn't touch another player's NPC when someone wrote too little (${kind})`, async (t) =>
+	{
+		changeScene(t, { Alder: { user: ALDER, length: 300, match: { name: 'Alder', level: 5, rating: 1 } }, Innkeeper: { ...SCENE.Innkeeper, user: CORIN } });
+		const scene = await makeScene(t, { ...options, paysRpp: false, answers: [['Alder'], ['Brann']] });
+		await scene.click('scene.approve');
+		await scene.assign();
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)']);
+		// The Guard is given, so its player has nothing left to choose
+		assert.match(await scene.assign(), /do not have any pending NPCs|already made/);
+		await scene.assign(CORIN);
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Alder (5)', 'Brann (3)']);
+	});
+
+	test(`a second NPC given to the same character adds up when someone wrote too little (${kind})`, async (t) =>
+	{
+		changeScene(t, { Alder: { user: ALDER, length: 300, match: { name: 'Alder', level: 5, rating: 1 } } });
+		// The menu's answer is the NPC's place in the scene's data for older scenes, and in the list of NPCs otherwise
+		const first = Object.keys(options).length ? '2' : '0';
+		const scene = await makeScene(t, { ...options, paysRpp: false, apart: true, answers: [[first], ['Alder'], ['Alder']] });
+		await scene.click('scene.approve');
+		await scene.assign();
+		await scene.assign();
+		assert.match([...scene.logs.values()][0].embeds[0].toJSON().fields[1].value, /Gain: `1000`xp/);
+	});
+
+	test(`an NPC that posted under two names is found (${kind})`, async (t) =>
+	{
+		const scene = await makeScene(t, { ...options, paysRpp: false, answers: [['Innkeeper'], ['Guard'], ['Alder']] });
+		await scene.click('scene.edit');
+		await scene.click('scene.approve');
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Guard (NPC)']);
+		await scene.assign();
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Alder (5)']);
+	});
+
+	// A character that is saved at level 0 counts as an NPC
+	test(`an NPC that posted under another name than its own is found (${kind})`, async (t) =>
+	{
+		changeScene(t, { Guard: { user: ALDER, match: { name: 'The Guard', level: NPC, rating: 0.95 } } });
+		const scene = await makeScene(t, { ...options, answers: [['Alder']] });
+		await scene.click('scene.approve');
+		await scene.assign();
+		assert.deepEqual(charactersOnLog(scene).toSorted(), ['Alder (5)', 'Corin Vale (6)', 'Innkeeper (NPC)']);
+	});
+
+	test(`two players can have an NPC with the same name (${kind})`, async (t) =>
+	{
+		changeScene(t, { Innkeeper: { user: CORIN, match: { name: 'Guard', level: NPC, rating: 1 } } });
+		const scene = await makeScene(t, { ...options, answers: [['Brann'], ['Alder']] });
+		await scene.click('scene.approve');
+		await scene.assign(CORIN);
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Guard (NPC)', 'Brann (3)']);
+		await scene.assign();
+		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Alder (5)', 'Brann (3)']);
 	});
 }
 

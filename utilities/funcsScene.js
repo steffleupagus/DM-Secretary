@@ -870,6 +870,18 @@ function unassignedNPC(data)
 }
 
 ///
+/// Find which field of the exp log post belongs to which character. Both have the same order, but the post leaves out who was skipped (generateXPEmbed),
+/// so a place in the scene's data can be another place on the post. Names can't be used for this, because an NPC can have posted under another name
+/// @data: The characters of the approval post
+/// Returns: a list as long as the data, with each character's place on the exp log post, or -1 without one
+///
+function getLogFieldPlaces(data)
+{
+	const shown = data.filter(x => x.level > SKIP);
+	return data.map(x => shown.indexOf(x));
+}
+
+///
 /// Let a player give the exp of their NPC to a character, or take RPP for it. Staff and Moderators can do it for anyone.
 /// A fault is reported in the debug channel, and the post is always unlocked again. assignNPC makes sure nothing is given twice
 /// @interaction: The click on Assign NPC XP, on an exp log post
@@ -938,14 +950,14 @@ async function assignNPC(interaction)
 	const xpData  = withFile ? getSceneFromAward(award) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");
-	//Extract a list of pending NPCs and filter the data by the ones this person can edit
-	let   pending = xpEmbed.fields.filter( field => field.name.includes("(NPC)") && field.value.includes("Pending") )
-								  .map( field => field.name.replace(" (NPC)","") )
-	let   data    = xpData.filter( x => unassignedNPC(x) && pending.includes(x.name) && (modDM ||
+	//Find the NPCs that are still pending on the exp log post, and that this person can edit
+	const places  = getLogFieldPlaces(xpData);
+	const isPending = (field) => field?.name.includes("(NPC)") && field.value.includes("Pending");
+	const data    = xpData.filter( (x,idx) => unassignedNPC(x) && isPending(xpEmbed.fields[places[idx]]) && (modDM ||
 										(x.user == interaction.user.id)))
-	const unassigned = JSON.parse(JSON.stringify(data));
 	
-	let	 response = null
+	//The place of the chosen NPC in the scene's data. Two players can have an NPC with the same name, so the menu doesn't go by name
+	let	 index = xpData.indexOf(data[0])
 	//Early out if we have no pending NPCs this user can edit
 	if (!data.length)
 	{
@@ -958,26 +970,24 @@ async function assignNPC(interaction)
 	{
 		const promptEmbed = await generateXPEmbed(interaction, start, data, "", "");
 		await interaction.editReply({embeds:[promptEmbed]})
-		const options = data.map( x => Prompt.createSelectOption(x.char, "", x.char) )
+		const options = data.map( x => Prompt.createSelectOption(x.char, "", String(xpData.indexOf(x))) )
 		const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
 		const selectId = interaction.id + interaction.customId
 		const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select which pending NPC to Edit...');
 		const prompt = await interaction.editReply({components:[select]});
-			response = await Prompt.collectAllInteractions(prompt, {}, null).catch(async error => console.error(error))
+		let response = await Prompt.collectAllInteractions(prompt, {}, null).catch(async error => console.error(error))
 			response = (Array.isArray(response)) ? response[0] : response;
 		if (!response || response == "null")
 		{			
 			await interaction.editReply({content: "...Cancelled Edit", embeds:[], components:[]})
 			return;
 		}
+		index = Number(response);
 	}
-	//Otherwise, default to the only one
-	else response = data[0].char
 
 	//Re-process this NPC and update the xpData with the new information
-	var index = xpData.findIndex(x => x.char === response);
 	let editData = xpData[index]
-	let assignedName = editData.name;
+	const npcName = editData.char;
 	try {	editData = await processCharData(interaction, {...editData, t:true}, true, true);	}
 	catch(err) { 
 		if (err?.message !== COMMAND_CANCELED) throw err;
@@ -1000,7 +1010,7 @@ async function assignNPC(interaction)
 			dupes = Utils.findAllIndexes(xpEmbed.fields, (field) => field.name.replace(` (${editData.level})`,"") == editData.char)
 
 		let cData = xpData.filter( (x,idx) => idx != index && x.user == editData.user &&
-											 ((x.char == editData.char && x.level > 0) || dupes.includes(idx)) )
+											 ((x.char == editData.char && x.level > 0) || dupes.includes(places[idx])) )
 						  .map( x => ({...x, char:editData.char, level:editData.level}) );
 			cData = JSON.stringify(cData)
 		let before = JSON.parse(cData)
@@ -1017,7 +1027,7 @@ async function assignNPC(interaction)
 		editData.xpMod = Math.max(0, diff);
 	}
 
-	xpData[index] = {...editData, edit:response}
+	xpData[index] = {...editData, edit:npcName}
 
 	//Re-generate the xp embed with the updated NPC data
 	editData.date = interaction.message.createdTimestamp;
@@ -1028,7 +1038,7 @@ async function assignNPC(interaction)
 		if (level == NPC)
 			editData.isRppPaid = await payNPCRpp(dmEmbed, logId, index, rpp, markStarted);
 		else
-			editData.capped = await countNPCAgainstCap(dmEmbed, logId, response, { user, char, level, mult:xpMod }, markStarted);
+			editData.capped = await countNPCAgainstCap(dmEmbed, logId, npcName, { user, char, level, mult:xpMod }, markStarted);
 		if (!editData.isRppPaid && !editData.capped)
 		{
 			const embed = new EmbedBuilder().setDescription(CLICK_REPLY.SCENE_CHOICE.UNDONE)
@@ -1041,32 +1051,23 @@ async function assignNPC(interaction)
 	else await markStarted();
 	const updateField = await generatePlayerXPField(interaction, editData, index);	
 	const update = EmbedBuilder.from(xpEmbed)
-							   .spliceFields(index,1,updateField)
+							   .spliceFields(places[index],1,updateField)
 	if (dupes && Array.isArray(dupes) && dupes.length > 0)
 	{
 		update.spliceFields(dupes[0],1,updateField)
-		update.spliceFields(index, 1, {name:updateField.name, value:"`Merged with previous`"})
+		update.spliceFields(places[index], 1, {name:updateField.name, value:"`Merged with previous`"})
 	}
 
-	//Check if we have any more NPCs we'll need to edit
-	pending = pending.filter( x=> x != editData.name && x != assignedName )
-	data    = unassigned.filter( x => unassignedNPC(x) && pending.includes(x.name) )
-	
-	const hasNPC = data.length > 0
-	const component = [];
-	const npcButton = [{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}];	
-	if (hasNPC) component.push( Prompt.createButtonRow(npcButton) )
-	
-	await interaction.message.edit({embeds:[update]});	//, components:component})
+	//The button stays on the post
+	await interaction.message.edit({embeds:[update]});
 	await status.deleteStatus(logId);
 
-	const edit = response != editData.char ? `${response} => ${editData.char}` : editData.char
-	response = new EmbedBuilder().setTitle("Edit Complete")
+	const edit = npcName != editData.char ? `${npcName} => ${editData.char}` : editData.char
+	const response = new EmbedBuilder().setTitle("Edit Complete")
 								 .setDescription(`${edit} [Updated](${interaction.message.url})`)
 								 .setFooter({text:`${interaction.member.displayName}`})
 	
 	await interaction.editReply({content:"",embeds:[response], components:[]})
-	// await interaction.editReply({content:`Edit Complete: ${response} => ${editData.char}`,embeds:[], components:[]})
 }
 
 
