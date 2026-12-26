@@ -1666,6 +1666,7 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
   - *How it works (part 3, built):* `getSceneFromAward` turns the file into the list that the old code reads from the links. `askCharacterReassignment` in `funcsScene.js` asks the old
     questions for both kinds of post, and `types/scene/edit.js` works out and saves the result for a post with a file. The post isn't locked while a DM
     is asked, so it is checked again before saving.
+  - Edit's first menu shows "RP as …" under a character who was played under another name, for both kinds of post (owner, 2026-12-25; `describeRpNames`).
   - Assign NPC XP still changes only the exp log post, not the file. It keeps a `rewardStatus` record under the exp log post's id while it gives the exp or
     RPP. Undo deletes a leftover one.
 - Owned channels are still skipped when archived (§10).

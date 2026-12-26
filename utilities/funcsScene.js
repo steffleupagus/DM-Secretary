@@ -688,6 +688,18 @@ async function handleApprove(interaction)
 }
 
 ///
+/// The text under a character in Edit's menu: the names they were played as, when those differ from the character's own, as on the approval
+/// post. Otherwise empty, which shows none. Discord allows 100 letters
+/// @entry: The character, as retrieveData gives it. Merged entries have several names, with an invisible separator between them
+///
+function describeRpNames({ name, char })
+{
+	if (name == char) return "";
+	const text = `RP as ${name.split("\u200B").join(", ")}`
+	return text.length > 100 ? `${text.slice(0, 99)}…` : text;
+}
+
+///
 /// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
 /// @interaction: The click on Edit, already answered
 /// @data: The characters, as retrieveData gives them
@@ -704,7 +716,7 @@ async function askCharacterReassignment(interaction, data)
 		const [preview] = generateDMEmbed(null, null, copy(), "").embeds();
 		await interaction.editReply({embeds:[preview]})
 
-		const options = data.map( x => Prompt.createSelectOption(x.char, "", x.char) )
+		const options = data.map( x => Prompt.createSelectOption(x.char, describeRpNames(x), x.char) )
 		const cancel = Prompt.createSelectOption("❌ Cancel", "", "null")
 		const selectId = interaction.id + interaction.customId
 		const select = Prompt.createSelectRow(selectId, [...options, cancel], 1, 1, 'Select Record to Edit...');
