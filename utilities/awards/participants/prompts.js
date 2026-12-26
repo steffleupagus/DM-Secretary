@@ -49,9 +49,10 @@ async function assignUnknownUser(interaction, name)
 /// @charRPData: As for assignUnknownCharacter
 /// @showPctMatch: Whether to show how close each name is
 /// @npcAssign: Whether an NPC's exp is being assigned, which changes the choices
+/// @options: As for assignUnknownCharacter
 /// Returns: the embed
 ///
-function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
+function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, options={})
 {
 	let title  = "Couldn't find an exact match for `"+charRPData.name+"`";
 	let desc   = "";
@@ -66,9 +67,12 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 	else
 		footer += "❌ Cancel to stop processing the scene.\n"
 	if (npcAssign)
-		footer += "You can only choose once. Nothing changes if no selection is made in 30 seconds."
+		footer += (options.isStaff ? "The player can't choose after this. " : "You can only choose once. ") + "Nothing changes if no selection is made in 30 seconds."
 	else
 		footer += "☑️ Default will be chosen if no selection is made in 30 seconds."
+
+	if (options.current)
+		desc += `Now: ${options.current}\n\n`
 
 	charRPData.matches.forEach(function(match,idx)
 	{
@@ -84,6 +88,8 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 		desc += ` • \`NPC\` (No level)\n`
 		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
 	}
+	if (options.canReset)
+		desc += ` • \`Reset\` Let the player choose again\n`
 	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
 	let defaultOption = "Will `skip` this character."
@@ -110,9 +116,13 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the closest one in match
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
-/// Returns: the chosen character, 'npc', or null for a skip. Throws if someone cancels
+/// @options: Only for an NPC's exp, from types/scene/assignNPC.js:
+///   isStaff    whether Staff is asked, who can change it later
+///   current    what was chosen before, as text. null if nothing was
+///   canReset   whether there is a Reset button
+/// Returns: the chosen character, 'npc', 'reset', or null for a skip. Throws if someone cancels
 ///
-async function assignUnknownCharacter(interaction, charRPData, npcAssign = false)
+async function assignUnknownCharacter(interaction, charRPData, npcAssign = false, options = {})
 {
 	let showPctMatch = true; //!charRPData.char
 
@@ -140,6 +150,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},
 				  ];
 		if (npcAssign) buttons.splice(2,1);
+		if (options.canReset) buttons.splice(2,0,{style:ButtonStyle.Secondary, emoji:"🔁", label:"Reset", custom_id:"reset"});
 		//Create the character selection
 		const selectId = interaction.id + charRPData.name
 		const charSelect = Prompt.createSelectRow(selectId, charList, 1, 1, 'Select Character...');
@@ -147,7 +158,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 
 		//Post the emebed and collect responses
 		let userping = interaction.user.id != charRPData.user ? `<@${charRPData.user}>` : ""
-		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign)
+		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign, options)
 		//Discord refuses an empty menu. Without characters, there are only the buttons
 		let prompt = await interaction.editReply({	content:`${interaction.user}${userping}`,				//.followUp(
 													embeds:[embed], components:charList.length ? [charSelect,buttonRow] : [buttonRow],
@@ -174,6 +185,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		response = charRPData.t ? 'npc' : 'skip'
 	}
 
+	if (response === "reset")
+		return response;
 	if (("skip").includes(response))
 		return null;
 	if (("npc").includes(response))

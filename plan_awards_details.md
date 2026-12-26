@@ -1786,14 +1786,13 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **An old day stays while something was added to it in the last `LEDGER.DAYS_KEPT` days.** Otherwise, approving a scene older than that and restarting halfway would clear the note of its RPP at start-up, and the
     next click would pay it again.
 - *Part 2, the choice in the file (built 2026-12-25; passes with stand-ins, still to be run on Replit and in DEV).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
-  - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, gives (`giveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
+  - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, saves the choice (`saveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
     characters from the file, so approving also saves each earner's `cap` (`prevMult`, `appliedMult`). The first exp log post is still made by `funcsScene.js`; a test checks that both look the same.
   - **Order:** take back what an earlier try left (`refundNPCCap`, `takeBackNotedRpp`), count or pay, save the file, change the exp log post, remove the waiting note. The note goes last, so that Scene 6 can always
     find an entry that isn't decided in the file. If it finds a note whose entry is decided, it only has to remove the note.
   - **On the exp log post,** an NPC given to a character who already has a field is added to that field, which names everyone they were played as. There is no "Merged with previous" line any more.
-    The button stays on the post, for part 3.
-  - **Staff can already choose for a player** whose NPC still waits, as before. That is final for the player, as their own choice is (decision 80). Changing a choice that was made comes with part 3; until then the button refuses it for everyone.
-  - **Until part 3,** Undo clears the choice, so approving again asks for a new one.
+    The button stays on the post, so that Staff can change a choice.
+  - **Staff can already choose for a player** whose NPC still waits, as before. That is final for the player, as their own choice is (decision 80).
   - Characters of levels 0-2 aren't offered. A player who has no other gets a question with only RPP.
   - **Approving** marks each undecided entry as waiting in the file (`reassign`, §5), and writes its waiting note (§7). `clearOldDays` and `removeExpiredDays` must never remove a day with such a note. An entry that earned nothing has nothing to choose. An NPC whose player has no
     characters still gets RPP on approval, as today.
@@ -1807,8 +1806,15 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **A deleted approval post (decision 77).** Today a click then ends in "Something went wrong". Tell the player that the scene's approval post is gone, and to ask a DM.
   - *Done when:* an NPC waits through approval without using the cap; it can go to a character in the scene, to one who wasn't, or become RPP; a second choice by the player is refused; no answer leaves
     it waiting; an Undo cut off after any step leaves no button that gives something, and the next click finishes it; an old post works as before.
-- *Part 3, Staff.* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
+- *Part 3, Staff (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
   - A change takes back what the old choice gave (only this entry, not the whole award) before it gives the new one. A reset only gives the turn back: the old choice stays until there is a new one.
+  - **As built.** `types/scene/choices.js` gives a choice, takes it back, and gives kept choices again on approval; `assignNPC.js` only asks and shows. A change saves the file twice: first with the entry waiting again,
+    then with the new choice. So a cut-off never leaves the file saying that something was given while it was taken back. RPP is taken back by the amount in the file, with the same list as Undo (`rppTaken`), so also after the
+    cap record was cleared.
+  - **Other NPCs of the same character are worked out again when one is taken away.** They only got what they added to it, and what fitted under its cap, so without this the character would lose exp. This goes beyond "only this entry".
+  - **The cap is the receiving character's,** at that character's level: their own exp and that of every NPC given to them share it (owner, 2026-12-26). An NPC has no cap.
+  - Whoever may not choose any more is told what was chosen and by whom. Staff see the current choice in the question, with a Reset button.
+  - Staff can also change choices for their own NPCs. The approval post doesn't show a kept choice while the scene waits; `award.json` and the new exp log post do.
   - Undo keeps the choice and the used turn, and approving again applies it. Edit keeps them for the entries it doesn't change, although it makes every entry again today. This part must come out
     together with part 2: without a reset, a player's mistake couldn't be corrected.
   - *Done when:* a change moves the exp or RPP exactly, also after a cut-off; a player's second choice is allowed after a reset; undo reverses it all, and approving again gives the same.

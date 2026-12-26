@@ -83,8 +83,10 @@ const CLICK_REPLY =
 	SCENE_CHOICE:
 	{
 		NONE_WAITING: 'You do not have any pending NPCs in this scene.',
-		/// Every NPC of theirs has had its one choice
-		ALREADY_CHOSEN: 'The choice for your NPCs in this scene was already made. Please ask a DM if it was a mistake.',
+		/// Every NPC of theirs has had its one choice. @choices: What was chosen and by whom, a line for each
+		ALREADY_CHOSEN: (choices) => `The choice was already made:\n${choices}\nIf it is a mistake, please ask Staff to change it.`,
+		/// Staff let the player choose again. @choice: As above
+		RESET: (choice) => `Reset. What was given stays until there is a new choice:\n${choice}`,
 		UNDONE: 'This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved.',
 		/// The approval post, which has the award file, was deleted
 		POST_DELETED: 'The approval post of this scene was deleted, so the bot can\'t give this any more. Please ask a DM to give it by hand.',

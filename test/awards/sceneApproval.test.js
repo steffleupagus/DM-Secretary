@@ -219,7 +219,8 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		const [log] = logs.values();
 		const message = { ...log, createdTimestamp: Date.UTC(2026, 0, 3), attachments: [], embeds: log.embeds.map(embed => new Embed(embed.toJSON())),
 						  edit: async ({ embeds }) => { fail('logEdit'); log.embeds = embeds; } };
-		return await click('scene.npc', { user, message, roles });
+		// Without the marks around the names, and without the player's name after the NPC's
+		return (await click('scene.npc', { user, message, roles }))?.replace(/`| <@\d+>(?= →)/g, '');
 	};
 	return { post, award: () => JSON.parse(file), logs, debug, capped, store, status, click, assign };
 }
@@ -1033,6 +1034,16 @@ const choiceFor = (award, name) => { const { at, ...choice } = award.participant
 /// The names of the characters on the exp log post, without the fields below them
 const namesOnLog = ({ logs }) => namesOf([...logs.values()][0]).slice(0, -2);
 
+/// What was given for the Guard: the exp counted for each character, and the RPP that was noted
+const givenForGuard = (store) =>
+{
+	const its = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards).filter(c => c.pid === `${ALDER}:Guard`).map(c => ({ ...c, char })));
+	return { exp: its.filter(c => c.appliedMult > 0).map(c => c.char), rpp: its.reduce((sum, c) => sum + (c.rppPaid ?? 0), 0) };
+};
+
+/// A second character for Alder's player (addBrann)
+const BRANN = { name: 'Brann', level: 3 };
+
 /// The day the scenes here are closed
 const today = () => time.getDayKey();
 
@@ -1130,11 +1141,11 @@ test('a second NPC given to the same character only adds its own exp', async (t)
 
 test('RPP for an NPC is paid once, uses none of the cap, and Undo takes it back', async (t) =>
 {
-	const scene = await makeScene(t, { answers: ['npc', 'npc'] });
+	const scene = await makeScene(t, { answers: ['npc'] });
 	const { post, award, store, click, assign } = scene;
 	await click('scene.approve');
 	const before = usage(store), buttons = buttonsOf(post);
-	assert.match(await assign(), /Guard → RPP · 1000 RPP/);
+	assert.match(await assign(), /Guard → 1000 RPP/);
 	assert.deepEqual(choiceFor(award(), 'Guard'), { to: 'rpp', toLevel: NPC, mult: 1, by: ALDER, playerUsed: true });
 	assert.match([...scene.logs.values()][0].embeds[0].toJSON().fields[1].value, /`1000`/);
 	assert.deepEqual([usage(store), waitingNotes(store), buttonsOf(post)], [before, [], buttons]);
@@ -1143,11 +1154,7 @@ test('RPP for an NPC is paid once, uses none of the cap, and Undo takes it back'
 
 	await click('scene.undo');
 	assert.deepEqual([paidInFile(award()), notedRpp(store)], [[], []]);
-	// Approving again asks for a new choice
-	await click('scene.approve');
-	assert.deepEqual([choiceFor(award(), 'Guard'), waitingNotes(store)], [{ to: null }, ['Guard']]);
-	await assign();
-	assert.deepEqual(paid.filter(([, amount]) => amount > 0).length - paid.filter(([, amount]) => amount < 0).length, config.DEV ? 0 : 2);
+	assert.equal(paid.reduce((sum, [, amount]) => sum + amount, 0), 0);
 });
 
 test('Undo frees the cap that an NPC\'s exp used, and nothing else', async (t) =>
@@ -1204,7 +1211,7 @@ test('only characters of levels 3 to 20 are offered, and without any there is on
 	// A player whose characters were all removed. Default gives RPP
 	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
 	t.mock.method(Prompt, 'collectAllInteractions', async () => 'default');
-	assert.match(await assign(), /Guard → RPP/);
+	assert.match(await assign(), /Guard → 1000 RPP/);
 });
 
 // Staff can choose for a player, and that is as final as the player's own choice. Another player can't
@@ -1250,26 +1257,233 @@ test('a player is told when the approval post was deleted', async (t) =>
 	assert.deepEqual([debug, waitingNotes(store)], [[], ['Guard']]);
 });
 
+// ── Staff change or reset a choice ──────────────────────────────────────
+
+/// Staff clicks Assign NPC XP
+const STAFF = [DM, [config.role.Staff]];
+
+/// Give Alder's player a second character for this test
+function addBrann(t)
+{
+	CHARACTERS[ALDER].push(BRANN);
+	t.after(() => CHARACTERS[ALDER].pop());
+}
+
+/// What was really paid in all, without what the Innkeeper got on approval
+const guardPaid = () => paid.reduce((sum, [, amount]) => sum + amount, 0) - (config.DEV ? 0 : INNKEEPER_RPP);
+
+const CHANGES = [
+	[['Alder'], ['Brann'], { exp: ['Brann'], rpp: 0 }], [['Alder'], 'npc', { exp: [], rpp: GUARD_RPP }], ['npc', ['Alder'], { exp: ['Alder'], rpp: 0 }],
+	['npc', 'npc', { exp: [], rpp: GUARD_RPP }], [['Alder'], ['Alder'], { exp: ['Alder'], rpp: 0 }]];
+for (const [first, second, expected] of CHANGES)
+{
+	test(`Staff can change a choice from ${first} to ${second}, and Undo takes all of it back`, async (t) =>
+	{
+		addBrann(t);
+		const scene = await makeScene(t, { answers: [first, second] });
+		const { award, store, status, click, assign } = scene;
+		await click('scene.approve');
+		await assign();
+		assert.match(await assign(...STAFF), new RegExp(`Guard → .* chosen by <@${DM}>`));
+		assert.deepEqual([givenForGuard(store), waitingNotes(store), guardPaid()], [expected, [], config.DEV ? 0 : expected.rpp]);
+		assert.deepEqual([choiceFor(award(), 'Guard').by, choiceFor(award(), 'Guard').playerUsed, status.records.size], [DM, true, 0]);
+		// The log shows only the new one
+		const name = expected.rpp ? 'Guard (NPC)' : `${expected.exp[0]} (${expected.exp[0] === 'Brann' ? 3 : 5})`;
+		assert.deepEqual(namesOnLog(scene), ['Corin Vale (6)', name, 'Innkeeper (NPC)']);
+		// It is final for the player, who is told who chose
+		assert.match(await assign(), new RegExp(`already made[^]*chosen by <@${DM}>`));
+
+		await click('scene.undo');
+		assert.deepEqual([usage(store), notedRpp(store), waitingNotes(store), status.records.size], [[], [], [], 0]);
+		assert.equal(paid.reduce((sum, [, amount]) => sum + amount, 0), 0);
+	});
+
+	// Saving the file fails: when the old choice is taken back (1), or when the new one is given (2). Changing the exp log post fails: after either
+	for (const [what, nth] of [['edit', 1], ['edit', 2], ['logEdit', 1], ['logEdit', 2]])
+	{
+		for (const next of ['Staff try again', 'the scene is undone'])
+		{
+			test(`a change from ${first} to ${second} is cut off (${what} ${nth}), and ${next}`, async (t) =>
+			{
+				addBrann(t);
+				const { award, logs, post, store, status, click, assign } = await makeScene(t, { answers: [first, second, second] });
+				await click('scene.approve');
+				await assign();
+				const target = what === 'edit' ? post : [...logs.values()][0], original = target.edit;
+				let count = 0;
+				target.edit = async (view) => { if (++count === nth) throw new Error('Restarted'); return await original(view); };
+				assert.match(await assign(...STAFF), /Something went wrong/);
+				if (next === 'Staff try again')
+				{
+					await assign(...STAFF);
+					assert.deepEqual([givenForGuard(store), waitingNotes(store), guardPaid()], [expected, [], config.DEV ? 0 : expected.rpp]);
+				}
+				await click('scene.undo');
+				assert.deepEqual([award().status, usage(store), notedRpp(store), waitingNotes(store), status.records.size], ['pending', [], [], [], 0]);
+				assert.equal(paid.reduce((sum, [, amount]) => sum + amount, 0), 0);
+			});
+		}
+	}
+}
+
+// The notes of what was paid are gone by then, but the file says it
+test('Staff can change RPP to exp after the cap record is cleared', async (t) =>
+{
+	const { award, store, click, assign } = await makeScene(t, { answers: ['npc', ['Alder']] });
+	await click('scene.approve');
+	await assign();
+	const later = Date.now() + 2 * LEDGER.DAYS_KEPT * time.DAY_MS;
+	t.mock.method(Date, 'now', () => later);
+	store.records.clear();
+	assert.match(await assign(...STAFF), /Guard → Alder · 500 exp/);
+	assert.deepEqual([paidInFile(award()), guardPaid(), givenForGuard(store)], [[['Innkeeper', INNKEEPER_RPP]], 0, { exp: ['Alder'], rpp: 0 }]);
+});
+
+// Both wrote on the same day, so the Innkeeper added nothing for Alder while Alder had the Guard. Without the Guard, it is worth the full 1
+test('taking an NPC away from a character works out the others of that character again', async (t) =>
+{
+	addBrann(t);
+	const scene = await makeScene(t, { paysRpp: false, answers: [['0'], ['Alder'], ['Alder'], ['0'], ['Brann']] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.assign();
+	assert.deepEqual([choiceFor(scene.award(), 'Innkeeper').xp, gainOn(scene, 'Alder (5)')], [0, [500, 500, 1500]]);
+	assert.match(await scene.assign(...STAFF), /Guard → Brann · 150 exp/);
+	assert.deepEqual([choiceFor(scene.award(), 'Innkeeper').xp, gainOn(scene, 'Alder (5)'), gainOn(scene, 'Brann (3)')], [500, [500, 500, 1500], [150, 150, 450]]);
+	assert.deepEqual(usage(scene.store).filter(([char]) => char !== 'Corin Vale').map(([char, , mult]) => [char, mult]).toSorted(), [['Alder', 1], ['Brann', 1]]);
+});
+
+// The cap belongs to the character who gets the exp, whoever it comes from. An NPC has no level, so no cap of its own. Each NPC is worth a full 1 here, and
+// Alder can earn 3 a day (1500), of which another scene used 1.5
+test('two NPCs given to one character share that character\'s one daily cap, also after Staff change one', async (t) =>
+{
+	addBrann(t);
+	const scene = await makeScene(t, { paysRpp: false, apart: true, store: await usedToday(1.5, 'scene', TO_ALDER),
+		answers: [['0'], ['Alder'], ['Alder'], ['0'], ['Brann'], ['0'], ['Alder']] });
+	const { award, store, click, assign } = scene;
+	const gains = () => ['Guard', 'Innkeeper'].map(name => choiceFor(award(), name).xp);
+	const ofAlder = async () => (await createLedger({ store }).getCharCapUsed(ALDER, 'scene')).Alder;
+	await click('scene.approve');
+	await assign();
+	await assign();
+	// The second only gets the half that is left
+	assert.deepEqual([gains(), gainOn(scene, 'Alder (5)'), await ofAlder()], [[500, 250], [750, 1500, 1500], 3]);
+	// Brann has a cap of their own, at level 3. Alder has room for all of the Innkeeper now
+	await assign(...STAFF);
+	assert.deepEqual([gains(), gainOn(scene, 'Alder (5)'), gainOn(scene, 'Brann (3)'), await ofAlder()], [[150, 500], [500, 1250, 1500], [150, 150, 450], 2.5]);
+	// Back to Alder, where it is the second one now
+	await assign(...STAFF);
+	assert.deepEqual([gains(), gainOn(scene, 'Alder (5)'), await ofAlder()], [[250, 500], [750, 1500, 1500], 3]);
+	// The same again after Undo
+	await click('scene.undo');
+	assert.equal(await ofAlder(), 1.5);
+	await click('scene.approve');
+	assert.deepEqual([gains(), await ofAlder()], [[250, 500], 3]);
+});
+
+// Edit makes the Guard Alder, so Alder has exp of their own in the scene as well
+test('a character\'s own exp and an NPC\'s share one daily cap', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, apart: true, store: await usedToday(1.5, 'scene', TO_ALDER), answers: [['Guard'], ['Alder'], ['Alder']] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	await scene.assign();
+	assert.deepEqual([choiceFor(scene.award(), 'Innkeeper').xp, gainOn(scene, 'Alder (5)')], [250, [750, 1500, 1500]]);
+});
+
+test('a reset lets the player choose once more, and changes nothing until then', async (t) =>
+{
+	addBrann(t);
+	const scene = await makeScene(t, { answers: [['Alder'], 'reset', undefined, ['Brann']] });
+	const { award, logs, store, click, assign } = scene;
+	await click('scene.approve');
+	await assign();
+	const before = [choiceFor(award(), 'Guard'), givenForGuard(store), readLog([...logs.values()][0])];
+	assert.match(await assign(...STAFF), /^Reset\./);
+	assert.deepEqual([{ ...choiceFor(award(), 'Guard'), playerUsed: true }, givenForGuard(store), readLog([...logs.values()][0])], before);
+	// No answer doesn't use up the new turn
+	assert.match(await assign(), /Nothing was changed/);
+	assert.match(await assign(), /Guard → Brann/);
+	assert.deepEqual([givenForGuard(store).exp, choiceFor(award(), 'Guard').playerUsed], [['Brann'], true]);
+	assert.match(await assign(), /already made/);
+});
+
+// Only Staff, and only for a choice that was made and isn't reset already
+test('the question offers Reset only to Staff, and shows what was chosen', async (t) =>
+{
+	const { click, assign } = await makeScene(t, { answers: [undefined, undefined, ['Alder'], 'reset', undefined, undefined] });
+	await click('scene.approve');
+	const asked = [], create = Prompt.createButtonRow;
+	t.mock.method(Prompt, 'createButtonRow', (buttons) => { asked.push(buttons.map(button => button.custom_id)); return create(buttons); });
+	const hasReset = async (...who) => { asked.length = 0; await assign(...who); return asked.flat().includes('reset'); };
+	assert.deepEqual([await hasReset(), await hasReset(...STAFF), await hasReset(), await hasReset(...STAFF), await hasReset(...STAFF), await hasReset()],
+		[false, false, false, true, false, false]);
+});
+
+// ── Choices after Undo ──────────────────────────────────────────────────
+
+test('approving again after Undo gives the same choices again, and the player\'s turn stays used', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, apart: true, store: await usedToday(1.5, 'scene', TO_ALDER), answers: [['1'], ['Alder'], ['Alder']] });
+	const { award, logs, store, click, assign } = scene;
+	await click('scene.approve');
+	await assign();
+	await assign();
+	const read = () => [award().participants.map(({ char, reassign, cap }) => [char, reassign, cap]), usage(store).toSorted(), [...logs.values()][0].embeds[0].toJSON().fields.slice(0, -1)];
+	const before = read();
+	await click('scene.undo');
+	// The file says what was chosen, but nothing is given any more
+	assert.deepEqual(Object.keys(choiceFor(award(), 'Guard')), ['to', 'toLevel', 'by', 'playerUsed']);
+	assert.deepEqual(usage(store).length, 1);
+	await click('scene.approve');
+	assert.deepEqual(read(), before);
+	assert.match(await assign(), /already made/);
+});
+
+test('RPP that was chosen is paid again after Undo, also when that approval is cut off', async (t) =>
+{
+	for (const what of ['log', 'edit'])
+	{
+		const breaks = {};
+		const scene = await makeScene(t, { breaks, answers: ['npc'] });
+		await scene.click('scene.approve');
+		await scene.assign();
+		await scene.click('scene.undo');
+		breaks[what] = 1;
+		assert.match(await scene.click('scene.approve'), /Something went wrong/);
+		await scene.click('scene.approve');
+		assert.deepEqual([paidInFile(scene.award()).toSorted(), waitingNotes(scene.store), guardPaid()], [[['Guard', GUARD_RPP], ['Innkeeper', INNKEEPER_RPP]], [], config.DEV ? 0 : GUARD_RPP]);
+		assert.match([...scene.logs.values()][0].embeds[0].toJSON().fields[1].value, /`1000`/);
+		t.mock.restoreAll();
+	}
+});
+
+// Edit makes every entry again. Zyx is skipped, so that edit doesn't touch the Guard. Making the Guard Alder does
+for (const [answers, kept] of [[[['Corin Vale'], ['Brann']], true], [[['Guard'], ['Alder']], false]])
+{
+	test(`Edit after Undo ${kept ? 'keeps the choice of an NPC that it didn\'t change' : 'drops the choice of the NPC that it changed'}`, async (t) =>
+	{
+		const { award, store, click, assign } = await makeScene(t, { answers: [['Alder'], ...answers] });
+		await click('scene.approve');
+		await assign();
+		await click('scene.undo');
+		await click('scene.edit');
+		assert.equal(award().participants.some(p => p.reassign), kept);
+		await click('scene.approve');
+		assert.deepEqual([alderUsed(store), waitingNotes(store)], [[[today(), 1]], []]);
+	});
+}
+
 // ── Choices that are cut off ────────────────────────────────────────────
 
-/// What was given for the Guard: the exp counted for each character, and the RPP that was noted
-const givenForGuard = (store) =>
-{
-	const its = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards).filter(c => c.pid === `${ALDER}:Guard`).map(c => ({ ...c, char })));
-	return { exp: its.filter(c => c.appliedMult > 0).map(c => c.char), rpp: its.reduce((sum, c) => sum + (c.rppPaid ?? 0), 0) };
-};
 
 // The exp or RPP was given, but the file doesn't say it yet. The NPC still waits, also in the cap record, and any second choice is the only one that stays
-const BRANN = { name: 'Brann', level: 3 };
-for (const [first, second, expected] of [
-	[['Alder'], ['Brann'], { exp: ['Brann'], rpp: 0 }], [['Alder'], ['Alder'], { exp: ['Alder'], rpp: 0 }], [['Alder'], 'npc', { exp: [], rpp: GUARD_RPP }],
-	['npc', 'npc', { exp: [], rpp: GUARD_RPP }], ['npc', ['Alder'], { exp: ['Alder'], rpp: 0 }]])
+for (const [first, second, expected] of CHANGES)
 {
 	test(`a choice cut off before it is saved is replaced by the next: ${first}, then ${second}`, async (t) =>
 	{
 		const breaks = {};
-		CHARACTERS[ALDER].push(BRANN);
-		t.after(() => CHARACTERS[ALDER].pop());
+		addBrann(t);
 		const { award, store, click, assign } = await makeScene(t, { breaks, answers: [first, second] });
 		await click('scene.approve');
 		breaks.edit = 1;
@@ -1320,7 +1534,7 @@ test('an NPC keeps waiting when its RPP could not be paid', { skip: config.DEV }
 	failedPayments = 1;
 	assert.match(await assign(), /Something went wrong/);
 	assert.deepEqual([paid, choiceFor(award(), 'Guard'), debug.length, waitingNotes(store)], [[], { to: null }, 1, ['Guard', 'Innkeeper']]);
-	assert.match(await assign(), /Guard → RPP/);
+	assert.match(await assign(), /Guard → 1000 RPP/);
 	assert.deepEqual(paid, [[ALDER, GUARD_RPP]]);
 });
 
@@ -1366,6 +1580,87 @@ test('a question left open during an Undo that is cut off gives nothing', async 
 	answers.push(async () => { breaks.edit = 1; await click('scene.undo'); return ['Alder']; });
 	assert.match(await assign(), /nothing was given/);
 	assert.deepEqual([award().status, alderUsed(store), debug.length], ['approved', [], 1]);
+});
+
+/// A random number from 0 up to n, the same ones each time for a seed
+function makeRandom(seed)
+{
+	return (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+}
+
+// Many scenes in which players and Staff choose, change and reset, and DMs undo and approve, in a random order. Any step may fail once, wherever it saves
+// something. After each round without a failure, what was counted and paid must be exactly what the file says. One failure is left out: right after a
+// payment, before it is noted, because that gap can't be closed (payout.js). DEV makes no payments
+test('whatever is clicked and wherever it is cut off, what was given is what the file says', { skip: config.DEV }, async (t) =>
+{
+	addBrann(t);
+	for (let seed = 1; seed <= 150; seed++)
+	{
+		const random = makeRandom(seed * 7919), answers = [];
+		const scene = await makeScene(t, { paysRpp: false, apart: seed % 2 === 0, answers });
+		const { award, store, status, post, click, assign } = scene;
+		// The save at which this click fails, counting down. Below 0, none does
+		let failAt = -1, payments = 0;
+		const failing = (object, name) =>
+		{
+			const original = object[name];
+			object[name] = async (...args) =>
+			{
+				const isRightAfterPayment = paid.length !== payments;
+				payments = paid.length;
+				if (failAt >= 0 && failAt-- === 0 && !isRightAfterPayment)
+					throw new Error('Restarted');
+				return await original(...args);
+			};
+		};
+		failing(store, 'saveCapRecord');
+		failing(status, 'updateStatus');
+		failing(status, 'startStatus');
+		failing(status, 'deleteStatus');
+		failing(post, 'edit');
+		await click('scene.approve');
+
+		const history = [];
+		const clickSomething = async (canFail) =>
+		{
+			failAt = canFail && random(2) ? random(10) : -1;
+			if (award().status !== 'approved')
+				return history.push('approve', failAt) && await click('scene.approve');
+			if (!scene.logs.size || random(8) === 0)
+				return history.push('undo', failAt) && await click('scene.undo');
+			// The menu that asks which NPC, if there is one, then the question. Staff see both NPCs
+			const isStaff = random(2) === 0, answer = [['Alder'], ['Brann'], 'npc', 'reset'][random(isStaff ? 4 : 3)];
+			const open = award().participants.filter(p => p.reassign && (isStaff || p.reassign.to === null || !p.reassign.playerUsed));
+			const which = random(open.length || 1);
+			answers.splice(0, Infinity, ...(open.length > 1 ? [[String(which)]] : []), answer === 'reset' && !open[which]?.reassign.playerUsed ? 'cancel' : answer);
+			history.push(isStaff ? 'Staff' : 'player', which, String(answer), failAt);
+			await assign(...(isStaff ? STAFF : []));
+		};
+		for (let round = 0; round < 6; round++)
+		{
+			await clickSomething(true);
+			// Whoever is cut off tries again, or something else happens. Staff then choose for both NPCs without a failure
+			failAt = -1;
+			while (award().status !== 'approved' || !scene.logs.size)
+				await click(award().status === 'approved' ? 'scene.undo' : 'scene.approve');
+			for (const which of ['0', '1'])
+			{
+				answers.splice(0, Infinity, [which], [['Alder'], ['Brann'], 'npc'][random(3)]);
+				assert.match(await assign(...STAFF), /→/, `seed ${seed}: ${history}`);
+			}
+			const chosen = award().participants.filter(p => p.reassign);
+			const inFile = chosen.filter(p => p.reassign.toLevel > 0).map(p => [`${ALDER}:${p.char}`, p.reassign.to, p.reassign.mult]).toSorted();
+			const counted = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards)
+				.filter(c => c.rppPaid === undefined && !c.waiting && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
+			assert.deepEqual(counted, inFile, `seed ${seed}: ${history}`);
+			const rppInFile = chosen.reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
+			assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), notedRpp(store).reduce((sum, [, rpp]) => sum + rpp, 0), waitingNotes(store)], [rppInFile, rppInFile, []],
+				`seed ${seed}: ${history}`);
+		}
+		await click('scene.undo');
+		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, [], [], []], `seed ${seed}: ${history}`);
+		t.mock.restoreAll();
+	}
 });
 
 // ── Break ───────────────────────────────────────────────────────────────

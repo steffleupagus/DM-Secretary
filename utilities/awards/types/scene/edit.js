@@ -63,11 +63,28 @@ async function editScene(interaction)
 
 		// Merge what is the same character now, and work out the exp and RPP again
 		const characters = consolidateData(change.data);
-		const edited = { ...award, participants: buildSceneCharacters(characters, calcSceneRewards(characters)) };
+		const edited = { ...award, participants: keepChoices(before, buildSceneCharacters(characters, calcSceneRewards(characters))) };
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
 		const what = change.from === change.to ? change.to : `${change.from} → ${change.to}`;
 		return `**Edit Complete**\n${what} · [Updated](${message.url}) by ${interaction.user}`;
 	});
+}
+
+///
+/// Copy the choices that were made for NPCs before an Undo (reassign) to the edited characters. Only for an NPC that is still the same: an entry that
+/// was changed or merged has to be chosen for again.
+/// @before, @after: The award's characters before and after the edit. → @after
+///
+function keepChoices(before, after)
+{
+	const describe = ({ user, char, level, names, rp }) => JSON.stringify([user, char, level, names, rp.length]);
+	for (const p of after)
+	{
+		const same = before.find(old => old.reassign && describe(old) === describe(p));
+		if (same)
+			p.reassign = same.reassign;
+	}
+	return after;
 }
 
 /// Why a scene can't be changed, or null if it can: it must be waiting, with no approval that was cut off, as that may have paid already
