@@ -26,6 +26,15 @@ function memoryStore({ busy = 0 } = {})
 			records.set(`${rec.user}:${rec.char}`, { ...structuredClone(rec), rev: (rec.rev ?? 0) + 1 });
 			return true;
 		},
+		async loadAllCapRecords()
+		{
+			return [...records.values()].map(rec => structuredClone(rec));
+		},
+		async deleteCapRecord({ user, char, rev })
+		{
+			if (records.get(`${user}:${char}`)?.rev === rev)
+				records.delete(`${user}:${char}`);
+		},
 	};
 }
 

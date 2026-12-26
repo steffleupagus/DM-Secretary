@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-3 (done), Scenes 4-6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-4 (done), Scenes 5-6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
   places Scene 7 part 2 and Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -39,7 +39,7 @@ RPP awards that DMs approve.
 
 ## Code map (awards)
 
-- **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3) and pays RPP (Scene 4, being built).
+- **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3) and pays RPP (Scene 4).
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
@@ -62,7 +62,7 @@ RPP awards that DMs approve.
   (`/expcap`), `menuConclude.js` (message menu).
 - **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),
   `messageUtils.js`, `channelUtils.js`, `promptUtils.js`, `mutexUtils.js`.
-- **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC). `bot.js` starts every file in that folder.
+- **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC), and clears old days out of the cap records then and at start-up. `bot.js` starts every file in that folder.
 - **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived), `interactionCreate.js`.
 - **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
 

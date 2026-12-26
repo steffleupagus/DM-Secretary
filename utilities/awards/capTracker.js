@@ -10,6 +10,9 @@
 /// Adding a contribution twice changes nothing the second time, so an approval cut off by a restart can be carried on.
 /// Undoing an award takes its contributions out again (refundAwardCap), which frees the cap it used.
 ///
+/// A record keeps LEDGER.DAYS_KEPT days. Older ones are cleared when the record is saved, and each night for everyone (clearOldDays), so that
+/// characters who stopped playing don't leave any behind.
+///
 /// An award's contributions are found by the award, whatever day they are under. They keep the day they were saved under, also when the time
 /// of the reset (TIME.OFFSET) changes, and then the day worked out from the closing time could be another one.
 ///
@@ -225,7 +228,28 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		});
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap };
+	///
+	/// The nightly clean-up (handlers/timers/capReset.js): take the days that are too old out of every record, and delete records with no days left.
+	/// A day stays while something was added to it in the last LEDGER.DAYS_KEPT days. That is an old award that was approved late: if the bot stops
+	/// halfway through that, the next click needs the notes of what was counted and paid, or it would pay the RPP again.
+	/// A record that an approval saves at the same moment is left for the next night. Doing this twice changes nothing more.
+	///
+	async function clearOldDays()
+	{
+		const now = clock();
+		const isOld = ([key, day]) => time.getCapDayAge(key, now) >= LEDGER.DAYS_KEPT
+			&& day.awards.every(c => now - c.at >= LEDGER.DAYS_KEPT * time.DAY_MS);
+		for (const rec of await store.loadAllCapRecords())
+		{
+			const days = Object.entries(rec.days), kept = days.filter(day => !isOld(day));
+			if (kept.length === 0)
+				await store.deleteCapRecord(rec);
+			else if (kept.length < days.length)
+				await store.saveCapRecord({ ...rec, days: Object.fromEntries(kept) });
+		}
+	}
+
+	return { countAwardAgainstCap, refundAwardCap, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap, clearOldDays };
 }
 
 module.exports = { createLedger, sumDayCapUsed };

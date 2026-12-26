@@ -139,6 +139,61 @@ test('a save that collides with another approval is tried again', async () => {
 	await assert.rejects(stuck.ledger.countAwardAgainstCap(duel('A', 0.5)), /kept changing/);
 });
 
+// ── The nightly clean-up ────────────────────────────────────────────────
+
+/// Unlike the clearing above, this reaches characters who earn nothing any more
+test('the clean-up removes days that are too old, and records with no days left', async () => {
+	const { ledger, store, now } = makeLedger();
+	const birch = { awardId: 'B', type: 'scene', closedAt: at('2026-12-14'), entries: [{ user: '2', char: 'Birch', earned: 1 }] };
+	await ledger.countAwardAgainstCap(duel('A', 0.5));
+	await ledger.countAwardAgainstCap(birch);
+	now.ms += 5 * time.DAY_MS;
+	await ledger.countAwardAgainstCap(duel('C', 0.5, now.ms));
+
+	// The last day that the 14th is kept: nothing changes, so nothing is saved either
+	now.ms = at('2026-12-14') + (LEDGER.DAYS_KEPT - 1) * time.DAY_MS;
+	const before = structuredClone([...store.records]);
+	await ledger.clearOldDays();
+	assert.deepEqual([...store.records], before);
+
+	// A day later it goes. Birch had nothing else, so the whole record goes. Doing it again changes nothing
+	now.ms += time.DAY_MS;
+	for (let i = 0; i < 2; i++)
+	{
+		await ledger.clearOldDays();
+		assert.deepEqual([...store.records.keys()], ['1:Alder']);
+		assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-19']);
+	}
+});
+
+/// An approval that was cut off needs its notes for the next click, also when the scene was closed too long ago. Otherwise RPP is paid twice
+test('the clean-up keeps an old day while something was added to it lately', async () => {
+	const { ledger, now } = makeLedger();
+	const closedAt = now.ms - 2 * LEDGER.DAYS_KEPT * time.DAY_MS;
+	await ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt, user: '1', char: 'Alder', amount: 500 });
+	await ledger.clearOldDays();
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Alder', amount: 500 }]);
+	now.ms += LEDGER.DAYS_KEPT * time.DAY_MS;
+	await ledger.clearOldDays();
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), []);
+});
+
+/// The clean-up works from a copy. What an approval saves after that copy was read must not be lost
+test('the clean-up leaves a record alone that an approval saves at the same moment', async () => {
+	const { ledger, store, now } = makeLedger();
+	await ledger.countAwardAgainstCap(duel('A', 0.5));
+	now.ms += LEDGER.DAYS_KEPT * time.DAY_MS;
+	const loadAll = store.loadAllCapRecords;
+	store.loadAllCapRecords = async () =>
+	{
+		const copies = await loadAll();
+		await ledger.countAwardAgainstCap(duel('B', 0.75, now.ms));
+		return copies;
+	};
+	await ledger.clearOldDays();
+	assert.equal(await alderToday(ledger), 0.75);
+});
+
 // ── Staff's reset ───────────────────────────────────────────────────────
 
 /// A reset gives the full cap back for today, and keeps the contributions, only marked as forgiven

@@ -1,6 +1,6 @@
 ///
 /// Loads and saves the daily cap records in the database. The rules for what goes in them are in capTracker.js.
-/// Kept apart so that the tests can use a store in memory with the same three functions.
+/// Kept apart so that the tests can use a store in memory with the same functions.
 ///
 /// A record is { user, char, rev, days }. `rev` is how many times it had been saved when it was read: null for one that
 /// isn't saved yet. A save only works if nobody saved the record in between, because two duels of one character can be
@@ -28,6 +28,19 @@ function awardCapDB()
 		{
 			const docs = await model().find({ user }).lean();
 			return docs.map(doc => ({ user, char: doc.char, rev: doc.rev, days: doc.days ?? {} }));
+		},
+
+		/// Every record of every player, for the nightly clean-up
+		async loadAllCapRecords()
+		{
+			const docs = await model().find({}).lean();
+			return docs.map(doc => ({ user: doc.user, char: doc.char, rev: doc.rev, days: doc.days ?? {} }));
+		},
+
+		/// Delete a record. Nothing happens if someone else saved it since it was read, because then it may not be empty any more
+		async deleteCapRecord({ user, char, rev })
+		{
+			await model().deleteOne({ user, char, rev });
 		},
 
 		/// Save a record. → true, or false if someone else saved it since it was read
