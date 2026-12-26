@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-2 (done), Scenes 3-6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-3 (done), Scenes 4-6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
   places Scene 7 part 2 and Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -39,16 +39,18 @@ RPP awards that DMs approve.
 
 ## Code map (awards)
 
-- **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3, being built).
+- **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3) and pays RPP (Scene 4, being built).
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
+  - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. DEV only logs it.
   - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Their questions and Assign NPC XP
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. `types/scene/lateUndo.js` is for Undo
+    after `LEDGER.DAYS_KEPT` (30) days on a scene that paid RPP: Builders only, and the RPP is taken back by hand. Edit's questions and Assign NPC XP
     are still in `funcsScene.js`, but `approval.js` counts an assigned NPC's exp against the cap.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
@@ -81,8 +83,8 @@ RPP awards that DMs approve.
 - **Buttons:** the part of a customId before the first `.` must be a command's name (`duel.approve` goes to `duel`'s
   `button()`).
 - **`Mutex.unlock(ch, err)` throws `err`.** In new code, unlock in a `finally`.
-- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`). Don't copy that: building a
-  message should change nothing.
+- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`), for posts without a file and for Take RPP.
+  Don't copy that: building a message should change nothing.
 - **Tables:** `roleplayUtils.js` uses names that are never defined, so table rewards fail today.
 - **Times:** new code uses milliseconds only.
 - **Line endings:** the live files use CRLF. Git converts them, so its warnings about this are harmless.

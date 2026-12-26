@@ -358,9 +358,10 @@ async function updateStatus(interaction, content)
 }
 
 ///
-/// Make a character's field in the exp log post. This also gives an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
-/// unless the cap was counted already: a scene with an award file brings the result as data.capped: { xp, total, cap } (countSceneAgainstCap and
-/// countNPCAgainstCap in awards/types/scene/approval.js). With an NPC's exp, data.before is the exp the character already had from this scene
+/// Make a character's field in the exp log post. This also pays an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
+/// unless that was done already. A scene with an award file brings the exp as data.capped: { xp, total, cap } (countSceneAgainstCap and
+/// countNPCAgainstCap in awards/types/scene/approval.js), and data.isRppPaid if its RPP was paid (giveSceneRewards there).
+/// With an NPC's exp, data.before is the exp the character already had from this scene
 /// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
 /// Returns: the field, { name, value }
 ///
@@ -413,7 +414,7 @@ async function generatePlayerXPField(interaction, data, idx)
 	}
 	else if (data.rpp > 0)
 	{
-		if (!Debug)
+		if (!Debug && !data.isRppPaid)
 		{
   			//Automatically apply the amount to the user					
 			await unbClient.editUserBalance(interaction.guild.id, data.user, { cash: data.rpp })
@@ -629,8 +630,9 @@ async function handleUndoExp(interaction, message)
 
 
 ///
-/// Send a decided scene's exp log post, for a rejection too, which awards nothing. For an approval, this also pays the RPP of NPCs, and uses up the old daily cap for characters
-/// without data.capped (see generatePlayerXPField), so it must run only once for each approval. It says approved or rejected by which button was clicked
+/// Send a decided scene's exp log post, for a rejection too, which awards nothing. For an approval of a post without an award file,
+/// this also pays the RPP of NPCs and uses up the old daily cap (see generatePlayerXPField), so it must run only once for each approval.
+/// It says approved or rejected by which button was clicked
 /// @interaction: The click on Approve or Reject, already answered
 /// @data: The characters, as retrieveData gives them. They are changed
 /// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there
@@ -640,7 +642,7 @@ async function handleUndoExp(interaction, message)
 async function sendPlayerAwardLog(interaction, data, footer, finishLogEmbed = (embed) => embed)
 {
 	const reject = "scene.decline" == interaction.customId;
-	//Found first: without the channel, nothing is paid
+	//Found first: without the channel, nothing is paid here
 	const xpChan = await interaction.guild.channels.resolve(xpLogChannel);
 	if (!xpChan) throw new Error("The exp log channel wasn't found");
 

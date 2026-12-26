@@ -403,7 +403,7 @@ const pointer = { encode: (m) => `${m.channelId}-${m.id}`, resolve: async (clien
 Daily caps need "how much has this character earned on day D", so a small cap record stays in Mongo, one per
 character. **The cap day is the day the session was closed** (`award.dayKey`, from `loggedAt`), not the day a DM
 approves it (§16.8). Because approval can come days later, the record keeps usage for the last
-`TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes anything older. The award's `award.json` remains the
+`TIME.LEDGER_DAYS` (30, decision 74) close days, and the daily reset prunes anything older. The award's `award.json` remains the
 full, permanent record of what was earned and paid.
 
 ```js
@@ -458,7 +458,7 @@ full, permanent record of what was earned and paid.
     at start-up as well as at the next reset.
 - **Older than the window:** approving or undoing an award whose close day has already been pruned finds no usage
   for that day. Approve then treats the day as unused, and undo has nothing to remove; both add `LEDGER.WINDOW`
-  for the DM. RPP is still paid or reversed from `award.json`. Pending entries on such an award are past their
+  for the DM. RPP is still paid, but a Builder takes it back by hand (decision 73). Pending entries on such an award are past their
   deadline, so approval converts them to RPP immediately (`reassign.auto`).
 - Undo is exact for the award being undone. Awards approved after it keep the split they got at the time.
 - **Payouts** (`payout.js`): pays `effective(rpp.calc) + rpp.overflow` through unb-api. Immediately after each
@@ -777,7 +777,7 @@ participants, or is the table DM for tables.
 | DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `INVALID_CHARS` (the rest weren't needed) |
 | DUEL.OUTCOME_UNRESOLVED | duel | block | No winner could be determined; the DM must set the outcome |
 | CHAN.OWNED | scene | info | Personal channel (auto-close skipped; manual close allowed) |
-| LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid/reversed |
+| LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid, but taken back by hand (decision 73) |
 
 ## 12. Paired channels and split scenes (R6)
 
@@ -813,7 +813,7 @@ const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   /
 const LEDGER = { PENDING: -1, MAX_SAVE_ATTEMPTS: 5 };                         // pending appliedMult; tries to save (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14, NOTE: 850 };   // NOTE: reject reasons and notes (Duel 8)
-const TIME  = { ZONE: 'local', LEDGER_DAYS: 7, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
+const TIME  = { ZONE: 'local', LEDGER_DAYS: 30, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
 const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
                                         CHOICE_DEADLINE: (ms) => … } };
@@ -1003,7 +1003,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
        and `resetDayCap` are for `/expcap`. Old days are cleared when a record is saved.
      - Simpler than the shelf, because duels need less: one record per character and no `char: null` record, no pending entries, no
        `rppPaid` (comes with the first piece that pays RPP, Duel 23), no `revert` (Duel 7), no `preview` (Duel 15), no `prune` job (Scene 5).
-       The cap split is in `capTracker.js` rather than `rules/caps.js`, and the 7 days are `LEDGER.DAYS_KEPT` rather than `TIME.LEDGER_DAYS`.
+       The cap split is in `capTracker.js` rather than `rules/caps.js`, and the number of days is `LEDGER.DAYS_KEPT` rather than `TIME.LEDGER_DAYS`.
      - Sums of mults are rounded to 9 places (`tidyFloat`), so that shares like 563 / 750 add up to exactly the cap. Rounding the mults in
        `award.json` themselves is still a tidy-up for later.
   2. *Approving (built, tests pass on Replit; two duels on one day checked in DEV):* approving a duel with a file counts it in the record instead of `dailyExp` (`countDuelAgainstCap` in `approval.js`, passed to
@@ -1687,17 +1687,17 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
 
 **Three parts, as in `plan_awards.md` (steps agreed with the owner, 2026-12-24).**
 
-- *Part 1, approving (built 2026-12-24; tests pass on Replit):* `countSceneAgainstCap` and `refundSceneCap` in `types/scene/approval.js`.
+- *Part 1, approving (built 2026-12-24; tests pass on Replit):* `countSceneAgainstCap` and `takeBackSceneRewards` (named `refundSceneCap` until Scene 4) in `types/scene/approval.js`.
   - `CAP.SCENE.DAY_MULT` is 3, and `countAwardAgainstCap` in `capTracker.js` is called with the type `'scene'`. `earned` is the character's `mult`, which is already a share of the level's
     limit. The exp given is `reward.xp.calc` × applied / earned, rounded to 10. Only characters with a level and some exp are charged.
   - `approveScene` charges first, under the approval post's id and `award.loggedAt`, and hands the result to `sendPlayerAwardLog`. `generatePlayerXPField` calls
     `updateDailyExp` only when it gets no such result, so for posts without a file.
   - A `rewardStatus` record without an exp log post no longer always means `CLICK_REPLY.SCENE_DECISION.RPP_MAY_BE_PAID`. If nobody in the award has RPP (`reward.rpp.calc`), the approval
-    carries on: `countAwardAgainstCap` gives back what it counted before. With RPP it stays `RPP_MAY_BE_PAID` until Scene 4 can tell whether it was paid.
+    carries on: `countAwardAgainstCap` gives back what it counted before. With RPP it stayed `RPP_MAY_BE_PAID` until Scene 4, which can tell whether it was paid.
   - A stop in the instant between sending the exp log post and noting it would post it twice, as for duels (Duel 7, part 4).
   - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
   - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. The "Daily Cap" field is `buildDailyCapField` in `posts.js`, for duels too.
-  - Reject on an approval that was cut off before its exp log post calls `refundSceneCap`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
+  - Reject on an approval that was cut off before its exp log post calls `takeBackSceneRewards`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
 - *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests pass on Replit):* `countNPCAgainstCap` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
   - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `countAwardAgainstCap` takes
     an optional `pid`. Without that, a character who was in the scene already has an entry for this award, and the second would be
@@ -1714,7 +1714,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
     scene used the cap for the first again. The exp log post shows what it said before plus what the NPC added, both after the cap.
 - *Part 3, UTC, `/expcap`, Staff's reset and the reset message (built 2026-12-25; tests pass on Replit):* the four points below.
 - **`applied` in a scene's file (decision 70).** Approving saves `reward.xp.applied` with the decision, in the same edit, and Undo deletes it, as for duels. The cap record drops
-  the amount after 7 days, and Duel 15 (Calcs and Inspect) and Finish 3 (the cap check) will want it. Exp that a player assigns from an NPC later isn't in it: until
+  the amount after `LEDGER.DAYS_KEPT` days, and Duel 15 (Calcs and Inspect) and Finish 3 (the cap check) will want it. Exp that a player assigns from an NPC later isn't in it: until
   Scene 5, that is only in the exp log post and the cap record.
 
 - **The reset moves to midnight UTC (§16.42).** Once scenes are on the cap record, `TIME.OFFSET` becomes 0 for both types at once. Tell
@@ -1751,7 +1751,24 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
 On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 RPP is paid on approval, never while a message is being built. This covers the RPP scenes already pay for NPCs. RPP past the cap is
-added only if Duel 23 is decided that way. If Duel 23 hasn't been built, the payment code ("Payouts" in §7) comes with this piece.
+added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) comes with this piece, as Duel 23 hasn't been built.
+
+**Two parts, as in `plan_awards.md`.**
+
+- *Part 1, Approve, Reject and Undo (built 2026-12-25; still to be run on Replit):*
+  - `payout.js` has `payAwardRpp` and `takeBackAwardRpp`, simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
+    but it is noted as if it was made, in DEV's own cap record.
+  - The note is `rppPaid` on the contribution (`saveRppPaid` and `getRppPaid` in `capTracker.js`). An NPC has no contribution, so it gets one of 0, in a record under the NPC's name.
+    `/expcap` shows only the player's characters, so it isn't seen there.
+  - **The notes are cleared after `LEDGER.DAYS_KEPT` days, like all of the record** (decision 73). `types/scene/lateUndo.js` handles an Undo after that: `getRppToFixByHand` reads
+    `reward.rpp.paid` from the file, `undoScene` refuses anyone but a Builder (`LATE_UNDO_ROLES`), `askToConfirm` in `approvalPrompts.js` asks, and `postManualSteps` puts the list in the
+    debug channel. The bot moves no RPP then, so nothing can be taken back twice.
+  - `giveSceneRewards` in `types/scene/approval.js` counts the cap, then pays, and the exp log post comes last. `takeBackSceneRewards` does the reverse, for Undo and for Reject after a
+    cut-off: the RPP first, because the note goes with the contribution.
+  - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what the list of a late Undo is made from.
+  - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Posts without a file, and Take RPP on the exp log post, still pay there.
+- *Part 2, Take RPP on the exp log post:* pay with `payAwardRpp`, under the approval post's id, with that post locked as in `countNPCAgainstCap`. Undo then finds the note without a change. Also save the
+  amount in the file (`reward.rpp.paid`), so that the list of a late Undo has it too.
 
 ### Scene 5 — NPC and Level 20 choices
 
@@ -1799,7 +1816,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   pending entries at once when the close day is already outside the window; `AWARD.AUTO_RPP` and
   `TEXT.INSTRUCT.CHOICE_DEADLINE` on the XP log post (no extra ping). *Files:* `time.js`, `approval.js`, the job,
   `constants.js`, `render.js`, tests. *Done when:* with `_echo` and a mocked clock, an approved award's pending
-  NPC and L20 entries convert to RPP at close day + 7 and are paid once (also on a retry after a crash
+  NPC and L20 entries convert to RPP at close day + `LEDGER.DAYS_KEPT` and are paid once (also on a retry after a crash
   mid-conversion), a pending entry on an unapproved award is untouched, a choice made before the deadline is
   never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
   before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
@@ -2175,7 +2192,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
    York time as `getDate`'s comment says. Changing that is the owner's call, and would change the old cap's day too.
 8. **Ledger — decided.** New `rewardLedger` collection with **one record per character**, updated by each award
    (§7). **The cap day is the day the session is closed**, not the day it is approved. To allow for late approvals,
-   the record keeps the last `TIME.LEDGER_DAYS` (7) close days, and the daily reset prunes older ones.
+   the record keeps the last `TIME.LEDGER_DAYS` (30, decision 74; 7 at first) close days, and the daily reset prunes older ones.
 9. **Duel order — decided.** 1v1 first, teams later (Duels 18-21). **Revised 2026-12-14:** gold comes after everything duels do today and after group duels (Duel 22),
    and features that belong together are built one after the other, so that none waits half finished (Duels 2-4, 5-7, 8-13, 14-17, 18-21, 22-24).
    **Revised 2026-12-16:** Reject reasons and Reopen come before Notes, so a rejected duel gets Reopen right after Undo. They swapped
@@ -2380,6 +2397,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 71. **`/expcap` shows at most 24 characters, and Remove asks first — decided (2026-12-25).** The limit for players is 15, so 24 leaves room to clean up old records.
 72. **Staff's reset uses menus — decided (2026-12-25).** Two menus replace the row of buttons of 69, as tables will be added. Several characters can be reset at once, and
     characters and types with nothing to reset are left out.
+73. **Undo after the cap record is cleared — decided (2026-12-25).** Once the cap record is cleared (`LEDGER.DAYS_KEPT` days after closing), only a Builder can undo a scene that paid RPP. The bot
+    doesn't take the RPP back, but says what to do by hand. Scenes without RPP and all duels stay open to any DM: they give nothing by themselves, so there is nothing to fix.
+74. **30 days instead of 7 — decided (2026-12-25).** `LEDGER.DAYS_KEPT` is 30, for duels and scenes. That one number is how long the cap record keeps a day (8), how long the bot can
+    take RPP back (73), how far back Staff can look in `/expcap`, and, from Scene 6 on, how long players can choose for an NPC or Level 20 entry (20). The owner wants
+    the players' limit to stay the same as the rest, so it gets no setting of its own.
 
 ## 17. Risks
 

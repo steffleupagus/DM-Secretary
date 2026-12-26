@@ -13,6 +13,9 @@
 /// An award's contributions are found by the award, whatever day they are under. They keep the day they were saved under, also when the time
 /// of the reset (TIME.OFFSET) changes, and then the day worked out from the closing time could be another one.
 ///
+/// A contribution also notes the RPP that was paid for it (payout.js), so that it is paid once and can be taken back. RPP uses none of the cap, so
+/// an NPC that only gets RPP has a contribution of 0, in a record under the NPC's own name.
+///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -137,6 +140,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	/// taken out too: it no longer counted, so that frees nothing more.
 	/// @awardId: The award's DM approval post
 	/// @users: The players in the award. One who is in it more than once may be given more than once
+	/// RPP that was paid must be taken back first (takeBackAwardRpp in payout.js), because its note goes with the contribution.
 	/// → how many contributions were taken out. A day older than the record keeps (LEDGER.DAYS_KEPT) was cleared already, so its awards are no
 	///   longer there to take out
 	///
@@ -147,6 +151,47 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 			for (const { char } of await store.loadPlayerCapRecords(user))
 				removed += (await updateCapRecord(user, char, (rec) => removeAwardFromCapRecord(rec, awardId))).removed;
 		return removed;
+	}
+
+	///
+	/// Note how much RPP was paid to a character's player for an award, right after it was paid.
+	/// @type, @closedAt: As for countAwardAgainstCap
+	/// @amount: The RPP. 0 when it was taken back
+	///
+	async function saveRppPaid({ awardId, type, closedAt, user, char, amount })
+	{
+		const pid = `${user}:${char}`;
+		await updateCapRecord(user, char, (rec) =>
+		{
+			const old = Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid);
+			if (old)
+				old.rppPaid = amount;
+			else
+			{
+				// An NPC has no contribution yet, so it gets one that uses none of the cap
+				const key = time.getDayKey(closedAt);
+				removeExpiredDays(rec, clock(), key);
+				const day = rec.days[key] ??= { awards: [] };
+				day.awards.push({ awardId, pid, ledger: type, appliedMult: 0, prevMult: 0, forgiven: false, rppPaid: amount, at: clock() });
+			}
+			return { save: true };
+		});
+	}
+
+	///
+	/// The RPP that was paid for an award, and not taken back. A note is cleared with its day, as everything in the record.
+	/// @awardId, @users: As for refundAwardCap
+	/// → [{ user, char, amount }]
+	///
+	async function getRppPaid({ awardId, users })
+	{
+		const paid = [];
+		for (const user of new Set(users))
+			for (const { char, days } of await store.loadPlayerCapRecords(user))
+				for (const { awardId: id, rppPaid } of Object.values(days).flatMap(day => day.awards))
+					if (id === awardId && rppPaid > 0)
+						paid.push({ user, char, amount: rppPaid });
+		return paid;
 	}
 
 	///
@@ -180,7 +225,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		});
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, getCharCapUsed, resetDayCap };
+	return { countAwardAgainstCap, refundAwardCap, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap };
 }
 
 module.exports = { createLedger, sumDayCapUsed };
