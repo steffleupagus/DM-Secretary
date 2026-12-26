@@ -596,8 +596,8 @@ paid once, and Undo takes back exactly that. Only posts with a file work this wa
   the Undo, and the next click finishes it; Undo still takes the RPP back, once, after the cap record is cleared; an Undo that stops between two players carries on with the second; DEV pays nobody.
 - **Test part 1 in DEV:** close a scene with an NPC whose player has no characters. Approve, undo and approve it: the console says "not paid in DEV" each time, with a minus for Undo.
   `/expcap` stays the same for the NPC. Approve a scene without an NPC. Close another with such an NPC, set `LEDGER.DAYS_KEPT` to 2 for the test (not committed), click Day Back twice and approve it: Undo works as usual, with a minus in the console. **On live, check the first real payment by hand,** and undo and approve it once.
-- **Test part 2 in DEV:** close a scene with an NPC whose player has characters, and approve it. Click Assign NPC XP and choose NPC: one console line with a plus, the exp log post shows the RPP, and
-  `award.json` has it as `paid`. Undo: one line with a minus. Approve it again and give the exp to a character instead: no RPP. Open the menu, have a DM undo the scene, then choose NPC: nothing is given.
+- **Test part 2 in DEV:** close a scene with an NPC whose player has characters, and approve it. Click Assign NPC XP and choose RPP: one console line with a plus, the exp log post shows the RPP, and
+  `award.json` has it as `paid`. Undo: one line with a minus. Approve it again and give the exp to a character instead: no RPP. Open the menu, have a DM undo the scene, then choose RPP: nothing is given.
 
 #### All scene pieces
 

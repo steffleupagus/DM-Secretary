@@ -75,7 +75,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 		desc += line + "\n";
 	});
 	if (npcAssign)
-		desc += ` • \`NPC\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
+		desc += ` • \`RPP\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
 	else
 	{
 		desc += ` • \`NPC\` (No level)\n`
@@ -89,7 +89,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 	else if (charRPData.matches?.length == 1)
 		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
 	else if (charRPData.t)
-		defaultOption = "Will treat this character as an `NPC`.";
+		defaultOption = npcAssign ? "Will give `RPP`." : "Will treat this character as an `NPC`.";
 	defaultOption = {name:"`☑️` Default",value:defaultOption}
 
 	var embed = new EmbedBuilder();
@@ -105,7 +105,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false)
 /// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the closest one in match
-/// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
+/// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
 /// Returns: the chosen character, 'npc', or null for a skip. Throws if someone cancels
 ///
 async function assignUnknownCharacter(interaction, charRPData, npcAssign = false)
@@ -130,7 +130,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 	{
 		let buttons = [
 					{style:ButtonStyle.Primary,   emoji:"☑️", label:"Default", custom_id:"default"},
-					{style:ButtonStyle.Secondary, emoji:"👥", label:"NPC", custom_id:"npc"},
+					npcAssign ? {style:ButtonStyle.Secondary, emoji:config.emoji.rpp, label:"RPP", custom_id:"npc"}
+							  : {style:ButtonStyle.Secondary, emoji:"👥", label:"NPC", custom_id:"npc"},
 					{style:ButtonStyle.Secondary, emoji:"⏭️", label:"Skip", custom_id:"skip"},
 					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},
 				  ];

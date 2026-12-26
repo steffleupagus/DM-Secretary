@@ -88,13 +88,13 @@ const describeQuestion = ({ embeds, components }) => ({
 ///   answers  the answers to the menus and buttons, in order: a button's name, a list with the menu's choice, or null for no answer
 ///   ping     the answer to "Who played this?": a player's id, 'skip', 'cancel', or null for no answer
 ///   shadow   whether a closed scene is compared with the new code: true, false, or 'fails' if the debug channel can't be reached
-/// → { asked, pinged, debug, close, autoClose, edit, assignNPC }: the questions that were asked, whether someone was asked for a
+/// → { asked, npcButtons, pinged, debug, close, autoClose, edit, assignNPC }: the questions that were asked, their NPC buttons, whether someone was asked for a
 ///   player, the posts in the debug channel, and the ways to use the scene code. close and autoClose give { entries, error }: the
 ///   characters on the DMs' post, or null if there is none, and the message of the error it ended with
 ///
 function makeServer(t, { names, answers = [], ping = null, shadow = false })
 {
-	const dm = [], asked = [], pinged = [], debug = [];
+	const dm = [], asked = [], npcButtons = [], pinged = [], debug = [];
 	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data], attachments: [] });
 	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
 						messages: { fetch: async () => dmMessage() } };
@@ -124,7 +124,14 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
 	// Nothing was earned earlier that day
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => ({ ...data, xp: { ...data.xp, total: data.xp.xp } }));
-	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) => { asked.push(describeQuestion(prompt.post)); return answers.shift() ?? null; });
+	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) =>
+	{
+		asked.push(describeQuestion(prompt.post));
+		// What the button for an NPC looks like in this question: [text, the emoji's name]
+		const button = prompt.post.components.flatMap(row => row.toJSON().components).find(({ custom_id: id }) => id === 'npc');
+		npcButtons.push(button && [button.label, button.emoji.name]);
+		return answers.shift() ?? null;
+	});
 	t.mock.method(Prompt, 'promptUserPing', async () => { pinged.push(true); return ping; });
 	// From the message menu, the staff member closes it for real
 	t.mock.method(Questions, 'askCloseType', async () => 'official');
@@ -153,7 +160,7 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	};
 
 	return {
-		asked, pinged, debug,
+		asked, npcButtons, pinged, debug,
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
 
@@ -416,7 +423,17 @@ test('Assign NPC XP gives the exp to a character', async (t) =>
 	assert.deepEqual(paid, []);
 });
 
-// Choosing NPC again pays RPP instead. DEV never pays
+// Only here is the button called RPP. Closing a scene and the DMs' Edit still say NPC
+test('the NPC button is called RPP only in Assign NPC XP', async (t) =>
+{
+	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', ['Corin'], 'npc', 'npc'] });
+	await server.close();
+	await server.edit();
+	await server.assignNPC();
+	assert.deepEqual(server.npcButtons.filter(Boolean), [['NPC', '👥'], ['NPC', '👥'], ['RPP', 'd20']]);
+});
+
+// The RPP button pays RPP instead. DEV never pays
 test('Assign NPC XP can give RPP instead', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', 'npc'] });
