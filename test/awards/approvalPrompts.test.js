@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { TextInputStyle } = require('discord.js');
-const { askDuelEditDetails, askRejectionReason, askText, askToConfirm } = require('../../utilities/awards/approvalPrompts.js');
+const { askDuelEditDetails, askRejectionReason, askText } = require('../../utilities/awards/approvalPrompts.js');
 const { EDIT, TEXT_LIMIT } = require('../../utilities/awards/constants.js');
 
 ///
@@ -205,26 +205,6 @@ test('a text pop-up can be shaped by its caller, who answers it', async () => {
 	assert.equal(answer.interaction.answered, false);
 	const [box] = modals[0].components[0].components;
 	assert.deepEqual([modals[0].title, box.label, box.max_length, box.value], ['Change your note', 'Note', 300, 'Fixd the typo']);
-});
-
-/// Only the button that goes on counts as a yes, and only from whoever clicked. Either way, the buttons are gone afterwards
-test('going on needs a click on the right button', async () => {
-	for (const [answer, by, expected] of [[0, '7', true], [1, '7', false], [null, '7', false], [0, '8', false]])
-	{
-		const views = [];
-		const reply = { async awaitMessageComponent({ filter })
-		{
-			const buttons = views[0].components[0].toJSON().components;
-			assert.deepEqual(buttons.map(button => button.label), ['Go on', 'Cancel']);
-			const choice = { user: { id: by }, customId: buttons[answer]?.custom_id, async deferUpdate() {} };
-			if (!filter(choice))
-				throw new Error('time');
-			return choice;
-		} };
-		const click = { id: '800', user: { id: '7' }, async editReply(view) { views.push(view); return reply; } };
-		assert.equal(await askToConfirm(click, 'Sure?', 'Go on'), expected);
-		assert.deepEqual(views.at(-1).components, []);
-	}
 });
 
 /// Each pop-up's id comes from the click it answers, so a pop-up left open from an earlier click can't answer for a new one

@@ -59,9 +59,6 @@ Ask.askText = async (interaction, { value }) =>
 		editReply: async (view) => { note.told = view.embeds[0].description; } } };
 };
 Ask.askRejectionReason = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
-/// The Builder's answer to "Undo anyway?". Replaced for the same reason
-let confirmation = null;
-Ask.askToConfirm = async (_, text) => { confirmation.shown.push(text); await confirmation.meanwhile?.(); return confirmation.answer; };
 const { createLedger } = require('../../utilities/awards/capTracker.js');
 const { LEDGER } = require('../../utilities/awards/constants.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
@@ -72,7 +69,6 @@ const command = require('../../handlers/commands/cmd_EndScene.js');
 const { memoryStatus, memoryStore } = require('./memoryStore.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
-const BUILDER = config.role.Builder;
 const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 /// The roleplay of SCENE, in the shape that getRoleplayData gives it
@@ -102,7 +98,7 @@ function makeRoleplay(apart)
 ///              run first, and gives the answer
 /// → { post, award, logs, debug, capped, store, status, click }: the approval post as it is now, a function that reads its file, the exp log
 ///   posts that are there, the debug channel's posts, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
-///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too, and roles
+///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
 async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [] } = {})
 {
@@ -170,13 +166,13 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
-	const click = async (customId, { user = DM, message = post, roles = [] } = {}) =>
+	const click = async (customId, { user = DM, message = post } = {}) =>
 	{
 		let reply = null;
 		const wasLocked = Mutex.test(message.id);
 		await command.button({
 			id: '500', customId, message, client, guild, channel: dmChannel, user: { id: user, toString: () => `<@${user}>` },
-			member: { displayName: 'Tester', roles: { cache: new Map(roles.map(id => [id, { id }])) } },
+			member: { displayName: 'Tester', roles: { cache: new Map() } },
 			isContextMenuCommand: () => false, deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
 			// The old code changes the post with this. The new code only tells the DM something
 			editReply: async (view) =>
@@ -370,72 +366,63 @@ test('an Undo that is clicked again after a fault takes the RPP back once', asyn
 	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
 });
 
-/// Approve a scene, then let `days` days go by. → what makeScene gives
-async function approveAndWait(t, days, options)
+// The file says what was paid, so it doesn't matter that the notes in the cap record are cleared by then
+test('any DM can undo a scene after the cap record is cleared, and the RPP is taken back once', async (t) =>
 {
-	const scene = await makeScene(t, options);
-	await scene.click('scene.approve');
-	const later = Date.now() + days * time.DAY_MS;
-	t.mock.method(Date, 'now', () => later);
-	confirmation = { answer: true, meanwhile: null, shown: [] };
-	return scene;
-}
-
-// The cap record is cleared after LEDGER.DAYS_KEPT days, and the notes of the payments with it, so the bot leaves the RPP alone
-test('a Builder can undo a scene after the limit, and is told what RPP to take back by hand', async (t) =>
-{
-	const { award, logs, debug, click } = await approveAndWait(t, LEDGER.DAYS_KEPT);
-	const told = await click('scene.undo', { roles: [BUILDER] });
-	// Before the Undo, after it, and in the debug channel
-	for (const text of [confirmation.shown[0], told, debug[0].embeds[0].description])
-		assert.match(text, new RegExp(`closed ${LEDGER.DAYS_KEPT} days ago.*\\n- Take 1,000 RPP from <@${ALDER}> \\(Innkeeper\\)`));
-	assert.deepEqual([award().status, logs.size, debug.length], ['pending', 0, 1]);
-	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP]]));
-	// It can be approved again, which pays again, as the text says
+	const breaks = {};
+	const { award, logs, store, status, click } = await makeScene(t, { breaks });
 	await click('scene.approve');
-	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, INNKEEPER_RPP]]));
-});
-
-test('only a Builder can undo a scene that paid RPP after the limit', async (t) =>
-{
-	const { award, logs, click } = await approveAndWait(t, LEDGER.DAYS_KEPT);
-	assert.match(await click('scene.undo'), /Only a Builder can undo it/);
-	assert.match(await click('scene.undo', { roles: [config.role.Staff] }), /Only a Builder can undo it/);
-	assert.deepEqual([award().status, logs.size, confirmation.shown], ['approved', 1, []]);
-});
-
-// Within the limit the bot takes the RPP back. A scene without RPP has nothing to fix, like a duel
-for (const [what, days, options] of [['up to the limit', LEDGER.DAYS_KEPT - 1, {}], ['after the limit without RPP', LEDGER.DAYS_KEPT, { paysRpp: false }]])
-{
-	test(`any DM can undo a scene ${what}`, async (t) =>
-	{
-		const { award, debug, click } = await approveAndWait(t, days, options);
-		assert.equal(await click('scene.undo'), null);
-		assert.deepEqual([award().status, confirmation.shown, debug], ['pending', [], []]);
-		assert.deepEqual(paid, options.paysRpp === false ? [] : onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
-	});
-}
-
-test('a late Undo that is cancelled changes nothing', async (t) =>
-{
-	const { award, logs, debug, click } = await approveAndWait(t, LEDGER.DAYS_KEPT);
-	confirmation.answer = false;
-	assert.match(await click('scene.undo', { roles: [BUILDER] }), /Nothing was undone/);
-	assert.deepEqual([award().status, logs.size, debug], ['approved', 1, []]);
-});
-
-// The post isn't locked while the Builder reads. The new approval must not be undone by a click on the old one
-test('a late Undo doesn\'t undo a scene that was undone and approved again meanwhile', async (t) =>
-{
-	const { award, click } = await approveAndWait(t, LEDGER.DAYS_KEPT);
-	confirmation.meanwhile = async () =>
-	{
-		confirmation.meanwhile = null;
-		await click('scene.undo', { roles: [BUILDER] });
-		await click('scene.approve');
-	};
-	assert.match(await click('scene.undo', { roles: [BUILDER] }), /Someone else undid this scene/);
+	const later = Date.now() + LEDGER.DAYS_KEPT * time.DAY_MS;
+	t.mock.method(Date, 'now', () => later);
+	store.records.clear();
+	// Cut off just before the file is saved
+	breaks.edit = 1;
+	assert.match(await click('scene.undo'), /Click Undo again/);
 	assert.equal(award().status, 'approved');
+	assert.equal(await click('scene.undo'), null);
+	assert.deepEqual([award().status, logs.size, status.records.size], ['pending', 0, 0]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
+});
+
+// Two players got RPP, and only the first payment back goes through. The second click must not charge the first player again
+test('an Undo that stops between two players carries on with the second', { skip: config.DEV }, async (t) =>
+{
+	const { post, award, status, click } = await makeScene(t);
+	await click('scene.approve');
+	// Someone else in the file who was paid too
+	const file = award();
+	const innkeeper = file.participants.find(p => p.char === 'Innkeeper');
+	file.participants.find(p => p.char === 'Corin Vale').reward.rpp = { ...innkeeper.reward.rpp, paid: 500 };
+	await post.edit({ files: [{ name: post.attachments[0].name, attachment: Buffer.from(JSON.stringify(file)) }] });
+
+	paid.length = 0;
+	const { Client } = require('unb-api');
+	const pay = Client.prototype.editUserBalance;
+	const mocked = t.mock.method(Client.prototype, 'editUserBalance', async (...args) => { if (paid.length === 1) throw new Error('Service down'); return await pay(...args); });
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	assert.deepEqual([award().status, paid.length, status.records.size], ['approved', 1, 1]);
+	mocked.mock.restore();
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid.toSorted(), [[ALDER, -INNKEEPER_RPP], [CORIN, -500]]);
+});
+
+// The list says which approval it is for. Otherwise, the second Undo would think the RPP was taken back already
+test('a list left over from an earlier Undo doesn\'t stop the next one from taking the RPP back', async (t) =>
+{
+	const { award, status, click } = await makeScene(t);
+	let now = Date.now();
+	t.mock.method(Date, 'now', () => ++now);
+	await click('scene.approve');
+	const remove = status.deleteStatus;
+	status.deleteStatus = async (id) => { if (id.startsWith('undo-')) throw new Error('Restarted'); await remove(id); };
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 1]);
+	status.deleteStatus = remove;
+	await click('scene.approve');
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP], [ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
 });
 
 // DEV makes no payments, so none can fail there

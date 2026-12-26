@@ -2,8 +2,6 @@
 /// What a DM is told when a button on an approval post didn't do what they clicked: it was refused, something broke, or something else was
 /// done instead. Only text: posts.js shows it (sendClickReply). Grouped by button, so that each text has a name that is found with one search.
 ///
-const { LEDGER } = require('./constants.js');
-
 const CLICK_REPLY =
 {
 	/// For more than one button. `type` is the award's kind, 'duel' or 'scene'
@@ -79,18 +77,6 @@ const CLICK_REPLY =
 		/// After FAILED, when an approval stopped part way
 		CLICK_APPROVE_AGAIN: 'Click Approve again to finish the approval: what was already given isn\'t given again.\n'
 			+ 'If it keeps failing, reject the scene, which takes back what was given.',
-	},
-
-	/// Undo on a scene that paid RPP and was closed too long ago for the bot to take it back (types/scene/lateUndo.js)
-	SCENE_LATE_UNDO:
-	{
-		BUILDERS_ONLY: `This scene paid RPP and was closed ${LEDGER.DAYS_KEPT} or more days ago, so the bot can't take the RPP back any more. Only a Builder can undo it.`,
-		/// @days: How long ago the scene was closed. @paid: [{ user, char, amount }]: the RPP it paid
-		MANUAL_STEPS: (days, paid) => `This scene was closed ${days} days ago, so the bot won't take its RPP back. **Please do it by hand:**\n`
-			+ paid.map(({ user, char, amount }) => `- Take ${amount.toLocaleString('en-US')} RPP from <@${user}> (${char})\n`).join('')
-			+ '\n**Approving the scene again pays this again.**',
-		NOTHING_UNDONE: 'Nothing was undone.',
-		CHANGED_MEANWHILE: 'Someone else undid this scene meanwhile, so nothing was changed. Look at the post again.',
 	},
 
 	/// Edit on a scene (types/scene/edit.js)

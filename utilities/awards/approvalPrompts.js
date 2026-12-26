@@ -5,10 +5,9 @@
 ///   askRejectionReason   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
 ///   askDuelEditDetails   what to change on a duel (edit.js), for which character, and why
 ///   askText              a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
-///   askToConfirm         whether to go on, with two buttons
 /// The first two show their menu with showMenu, and every pop-up is shown with showPopUp.
 ///
-const { ButtonStyle, ModalBuilder, TextInputStyle } = require('discord.js');
+const { ModalBuilder, TextInputStyle } = require('discord.js');
 const { ANSWER_TIME, EDIT, LAYOUT, REJECT_PROMPT, TEXT_LIMIT } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 
@@ -117,33 +116,6 @@ async function showEditMenu(interaction, id, text, options, next, placeholder = 
 }
 
 ///
-/// Ask whoever clicked whether to go on, in the click's private reply, with a button for it and Cancel. The buttons are taken off afterwards.
-/// @interaction: The click, already answered privately (deferReply)
-/// @text: What they should know first
-/// @label: The words on the button that goes on
-/// → true if they clicked it. false for Cancel, or no answer in time
-///
-async function askToConfirm(interaction, text, label)
-{
-	// New for each click. No dot, so no command takes the buttons' clicks
-	const yes = `confirm-${interaction.id}`, no = `cancel-${interaction.id}`;
-	const buttons = Prompt.createButtonRow([{ style: ButtonStyle.Danger, label, custom_id: yes }, { style: ButtonStyle.Secondary, label: 'Cancel', custom_id: no }]);
-	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [buttons] });
-	try
-	{
-		const filter = (i) => i.user.id === interaction.user.id && [yes, no].includes(i.customId);
-		const choice = await reply.awaitMessageComponent({ time: ANSWER_TIME.MENU, filter }).catch(() => null);
-		await choice?.deferUpdate();
-		return choice?.customId === yes;
-	}
-	finally
-	{
-		// Only for show, so a failure is logged and the answer still counts
-		await interaction.editReply({ components: [] }).catch(console.error);
-	}
-}
-
-///
 /// Show a menu in a click's private reply, wait for the DM to pick an option, and hand the choice to `next`.
 /// The menu is taken off the reply once `next` is done, whatever the answer, so it can't be clicked again.
 /// @interaction: The click, already answered privately (deferReply)
@@ -209,4 +181,4 @@ async function showPopUp(from, title, boxes)
 	return await from.awaitModalSubmit({ time: ANSWER_TIME.POPUP, filter: (i) => i.customId === customId }).catch(() => null);
 }
 
-module.exports = { askRejectionReason, askDuelEditDetails, askText, askToConfirm };
+module.exports = { askRejectionReason, askDuelEditDetails, askText };

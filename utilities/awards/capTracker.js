@@ -13,7 +13,7 @@
 /// An award's contributions are found by the award, whatever day they are under. They keep the day they were saved under, also when the time
 /// of the reset (TIME.OFFSET) changes, and then the day worked out from the closing time could be another one.
 ///
-/// A contribution also notes the RPP that was paid for it (payout.js), so that it is paid once and can be taken back. RPP uses none of the cap, so
+/// A contribution also notes the RPP that was paid for it (payout.js), so that it is paid once. RPP uses none of the cap, so
 /// an NPC that only gets RPP has a contribution of 0, in a record under the NPC's own name.
 ///
 const { CAP, LEDGER } = require('./constants.js');
@@ -140,7 +140,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	/// taken out too: it no longer counted, so that frees nothing more.
 	/// @awardId: The award's DM approval post
 	/// @users: The players in the award. One who is in it more than once may be given more than once
-	/// RPP that was paid must be taken back first (takeBackAwardRpp in payout.js), because its note goes with the contribution.
+	/// RPP that was paid must be taken back first (payout.js), because its note goes with the contribution.
 	/// → how many contributions were taken out. A day older than the record keeps (LEDGER.DAYS_KEPT) was cleared already, so its awards are no
 	///   longer there to take out
 	///

@@ -458,7 +458,7 @@ full, permanent record of what was earned and paid.
     at start-up as well as at the next reset.
 - **Older than the window:** approving or undoing an award whose close day has already been pruned finds no usage
   for that day. Approve then treats the day as unused, and undo has nothing to remove; both add `LEDGER.WINDOW`
-  for the DM. RPP is still paid, but a Builder takes it back by hand (decision 73). Pending entries on such an award are past their
+  for the DM. RPP is still paid and taken back, as the file says how much (decision 73). Pending entries on such an award are past their
   deadline, so approval converts them to RPP immediately (`reassign.auto`).
 - Undo is exact for the award being undone. Awards approved after it keep the split they got at the time.
 - **Payouts** (`payout.js`): pays `effective(rpp.calc) + rpp.overflow` through unb-api. Immediately after each
@@ -472,7 +472,7 @@ full, permanent record of what was earned and paid.
 - **Write-ahead (§7.1, §16.45):** approve, reject and undo first write a small `rewardStatus` record, before any side
   effect, and edit `award.json` only once, at the end. If an action finds a record (a crash mid-action), it resumes
   that action; every step is idempotent, so resuming is safe. Undo's record comes with Scene 5; until then Undo has
-  none (Duel 7).
+  none (Duel 7), except a list of whose RPP was taken back (Scene 4).
 - **Gold and loot** (`gp`, `lp`) are *logged* kinds: the bot does not pay them. Players record them with
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
@@ -777,7 +777,7 @@ participants, or is the table DM for tables.
 | DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `INVALID_CHARS` (the rest weren't needed) |
 | DUEL.OUTCOME_UNRESOLVED | duel | block | No winner could be determined; the DM must set the outcome |
 | CHAN.OWNED | scene | info | Personal channel (auto-close skipped; manual close allowed) |
-| LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid, but taken back by hand (decision 73) |
+| LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid and taken back (decision 73) |
 
 ## 12. Paired channels and split scenes (R6)
 
@@ -1756,19 +1756,19 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 **Two parts, as in `plan_awards.md`.**
 
 - *Part 1, Approve, Reject and Undo (built 2026-12-25; still to be run on Replit):*
-  - `payout.js` has `payAwardRpp` and `takeBackAwardRpp`, simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
+  - `payout.js` has `payAwardRpp`, `takeBackRppFromFile` (Undo) and `takeBackNotedRpp` (Reject after a cut-off), simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
     but it is noted as if it was made, in DEV's own cap record.
   - The note is `rppPaid` on the contribution (`saveRppPaid` and `getRppPaid` in `capTracker.js`). An NPC has no contribution, so it gets one of 0, in a record under the NPC's name.
     `/expcap` shows only the player's characters, so it isn't seen there.
-  - **The notes are cleared after `LEDGER.DAYS_KEPT` days, like all of the record** (decision 73). `types/scene/lateUndo.js` handles an Undo after that: `getRppToFixByHand` reads
-    `reward.rpp.paid` from the file, `undoScene` refuses anyone but a Builder (`LATE_UNDO_ROLES`), `askToConfirm` in `approvalPrompts.js` asks, and `postManualSteps` puts the list in the
-    debug channel. The bot moves no RPP then, so nothing can be taken back twice.
+  - **The notes are cleared after `LEDGER.DAYS_KEPT` days, like all of the record,** so Undo doesn't use them (decision 73). `takeBackRppFromFile` reads
+    `reward.rpp.paid` from the file, and lists whose RPP it took back in a `rewardStatus` record (`rppTaken`, action `'undo'`, kept under `undo-<post>`). The record is deleted once the file
+    is saved. It has the time of the approval, so that one left over isn't used for a later Undo. Only a Reject after a cut-off uses the notes, because the file doesn't say yet what was paid.
   - `giveSceneRewards` in `types/scene/approval.js` counts the cap, then pays, and the exp log post comes last. `takeBackSceneRewards` does the reverse, for Undo and for Reject after a
     cut-off: the RPP first, because the note goes with the contribution.
-  - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what the list of a late Undo is made from.
+  - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what Undo takes back.
   - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Posts without a file, and Take RPP on the exp log post, still pay there.
-- *Part 2, Take RPP on the exp log post:* pay with `payAwardRpp`, under the approval post's id, with that post locked as in `countNPCAgainstCap`. Undo then finds the note without a change. Also save the
-  amount in the file (`reward.rpp.paid`), so that the list of a late Undo has it too.
+- *Part 2, Take RPP on the exp log post:* pay with `payAwardRpp`, under the approval post's id, with that post locked as in `countNPCAgainstCap`. Also save the amount in the
+  file (`reward.rpp.paid`): Undo takes back what the file says.
 
 ### Scene 5 — NPC and Level 20 choices
 
@@ -1796,7 +1796,7 @@ The rules are §8.3 and decisions 13, 15 and 18.
 - **Undo marks the award first (moved here from Duel 7, decided 2026-12-15).** Up to this piece Undo needs no mark: nothing else acts
   on an approved award. From here a player's assign on the exp log post, and the nightly job (Scene 6), charge the cap and pay RPP on
   approved awards. An Undo cut off halfway, with the cap already freed but the log post still there, would let them charge and pay
-  again. So Undo first writes a `rewardStatus` record with `action:'undo'` (§7.1, §9 step 4); a later Undo click carries on, and
+  again. So Undo first writes a `rewardStatus` record with `action:'undo'` (§7.1, §9 step 4; Scene 4 has one already, but only for an Undo that takes RPP back); a later Undo click carries on, and
   assign and the job refuse an award that has one. *Done when:* an Undo cut off after freeing the cap leaves
   the award marked; an assign and the job refuse it; the next Undo click finishes it.
   - **Review first (asked 2026-12-15).** Before building the mark, check with the owner whether it is truly needed. For example, Undo
@@ -2397,10 +2397,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 71. **`/expcap` shows at most 24 characters, and Remove asks first — decided (2026-12-25).** The limit for players is 15, so 24 leaves room to clean up old records.
 72. **Staff's reset uses menus — decided (2026-12-25).** Two menus replace the row of buttons of 69, as tables will be added. Several characters can be reset at once, and
     characters and types with nothing to reset are left out.
-73. **Undo after the cap record is cleared — decided (2026-12-25).** Once the cap record is cleared (`LEDGER.DAYS_KEPT` days after closing), only a Builder can undo a scene that paid RPP. The bot
-    doesn't take the RPP back, but says what to do by hand. Scenes without RPP and all duels stay open to any DM: they give nothing by themselves, so there is nothing to fix.
-74. **30 days instead of 7 — decided (2026-12-25).** `LEDGER.DAYS_KEPT` is 30, for duels and scenes. That one number is how long the cap record keeps a day (8), how long the bot can
-    take RPP back (73), how far back Staff can look in `/expcap`, and, from Scene 6 on, how long players can choose for an NPC or Level 20 entry (20). The owner wants
+73. **Undo after the cap record is cleared — decided (2026-12-25).** Undo has no time limit: any DM can undo a scene at any age, and the bot takes its RPP back. The award file says how much was paid,
+    the database keeps track of whose RPP was taken back, and the file is saved once, at the end. (This replaces a first version, where a Builder took the RPP back by hand.)
+74. **30 days instead of 7 — decided (2026-12-25).** `LEDGER.DAYS_KEPT` is 30, for duels and scenes. That one number is how long the cap record keeps a day (8), how far back Staff can look in `/expcap`, and, from Scene 6 on, how long players can choose for an NPC or Level 20 entry (20). The owner wants
     the players' limit to stay the same as the rest, so it gets no setting of its own.
 
 ## 17. Risks

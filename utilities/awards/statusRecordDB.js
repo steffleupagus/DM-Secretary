@@ -2,13 +2,14 @@
 /// Loads and saves the records of approvals in progress (rewardStatus) in the database. approval.js decides what goes in
 /// them. Kept apart so that the tests can use a store in memory with the same four functions.
 ///
-/// A record is { awardId, action, by, at, log?, reason?, silent? }: the click that started the approval, then the exp log post
+/// A record is { awardId, action, by, at, log?, reason?, silent?, rppTaken? }: the click that started the approval, then the exp log post
 /// once it is sent ({ channel, id }), missing until then. A rejection starts with the DM's answer to the reject menu already in it:
 /// the reason, which becomes the note (null for none), and silent when nothing goes to the exp log.
+/// An Undo that takes RPP back has one too, with whose RPP was taken back (rppTaken). payout.js decides what goes in that.
 ///
 
 /// The fields a record can have, so that a record read back has nothing of the database's own (_id, __v)
-const STATUS_FIELDS = ['awardId', 'action', 'by', 'at', 'log', 'reason', 'silent'];
+const STATUS_FIELDS = ['awardId', 'action', 'by', 'at', 'log', 'reason', 'silent', 'rppTaken'];
 
 /// The records in the database. The schema is loaded on first use, so loading this file never needs the database
 function awardStatusDB()

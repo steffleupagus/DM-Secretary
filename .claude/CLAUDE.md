@@ -44,13 +44,13 @@ RPP awards that DMs approve.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
-  - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. DEV only logs it.
+  - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
+    the file, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
   - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. `types/scene/lateUndo.js` is for Undo
-    after `LEDGER.DAYS_KEPT` (30) days on a scene that paid RPP: Builders only, and the RPP is taken back by hand. Edit's questions and Assign NPC XP
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Edit's questions and Assign NPC XP
     are still in `funcsScene.js`, but `approval.js` counts an assigned NPC's exp against the cap.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).

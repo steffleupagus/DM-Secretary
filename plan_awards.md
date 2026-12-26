@@ -586,17 +586,16 @@ paid once, and Undo takes back exactly that. Only posts with a file work this wa
   2. **Take RPP on the exp log post.** It uses the same payments, is refused when the scene was undone meanwhile, and Undo takes it back too. Until then it works
      as before: Undo leaves that RPP with the player.
 - **What players notice:** Undo takes RPP off their balance, which can go below 0 if they have spent it.
-- **Known effects:** RPP that was paid before this update has no note, so Undo doesn't take it back. If a payment goes through but can't be noted (the bot stops in that instant,
-  or the answer is lost), the next click pays again. The notes are cleared after 30 days with the rest of the cap record.
-- **Undo after 30 days (owner, 2026-12-25, decisions 73 and 74).** If the scene paid RPP, only a Builder can undo it from then on. The bot leaves the RPP alone, and lists what to take back by hand:
-  before the Undo (Undo anyway or Cancel), after it, and in the debug channel. Any DM can still undo a scene that paid none, like a duel. The days count from when the
-  scene was closed, so one approved after 30 days needs a Builder straight away.
+- **Known effects:** RPP that was paid before this update isn't noted in the file, so Undo doesn't take it back. If a payment goes through but can't be noted (the bot stops in that instant,
+  or the answer is lost), the next click pays or takes it again. The notes are cleared after 30 days with the rest of the cap record.
+- **Undo has no time limit (owner, 2026-12-25, decision 73).** Any DM can undo a scene at any age, and the bot takes the RPP back. The file says how much was paid. The database keeps
+  a list of whose RPP was taken back, so that a second click after a fault skips them, and the file is saved once, at the end.
 - **Before it goes live:** finish or reject any scene whose approval was cut off. Its RPP may have been paid without a note, and then the next click would pay it again.
 - **Way back:** revert the pull request. The notes in the cap record then do nothing.
 - **Tests on Replit:** a cut-off approval carries on and pays once; Reject after a cut-off and Undo take the RPP back, once; approve, undo, approve; a failed payment stops the approval or
-  the Undo, and the next click finishes it; after 30 days only a Builder can undo a scene that paid RPP, is told what to do by hand, and the bot moves none; DEV pays nobody.
+  the Undo, and the next click finishes it; Undo still takes the RPP back, once, after the cap record is cleared; an Undo that stops between two players carries on with the second; DEV pays nobody.
 - **Test part 1 in DEV:** close a scene with an NPC whose player has no characters. Approve, undo and approve it: the console says "not paid in DEV" each time, with a minus for Undo.
-  `/expcap` stays the same for the NPC. Approve a scene without an NPC. Close another with such an NPC, set `LEDGER.DAYS_KEPT` to 2 for the test (not committed), click Day Back twice and approve it: Undo is refused without the Builder role, and with it shows the list first. **On live, check the first real payment by hand,** and undo and approve it once.
+  `/expcap` stays the same for the NPC. Approve a scene without an NPC. Close another with such an NPC, set `LEDGER.DAYS_KEPT` to 2 for the test (not committed), click Day Back twice and approve it: Undo works as usual, with a minus in the console. **On live, check the first real payment by hand,** and undo and approve it once.
 
 #### All scene pieces
 
