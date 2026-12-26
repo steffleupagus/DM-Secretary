@@ -55,6 +55,7 @@ Ask.askRejectionReason = async (_, type, note) => { rejection.shown.push([type, 
 const { createLedger } = require('../../utilities/awards/capTracker.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
+const SceneUtils = require('../../utilities/funcsScene.js');
 const time = require('../../utilities/awards/time.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const { memoryStatus, memoryStore } = require('./memoryStore.js');
@@ -595,6 +596,49 @@ test('Edit merges two entries that become the same character', async (t) =>
 	await click('scene.edit');
 	const merged = award().participants.filter(({ char }) => ['Guard', 'Innkeeper'].includes(char));
 	assert.deepEqual(merged.map(({ char, names, rp }) => [char, [...names].sort(), rp.posts]), [['Innkeeper', ['Guard', 'Innkeeper'], 20]]);
+});
+
+/// The options of each Edit menu that was made: [name, the text under it]
+function spyOnEditMenus(t)
+{
+	const menus = [];
+	const create = Prompt.createSelectRow;
+	t.mock.method(Prompt, 'createSelectRow', (id, options, ...rest) =>
+	{
+		if (rest.at(-1) === 'Select Record to Edit...')
+			menus.push(options.map(({ label, description }) => [label, description]));
+		return create(id, options, ...rest);
+	});
+	return menus;
+}
+
+// Corin Vale was played as Corin. The others have the same name in both places, so they get no text. A merged entry lists every name
+for (const withFile of [true, false])
+{
+	test(`Edit's menu shows who a character was played as (${withFile ? 'with' : 'without'} a file)`, async (t) =>
+	{
+		const menus = spyOnEditMenus(t);
+		const { click } = await makeScene(t, { withFile, answers: [['Guard'], ['Innkeeper'], ['null']] });
+		await click('scene.edit');
+		await click('scene.edit');
+		const [first, merged] = menus.map(options => Object.fromEntries(options));
+		assert.match(first['Corin Vale'], /^RP as .*Corin/);
+		assert.deepEqual([first.Guard, first.Innkeeper, first['❌ Cancel']], [undefined, undefined, undefined]);
+		if (withFile)
+			assert.match(merged.Innkeeper, /^RP as (Guard, Innkeeper|Innkeeper, Guard)$/);
+	});
+}
+
+// Discord refuses a longer text, and Edit would then fail
+test('Edit\'s menu cuts off a long list of names', async (t) =>
+{
+	const menus = spyOnEditMenus(t);
+	const names = Array.from({ length: 10 }, (_, i) => `A rather long name ${i}`).join('\u200B');
+	const interaction = { id: '500', customId: 'scene.edit', editReply: async () => ({}) };
+	t.mock.method(Prompt, 'collectAllInteractions', async () => ['null']);
+	await SceneUtils.askCharacterReassignment(interaction, [{ name: names, char: 'Corin Vale', user: CORIN, level: 6, xp: 1, daily: [], rp: { length: 1, posts: 1, days: 1 } }]);
+	const [[, text]] = menus[0];
+	assert.ok(text.length === 100 && text.startsWith('RP as A rather long name 0, ') && text.endsWith('…'), text);
 });
 
 for (const answers of [[['null']], [undefined], [['Corin Vale'], 'cancel']])

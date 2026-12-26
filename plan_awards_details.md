@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-24 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-25 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1666,6 +1666,7 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
   - *How it works (part 3, built):* `getSceneFromAward` turns the file into the list that the old code reads from the links. `askCharacterReassignment` in `funcsScene.js` asks the old
     questions for both kinds of post, and `types/scene/edit.js` works out and saves the result for a post with a file. The post isn't locked while a DM
     is asked, so it is checked again before saving.
+  - Edit's first menu shows "RP as …" under a character who was played under another name, for both kinds of post (owner, 2026-12-25; `describeRpNames`).
   - Assign NPC XP still changes only the exp log post, not the file. It keeps a `rewardStatus` record under the exp log post's id while it gives the exp or
     RPP. Undo deletes a leftover one.
 - Owned channels are still skipped when archived (§10).
@@ -1697,7 +1698,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
   - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
   - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. The "Daily Cap" field is `buildDailyCapField` in `posts.js`, for duels too.
   - Reject on an approval that was cut off before its exp log post calls `refundSceneCap`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
-- *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests not run on Replit yet):* `countNPCAgainstCap` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
+- *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests pass on Replit):* `countNPCAgainstCap` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
   - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `countAwardAgainstCap` takes
     an optional `pid`. Without that, a character who was in the scene already has an entry for this award, and the second would be
     ignored as counted before.
@@ -1711,7 +1712,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
     post, nothing is counted. Otherwise an Undo while the player is choosing would leave cap used for a scene that isn't approved.
   - What the character already had is worked out from their own entry and the NPCs given to them earlier. Before, a second NPC given to a character who wasn't in the
     scene used the cap for the first again. The exp log post shows what it said before plus what the NPC added, both after the cap.
-- *Part 3, UTC, `/expcap`, Staff's reset and the reset message:* the four points below.
+- *Part 3, UTC, `/expcap`, Staff's reset and the reset message (built 2026-12-25; tests pass on Replit):* the four points below.
 - **`applied` in a scene's file (decision 70).** Approving saves `reward.xp.applied` with the decision, in the same edit, and Undo deletes it, as for duels. The cap record drops
   the amount after 7 days, and Duel 15 (Calcs and Inspect) and Finish 3 (the cap check) will want it. Exp that a player assigns from an NPC later isn't in it: until
   Scene 5, that is only in the exp log post and the cap record.
@@ -1722,19 +1723,28 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
 - **`/expcap` shows totals and one reset (decision 68).** Each character has one line per type with the day's total, read from the record, also on past days. As both
   types now reset together, the reset is shown once for the whole view and not under each line (built with part 1). A scene line from the old cap keeps its own reset, as that differs. *Done when:* the totals and the one reset are right
   for today and for past days.
-- **Staff's reset asks what to reset (decision 69).** The character menu gets a Cancel option. Picking a character replaces the menu with a row of buttons: Duels, Scenes, Both
-  and Cancel. Cancel in either step goes back to the plain view.
+- **Staff's reset asks what to reset (decisions 69 and 72).** A first menu lists the characters with exp today, and several can be picked. Then a second menu asks what to reset
+  for them: Duels, Scenes, Both or Cancel. It offers only types that one of them has exp for, and Both only with both. Cancel in either menu goes back to the plain view.
+  - Discord can't disable single options in a menu, so what has nothing to reset is left out. When nobody has exp today, the Reset button is off.
   - `resetDayCap` in `capTracker.js` gets the types to free. It marks only today's entries of those types, as before.
   - The old `dailyExp` records are deleted for the same types only. In DEV their scene type is `scenedev`, not `scene`.
-  - Each button's id carries the character, so the view keeps nothing. The name goes last in the id, because it may contain a `.`.
-  - Tables get their own button with Table 2, when `/expcap` gets a table line.
+  - The first menu stays under the second question, with the picked characters marked in it. The answer reads them from there (`getPickedChars`), because an id has room for only 100 letters.
+  - In `cmd_ExpCap.js`: `resetChoices` has the choices, `buildResetMenus` makes both menus, and `resetCharCap` does the reset. The Remove menu has the same Cancel.
+  - Tables get their own option in the second menu with Table 2, when `/expcap` gets a table line.
   - *Done when:* each choice frees only its own types, Cancel frees nothing in either step, and an award approved before the reset can still be undone.
+- **Remove asks first, and at most 24 characters are shown (decision 71; built 2026-12-25, tests pass on Replit).**
+  - A player may have 15 characters, but a replaced one can leave an old record behind that the bot doesn't know is stale. Discord allows 25 fields and 25 menu options, and the
+    help text and Cancel take one each. With 25 or more characters, `/expcap` failed. `pickShownChars` now keeps the 24 of the highest level, and the help text says how many aren't shown.
+    Removing one brings the next into view. A name on record twice is listed once, because Discord refuses a menu with the same option twice.
+  - Picking a character to remove asks "Remove X?" with Remove and Cancel (`askToRemove`). Only `delete.yes.<character>` deletes the record. The cap record stays, as before.
+  - *Done when:* 25 or more characters open in the view, both menus and both questions, and nobody is removed without the second click.
 - **The reset message (decision 43; moved here from Scene 5).** A new timer in `handlers/timers/`, which `bot.js` loads by itself, posts at each `time.getNextCapReset`: the daily
   caps have reset, and when the next reset is, as a Discord countdown. The channel is `chan.xpLog`, or `debug.xpLog` in DEV; both settings exist already. No ping.
   - It plans only the next midnight and does nothing at start-up, so a restart can't post twice. If the bot is down at midnight, that message is left out.
   - A timer can fire a moment early. The next run is therefore worked out from the reset it was planned for, not from the time it fired.
   - A message that can't be sent is reported in the debug channel, and the next one is still planned.
-  - On the shelf: `resetJob.js` has the timer. Leave out its clean-up, which comes with Scene 5.
+  - It is `handlers/timers/capReset.js`, made from the shelf's `resetJob.js` without its clean-up, which comes with Scene 5. Resets that were missed because the timer
+    went off very late are skipped.
 
 ### Scene 4 — RPP paid on approval
 
@@ -2367,6 +2377,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 69. **Staff's reset by type — decided (2026-12-24).** After picking a character, Staff choose to reset the day's duels, scenes or both, or cancel. The character menu has a
     Cancel too. This narrows 44: the reset no longer always frees everything, but one session still can't be picked.
 70. **A scene's file keeps the exp that was given — decided (2026-12-24).** `applied`, the exp after the daily cap, is saved on approval, as for duels.
+71. **`/expcap` shows at most 24 characters, and Remove asks first — decided (2026-12-25).** The limit for players is 15, so 24 leaves room to clean up old records.
+72. **Staff's reset uses menus — decided (2026-12-25).** Two menus replace the row of buttons of 69, as tables will be added. Several characters can be reset at once, and
+    characters and types with nothing to reset are left out.
 
 ## 17. Risks
 

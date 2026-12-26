@@ -60,6 +60,7 @@ RPP awards that DMs approve.
   (`/expcap`), `menuConclude.js` (message menu).
 - **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),
   `messageUtils.js`, `channelUtils.js`, `promptUtils.js`, `mutexUtils.js`.
+- **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC). `bot.js` starts every file in that folder.
 - **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived), `interactionCreate.js`.
 - **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
 
