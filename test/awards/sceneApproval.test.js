@@ -26,7 +26,14 @@ const SCENE = {
 // anyone's real balance: the key is made up, and payments are only collected here
 process.env.UBTOKEN = 'test';
 const paid = [];
-require('unb-api').Client.prototype.editUserBalance = async (server, user, { cash }) => { paid.push([user, cash]); };
+/// How many payments fail first, as if the RPP service was down
+let failedPayments = 0;
+require('unb-api').Client.prototype.editUserBalance = async (server, user, { cash }) =>
+{
+	if (failedPayments-- > 0)
+		throw new Error('Service down');
+	paid.push([user, cash]);
+};
 const LevelUtils = require('../../utilities/levelUtils.js');
 LevelUtils.findLevelData = async () => [];
 
@@ -53,6 +60,7 @@ Ask.askText = async (interaction, { value }) =>
 };
 Ask.askRejectionReason = async (_, type, note) => { rejection.shown.push([type, note]); await rejection.meanwhile?.(); return rejection.answer; };
 const { createLedger } = require('../../utilities/awards/capTracker.js');
+const { LEDGER } = require('../../utilities/awards/constants.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const SceneUtils = require('../../utilities/funcsScene.js');
@@ -118,6 +126,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 					 channels: { fetch: async (id) => known[id] ?? { send: async (view) => { debug.push(view); } } } };
 
 	paid.length = 0;
+	failedPayments = 0;
 	config.FEATURES.AWARDS.SCENE = withFile ? 'on' : 'off';
 	t.mock.method(console, 'log', () => {});	// The live code logs every character
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
@@ -199,9 +208,19 @@ const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().componen
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
-/// Everything in the cap record: [character, day, how much of the limit it used]
+/// Everything that uses some of a cap in the cap record: [character, day, how much of the limit it used]. RPP uses none, so it is left out
 const usage = (store) => [...store.records.values()].flatMap(({ char, days }) =>
-	Object.entries(days).flatMap(([day, { awards }]) => awards.map(({ appliedMult }) => [char, day, appliedMult])));
+	Object.entries(days).flatMap(([day, { awards }]) => awards.filter(c => c.rppPaid === undefined).map(({ appliedMult }) => [char, day, appliedMult])));
+
+/// The payments that the cap record has a note of: [character, RPP]
+const notedRpp = (store) => [...store.records.values()].flatMap(({ char, days }) =>
+	Object.values(days).flatMap(({ awards }) => awards.filter(c => c.rppPaid !== undefined).map(({ rppPaid }) => [char, rppPaid])));
+
+/// What the payments should be on this bot: DEV only notes them, and pays nobody
+const onLive = (payments) => (config.DEV ? [] : payments);
+
+/// What the Innkeeper's player gets for them in SCENE, when it pays RPP: 1000 for a full multiplier
+const INNKEEPER_RPP = 1000;
 
 /// The exp each character got, from the file: [character, exp]
 const given = (award) => award.participants.map(({ char, reward }) => [char, reward.xp.applied]);
@@ -298,31 +317,139 @@ test('an approval cut off after the exp log post is finished without paying agai
 	assert.ok(given(award())[0][1] > 0);
 });
 
-// Nobody knows whether the RPP was given, so Approve refuses. Reject still works and gives the cap back, and then Undo starts afresh
-test('an approval that pays RPP and is cut off before the exp log post is never repeated by Approve', async (t) =>
+// Every step can be done again, so any DM's click finishes it. It stays the first DM's decision
+test('an approval carries on after a cut-off, and counts the cap and pays the RPP once', async (t) =>
 {
 	const { award, logs, store, status, click } = await makeScene(t, { breaks: { log: 1 } });
-	assert.match(await click('scene.approve'), /Something went wrong/);
-	assert.match(await click('scene.approve'), /may have been given already/);
-	assert.deepEqual([logs.size, usage(store).length], [0, 1]);
-
-	answerWith({ reason: null, silent: true });
-	assert.equal(await click('scene.decline'), null);
-	assert.deepEqual([award().status, status.records.size, usage(store)], ['rejected', 0, []]);
-	await click('scene.undo');
-	assert.equal(await click('scene.approve'), null);
-	assert.equal(award().status, 'approved');
-});
-
-// Without RPP every step can be done again, so any DM's click finishes it. It stays the first DM's decision
-test('an approval without RPP carries on after a cut-off, and counts the cap once', async (t) =>
-{
-	const { award, logs, store, status, click } = await makeScene(t, { paysRpp: false, breaks: { log: 1 } });
-	assert.match(await click('scene.approve'), /Something went wrong/);
+	assert.match(await click('scene.approve'), /Click Approve again/);
+	assert.deepEqual([logs.size, notedRpp(store)], [0, [['Innkeeper', INNKEEPER_RPP]]]);
 	assert.equal(await click('scene.approve', { user: ALDER }), null);
 	assert.deepEqual([award().status, award().decision.by], ['approved', DM]);
 	assert.deepEqual([logs.size, usage(store).length, status.records.size], [1, 1, 0]);
+	assert.deepEqual([paid, notedRpp(store)], [onLive([[ALDER, INNKEEPER_RPP]]), [['Innkeeper', INNKEEPER_RPP]]]);
 });
+
+// ── RPP ─────────────────────────────────────────────────────────────────
+
+test('rejecting a scene whose approval was cut off takes back what it gave', async (t) =>
+{
+	const { award, store, status, click } = await makeScene(t, { breaks: { log: 1 } });
+	await click('scene.approve');
+	answerWith({ reason: null, silent: true });
+	assert.equal(await click('scene.decline'), null);
+	assert.deepEqual([award().status, status.records.size, usage(store), notedRpp(store)], ['rejected', 0, [], []]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
+});
+
+// The file says what was paid, only for the one who got RPP, and Undo removes it
+test('Undo takes the RPP back, and approving again pays it again', async (t) =>
+{
+	const { award, store, click } = await makeScene(t);
+	const paidInFile = () => award().participants.map(({ char, reward }) => [char, reward.rpp.paid]).filter(([, amount]) => amount !== undefined);
+	await click('scene.approve');
+	assert.deepEqual([paidInFile(), notedRpp(store)], [[['Innkeeper', INNKEEPER_RPP]], [['Innkeeper', INNKEEPER_RPP]]]);
+	await click('scene.undo');
+	assert.deepEqual([paidInFile(), notedRpp(store)], [[], []]);
+	await click('scene.approve');
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP], [ALDER, INNKEEPER_RPP]]));
+});
+
+test('an Undo that is clicked again after a fault takes the RPP back once', async (t) =>
+{
+	const breaks = {};
+	const { award, click } = await makeScene(t, { breaks });
+	await click('scene.approve');
+	breaks.edit = 1;
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	await click('scene.undo');
+	assert.equal(award().status, 'pending');
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
+});
+
+// The file says what was paid, so it doesn't matter that the notes in the cap record are cleared by then
+test('any DM can undo a scene after the cap record is cleared, and the RPP is taken back once', async (t) =>
+{
+	const breaks = {};
+	const { award, logs, store, status, click } = await makeScene(t, { breaks });
+	await click('scene.approve');
+	const later = Date.now() + LEDGER.DAYS_KEPT * time.DAY_MS;
+	t.mock.method(Date, 'now', () => later);
+	store.records.clear();
+	// Cut off just before the file is saved
+	breaks.edit = 1;
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	assert.equal(award().status, 'approved');
+	assert.equal(await click('scene.undo'), null);
+	assert.deepEqual([award().status, logs.size, status.records.size], ['pending', 0, 0]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
+});
+
+// Two players got RPP, and only the first payment back goes through. The second click must not charge the first player again
+test('an Undo that stops between two players carries on with the second', { skip: config.DEV }, async (t) =>
+{
+	const { post, award, status, click } = await makeScene(t);
+	await click('scene.approve');
+	// Someone else in the file who was paid too
+	const file = award();
+	const innkeeper = file.participants.find(p => p.char === 'Innkeeper');
+	file.participants.find(p => p.char === 'Corin Vale').reward.rpp = { ...innkeeper.reward.rpp, paid: 500 };
+	await post.edit({ files: [{ name: post.attachments[0].name, attachment: Buffer.from(JSON.stringify(file)) }] });
+
+	paid.length = 0;
+	const { Client } = require('unb-api');
+	const pay = Client.prototype.editUserBalance;
+	const mocked = t.mock.method(Client.prototype, 'editUserBalance', async (...args) => { if (paid.length === 1) throw new Error('Service down'); return await pay(...args); });
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	assert.deepEqual([award().status, paid.length, status.records.size], ['approved', 1, 1]);
+	mocked.mock.restore();
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid.toSorted(), [[ALDER, -INNKEEPER_RPP], [CORIN, -500]]);
+});
+
+// The list says which approval it is for. Otherwise, the second Undo would think the RPP was taken back already
+test('a list left over from an earlier Undo doesn\'t stop the next one from taking the RPP back', async (t) =>
+{
+	const { award, status, click } = await makeScene(t);
+	let now = Date.now();
+	t.mock.method(Date, 'now', () => ++now);
+	await click('scene.approve');
+	const remove = status.deleteStatus;
+	status.deleteStatus = async (id) => { if (id.startsWith('undo-')) throw new Error('Restarted'); await remove(id); };
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 1]);
+	status.deleteStatus = remove;
+	await click('scene.approve');
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP], [ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]));
+});
+
+// DEV makes no payments, so none can fail there
+test('a payment that fails stops the approval, and the next click pays it', { skip: config.DEV }, async (t) =>
+{
+	const { award, logs, debug, store, click } = await makeScene(t);
+	failedPayments = 1;
+	assert.match(await click('scene.approve'), /Something went wrong/);
+	// Nobody is told that they got RPP, and the DMs can see why
+	assert.deepEqual([award().status, logs.size, debug.length, notedRpp(store), paid], ['pending', 0, 1, [], []]);
+	assert.equal(await click('scene.approve'), null);
+	assert.deepEqual([award().status, logs.size, usage(store).length, paid], ['approved', 1, 1, [[ALDER, INNKEEPER_RPP]]]);
+});
+
+// The scene stays approved, with its exp log post, until the RPP is back
+test('an Undo that can\'t take the RPP back changes nothing, and can be clicked again', { skip: config.DEV }, async (t) =>
+{
+	const { award, logs, store, click } = await makeScene(t);
+	await click('scene.approve');
+	failedPayments = 1;
+	assert.match(await click('scene.undo'), /Click Undo again/);
+	assert.deepEqual([award().status, logs.size, usage(store).length], ['approved', 1, 1]);
+	await click('scene.undo');
+	assert.deepEqual([award().status, paid], ['pending', [[ALDER, INNKEEPER_RPP], [ALDER, -INNKEEPER_RPP]]]);
+});
+
+// ── One click at a time ─────────────────────────────────────────────────
 
 // The lock stands for another click that is still being handled
 test('a second click at the same time is refused', async (t) =>
@@ -668,7 +795,7 @@ test('Edit doesn\'t change a scene that was decided or edited meanwhile', async 
 	assert.match(await click('scene.edit'), /already been decided/);
 });
 
-// It may have paid already, so approving the changed scene could pay twice
+// It may have paid already, so the changed scene would no longer match what was paid
 test('Edit refuses a scene whose approval was cut off', async (t) =>
 {
 	const { award, click } = await makeScene(t, { breaks: { log: 1 }, answers: [['Corin Vale'], ['Brann']] });
@@ -777,28 +904,78 @@ test('Undo frees the cap that an NPC\'s exp used', async (t) =>
 	assert.deepEqual(usage(store), after);
 });
 
-test('RPP for an NPC uses none of the cap', async (t) =>
+/// What the Guard's player gets when they take RPP for them: the same as the Innkeeper's, as both wrote as much
+const GUARD_RPP = INNKEEPER_RPP;
+
+/// The payments in the file: [character, RPP]
+const paidInFile = (award) => award.participants.filter(p => p.reward.rpp.paid !== undefined).map(({ char, reward }) => [char, reward.rpp.paid]);
+
+// The file and the note say it, so Undo takes it back with the RPP that approving paid. Then the player can choose again
+test('RPP that a player takes for an NPC uses none of the cap, and Undo takes it back', async (t) =>
 {
-	const { store, debug, click, assign } = await makeScene(t, { answers: ['npc'] });
+	const { post, award, logs, store, status, debug, click, assign } = await makeScene(t, { answers: ['npc', 'npc'] });
 	await click('scene.approve');
-	const before = usage(store);
-	assert.match(await assign(), /Edit Complete|Guard/);
-	assert.deepEqual([usage(store), debug], [before, []]);
+	const before = usage(store), buttons = buttonsOf(post);
+	assert.match(await assign(), /Guard/);
+	assert.match([...logs.values()][0].embeds[0].toJSON().fields[1].value, /`1000`/);
+	assert.deepEqual([usage(store), debug, status.records.size, buttonsOf(post)], [before, [], 0, buttons]);
+	assert.deepEqual(paidInFile(award()).toSorted(), [['Guard', GUARD_RPP], ['Innkeeper', INNKEEPER_RPP]]);
+	assert.deepEqual(paid, onLive([[ALDER, INNKEEPER_RPP], [ALDER, GUARD_RPP]]));
+	// It is given now, so there is nothing left to choose
+	assert.match(await assign(), /do not have any pending NPCs/);
+
+	await click('scene.undo');
+	assert.deepEqual([paidInFile(award()), notedRpp(store)], [[], []]);
+	assert.deepEqual(paid.slice(2), onLive([[ALDER, -GUARD_RPP], [ALDER, -INNKEEPER_RPP]]));
+	await click('scene.approve');
+	await assign();
+	assert.deepEqual(paid.slice(4), onLive([[ALDER, INNKEEPER_RPP], [ALDER, GUARD_RPP]]));
+});
+
+// The payment is noted, but the file doesn't say it yet. A second click must not pay again, and Undo must still find it
+test('RPP that was paid but not saved in the file is never paid twice, and Undo takes it back', async (t) =>
+{
+	const breaks = {};
+	const { award, status, click, assign } = await makeScene(t, { breaks, paysRpp: false, answers: [['Guard'], 'npc'] });
+	await click('scene.approve');
+	breaks.edit = 1;
+	assert.match(await assign(), /Something went wrong/);
+	assert.deepEqual(paidInFile(award()), []);
+	assert.match(await assign(), /cut off/);
+	await click('scene.undo');
+	assert.deepEqual([award().status, status.records.size], ['pending', 0]);
+	assert.deepEqual(paid, onLive([[ALDER, GUARD_RPP], [ALDER, -GUARD_RPP]]));
+});
+
+// DEV makes no payments, so none can fail there
+test('a player can click again when their RPP could not be paid', { skip: config.DEV }, async (t) =>
+{
+	const { award, debug, status, click, assign } = await makeScene(t, { paysRpp: false, answers: [['Guard'], 'npc', ['Guard'], 'npc'] });
+	await click('scene.approve');
+	failedPayments = 1;
+	assert.match(await assign(), /Something went wrong/);
+	assert.deepEqual([paid, paidInFile(award()), debug.length, status.records.size], [[], [], 1, 0]);
+	assert.match(await assign(), /Guard/);
+	assert.deepEqual([paid, paidInFile(award())], [[[ALDER, GUARD_RPP]], [['Guard', GUARD_RPP]]]);
 });
 
 // Otherwise the exp would count for a scene that isn't approved. The lock stands for a DM's click that is still being handled
 for (const [what, meanwhile] of [['undone', (click) => click('scene.undo')], ['being changed', () => Mutex.lock(POST)]])
 {
-	test(`an NPC's exp isn't given when the scene is ${what} meanwhile`, async (t) =>
+	for (const [reward, choice] of [['exp', ['Alder']], ['RPP', 'npc']])
 	{
-		const answers = [];
-		const { store, status, debug, click, assign } = await makeScene(t, { answers });
-		t.after(() => Mutex.unlock(POST));
-		await click('scene.approve');
-		answers.push(async () => { await meanwhile(click); return ['Alder']; });
-		assert.match(await assign(), /nothing was given/);
-		assert.deepEqual([alderUsed(store), status.records.size, debug], [[], 0, []]);
-	});
+		test(`an NPC's ${reward} isn't given when the scene is ${what} meanwhile`, async (t) =>
+		{
+			const answers = [];
+			const { store, status, debug, click, assign } = await makeScene(t, { answers });
+			t.after(() => Mutex.unlock(POST));
+			await click('scene.approve');
+			answers.push(async () => { await meanwhile(click); return choice; });
+			assert.match(await assign(), /nothing was given/);
+			assert.deepEqual([alderUsed(store), status.records.size, debug], [[], 0, []]);
+			assert.deepEqual(paid.filter(([, amount]) => amount > 0), onLive([[ALDER, INNKEEPER_RPP]]));
+		});
+	}
 }
 
 // The exp was counted, but the post still says the NPC is waiting

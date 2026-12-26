@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-25 · **Live on `main`:** Duels 1-13, Scenes 1 and 2 (the setting for scene files is still `"shadow"` there) · **Now:** Scene 3 (parts 1 and 2 are on `main`; part 3 is built on `scene_cap`; left to check: the reset menus and the reset message) · **Next:** Scene 4
+**Updated:** 2026-12-25 · **Live on `main`:** Duels 1-13, Scenes 1-3 (scene files are `"on"`) · **Now:** Scene 4 (both parts are built on `scene_rpp`) · **Next:** Scene 5
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -62,10 +62,10 @@ publish → watch it live → next piece.
 | **Duel 25** | DMs can leave a character out, or add a missing one | |
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
-| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). Still to do: set `FEATURES.AWARDS.SCENE` to `"on"` in `_config.json`. Until then live posts get no file |
-| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **In progress.** Parts 1 and 2 are on `main`; part 3 is built on `scene_cap`. Left to check: its newest tests on Replit, and the reset menus and the reset message in DEV |
-| **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | |
-| **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
+| **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
+| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
+| **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **In progress.** Both parts are built on `scene_rpp`; their tests still have to pass on Replit |
+| **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 30 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
@@ -574,6 +574,31 @@ doesn't take it back. That is Scene 4.
   for duels, scenes and both, with one character and with several, and Cancel in each menu. Characters and types without exp today aren't listed. Remove a character: Cancel first, then Remove. Check that the reset is midnight UTC there and in both kinds of exp log post. Undo a duel that was approved before the update. Leave the bot running
   over midnight UTC: one message in the debug exp log channel.
 
+#### Scene 4: RPP paid on approval (started 2026-12-25)
+
+An NPC's RPP is paid as a step of its own when a DM approves, before the exp log post is made. Each payment is noted in the cap record, so that it is
+paid once, and Undo takes back exactly that. Only posts with a file work this way. RPP for exp past the daily cap isn't part of this (Duel 23).
+
+- **Two parts,** reviewed one at a time:
+  1. **Approve, Reject and Undo (built 2026-12-25; still to be run on Replit).** `payout.js` pays and takes back. Undo takes back the RPP that approving paid, and so does
+     rejecting a scene whose approval was cut off. An approval with RPP that was cut off now carries on with the next click. If a payment fails, the approval stops,
+     the DM is told, and the debug channel says whose payment it was. Before, that went unnoticed and the post said the RPP was given.
+  2. **Take RPP on the exp log post (built 2026-12-25; still to be run on Replit).** It uses the same payments, is refused when the scene was undone meanwhile, and Undo takes it back too.
+     If the payment fails, the player is told and can click again. If the bot is cut off after paying, the button is refused until a DM undoes the scene, as with exp.
+- **What players notice:** Undo takes RPP off their balance, which can go below 0 if they have spent it.
+- **Known effects:** RPP that was paid before this update isn't noted in the file, so Undo doesn't take it back. If a payment goes through but can't be noted (the bot stops in that instant,
+  or the answer is lost), the next click pays or takes it again. The notes are cleared after 30 days with the rest of the cap record.
+- **Undo has no time limit (owner, 2026-12-25, decision 73).** Any DM can undo a scene at any age, and the bot takes the RPP back. The file says how much was paid. The database keeps
+  a list of whose RPP was taken back, so that a second click after a fault skips them, and the file is saved once, at the end.
+- **Before it goes live:** finish or reject any scene whose approval was cut off. Its RPP may have been paid without a note, and then the next click would pay it again.
+- **Way back:** revert the pull request. The notes in the cap record then do nothing.
+- **Tests on Replit:** a cut-off approval carries on and pays once; Reject after a cut-off and Undo take the RPP back, once; approve, undo, approve; a failed payment stops the approval or
+  the Undo, and the next click finishes it; Undo still takes the RPP back, once, after the cap record is cleared; an Undo that stops between two players carries on with the second; DEV pays nobody.
+- **Test part 1 in DEV:** close a scene with an NPC whose player has no characters. Approve, undo and approve it: the console says "not paid in DEV" each time, with a minus for Undo.
+  `/expcap` stays the same for the NPC. Approve a scene without an NPC. Close another with such an NPC, set `LEDGER.DAYS_KEPT` to 2 for the test (not committed), click Day Back twice and approve it: Undo works as usual, with a minus in the console. **On live, check the first real payment by hand,** and undo and approve it once.
+- **Test part 2 in DEV:** close a scene with an NPC whose player has characters, and approve it. Click Assign NPC XP and choose RPP: one console line with a plus, the exp log post shows the RPP, and
+  `award.json` has it as `paid`. Undo: one line with a minus. Approve it again and give the exp to a character instead: no RPP. Open the menu, have a DM undo the scene, then choose RPP: nothing is given.
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -583,7 +608,7 @@ doesn't take it back. That is Scene 4.
 | **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC, and `/expcap` shows that reset once. A message is posted at each reset |
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can reset it. Also the nightly clean-up of old cap days, added to Scene 3's reset timer. Undo marks an award as being undone first, so that a choice or the job can't act on a half-undone one (review with the owner whether that is truly needed before building it) |
-| **Scene 6: The choice deadline** | After 7 days an undecided award becomes RPP and is locked. Players are pinged once |
+| **Scene 6: The choice deadline** | After 30 days an undecided award becomes RPP and is locked. Players are pinged once |
 | **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2, later: split merged characters, and decide with the owner whether scenes need Raw, which duels don't have (decision 59) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
@@ -633,7 +658,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - `/expcap` shows each type's total for the day and one reset for all. It doesn't list each session. (68)
 - Staff's `/expcap` reset frees a character's duels, scenes or both for the day. (69) There is no choice of one session to forgive: Undo and the
   cap waiver cover that. (44)
-- Caps keep 7 days of history, for late approvals. (8) Older days are cleared when a record is saved; the nightly clean-up comes
+- Caps keep 30 days of history, for late approvals. (8, 74) Older days are cleared when a record is saved; the nightly clean-up comes
   with Scene 5. (40)
 - A level-up mid-day keeps the share of the day already used; what is left is worth exp at the new level. (38)
 - Old cap usage isn't carried over when a type switches. (31)
@@ -655,7 +680,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - No "mult" is shown to DMs or changed by hand. (29)
 
 **Scenes and tables**
-- NPC and Level 20 awards wait for the player's choice. After 7 days they become RPP and are locked. (18, 20)
+- NPC and Level 20 awards wait for the player's choice. After 30 days they become RPP and are locked. (18, 20, 74)
 - A player chooses once per award. Staff can reset that. (15)
 - A moved award is worked out again at the new character's level. (13)
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)

@@ -53,7 +53,7 @@ const LEDGER =
 	MAX_SAVE_ATTEMPTS: 5,
 	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved.
 	/// An award can be approved this late and still be counted against the day it was closed
-	DAYS_KEPT: 7,
+	DAYS_KEPT: 30,
 };
 
 /// Days for the daily cap (time.js)

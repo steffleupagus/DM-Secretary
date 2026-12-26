@@ -62,6 +62,7 @@ function createDuelCharacter({ user, char, level, hp, maxHp = null, rp = null })
 ///
 function createSceneCharacter({ user, char, names, level, rp })
 {
+	// Approving adds what was given: `applied` to xp, after the daily limit, and `paid` to rpp, for those who got some
 	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
 }
 

@@ -74,15 +74,15 @@ const CLICK_REPLY =
 		NOT_DECIDED: 'This scene isn\'t decided, so there is nothing to undo.',
 		/// The click finished an approval that had been cut off
 		APPROVAL_FINISHED: 'This scene had already been approved, but the bot was cut off before it could say so here. That is finished now, and nothing was given twice.',
-		/// An approval was cut off, and nobody knows whether it had paid the RPP
-		RPP_MAY_BE_PAID: 'This scene was cut off while it was being approved, so its RPP may have been given already. Check the players\' balances first.\n'
-			+ 'To give the rest by hand, reject the scene. To approve it again in full, reject it, click Undo, and approve it.',
+		/// After FAILED, when an approval stopped part way
+		CLICK_APPROVE_AGAIN: 'Click Approve again to finish the approval: what was already given isn\'t given again.\n'
+			+ 'If it keeps failing, reject the scene, which takes back what was given.',
 	},
 
 	/// Edit on a scene (types/scene/edit.js)
 	SCENE_EDIT:
 	{
-		APPROVAL_CUT_OFF: 'This scene was cut off while it was being approved, so it can\'t be changed. Click Approve, which finishes it or says what to do.',
+		APPROVAL_CUT_OFF: 'This scene was cut off while it was being approved, so it can\'t be changed. Click Approve to finish it, or Reject to take back what was given.',
 		CHANGED_MEANWHILE: 'Someone else edited this scene meanwhile, so nothing was changed. Click Edit again to see it as it is now.',
 	},
 };

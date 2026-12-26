@@ -107,6 +107,30 @@ test('old days are cleared when a record is saved', async () => {
 	assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-08']);
 });
 
+/// An amount of 0 says that it was taken back. A note goes with its day, as everything in the record
+test('a note of RPP says what was paid, until it is taken back or its day is cleared', async () => {
+	const { ledger } = makeLedger();
+	const closedAt = at(time.getDayKey(at('2026-12-14') - LEDGER.DAYS_KEPT * 24 * 3600 * 1000));
+	const note = (amount) => ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt, user: '1', char: 'Alder', amount });
+	await note(500);
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Alder', amount: 500 }]);
+	await note(0);
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), []);
+	await note(500);
+	await ledger.countAwardAgainstCap(duel('B', 0.5));
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), []);
+});
+
+/// RPP is no exp, so it uses none of the cap. If the character also earned exp in the award, the note goes with that
+test('noting RPP leaves the cap as it was', async () => {
+	const { ledger, store } = makeLedger();
+	await ledger.countAwardAgainstCap(duel('A', 0.5));
+	for (const awardId of ['A', 'B'])
+		await ledger.saveRppPaid({ awardId, type: 'duel', closedAt: at('2026-12-14'), user: '1', char: 'Alder', amount: 100 });
+	assert.equal(await alderToday(ledger), 0.5);
+	assert.deepEqual(store.records.get('1:Alder').days['2026-12-14'].awards.map(c => [c.awardId, c.appliedMult, c.rppPaid]), [['A', 0.5, 100], ['B', 0, 100]]);
+});
+
 /// If another approval saves the record in between, the save is tried again with the new copy, up to LEDGER.MAX_SAVE_ATTEMPTS times
 test('a save that collides with another approval is tried again', async () => {
 	const ok = makeLedger({ busy: LEDGER.MAX_SAVE_ATTEMPTS - 1 });

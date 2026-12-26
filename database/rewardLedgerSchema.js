@@ -17,6 +17,7 @@ const contribution = new mongoose.Schema({
 	appliedMult: { type: Number, required: true, min: 0 },	// How much of the day's cap it used (1 = the type's exp limit once)
 	prevMult: { type: Number, default: 0 },				// How much was already used that day when it was added
 	forgiven: { type: Boolean, default: false },		// Staff reset the cap afterwards, so it no longer counts
+	rppPaid: { type: Number, default: undefined, min: 0 },	// The RPP this character's player was paid for the award (payout.js). 0 once it was taken back
 	at: { type: Number, required: true },				// When it was added (ms)
 }, { _id: false });
 
