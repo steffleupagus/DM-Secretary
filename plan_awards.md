@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-24 · **Live on `main`:** Duels 1-13, Scenes 1 and 2 (the setting for scene files is still `"shadow"` there) · **Now:** Scene 3 (parts 1 and 2 built on `scene_cap`; part 2's tests not run on Replit yet) · **Next:** Scene 4
+**Updated:** 2026-12-24 · **Live on `main`:** Duels 1-13, Scenes 1 and 2 (the setting for scene files is still `"shadow"` there) · **Now:** Scene 3 (all three parts built on `scene_cap`; the tests of parts 2 and 3 not run on Replit yet) · **Next:** Scene 4
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -63,7 +63,7 @@ publish → watch it live → next piece.
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). Still to do: set `FEATURES.AWARDS.SCENE` to `"on"` in `_config.json`. Until then live posts get no file |
-| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **In progress.** Parts 1 and 2 are built. Part 1's tests pass on Replit; part 2's aren't run there yet |
+| **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **In progress.** All three parts are built. Part 1's tests pass on Replit; those of parts 2 and 3 aren't run there yet |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | |
 | **Scenes 5-6** | Players choose what happens to NPC and Level 20 awards, within 7 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
@@ -537,11 +537,14 @@ doesn't take it back. That is Scene 4.
      was in the scene. An assignment that was cut off still says to ask a DM.
      If the scene is undone while a player is still choosing, nothing is given.
      Fixed on the way, also for posts without a file: a second NPC given to a character who wasn't in the scene used the cap for the first one's exp again.
-  3. **Midnight UTC, `/expcap` and the reset message.** The reset moves to midnight UTC for both types at once. `/expcap` shows each type's total for the
+  3. **Midnight UTC, `/expcap` and the reset message (built 2026-12-25; tests not run on Replit yet).** The reset moves to midnight UTC for both types at once. `/expcap` shows each type's total for the
      day, also for scenes on past days, and the reset once for everything, not under each line. Sessions aren't listed one by one (owner, 2026-12-24,
      decision 68). At each reset the bot posts a short message that the daily caps have reset, with a countdown to the next one. It goes to `chan.xpLog`
      on live and `debug.xpLog` in DEV (owner, 2026-12-24, decision 43), and pings nobody. If the bot is down at midnight, that day's message is left out.
      Staff's reset asks what to reset: after picking a character, Duels, Scenes, Both or Cancel. The character menu gets a Cancel too (owner, 2026-12-24, decision 69).
+     The Remove menu shares that code, so it has the same Cancel.
+     Added after the owner's review (2026-12-25, decision 71): Remove asks "Remove X?" before it deletes anything, and `/expcap` shows at most 24 characters and says how
+     many it leaves out. With 25 or more it failed before, because of Discord's limits.
 - **Pull requests:** parts 1 and 2 are merged together, because approving without a matching Undo would leave the cap used. Part 3 is a pull request
   of its own if all three come to more than about 300 lines. The few lines that read a scene's total from the record for `/expcap` belong to part 1.
 - **Found while planning: the move to UTC and awards from before it.** A duel closed between midnight and 6:00 UTC is kept under the day before. After the
@@ -559,14 +562,14 @@ doesn't take it back. That is Scene 4.
     the file has the exp that was given, also when only part of it fitted.
   - Part 2: approve, undo, approve gives the same amounts; Undo takes the given exp out of the file; Undo frees an assigned NPC's exp and leaves the day's other awards alone; an NPC given to a character who was in
     the scene, and to one who wasn't; an award stored under the old day is still found.
-  - Part 3: `/expcap` shows the totals of both types and one reset, today and on past days; Staff's reset frees duels, scenes or both as picked, and Cancel in either step frees nothing; the day changes at midnight UTC; the
+  - Part 3: `/expcap` shows the totals of both types and one reset, today and on past days; Staff's reset frees duels, scenes or both as picked, and Cancel in either step frees nothing; Remove deletes only after its question; 30 characters fit in every step; the day changes at midnight UTC; the
     message is posted once per reset, also if the timer fires a moment early or the bot starts twice, and never at start-up; a failed message is reported and the next one still comes.
 - **Test part 1 in DEV:** approve two scenes for one character that together go over the cap, and compare the exp log post with `/expcap`. Click Day Back, approve, and
   check that it counts on the day before. Reject one: `/expcap` stays the same. Approve a post without a file.
 - **Test part 2 in DEV:** approve and undo a scene, and check `/expcap` after each. Give an NPC's exp to a character who was in the scene, and another NPC's to one who wasn't. Undo that
   scene: both characters get their cap back. Take RPP for an NPC: `/expcap` stays the same.
 - **Test part 3 in DEV:** approve two duels and a scene, and check the totals and the one reset in `/expcap`. Undo one and look again. Step back a day. Use Staff's reset
-  for duels, scenes and both, and Cancel in each step. Check that the reset is midnight UTC there and in both kinds of exp log post. Undo a duel that was approved before the update. Leave the bot running
+  for duels, scenes and both, and Cancel in each step. Remove a character: Cancel first, then Remove. Check that the reset is midnight UTC there and in both kinds of exp log post. Undo a duel that was approved before the update. Leave the bot running
   over midnight UTC: one message in the debug exp log channel.
 
 #### All scene pieces

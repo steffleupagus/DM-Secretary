@@ -1,10 +1,10 @@
 ///
-/// Days for the daily cap. A day ends at midnight on the cap's clock: UTC moved by TIME.OFFSET. It is a fixed offset, so the host's
-/// time zone can't move the reset. This is the only file that works days out.
+/// Days for the daily cap. A day ends at midnight on the cap's clock: UTC moved by TIME.OFFSET, which is 0 now, so midnight UTC. It is a
+/// fixed offset, so the host's time zone can't move the reset. This is the only file that works days out.
 ///
 /// The award code keeps real times, in milliseconds. funcsDuel.js keeps times moved onto its own server clock instead (logDate, from
-/// Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that clock is the same
-/// as the cap's.
+/// Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that clock is
+/// 6 hours behind UTC, so the time in a duel post's footer can be on another date than its cap day.
 ///
 const { TIME } = require('./constants.js');
 const Utils = require('../utilFuncs.js');

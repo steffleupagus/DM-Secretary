@@ -59,9 +59,8 @@ const LEDGER =
 /// Days for the daily cap (time.js)
 const TIME =
 {
-	/// The cap's clock, from UTC: a day ends at midnight on it. UTC−6 is the old cap's midnight on Replit. It becomes 0, midnight
-	/// UTC, once scenes are on the cap record too, so that both reset together
-	OFFSET: -6 * 60 * 60 * 1000,
+	/// The cap's clock, from UTC (ms): a day ends at midnight on it. 0 is UTC itself, the same for players around the world
+	OFFSET: 0,
 };
 
 /// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out

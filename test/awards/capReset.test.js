@@ -1,0 +1,106 @@
+/// Tests for the message that the daily caps have reset (handlers/timers/capReset.js): when it is posted, and that a fault doesn't stop the
+/// next one. The clock, the timers and Discord are stand-ins.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// The same config the code picks, whichever mode the tests run in
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const timer = require('../../handlers/timers/capReset.js');
+
+const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
+const DAY = 24 * 60 * 60 * 1000;
+
+/// Noon UTC on 30 December 2026, and the first midnight after it
+const NOON = Date.UTC(2026, 11, 30, 12), MIDNIGHT = Date.UTC(2026, 11, 31);
+
+///
+/// Set up a bot at noon.
+///   breaks   how many times sending the message fails first
+/// → { client, clock, planned, posts, reports, fire }: the time now as clock.now, the timers that are waiting, the posts in the exp log and in
+///   the debug channel, and a function that moves the clock to the next timer and runs it. It can go off `late` by some ms, or early (negative)
+///
+function setUpBot(t, { breaks = 0 } = {})
+{
+	const clock = { now: NOON }, planned = [], posts = [], reports = [];
+	t.mock.method(Date, 'now', () => clock.now);
+	t.mock.method(globalThis, 'setTimeout', (run, delay) => { const entry = { run, delay }; planned.push(entry); return entry; });
+	t.mock.method(globalThis, 'clearTimeout', (entry) => { if (planned.includes(entry)) planned.splice(planned.indexOf(entry), 1); });
+	t.mock.method(console, 'error', () => {});	// Faults are logged too
+	t.after(() => timer.stopTimer());
+
+	const client = { channels: { fetch: async (id) => ({ send: async (post) =>
+	{
+		if (id === XP_LOG && breaks-- > 0)
+			throw new Error('No posts here');
+		(id === XP_LOG ? posts : reports).push(post);
+	} }) } };
+	const fire = async (late = 0) =>
+	{
+		const { run, delay } = planned[0];
+		planned.shift();
+		clock.now += delay + late;
+		await run();
+	};
+	return { client, clock, planned, posts, reports, fire };
+}
+
+/// The next reset that a post gives, in ms
+const nextIn = (post) => Number(post.embeds[0].data.description.match(/<t:(\d+):R>/)[1]) * 1000;
+
+test('the message is posted at each midnight UTC, and not at start-up', async (t) =>
+{
+	const { client, clock, planned, posts, reports, fire } = setUpBot(t);
+	await timer.startTimer(client);
+	assert.deepEqual([posts.length, planned.length], [0, 1]);
+	await fire();
+	assert.deepEqual([clock.now, posts.length, nextIn(posts[0])], [MIDNIGHT, 1, MIDNIGHT + DAY]);
+	await fire();
+	assert.deepEqual([clock.now, posts.length, nextIn(posts[1])], [MIDNIGHT + DAY, 2, MIDNIGHT + 2 * DAY]);
+	assert.deepEqual([planned.length, reports], [1, []]);
+	// No text outside the embed, so nobody is pinged
+	assert.equal(posts[0].content, undefined);
+});
+
+test('a timer that goes off early doesn\'t post twice for one reset', async (t) =>
+{
+	const { client, clock, planned, posts, fire } = setUpBot(t);
+	await timer.startTimer(client);
+	await fire(-5);
+	assert.equal(nextIn(posts[0]), MIDNIGHT + DAY);
+	assert.equal(clock.now + planned[0].delay, MIDNIGHT + DAY);
+});
+
+test('resets that were missed are skipped', async (t) =>
+{
+	const { client, clock, planned, posts, fire } = setUpBot(t);
+	await timer.startTimer(client);
+	await fire(2 * DAY + 1000);
+	assert.deepEqual([posts.length, nextIn(posts[0])], [1, MIDNIGHT + 3 * DAY]);
+	assert.equal(clock.now + planned[0].delay, MIDNIGHT + 3 * DAY);
+});
+
+test('starting twice leaves one message planned, and stopping leaves none', async (t) =>
+{
+	const { client, planned } = setUpBot(t);
+	await timer.startTimer(client);
+	await timer.startTimer(client);
+	assert.equal(planned.length, 1);
+	timer.stopTimer();
+	assert.equal(planned.length, 0);
+});
+
+test('a message that can\'t be sent is reported, and the next one still comes', async (t) =>
+{
+	const { client, posts, reports, fire } = setUpBot(t, { breaks: 1 });
+	await timer.startTimer(client);
+	await fire();
+	assert.deepEqual([posts.length, reports.length], [0, 1]);
+	await fire();
+	assert.deepEqual([posts.length, reports.length], [1, 1]);
+});
+
+// bot.js only starts a timer with a name, and leaves out one with build set to false
+test('the file has what bot.js needs', () =>
+{
+	assert.deepEqual([timer.name, typeof timer.startTimer, 'build' in timer], ['capReset', 'function', false]);
+});

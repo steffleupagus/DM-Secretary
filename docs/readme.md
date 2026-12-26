@@ -302,6 +302,7 @@ reduced to" lines, the table of exp by the loser's level (now worked out from `C
 | [funcsDuel.js](../utilities/funcsDuel.js) | Closes and approves duels on the live bot | Changed throughout |
 | [cmd_EndDuel.js](../handlers/commands/cmd_EndDuel.js) | `/duel`, and every duel button | Sends each button to its code in `utilities/awards/` |
 | [cmd_ExpCap.js](../handlers/commands/cmd_ExpCap.js) | `/expcap` | Reads duels from the cap record; Staff day buttons |
+| [capReset.js](../handlers/timers/capReset.js) | Says in the exp log when the daily caps have reset | New (Scene 3) |
 | [approvalPostMsg.js](../handlers/message/approvalPostMsg.js) | Cleans up after a deleted approval post | New (Duel 10) |
 | [promptUtils.js](../utilities/promptUtils.js) | Shared menus, buttons and pop-ups | `promptUserButton` changed; three unused prompts removed |
 | [_config.json](../config/_config.json), [dev_config.json](../config/dev_config.json) | Settings for live and DEV | `FEATURES.AWARDS.DUEL` added |
@@ -326,7 +327,7 @@ Fixed values only, no functions. `test/awards/duelMaths.test.js` fails if a chan
 | `CAP.DUEL.DAY_MULT` | The daily cap, in duel limits. `1` is one full duel a day | `capTracker.js`, `approval.js`, `cmd_ExpCap.js` |
 | `LEDGER.MAX_SAVE_ATTEMPTS` | Tries to save a cap record that someone else keeps changing (5) | `capTracker.js` |
 | `LEDGER.DAYS_KEPT` | Days of usage a record keeps, with today (7) | `capTracker.js`, `cmd_ExpCap.js` |
-| `TIME.OFFSET` | The cap's clock, from UTC. Now UTC−6 | `time.js` |
+| `TIME.OFFSET` | The cap's clock, from UTC. Now 0, so UTC itself | `time.js` |
 | `SHARE.VICTOR`, `SHARE.DEFEAT` | Each side's part of the exp and gold: 0.75 and 0.25. For exp, the loser gets what the winner's part leaves | `gold.js`; `SHARE.VICTOR` also `exp.js` |
 | `STATUS` | `PENDING`, `APPROVED`, `REJECTED` | `record.js`, `approval.js`, `undo.js`, `edit.js` |
 | `STAGE` | What the command's reply says while busy: `GATHER`, `ANSWER`, `CLOSE` | `funcsDuel.js`, `closingPrompts.js` |
@@ -586,7 +587,7 @@ What `createLedger` gives:
 | `countAwardAgainstCap({ awardId, type, closedAt, entries })` | Counts an award on the day it was closed. Doing it twice changes nothing | `approval.js` (`countDuelAgainstCap`) |
 | `refundAwardCap({ awardId, users })` | Takes an award back out | `undo.js` (`reverseDecision`) |
 | `getCharCapUsed(user, type, key)` | How much each of a player's characters used on a day | `cmd_ExpCap.js` (`addCapRecordExp`) |
-| `resetDayCap(user, char)` | Gives a character today's cap back, keeping the entries | `cmd_ExpCap.js` (`handleInteraction`) |
+| `resetDayCap(user, char, types)` | Gives a character today's cap back for duels, scenes or both, keeping the entries | `cmd_ExpCap.js` (`resetCharCap`) |
 | `updateCapRecord(user, char, change)` | Reads, changes and saves a record, trying again if someone saved in between | Inside `createLedger` only |
 
 ### capRecordDB.js
@@ -619,7 +620,7 @@ What `createLedger` gives:
 | `toServerClock(ms)` | A real time on the server clock that `funcsDuel.js` uses | `approval.js`, `undo.js`, this file |
 | `fromServerClock(serverMs)` | The same, back to the real time | `award.js` (`addDuelDetails`) |
 | `getDayKey(ms)` | The cap day a time falls on, as `YYYY-MM-DD` | `capTracker.js`, `approval.js`, `cmd_ExpCap.js`, this file |
-| `getNextCapReset(ms)` | When the cap next resets | `approval.js`, `cmd_ExpCap.js` |
+| `getNextCapReset(ms)` | When the cap next resets | `approval.js`, `cmd_ExpCap.js`, `capReset.js` |
 | `getCapDayAge(key, now)` | How many days old a day is | `capTracker.js` (`removeExpiredDays`) |
 
 ---
@@ -749,11 +750,29 @@ One record per approval post, while a click is being carried out. Loaded only by
 | `getExpData(user, chars, ago)` | Each character's exp against the caps, for a day | `updateEmbed` | Changed (6) |
 | `usesCapRecord(type)` | Whether a type is counted in the cap record: duels, and scenes when `FEATURES.AWARDS.SCENE` is `"on"` | `updateEmbed` | New (6, 13) |
 | `addCapRecordExp(user, data, ago)` | Fills in exp from the cap record, for the types counted there | `getExpData` | New (6) |
-| `updateEmbed(interaction, user, staff, subcmd, ago)` | Shows the view and its buttons | `execute`, `handleInteraction` | Changed (6) |
+| `resetChoices`, `CANCEL` | What Staff can reset, and the last option of the character menus | This file | New (Scene 3) |
+| `MAX_CHARS` | The most characters shown and listed in the menus (24) | `pickShownChars` | New (Scene 3) |
+| `pickShownChars(all)` | The characters that fit in the view, and how many are left out | `updateEmbed` | New (Scene 3) |
+| `updateEmbed(interaction, user, staff, subcmd, ago, ask)` | Shows the view and its buttons | `execute`, `handleInteraction` | Changed (6, Scene 3) |
+| `askWhatToReset(char)`, `askToRemove(char)` | The question about a picked character, with its buttons | `handleInteraction` | New (Scene 3) |
+| `resetCharCap(user, name, types)` | Gives a character today's cap back, in the old cap and the record | `handleInteraction` | New (Scene 3) |
 | `buildDayView(ago, prefix)` | Staff's Prev, Today and Next buttons, and which day is shown | `updateEmbed` | New (6) |
 | `handleInteraction(interaction)` | Handles the buttons and the menu | Discord | Changed (6) |
 | `data`, `userPermissions` | The command's definition; `userPermissions` isn't used | Discord | Same |
 | `cleanup()` | Counts expired cap entries in the log | Nothing | Same |
+
+### capReset.js
+
+In `handlers/timers/`. New in Scene 3. `bot.js` starts it with the bot.
+
+| Name | Purpose | Used by |
+|---|---|---|
+| `XP_LOG` | The channel the message goes to | This file |
+| `nextMessage` | The planned message | This file |
+| `startTimer(client)` | Plans the message for the next reset | `bot.js` |
+| `stopTimer()` | Takes the planned message back | This file, the tests |
+| `planResetMessage(client, reset)` | Plans one message, and the next once it is due | This file |
+| `postResetMessage(client, following)` | Posts that the caps have reset | This file |
 
 ### approvalPostMsg.js
 
@@ -823,8 +842,9 @@ Run on Replit with `node --test test/awards/*.test.js`. Discord and the database
 | [closeDuel.test.js](../test/awards/closeDuel.test.js) | A whole duel: closing, approving, the cap, Undo, Reopen, the note, Edit and taking changes back, and where each button goes | See below |
 | [duelMaths.test.js](../test/awards/duelMaths.test.js) | What each level pays, and the exp and gold rules for every pair of levels | `LEVELS` (0 to 20), `PAID` (the exp for each level, written out), `makeAward` (two characters), `amountsOf` (their exp and gold), `GOLD` (worked examples) |
 | [duelParse.test.js](../test/awards/duelParse.test.js) | Reading Avrae's messages, finding the duel, and the transcript | `ALDER`, `CORIN` (ids), `urlOf` (a message's link), `makeMessages` (the sample as Discord messages) |
-| [expcap.test.js](../test/awards/expcap.test.js) | `/expcap`: duels, scenes, reset and day buttons | `charUtilsPath` (a file swapped for a stand-in), `ALDER` (id), `expcap` (runs the command), `id` (a button's id), `dayStart` (when a day began), `recordWith` (a record with some cap used) |
+| [expcap.test.js](../test/awards/expcap.test.js) | `/expcap`: duels, scenes, reset, Remove, day buttons, and more characters than fit | `charUtilsPath` (a file swapped for a stand-in), `ALDER` (id), `expcap` (runs the command), `id` (a button's id), `dayStart` (when a day began), `recordWith` (a record with some cap used), `many` (a number of characters), `assertFits` (checks Discord's limits) |
 | [capTracker.test.js](../test/awards/capTracker.test.js) | The cap record's rules, and how days are worked out | `at` (a time on the cap's clock), `makeLedger` (a ledger with a movable clock), `duel` (one sample duel), `alderToday` (cap used today) |
+| [capReset.test.js](../test/awards/capReset.test.js) | When the reset message is posted, and faults | `XP_LOG` (the channel), `DAY`, `NOON`, `MIDNIGHT` (times), `setUpBot` (a bot with its own clock), `nextIn` (the next reset in a post) |
 | [closingPrompts.test.js](../test/awards/closingPrompts.test.js) | Who sees and may answer each question | `ALDER`, `CORIN`, `STAFF`, `OUTSIDER`, `QUESTION` (ids), `STANDING` (two characters still up), `makeInteraction`, `isReplyPrivate`, `pickWinner` |
 | [awardDuel.test.js](../test/awards/awardDuel.test.js) | Making the award: what is in it, refusals, faults, and levels that changed after the players confirmed | `ALDER`, `CORIN`, `RP`, `MECH` (ids), `CLOSED_AT` (when it was closed), `DETAILS` (roleplay), `makeDuel` (the confirmed duel), `makeAward` (stand-ins, then the award) |
 | [awardFile.test.js](../test/awards/awardFile.test.js) | Saving and reading `award.json` | `makeDuel` (a sample award), `makePost` (a post that keeps its edits) |

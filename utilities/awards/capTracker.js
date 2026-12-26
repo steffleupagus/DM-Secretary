@@ -166,14 +166,15 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	///
 	/// Give a character their full cap back for today (Staff's Reset Daily Exp in /expcap). Today's contributions are kept,
 	/// only marked as forgiven, so that undoing one of those awards later still finds it
+	/// @types: Whose cap to give back: 'duel', 'scene' or both, in a list
 	///
-	async function resetDayCap(user, char)
+	async function resetDayCap(user, char, types)
 	{
 		const key = time.getDayKey(clock());
 		await updateCapRecord(user, char, (rec) =>
 		{
 			const awards = rec.days[key]?.awards ?? [];
-			const open = awards.filter(c => !c.forgiven);
+			const open = awards.filter(c => types.includes(c.ledger) && !c.forgiven);
 			open.forEach(c => { c.forgiven = true; });
 			return { save: open.length > 0 };
 		});

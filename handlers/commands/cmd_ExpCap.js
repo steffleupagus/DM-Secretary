@@ -16,6 +16,20 @@ const staffRoles = [ config.role.Staff, config.role.Moderator ];
 
 const typeEmoji = {"duel":"⚔️","scene":config.emoji.xp}
 
+/// What Staff can reset for a character, by the word in the button's id: the button's text, and the types it gives the cap back for
+const resetChoices = {
+	duel:  {label:"Duels",  types:["duel"]},
+	scene: {label:"Scenes", types:["scene"]},
+	both:  {label:"Both",   types:["duel", "scene"]},
+}
+
+/// The most characters shown, and listed in the menus. Discord allows 25 fields in an embed and 25 options in a menu. The view needs one
+/// field for its help text, and the menus one option for Cancel
+const MAX_CHARS = 24
+
+/// The last option of the character menus. It is also the option's value, as no character can be called this
+const CANCEL = "❌ Cancel"
+
 async function cleanup()
 {
 	const currentDate = new Date();
@@ -116,11 +130,13 @@ async function addCapRecordExp(user, data, ago = 0) {
 /// Show the view.
 /// @subcmd: "delete" or "reset" adds the menu to pick a character for it
 /// @ago: Which day to show, in days back (Staff's day buttons). 0 is today
+/// @ask: A question about the character that was picked, from askWhatToReset or askToRemove: { text, row }. The text goes above the
+///       characters, and its row has the buttons that answer it
 ///
-async function updateEmbed(interaction, user, staff = false, subcmd = null, ago = 0)
+async function updateEmbed(interaction, user, staff = false, subcmd = null, ago = 0, ask = null)
 {
 	// Get character / level and daily exp data
-	const chars = await getChars(user)
+	const { chars, hidden } = pickShownChars(await getChars(user))
 	const expData = await getExpData(user, chars, ago)
 
 	//Generate fields and select options from data
@@ -154,7 +170,9 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 		const option = Prompt.createSelectOption(field.name, null, char.name)
 		options.push(option)
 	})
-	fields.push({name:"** **", value:`-# If a character is missing, run the \`!setup\` command in  <#${config.chan.xpSpam}>\n-# If a level is incorrect, run the \!xp\` command in <#${config.chan.xpSpam}>.\n-# If any of these characters are not a valid PC, you can click the \`❌ Remove\` button.\n-# If you need further help, contact a <@&${config.role.Helper}> or <@&${config.role.Staff}> member.`})
+	//Only said when some characters don't fit
+	const more = hidden > 0 ? `-# **${hidden} more not shown.** They appear here as others are removed.\n` : ""
+	fields.push({name:"** **", value:`${more}-# If a character is missing, run the \`!setup\` command in  <#${config.chan.xpSpam}>\n-# If a level is incorrect, run the \!xp\` command in <#${config.chan.xpSpam}>.\n-# If any of these characters are not a valid PC, you can click the \`❌ Remove\` button.\n-# If you need further help, contact a <@&${config.role.Helper}> or <@&${config.role.Staff}> member.`})
 
 	//Generate components
 	const prefix = `${data.name}.`
@@ -167,19 +185,71 @@ async function updateEmbed(interaction, user, staff = false, subcmd = null, ago 
 
 	if (null != subcmd)
 	{
+		options.push(Prompt.createSelectOption(CANCEL, null, CANCEL))
 		const select = Prompt.createSelectRow(`${prefix}${subcmd}char`,options,1,1,`Select a character to ${subcmd}`)
 		components.push(select)
 	}
+	if (ask)
+		components.push(ask.row)
 
 	const day = buildDayView(ago, prefix)
 	const embed = new EmbedBuilder().setTitle("Character Exp Details").addFields(fields)
-									.setDescription(staff ? `${day.began}\n${day.resets}` : day.resets)
+									.setDescription([ask?.text, staff && day.began, day.resets].filter(Boolean).join("\n"))
 									.setFooter({text:user})
 
 	//Staff can step through the days the cap record keeps, and see which day is shown
 	if (staff)
 		components.push(day.row)
 	await interaction.editReply({embeds:[embed], components})
+}
+
+///
+/// The characters that fit in the view, highest level first, and how many are left out. Players can have old records of characters they
+/// replaced, so there can be more than fit. A name that is on record twice is shown once, because Discord refuses a menu with the same
+/// option twice. Removing it takes one record away, and the other is then shown
+/// → { chars, hidden }
+///
+function pickShownChars(all) {
+	const chars = all.filter((char, i) => all.findIndex(({name}) => name === char.name) === i)
+	return { chars:chars.slice(0, MAX_CHARS), hidden:Math.max(chars.length - MAX_CHARS, 0) }
+}
+
+///
+/// Ask Staff what to reset for a character. Each button's id carries the character, so the view keeps nothing itself. The name comes
+/// last, because it may have a dot in it
+/// → { text, row }: the question and its buttons
+///
+function askWhatToReset(char) {
+	const prefix = `${data.name}.reset.`
+	const buttons = Object.entries(resetChoices).map(([choice, {label}]) =>
+		({style:ButtonStyle.Primary, label, custom_id:`${prefix}${choice}.${char}`}))
+	buttons.push({style:ButtonStyle.Secondary, label:CANCEL, custom_id:`${prefix}cancel`})
+	return { text:`**What should be reset today for ${char}?**`, row:Prompt.createButtonRow(buttons) }
+}
+
+///
+/// Ask whether to remove a character, before anything is deleted. The ids work as in askWhatToReset
+/// → { text, row }: the question and its buttons
+///
+function askToRemove(char) {
+	const prefix = `${data.name}.delete.`
+	const buttons = [
+		{style:ButtonStyle.Danger, label:"Remove", custom_id:`${prefix}yes.${char}`},
+		{style:ButtonStyle.Secondary, label:CANCEL, custom_id:`${prefix}cancel`},
+	]
+	return { text:`**Remove ${char}?**\n-# To bring them back later, run \`!setup\` on the character.`, row:Prompt.createButtonRow(buttons) }
+}
+
+///
+/// Give a character today's cap back for some types (Staff's reset), in the old cap and in the cap record. In the record, today's entries
+/// stay but no longer count, so that an approved award can still be undone
+/// @types: A list of "duel" and "scene"
+///
+async function resetCharCap(user, name, types) {
+	//The old cap is kept under the command's name, which ends in "dev" in DEV
+	await expUtils.resetDailyExp({ user, name, type:{$in:types.flatMap(type => [type, `${type}dev`])} })
+	//Loaded here, so that a problem in the new code can't stop /expcap from loading
+	await require(`../../utilities/awards/capTracker.js`).createLedger().resetDayCap(user, name, types)
 }
 
 ///
@@ -219,7 +289,6 @@ async function handleInteraction(interaction) {
 	const message	= interaction.message || null;
 	const embed		= message?.embeds?.[0] || null;
 	let   user		= embed?.footer?.text || "";
-	let   char		= null
 	if (!message || !embed || !user) return;
 
 	console.log(`Handle: ${customId} for ${user}`)
@@ -233,31 +302,53 @@ async function handleInteraction(interaction) {
 	const command = customId.replace(prefix,"");
 
 	//Staff's day buttons: "today", or "prev.N" / "next.N" with the number of days back to show
-	const [step, days] = command.split(".")
+	const [step, detail, ...rest] = command.split(".")
 	if (["today", "prev", "next"].includes(step))
 	{
 		// Only Staff are shown the buttons, so anyone else just gets today
 		const { LEDGER } = require(`../../utilities/awards/constants.js`)
-		const ago = staff ? Math.min(Math.max(Number(days) || 0, 0), LEDGER.DAYS_KEPT - 1) : 0
+		const ago = staff ? Math.min(Math.max(Number(detail) || 0, 0), LEDGER.DAYS_KEPT - 1) : 0
 		await updateEmbed(interaction, user, staff, null, ago)
+		return
+	}
+
+	//What Staff picked to reset: "reset.<choice>.<character>", or "reset.cancel", which only shows the view again
+	if (step === "reset" && command !== "reset")
+	{
+		const types = resetChoices[detail]?.types
+		if (staff && types)
+			await resetCharCap(user, rest.join("."), types)
+		await updateEmbed(interaction, user, staff)
+		return
+	}
+
+	//The answer to whether to remove: "delete.yes.<character>", or "delete.cancel", which only shows the view again
+	if (step === "delete" && command !== "delete")
+	{
+		if (detail === "yes")
+			await levelUtils.PurgeChar({ user, name:rest.join(".") })
+		await updateEmbed(interaction, user, staff)
+		if (detail === "yes")
+			charUtils.RefreshCache();
+		return
+	}
+
+	//Cancel in a character menu
+	if (interaction.values?.[0] === CANCEL)
+	{
+		await updateEmbed(interaction, user, staff)
 		return
 	}
 
 	switch(command)
 	{
 		case `deletechar`:
-			char = { user, name:interaction.values[0] }
-			await levelUtils.PurgeChar(char)
-			await updateEmbed(interaction, user, staff)
-			charUtils.RefreshCache();
+			//A character is picked. Next, ask whether to remove them
+			await updateEmbed(interaction, user, staff, null, 0, askToRemove(interaction.values[0]))
 			break;
 		case `resetchar`:
-			char = { user, name:interaction.values[0] }
-			await expUtils.resetDailyExp(char)
-			//And the cap record. Today's entries stay but no longer count, so that an approved award can still be undone.
-			//Loaded here, so that a problem in the new code can't stop /expcap from loading
-			await require(`../../utilities/awards/capTracker.js`).createLedger().resetDayCap(user, char.name)
-			await updateEmbed(interaction, user, staff)
+			//A character is picked. Next, ask what to reset
+			await updateEmbed(interaction, user, staff, null, 0, staff ? askWhatToReset(interaction.values[0]) : null)
 			break;
 		default:
 			await updateEmbed(interaction, user, staff, command)

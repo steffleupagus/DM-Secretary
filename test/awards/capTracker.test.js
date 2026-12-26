@@ -8,7 +8,6 @@ const assert = require('node:assert/strict');
 const { LEDGER, TIME } = require('../../utilities/awards/constants.js');
 const { createLedger } = require('../../utilities/awards/capTracker.js');
 const time = require('../../utilities/awards/time.js');
-const Utils = require('../../utilities/utilFuncs.js');
 const { memoryStore } = require('./memoryStore.js');
 
 /// The real time when the cap's clock shows an hour of a day: at('2026-12-14', 23) is 11 pm that day on the cap's clock
@@ -122,7 +121,7 @@ test('a save that collides with another approval is tried again', async () => {
 test('a reset gives back the cap but keeps the record of what was approved', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.countAwardAgainstCap(duel('A', 1));
-	await ledger.resetDayCap('1', 'Alder');
+	await ledger.resetDayCap('1', 'Alder', ['duel']);
 	assert.equal(await alderToday(ledger), 0);
 	assert.deepEqual(await ledger.countAwardAgainstCap(duel('B', 0.75)), [{ prevMult: 0, appliedMult: 0.75 }]);
 	const [a, b] = store.records.get('1:Alder').days['2026-12-14'].awards;
@@ -133,8 +132,20 @@ test('a reset gives back the cap but keeps the record of what was approved', asy
 test('a reset leaves other days alone', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.countAwardAgainstCap(duel('A', 1, at('2026-12-13')));
-	await ledger.resetDayCap('1', 'Alder');
+	await ledger.resetDayCap('1', 'Alder', ['duel']);
 	assert.equal(store.records.get('1:Alder').days['2026-12-13'].awards[0].forgiven, false);
+});
+
+/// Each type is given back on its own, or both at once
+test('a reset only gives back the types it is given', async () => {
+	const { ledger } = makeLedger();
+	await ledger.countAwardAgainstCap(duel('A', 1));
+	await ledger.countAwardAgainstCap({ ...duel('B', 2), type: 'scene' });
+	const used = async () => [await alderToday(ledger), (await ledger.getCharCapUsed('1', 'scene')).Alder];
+	await ledger.resetDayCap('1', 'Alder', ['scene']);
+	assert.deepEqual(await used(), [1, 0]);
+	await ledger.resetDayCap('1', 'Alder', ['duel', 'scene']);
+	assert.deepEqual(await used(), [0, 0]);
 });
 
 // ── Undo ────────────────────────────────────────────────────────────────
@@ -224,7 +235,7 @@ test('an award is found on the day it was counted, also when its day would be an
 test('a forgiven duel can be undone', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.countAwardAgainstCap(duel('A', 1));
-	await ledger.resetDayCap('1', 'Alder');
+	await ledger.resetDayCap('1', 'Alder', ['duel']);
 	await ledger.countAwardAgainstCap(duel('B', 0.5));
 	assert.equal(await ledger.refundAwardCap(undo('A')), 1);
 	assert.equal(await alderToday(ledger), 0.5);
@@ -237,22 +248,10 @@ test('a forgiven duel can be undone', async () => {
 test('the day changes at midnight on the cap\'s clock', () => {
 	assert.equal(time.getDayKey(at('2026-12-14', 23)), '2026-12-14');
 	assert.equal(time.getDayKey(at('2026-12-14', 23) + 3600 * 1000), '2026-12-15');
-	// The cap's clock is UTC−6 for now
-	assert.equal(time.getDayKey(Date.UTC(2026, 11, 15, 5, 59)), '2026-12-14');
-	assert.equal(time.getDayKey(Date.UTC(2026, 11, 15, 6, 0)), '2026-12-15');
-});
-
-/// On Replit, the cap day is the day the duel posts' "Logged at (server time)" footers show, every hour of the day, so the old
-/// and the new cap change day together
-test('the cap day is the day the duel footers show', () => {
-	const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
-		'November', 'December'];
-	for (let hour = 0; hour < 48; hour++)
-	{
-		const ms = Date.UTC(2026, 11, 14, hour, 30);
-		const [y, m, d] = time.getDayKey(ms).split('-').map(Number);
-		assert.equal(Utils.formatDate(Utils.getDate(ms), 'DD MMMM YYYY'), `${d} ${months[m - 1]} ${y}`, `hour ${hour}`);
-	}
+	// The cap's clock is UTC
+	assert.equal(time.getDayKey(Date.UTC(2026, 11, 14, 23, 59)), '2026-12-14');
+	assert.equal(time.getDayKey(Date.UTC(2026, 11, 15)), '2026-12-15');
+	assert.equal(time.getNextCapReset(Date.UTC(2026, 11, 14, 23, 59)), Date.UTC(2026, 11, 15));
 });
 
 /// The host's time zone can't move the cap day or the reset, also in summer, when hosts that change their clocks are an hour off
