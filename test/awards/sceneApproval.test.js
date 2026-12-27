@@ -100,7 +100,7 @@ function makeRoleplay(apart)
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
 ///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
-/// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeParts }: the approval post as it is now, a function that reads its file, the exp log
+/// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
 ///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
@@ -241,6 +241,13 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 			for (const day of Object.values(days))
 				day.awards = day.awards.filter(c => !c.waiting);
 	};
+	/// Take away the number of days everyone wrote on. The dates stay
+	const removeDays = () =>
+	{
+		const award = JSON.parse(file);
+		award.participants.forEach(p => delete p.rp.days);
+		file = JSON.stringify(award);
+	};
 	/// Take away what was written under each name, as in a scene that was closed before the file kept that
 	const removeParts = () =>
 	{
@@ -261,7 +268,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	};
 	/// The nightly job runs. It must never throw or leave the post locked
 	const runJob = async () => { await convertExpiredScenes(client); assert.equal(Mutex.test(POST), false); };
-	return { post, award: () => JSON.parse(file), logs, debug, told, menus, capped, store, status, click, assign, runJob, removeParts };
+	return { post, award: () => JSON.parse(file), logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts };
 }
 
 /// An exp log post without what is different each time
@@ -1729,7 +1736,6 @@ function checkParts({ participants })
 		const sum = (key) => parts.reduce((total, part) => total + part.rp[key], 0);
 		assert.deepEqual([parts.flatMap(part => part.names), sum('posts'), sum('length')], [names, rp.posts, rp.length]);
 		assert.deepEqual([...new Set(parts.flatMap(part => part.rp.dates))].toSorted(), rp.dates.toSorted());
-		assert.ok(parts.every(part => part.rp.days === part.rp.dates.length));
 	}
 }
 
@@ -1767,6 +1773,29 @@ test('Reset keeps apart what was already merged when the scene was closed', asyn
 	checkParts(award());
 	await click('scene.edit');
 	assert.deepEqual([partsOf(award(), 'Corin Vale'), partsOf(award(), 'Brann')], [before, undefined]);
+});
+
+// The exp depends on the number of days, which is counted from the dates. Older files have it saved, and a later version may leave it out
+test('a scene gives the same with and without the number of days in its file', async (t) =>
+{
+	const results = [];
+	for (const isSaved of [true, false])
+	{
+		const { post, award, removeDays, debug, click } = await makeScene(t, { apart: true, answers: ['Innkeeper', 'Guard', 'Guard', 'Reset', 'Guard', 'Alder'] });
+		assert.ok(award().participants.every(p => p.rp.days === p.rp.dates.length));
+		if (!isSaved)
+			removeDays();
+		const steps = [];
+		for (const button of ['scene.edit', 'scene.edit', 'scene.edit', 'scene.approve', 'scene.undo', 'scene.approve'])
+		{
+			await click(button);
+			steps.push([everyone(award()), post.embeds[0].fields.slice(0, 3).map(({ name, value }) => [name, value]), given(award())]);
+		}
+		assert.deepEqual(debug, []);
+		results.push(steps);
+		t.mock.restoreAll();
+	}
+	assert.deepEqual(results[1], results[0]);
 });
 
 // A scene that was closed before the file kept this. What was merged by then stays one part

@@ -794,6 +794,10 @@ the old code goes.
 - **Looking up a Tupper post's player automatically** (owner, 2026-12-22). A post the bot has no record of can now be recorded by hand, with
   "Process message" on the post. One post per character is enough for a scene. Should closing a scene do that by itself? Revisit with Scene 8,
   once it is known how often live scenes have such posts (see Scene 8 in `plan_awards_details.md`).
+- **Make a poor name match an NPC** (owner's idea, 2026-12-27; not decided). If nobody says who a name is, the bot takes the closest character, even a poor match. As an NPC instead, the
+  player could give the exp to the right character. Decide with Scenes 8 and 9 (see Scene 8 in `plan_awards_details.md`).
+- **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
+  isn't needed any more, at the latest with Finish 6.
 
 ## The parts shelf
 

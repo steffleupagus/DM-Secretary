@@ -85,7 +85,7 @@ function mergeSceneCharacters(characters)
 {
 	// Noted first, because merging changes the characters
 	const sources = characters.map(({ user, char, name, rp, daily, parts }) => ({ user, char,
-		parts: parts ?? [{ names: name.split(ROLEPLAY.NAME_SEPARATOR), rp: { posts: rp.posts, length: rp.length, days: daily.length, dates: [...daily] } }] }));
+		parts: parts ?? [{ names: name.split(ROLEPLAY.NAME_SEPARATOR), rp: { posts: rp.posts, length: rp.length, dates: [...daily] } }] }));
 	return consolidateData(characters).map(merged => ({ ...merged,
 		parts: sources.filter(({ user, char }) => user === merged.user && char === merged.char).flatMap(source => source.parts) }));
 }
@@ -113,8 +113,8 @@ function buildSceneCharacter({ name, rp, daily, parts }, { user, char, level, mu
 /// The scene from its award: a list of its characters, in the shape that the live bot's code works with, the same as in the post's Data links
 function getSceneFromAward(award)
 {
-	return award.participants.map(({ user, char, names, level, rp: { posts, length, days, dates }, mult, reward }) => ({
-		name: names.join(ROLEPLAY.NAME_SEPARATOR), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
+	return award.participants.map(({ user, char, names, level, rp: { posts, length, dates }, mult, reward }) => ({
+		name: names.join(ROLEPLAY.NAME_SEPARATOR), char, user, level, rp: { length, posts, days: dates.length }, daily: [...dates], xp: mult,
 		// Only an NPC that gets RPP has it. Without it, an NPC waits for the player's choice
 		...(reward.rpp.calc > 0 ? { rpp: reward.rpp.calc } : {}),
 	}));

@@ -1903,7 +1903,8 @@ Decisions 25 and 26. In two parts (decision 63):
   - Skip and Reset stay as built in Scene 5: a skipped entry is brought back with Reset, or by picking the character again.
 - *Step 2, `parts` (built 2026-12-27; to be run on Replit and in DEV):*
   - `mergeSceneCharacters` in `types/scene/award.js` notes what was written under each name, then merges with `consolidateData`. Closing and Edit both use it. `consolidateData` itself is unchanged, because posts without a file use it too.
-  - `parts` is `[{ names, rp }]`, with `rp` as for the entry. Only an entry with several names has it, to keep the file small. A name is in a scene only once, so it says which part is whose.
+  - `parts` is `[{ names, rp }]`, with `rp` as for the entry, but without `days` (owner, 2026-12-27). The code counts the days from `dates` (`getSceneFromAward`), also for the entry itself. `rp.days` is still saved there, but nothing reads it: the
+    version before this refuses a file without it, so leaving it out now would make every new scene unusable if this is reverted. Only an entry with several names has it, to keep the file small. A name is in a scene only once, so it says which part is whose.
   - `names` has one name. It has several for an entry that was merged before `parts` were kept and is merged again by Edit: part 2 must offer those as one.
   - Reset gives each entry its own `parts` back, so it doesn't split what the bot merged while closing.
   - `original` keeps its own `names` and `rp` as in Scene 5, so files that are waiting now still work.
@@ -1950,6 +1951,14 @@ What both do:
     edited posts also use to change the players' counts.
   - If the log can't be found or read, the player stays unknown, as today. It must never stop a scene from closing.
   - It would help most when a scene is closed by archiving, as there is nobody to ask then.
+
+- **To decide with the owner (2026-12-27): make a poor match an NPC.** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
+  an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge
+  someone into the wrong character. As an NPC, the player chooses with Assign XP. To settle then:
+  - Which matches count as poor: everything below 90%, or a lower limit. An abbreviated name of the right character can also score low.
+  - Players have to choose within 30 days, or it becomes RPP (Scene 6). Today the exp comes by itself when the match was right.
+  - Whether it also changes what the Default button picks, or only what happens without an answer.
+  - A match of 90% or more is never asked about, so this doesn't help there. Scene 7 part 2 does.
 
 ### Scene 9 — Auto-close with the new rules
 
