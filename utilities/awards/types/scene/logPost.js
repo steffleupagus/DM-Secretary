@@ -17,7 +17,7 @@ const { getReceiverName, isAutomatic, isWaiting, wentToCharacter } = require('./
 const FIELDS_BELOW = [NOTE.FIELD, 'Scene'];
 
 /// Someone on the post who still waits, with the line about the automatic RPP (AUTOMATIC_LINE), which older posts don't have
-const PENDING_REGEX = /`[^`]+ \(Pending\)`(\nAutomatically awards RPP on <t:\d+:f>)?/;
+const PENDING_REGEX = /`[^`]+ \(Pending\)`(\n-# - \*Automatically awards RPP on <t:\d+:f>\*)?/;
 const AUTOMATIC_LINE = 'Automatically awards RPP on';
 
 /// The button for choosing, as sendPlayerAwardLog in funcsScene.js makes it
@@ -92,13 +92,13 @@ function buildCharacterField({ user, char, level, names, xp, rpp, isPending, isA
 	const isNPC = level === LEVEL.NPC;
 	const playedAs = names.length > 1 || names[0] !== char ? `*RP as \`${names.join('`,`')}\`*\n` : '';
 	const total = xp > 0 ? `[Cap: ||\`${day.total}\` / \`${day.cap}\`||]` : '';
-	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\n${AUTOMATIC_LINE} <t:${deadline}:f>\n`;
+	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\n-# - *${AUTOMATIC_LINE} <t:${deadline}:f>*\n`;
 	const gain = rpp > 0 ? describeRpp(rpp, isAuto) : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
 	return { name: `${char} (${isNPC ? 'NPC' : level})`, value: `${playedAs}<@${user}> - ${gain}` };
 }
 
 /// The RPP that someone got, and whether that was because nobody chose in time
-const describeRpp = (rpp, isAuto) => `${config.emoji.rpp} \`${rpp}\`\n${isAuto ? '*Awarded automatically*\n' : ''}`;
+const describeRpp = (rpp, isAuto) => `${config.emoji.rpp} \`${rpp}\`\n${isAuto ? '-# - *Awarded Automatically*\n' : ''}`;
 
 /// Whether a field of the post is the one of an NPC or Level 20 who still waits
 const isPendingField = (field, { user, char }) =>

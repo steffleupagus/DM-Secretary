@@ -656,10 +656,10 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 - **Test in DEV:** the bot has to start with `LEDGER.DAYS_KEPT` set to 1 (not committed, and only in DEV: it empties DEV's older cap days for good). First, with 30:
   1. Close and approve a scene with an NPC and a Level 20: both say when they automatically award RPP.
   2. Close three more with an NPC, click Day Back once on each, and approve them. In the second, delete the exp log post by hand. In the third, delete the approval post.
-  3. Set `DAYS_KEPT` to 1 and start the bot. The first and third exp log posts say "Awarded automatically", with one console line with a plus for each. The third has no button any more. The scene debug channel has no
+  3. Set `DAYS_KEPT` to 1 and start the bot. The first and third exp log posts say "Awarded Automatically", with one console line with a plus for each. The third has no button any more. The scene debug channel has no
      message. Nothing is paid for the second. Use scenes that were approved with this version: older notes only give a message to pay by hand.
   4. Start it again: nothing new is posted or paid.
-  5. Click Assign XP on the first, also as Staff: the time to choose is over. Undo: a line with a minus. Approve: the RPP comes back at once.
+  5. Click Assign XP on the first, also as Staff: "This option has expired". Undo: a line with a minus. Approve: the RPP comes back at once.
   6. Undo and approve the second: its NPC gets the RPP at once.
 
 #### All scene pieces

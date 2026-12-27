@@ -1854,7 +1854,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   - **Automatic RPP is `reassign.by: null`.** There is no `reassign.auto`: nobody chose it, and that is all there is to know. The file check only allows it for RPP.
   - `chooseForEntry` and `saveChoice` in `assignExp.js` refuse everyone after the deadline, for every entry of the scene, also one with a choice. It is checked again after the question, as the deadline can pass while that is open.
   - **A late approval** writes no waiting notes, gives choices from before an Undo again, and then RPP for the rest (`giveRppToWaiting` in `choices.js`, which part 2 uses too).
-  - **On the exp log post (owner, 2026-12-27):** a pending entry says "Automatically awards RPP on <date and time>". This replaces the longer text in §8.3. Once converted: "Awarded automatically", under the RPP.
+  - **On the exp log post (owner, 2026-12-27):** a pending entry says "Automatically awards RPP on <date and time>". This replaces the longer text in §8.3. Once converted: "Awarded Automatically", under the RPP. Both are in small text (`-# - *…*`), as is who chose in the replies.
   - The Assign XP button stays on the post, and then says what became of each entry.
 - *Part 2, the nightly job (built 2026-12-27; tests pass on Replit and in DEV).*
   - `convertExpiredScenes` in `types/scene/deadline.js`. `capReset.js` runs it just before `clearOldDays`, so the day can be cleared in the same run. `getExpiredWaitingNotes` in `capTracker.js` finds the scenes.

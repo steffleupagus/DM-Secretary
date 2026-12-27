@@ -238,7 +238,7 @@ const readLog = ({ content, embeds, components }) => ({ content, embed: embeds[0
 const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().components).map(button => [button.custom_id, button.disabled === true]);
 
 /// The line under someone on the exp log post who still waits
-const DEADLINE_LINE = /Automatically awards RPP on <t:\d+:f>\n/;
+const DEADLINE_LINE = /-# - \*Automatically awards RPP on <t:\d+:f>\*\n/;
 
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
@@ -1360,7 +1360,7 @@ for (const [first, second, expected] of CHANGES)
 		const name = expected.rpp ? 'Guard (NPC)' : `${expected.exp[0]} (${expected.exp[0] === 'Brann' ? 3 : 5})`;
 		assert.deepEqual(namesOnLog(scene), ['Corin Vale (6)', name, 'Innkeeper (NPC)']);
 		// It is final for the player, who is told who chose
-		assert.match(await assign(), new RegExp(`already made[^]*chosen by <@${DM}>`));
+		assert.match(await assign(), new RegExp(`already made[^]*\\n-# - \\*Chosen by <@${DM}>\\*`));
 
 		await click('scene.undo');
 		assert.deepEqual([usage(store), notedRpp(store), waitingNotes(store), status.records.size], [[], [], [], 0]);
@@ -2227,7 +2227,7 @@ test('a player can choose until the last moment, and nobody can after it', async
 	goToDeadline(t, award());
 	// Nothing is asked, so the answer is still there afterwards
 	for (const who of [[], STAFF])
-		assert.match(await assign(...who), /time to choose is over[^]*Guard <@\d+> · \*Pending\*/);
+		assert.match(await assign(...who), /option has expired[^]*Guard <@\d+> · \*Pending\*/);
 	assert.deepEqual([award(), waitingNotes(store)], [before, notes]);
 	goToDeadline(t, award(), -1);
 	assert.match(await assign(), /Guard → Alder \(5\) · 500 exp/);
@@ -2237,7 +2237,7 @@ test('nothing is given if the deadline passes while the question is open', async
 {
 	const scene = await makeScene(t, { answers: [() => { goToDeadline(t, scene.award()); return ['Alder']; }] });
 	await scene.click('scene.approve');
-	assert.match(await scene.assign(), /time to choose is over/);
+	assert.match(await scene.assign(), /option has expired/);
 	assert.deepEqual([choiceFor(scene.award(), 'Guard'), waitingNotes(scene.store), alderUsed(scene.store)], [null, ['Guard'], []]);
 });
 
@@ -2248,7 +2248,7 @@ test('not even Staff can change or reset a choice after the deadline', async (t)
 	await assign();
 	const before = award();
 	goToDeadline(t, award());
-	assert.match(await assign(...STAFF), /time to choose is over[^]*chosen by/);
+	assert.match(await assign(...STAFF), /option has expired[^]*\n-# - \*Chosen by <@\d+>\*/);
 	assert.deepEqual(award(), before);
 });
 
@@ -2272,9 +2272,9 @@ test('a scene that is approved after the deadline gives RPP at once, and Undo ta
 		assert.deepEqual(paidInFile(award()).map(([char]) => char).toSorted(), ['Guard', 'Innkeeper', 'Zora']);
 		assert.equal(paid.length, config.DEV ? 0 : 3);
 		// Only what nobody chose says so
-		const isAuto = (name) => /Awarded automatically/.test(textsOnLog(scene, name)[0]);
+		const isAuto = (name) => /-# - \*Awarded Automatically\*/.test(textsOnLog(scene, name)[0]);
 		assert.deepEqual(['Guard (NPC)', 'Zora (20)', 'Innkeeper (NPC)'].map(isAuto), [true, true, false]);
-		assert.match(await assign(), /time to choose is over[^]*awarded automatically/);
+		assert.match(await assign(), /option has expired[^]* RPP\n-# - \*Awarded Automatically\*/);
 		await click('scene.undo');
 		assert.deepEqual([award().status, notedRpp(store), paid.reduce((sum, [, amount]) => sum + amount, 0)], ['pending', [], 0]);
 	}
@@ -2330,7 +2330,7 @@ test('the job gives RPP for what nobody chose, once, from the deadline on', asyn
 	assert.deepEqual(['Guard', 'Zora'].map(name => [choiceFor(award(), name).char, choiceFor(award(), name).by]), [['rpp', null], ['rpp', null]]);
 	assert.deepEqual([waitingNotes(store), sumPaid(), debug], [[], onBot(total), []]);
 	for (const name of ['Guard (NPC)', 'Zora (20)'])
-		assert.match(textsOnLog(scene, name)[0], /Awarded automatically/);
+		assert.match(textsOnLog(scene, name)[0], /-# - \*Awarded Automatically\*/);
 	// Again changes nothing, and Undo takes all of it back
 	const after = award();
 	await runJob();
@@ -2370,7 +2370,7 @@ for (const what of ['edit', 'logEdit'])
 		await runJob();
 		assert.deepEqual([debug.length, waitingNotes(store), sumPaid()], [1, [], onBot(GUARD_RPP + INNKEEPER_RPP)]);
 		assert.deepEqual(paidInFile(award()), [['Guard', GUARD_RPP], ['Innkeeper', INNKEEPER_RPP]]);
-		assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /Awarded automatically/);
+		assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /-# - \*Awarded Automatically\*/);
 	});
 
 test('a payment that fails is tried again by the next job', { skip: config.DEV }, async (t) =>
@@ -2442,7 +2442,7 @@ test('without the approval post the job pays the RPP from the note, and shows it
 	assert.deepEqual([debug.length, waitingNotes(store), sumPaid() - paidBefore], [0, [], onBot(2 * GUARD_RPP)]);
 	// The post says the same as with the file, and nothing else on it changed
 	for (const name of ['Guard (NPC)', 'Zora (20)'])
-		assert.match(textsOnLog(scene, name)[0], new RegExp(`^<@${ALDER}> - .* \`${GUARD_RPP}\`\n\\*Awarded automatically\\*\n?$`));
+		assert.match(textsOnLog(scene, name)[0], new RegExp(`^<@${ALDER}> - .* \`${GUARD_RPP}\`\n-# - \\*Awarded Automatically\\*\n?$`));
 	const [log] = logs.values();
 	assert.deepEqual([namesOf(log), textsOnLog(scene, 'Corin Vale (6)'), log.components], [names, corin, []]);
 });
@@ -2486,7 +2486,7 @@ test('an entry that was reset is still paid from its new note', async (t) =>
 	breaks.deleted = 1;
 	await runJob();
 	assert.deepEqual([debug.length, sumPaid() - paidBefore], [0, onBot(GUARD_RPP)]);
-	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /Awarded automatically/);
+	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /-# - \*Awarded Automatically\*/);
 });
 
 test('the job keeps the note if Discord can\'t be reached', async (t) =>
@@ -2526,7 +2526,7 @@ test('the job leaves an approval that was cut off to the DM', async (t) =>
 	await runJob();
 	assert.deepEqual([award().status, waitingNotes(store), debug.length], ['pending', ['Guard'], faults]);
 	await click('scene.approve');
-	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /Awarded automatically/);
+	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /-# - \*Awarded Automatically\*/);
 	// The note that is left over goes at the next run
 	await runJob();
 	assert.deepEqual([choiceFor(award(), 'Guard').char, waitingNotes(store), sumPaid()], ['rpp', [], onBot(GUARD_RPP + INNKEEPER_RPP)]);

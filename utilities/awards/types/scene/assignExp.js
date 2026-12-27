@@ -82,11 +82,12 @@ function describeResult(p)
 	return `\`${char}\` <@${user}> → ${got}`;
 }
 
-/// The same, with who chose it, or that nobody did in time
+/// The same, with a small line below it: who chose it, or that nobody did in time
 function describeChoice(p)
 {
-	const chooser = isAutomatic(p) ? 'awarded automatically' : `chosen by <@${p.reassign?.by}>`;
-	return describeResult(p) + (isWaiting(p) ? '' : ` · ${chooser}`);
+	if (isWaiting(p))
+		return describeResult(p);
+	return `${describeResult(p)}\n-# - *${isAutomatic(p) ? 'Awarded Automatically' : `Chosen by <@${p.reassign.by}>`}*`;
 }
 
 ///
