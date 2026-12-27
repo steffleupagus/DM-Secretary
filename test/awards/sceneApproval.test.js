@@ -232,6 +232,9 @@ const readLog = ({ content, embeds, components }) => ({ content, embed: embeds[0
 /// The buttons on a post: [customId, whether it is greyed out]
 const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().components).map(button => [button.custom_id, button.disabled === true]);
 
+/// The line under someone on the exp log post who still waits
+const DEADLINE_LINE = /Automatically awards RPP on <t:\d+:f>\n/;
+
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
@@ -295,7 +298,13 @@ test('approving gives the same from the file as from the Data links', async (t) 
 		// With a file, nothing goes to the old cap, and without one, nothing to the record
 		assert.deepEqual([scene.capped.length, usage(scene.store).length], withFile ? [0, 1] : [1, 0]);
 		if (withFile)
+		{
 			assert.equal(log.embed.fields.pop().name, 'Daily Cap');
+			// Only a scene with a file has a deadline
+			const guard = log.embed.fields.find(field => field.name === 'Guard (NPC)');
+			assert.match(guard.value, DEADLINE_LINE);
+			guard.value = guard.value.replace(DEADLINE_LINE, '');
+		}
 		const exp = withFile ? given(scene.award()).filter(([, xp]) => xp > 0) : scene.capped;
 		results.push({ log, exp, paid: [...paid], field: lastField(scene.post) });
 		t.mock.restoreAll();
@@ -1380,14 +1389,12 @@ for (const [first, second, expected] of CHANGES)
 	}
 }
 
-// The notes of what was paid are gone by then, but the file says it
-test('Staff can change RPP to exp after the cap record is cleared', async (t) =>
+// The notes of what was paid can be gone, but the file says it
+test('Staff can change RPP to exp without the notes in the cap record', async (t) =>
 {
 	const { award, store, click, assign } = await makeScene(t, { answers: ['npc', ['Alder']] });
 	await click('scene.approve');
 	await assign();
-	const later = Date.now() + 2 * LEDGER.DAYS_KEPT * time.DAY_MS;
-	t.mock.method(Date, 'now', () => later);
 	store.records.clear();
 	assert.match(await assign(...STAFF), /Guard → Alder \(5\) · 500 exp/);
 	assert.deepEqual([paidInFile(award()), guardPaid(), givenForGuard(store)], [[['Innkeeper', INNKEEPER_RPP]], 0, { exp: ['Alder'], rpp: 0 }]);
@@ -1775,7 +1782,7 @@ test('a Level 20 waits for the player when a scene is approved, and uses none of
 	assert.deepEqual([choiceFor(award(), 'Zora'), given(award())[0]], [null, ['Zora', 0]]);
 	// Neither in the record nor in the old daily cap
 	assert.deepEqual([waitingNotes(store), countedFor(store), capped], [['Zora'], [], []]);
-	assert.deepEqual(textsOnLog(scene, 'Zora (20)'), [`<@${ALDER}> - \`Level 20 (Pending)\`\n`]);
+	assert.deepEqual(textsOnLog(scene, 'Zora (20)').map(text => text.replace(DEADLINE_LINE, '')), [`<@${ALDER}> - \`Level 20 (Pending)\`\n`]);
 	assert.deepEqual(readLog([...logs.values()][0]).buttons.map(button => [button.custom_id, button.label]), [['scene.npc', 'Assign XP']]);
 	await click('scene.undo');
 	assert.deepEqual([award(), waitingNotes(store), usage(store)], [before, [], []]);
@@ -2183,6 +2190,112 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 		t.mock.restoreAll();
 	}
 	assert.equal(seen.size, 12, [...seen].join(', '));
+});
+
+// ── The deadline for choosing ───────────────────────────────────────────
+
+/// Set the clock to the deadline of a scene, or some ms after it. Before it with a negative number
+function goToDeadline(t, award, after = 0)
+{
+	const now = time.getChoiceDeadline(award.loggedAt) + after;
+	t.mock.method(Date, 'now', () => now);
+}
+
+test('the exp log post says until when a player can choose', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t);
+	await scene.click('scene.approve');
+	const deadline = time.getChoiceDeadline(scene.award().loggedAt) / 1000;
+	for (const name of ['Guard (NPC)', 'Zora (20)'])
+		assert.ok(textsOnLog(scene, name)[0].includes(`Automatically awards RPP on <t:${deadline}:f>`), name);
+	// Those with nothing to choose have no deadline
+	assert.equal(['Corin Vale (6)', 'Innkeeper (NPC)'].some(name => DEADLINE_LINE.test(textsOnLog(scene, name)[0])), false);
+});
+
+test('a player can choose until the last moment, and nobody can after it', async (t) =>
+{
+	const { award, store, click, assign } = await makeScene(t, { answers: [['Alder']] });
+	await click('scene.approve');
+	const [before, notes] = [award(), waitingNotes(store)];
+	goToDeadline(t, award());
+	// Nothing is asked, so the answer is still there afterwards
+	for (const who of [[], STAFF])
+		assert.match(await assign(...who), /time to choose is over[^]*Guard <@\d+> · \*Pending\*/);
+	assert.deepEqual([award(), waitingNotes(store)], [before, notes]);
+	goToDeadline(t, award(), -1);
+	assert.match(await assign(), /Guard → Alder \(5\) · 500 exp/);
+});
+
+test('nothing is given if the deadline passes while the question is open', async (t) =>
+{
+	const scene = await makeScene(t, { answers: [() => { goToDeadline(t, scene.award()); return ['Alder']; }] });
+	await scene.click('scene.approve');
+	assert.match(await scene.assign(), /time to choose is over/);
+	assert.deepEqual([choiceFor(scene.award(), 'Guard'), waitingNotes(scene.store), alderUsed(scene.store)], [null, ['Guard'], []]);
+});
+
+test('not even Staff can change or reset a choice after the deadline', async (t) =>
+{
+	const { award, click, assign } = await makeScene(t, { answers: [['Alder'], 'reset'] });
+	await click('scene.approve');
+	await assign();
+	const before = award();
+	goToDeadline(t, award());
+	assert.match(await assign(...STAFF), /time to choose is over[^]*chosen by/);
+	assert.deepEqual(award(), before);
+});
+
+test('a scene that is approved after the deadline gives RPP at once, and Undo takes it back', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t);
+	const { award, store, click, assign } = scene;
+	goToDeadline(t, award());
+	// Approving again after Undo gives the same
+	for (let round = 0; round < 2; round++)
+	{
+		paid.length = 0;
+		await click('scene.approve');
+		for (const name of ['Guard', 'Zora'])
+		{
+			const { char, level, by } = choiceFor(award(), name);
+			assert.deepEqual([char, level, by], ['rpp', 0, null], name);
+		}
+		assert.deepEqual(waitingNotes(store), []);
+		assert.deepEqual(paidInFile(award()).map(([char]) => char).toSorted(), ['Guard', 'Innkeeper', 'Zora']);
+		assert.equal(paid.length, config.DEV ? 0 : 3);
+		// Only what nobody chose says so
+		const isAuto = (name) => /Awarded automatically/.test(textsOnLog(scene, name)[0]);
+		assert.deepEqual(['Guard (NPC)', 'Zora (20)', 'Innkeeper (NPC)'].map(isAuto), [true, true, false]);
+		assert.match(await assign(), /time to choose is over[^]*awarded automatically/);
+		await click('scene.undo');
+		assert.deepEqual([award().status, notedRpp(store), paid.reduce((sum, [, amount]) => sum + amount, 0)], ['pending', [], 0]);
+	}
+});
+
+test('a choice from before Undo is kept when the scene is approved after the deadline', async (t) =>
+{
+	const { award, click, assign } = await makeScene(t, { answers: [['Alder']] });
+	await click('scene.approve');
+	await assign();
+	await click('scene.undo');
+	goToDeadline(t, award());
+	await click('scene.approve');
+	const { char, xp, by } = choiceFor(award(), 'Guard');
+	assert.deepEqual([char, xp, by], ['Alder', 500, ALDER]);
+});
+
+// The first try pays, but sends no exp log post
+test('a late approval that is cut off pays the RPP once', async (t) =>
+{
+	const { award, click } = await makeScene(t, { breaks: { log: 1 } });
+	goToDeadline(t, award());
+	await click('scene.approve');
+	assert.equal(award().status, 'pending');
+	await click('scene.approve');
+	assert.deepEqual(paidInFile(award()), [['Guard', GUARD_RPP], ['Innkeeper', INNKEEPER_RPP]]);
+	assert.equal(paid.length, config.DEV ? 0 : 2);
 });
 
 // ── Break ───────────────────────────────────────────────────────────────

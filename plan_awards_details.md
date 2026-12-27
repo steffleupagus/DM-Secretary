@@ -1778,7 +1778,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 
 On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
-The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner on 2026-12-25.** Two pull requests, as in `plan_awards.md`: parts 1-3 (NPCs, on `main` since 2026-12-26), then part 4 (Level 20s, built). Part 4 renamed `assignNPC.js` to `assignExp.js`, `chooseForNPC` to `chooseForEntry` and `refundNPCCap` to `refundEntryCap`; the parts below use the older names.
+The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner on 2026-12-25.** Two pull requests, as in `plan_awards.md`: parts 1-3 (NPCs, PR 284), then part 4 (Level 20s, PR 285). Both are on `main` since 2026-12-26. Part 4 renamed `assignNPC.js` to `assignExp.js`, `chooseForNPC` to `chooseForEntry` and `refundNPCCap` to `refundEntryCap`; the parts below use the older names.
 
 - *Part 1, the nightly clean-up (moved here from Duel 6, §16.40; built 2026-12-25, tests pass on Replit).* Added to Scene 3's reset timer (`capReset.js`): at midnight UTC (`time.getNextCapReset`), and at start-up, it removes cap days older
   than `LEDGER.DAYS_KEPT` and deletes records left empty (§7). The reset message is still not posted at start-up. *Done when:* old days go at the next midnight and at start-up, and starting it twice leaves one timer.
@@ -1831,7 +1831,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - Undo keeps the choice, and approving again applies it. Edit keeps them for the entries that weren't picked, although it makes every entry again today. This part must come out
     together with part 2: without a reset, a player's mistake couldn't be corrected.
   - *Done when:* a change moves the exp or RPP exactly, also after a cut-off; a player's second choice is allowed after a reset; undo reverses it all, and approving again gives the same.
-- *Part 4, Level 20s (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
+- *Part 4, Level 20s (built 2026-12-26; tests pass on Replit, basic testing in DEV done by the owner).* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
   part is live, Level 20s get their exp on approval. *Done when:* a Level 20 uses no cap until the choice; all three choices work; a Level 20 who was paid before this part is never offered one.
   - **As built.** `needsChoice` in `choices.js` says who has a choice, and everything else goes by the mark in the file. Keep is stored as `char: 'keep'`, and `getReceiverName` gives the name. Default is Keep.
   - **A Level 20's own roleplay counts for them only once they keep it.** What else is given to them then adds the difference to that. The order of the choices says what each one adds, as for NPCs.
@@ -1847,9 +1847,17 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
 
 On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
-§8.3 and decision 20.
+§8.3 and decisions 20, 77 and 83. **Agreed with the owner on 2026-12-26.** One pull request in two parts, as in `plan_awards.md`. Where the older plan below differs, "as built" counts.
 
-- **Choice deadline + auto RPP.** Needs the daily reset job (§7) and Scene 5 (`assign`). `time.choiceDeadline(dayKey)`; the
+- *Part 1, the deadline (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).*
+  - `time.getChoiceDeadline(closedAt)` is the reset at which the scene's day is `LEDGER.DAYS_KEPT` days old. `isPastDeadline` in `choices.js` compares it with now.
+  - **Automatic RPP is `reassign.by: null`.** There is no `reassign.auto`: nobody chose it, and that is all there is to know. The file check only allows it for RPP.
+  - `chooseForEntry` and `saveChoice` in `assignExp.js` refuse everyone after the deadline, for every entry of the scene, also one with a choice. It is checked again after the question, as the deadline can pass while that is open.
+  - **A late approval** writes no waiting notes, gives choices from before an Undo again, and then RPP for the rest (`giveRppToWaiting` in `choices.js`, which part 2 uses too).
+  - **On the exp log post (owner, 2026-12-27):** a pending entry says "Automatically awards RPP on <date and time>". This replaces the longer text in §8.3. Once converted: "Awarded automatically", under the RPP.
+  - The Assign XP button stays on the post, and then says what became of each entry.
+- *Part 2, the nightly job.* As below. An approval that was cut off before the deadline and is finished after it can leave a waiting note for an entry that is decided, and an exp log post that still says pending. The job puts both right (`showChoices`).
+- **Choice deadline + auto RPP (the older plan).** Needs the daily reset job (§7) and Scene 5 (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
   once `auto` is set or the deadline has passed, and `assignReset` refuses `auto` entries; approval converts
@@ -2461,6 +2469,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     again. There is no `playerUsed` any more: a filled-in `reassign` means that the one choice was made.
 82. **DMs see and clear a kept choice with Edit — decided (2026-12-26).** The waiting approval post shows `Assigned:`. Any edit of that NPC forgets the choice. Reset in Edit puts an entry back as it was when the scene was
     closed, and splits what Edit merged.
+83. **A missing exp log post at the deadline: never pay, report once — decided (2026-12-26).** If a scene's exp log post is gone when the 30 days are up, because an Undo was cut off or someone deleted the post, the job pays
+    nothing. The debug channel hears about it once, and the entry stays pending until a DM clicks Undo. The waiting note remembers that it was reported. If the scene is then approved again, the entry becomes RPP at once (Scene 6).
 
 ## 17. Risks
 

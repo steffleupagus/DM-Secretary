@@ -6,7 +6,7 @@
 /// Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that clock is
 /// 6 hours behind UTC, so the time in a duel post's footer can be on another date than its cap day.
 ///
-const { TIME } = require('./constants.js');
+const { LEDGER, TIME } = require('./constants.js');
 const Utils = require('../utilFuncs.js');
 
 /// One day in milliseconds, for counting whole days between two dates
@@ -56,6 +56,17 @@ function getNextCapReset(ms = Date.now())
 }
 
 ///
+/// Until when players can choose who gets the exp of an NPC or a Level 20: the reset at which the day of their session is LEDGER.DAYS_KEPT days old. The
+/// nightly clean-up would clear the day then
+/// @closedAt: When the session was closed (ms), however late it was approved
+///
+function getChoiceDeadline(closedAt)
+{
+	// The next reset makes the day 1 day old
+	return getNextCapReset(closedAt) + (LEDGER.DAYS_KEPT - 1) * DAY_MS;
+}
+
+///
 /// How many days old a day is: 0 for today, 1 for yesterday. A day in the future is less than 0
 ///
 function getCapDayAge(key, now = Date.now())
@@ -76,4 +87,4 @@ function formatCapDay(key)
 	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-module.exports = { DAY_MS, getDayKey, formatCapDay, getNextCapReset, getCapDayAge, toServerClock, fromServerClock };
+module.exports = { DAY_MS, getDayKey, formatCapDay, getNextCapReset, getChoiceDeadline, getCapDayAge, toServerClock, fromServerClock };

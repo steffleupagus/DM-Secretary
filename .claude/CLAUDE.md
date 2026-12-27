@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-4 (done), Scenes 5-6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-5 (done), Scene 6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
   places Scene 7 part 2 and Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -53,7 +53,8 @@ RPP awards that DMs approve.
   - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Edit's questions and Assign XP
     for older scenes are still in `funcsScene.js`.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
-    saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5).
+    saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
+    deadline (`time.getChoiceDeadline`) nobody can choose or change anything, and a late approval gives RPP (`giveRppToWaiting` in `choices.js`, Scene 6).
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by

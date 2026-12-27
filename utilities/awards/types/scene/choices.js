@@ -9,12 +9,15 @@
 /// Changing a choice goes in two steps, each with a save of the file: take the old one back, so that the entry waits again, then give the new one. So
 /// a change that is cut off never leaves the file saying that something was given while it was taken back. A reset is only the first step.
 ///
+/// Nothing can be chosen or changed after the deadline (time.getChoiceDeadline). What still waits then becomes RPP (giveRppToWaiting).
+///
 const { saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
 const { ASSIGN, LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
 const { forgetRppTakenBack, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp } = require('../../payout.js');
 const { calcSceneExp } = require('../../rules/exp.js');
 const { calcAddedMult } = require('../../rules/reassign.js');
+const time = require('../../time.js');
 const { calcCappedExp } = require('./calc.js');
 
 /// Whether a player must choose who gets this entry's exp: a Level 20 or an NPC that earned something. Not an NPC that gets RPP already (calcSceneRewards
@@ -23,6 +26,12 @@ const needsChoice = ({ level, mult, reward }) => mult > 0 && (level === LEVEL.MA
 
 /// Whether nothing was chosen for an entry yet
 const isWaiting = (p) => p.reassign === null;
+
+/// Whether the time to choose is over for a scene
+const isPastDeadline = (award) => Date.now() >= time.getChoiceDeadline(award.loggedAt);
+
+/// Whether an entry became RPP because nobody chose in time
+const isAutomatic = (p) => p.reassign?.by === null;
 
 /// Whether an entry's exp was given to a character, also by keeping it, and not RPP
 const wentToCharacter = (p) => p.reassign?.level > LEVEL.NPC;
@@ -38,7 +47,7 @@ const getRecordId = (message, award) => ({ awardId: message.id, type: 'scene', c
 /// @message: The approval post
 /// @entry: The NPC or Level 20
 /// @target: Who gets it: { name, level }. The name is ASSIGN.KEEP for a Level 20 who keeps it, and the level is LEVEL.NPC for RPP
-/// @by: Who chose, the player or Staff
+/// @by: Who chose, the player or Staff. null if nobody did in time
 ///
 async function giveNewChoice(message, award, entry, target, by)
 {
@@ -106,6 +115,17 @@ async function giveKeptChoices(message, award)
 		await giveReward(message, award, entry);
 }
 
+///
+/// Give RPP for every entry that still waits, because the deadline has passed. What was paid already, before a cut-off, isn't paid again. Throws if a
+/// payment fails. The caller saves the file.
+/// @message, @award: As for giveNewChoice
+///
+async function giveRppToWaiting(message, award)
+{
+	for (const entry of award.participants.filter(isWaiting))
+		await giveNewChoice(message, award, entry, { name: ASSIGN.RPP, level: LEVEL.NPC }, null);
+}
+
 /// The entries with a choice, in the order in which they were chosen for
 const listChosen = (award) => award.participants.filter(p => p.reassign).sort((a, b) => a.reassign.at - b.reassign.at);
 
@@ -140,4 +160,5 @@ function calcMultFor(award, entry)
 	return calcAddedMult(entry.rp, award.participants.filter(p => p.user === user && (hasNoChoice(p) || isEarlier(p))).map(p => p.rp), MULT.SCENE);
 }
 
-module.exports = { needsChoice, isWaiting, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice, giveKeptChoices };
+module.exports = { needsChoice, isWaiting, isPastDeadline, isAutomatic, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice, giveKeptChoices,
+	giveRppToWaiting };

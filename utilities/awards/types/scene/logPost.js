@@ -8,8 +8,9 @@ const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
 const { LEVEL, NOTE } = require('../../constants.js');
 const { calcSceneExp } = require('../../rules/exp.js');
+const time = require('../../time.js');
 const { calcCappedExp } = require('./calc.js');
-const { getReceiverName, isWaiting, wentToCharacter } = require('./choices.js');
+const { getReceiverName, isAutomatic, isWaiting, wentToCharacter } = require('./choices.js');
 
 /// The fields below the characters start with one of these: the note, or the link to the scene
 const FIELDS_BELOW = [NOTE.FIELD, 'Scene'];
@@ -27,17 +28,20 @@ const ASSIGN_ROW = { type: ComponentType.ActionRow, components: [
 function buildSceneLogPost(log, award)
 {
 	const embed = log.embeds[0].toJSON();
+	const deadline = Math.floor(time.getChoiceDeadline(award.loggedAt) / 1000);
+	const characters = mergeByCharacter(award).map(character => buildCharacterField(character, deadline));
 	const below = embed.fields.slice(embed.fields.findIndex(field => FIELDS_BELOW.includes(field.name)));
-	return { embeds: [new EmbedBuilder({ ...embed, fields: [...mergeByCharacter(award).map(buildCharacterField), ...below] })], components: [ASSIGN_ROW] };
+	return { embeds: [new EmbedBuilder({ ...embed, fields: [...characters, ...below] })], components: [ASSIGN_ROW] };
 }
 
 ///
 /// Everyone who gets something, with all exp for one character added up: their own and what was given to them. An entry that still waits, or became
 /// RPP, stays apart under its own name, also if it is a Level 20 who was given other exp.
-/// → [{ user, char, level, names, xp, rpp, isPending, day }], in the order of the award
+/// → [{ user, char, level, names, xp, rpp, isPending, isAuto, day }], in the order of the award
 ///     names       the names they were played as, those of who gave them exp included
 ///     rpp         the RPP that was paid, or undefined
 ///     isPending   whether the player still has to choose
+///     isAuto      whether the RPP was given because nobody chose in time
 ///     day         { total, cap }: the character's exp for the day and the most it can be, as it was when the last of their exp was counted
 ///
 function mergeByCharacter({ participants })
@@ -53,7 +57,8 @@ function mergeByCharacter({ participants })
 		const key = `${isApart}:${user}:${char}`, known = merged.get(key);
 		if (!known)
 		{
-			merged.set(key, { user, char, level, names: [...p.names], xp, rpp: p.reward.rpp.paid, isPending: level === LEVEL.NPC || isWaiting(p), day, at });
+			merged.set(key, { user, char, level, names: [...p.names], xp, rpp: p.reward.rpp.paid, isPending: level === LEVEL.NPC || isWaiting(p),
+				isAuto: isAutomatic(p), day, at });
 			continue;
 		}
 		known.names.push(...p.names);
@@ -76,13 +81,15 @@ function getReceiver(p)
 }
 
 /// One character's field: the RPP, that the player still has to choose, or else the exp
-function buildCharacterField({ user, char, level, names, xp, rpp, isPending, day })
+/// @deadline: Until when the player can choose, in seconds
+function buildCharacterField({ user, char, level, names, xp, rpp, isPending, isAuto, day }, deadline)
 {
 	const isNPC = level === LEVEL.NPC;
 	const playedAs = names.length > 1 || names[0] !== char ? `*RP as \`${names.join('`,`')}\`*\n` : '';
 	const total = xp > 0 ? `[Cap: ||\`${day.total}\` / \`${day.cap}\`||]` : '';
-	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\n`;
-	const gain = rpp > 0 ? `${config.emoji.rpp} \`${rpp}\`\n` : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
+	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\nAutomatically awards RPP on <t:${deadline}:f>\n`;
+	const automatic = isAuto ? '*Awarded automatically*\n' : '';
+	const gain = rpp > 0 ? `${config.emoji.rpp} \`${rpp}\`\n${automatic}` : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
 	return { name: `${char} (${isNPC ? 'NPC' : level})`, value: `${playedAs}<@${user}> - ${gain}` };
 }
 

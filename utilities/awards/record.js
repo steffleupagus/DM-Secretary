@@ -67,7 +67,7 @@ function createSceneCharacter({ user, char, names, level, rp })
 	//   reassign   for an NPC or a Level 20, whose player chooses who gets the exp. null while waiting, then what was chosen (types/scene/choices.js):
 	//              { char, level, at, by, mult, xp, cap }
 	//                char, level   who got it. ASSIGN.KEEP for a Level 20 who kept it. ASSIGN.RPP and level 0 for RPP, which has no xp or cap
-	//                at, by        when it was chosen (ms), and by whom. If one character got several, `at` says which came first, because a later
+	//                at, by        when it was chosen (ms), and by whom. by is null for RPP that nobody chose in time (giveRppToWaiting). If one character got several, `at` says which came first, because a later
 	//                              one only adds the difference
 	//                mult, xp      what it adds for that character, and the exp that gave after the daily limit
 	//                cap           for that character's daily limit, the same as `cap` above
@@ -122,8 +122,10 @@ function checkAward(award)
 			{
 				const { char, level, mult, xp, cap, at, by } = p.reassign;
 				const given = level === LEVEL.NPC ? [mult] : [mult, xp, cap?.prevMult, cap?.appliedMult];
+				// Only RPP can come without anyone choosing it
+				const hasChooser = Boolean(by) || (by === null && level === LEVEL.NPC);
 				const isComplete = award.status !== STATUS.APPROVED || given.every(isAmount);
-				expect(char && by && [level, at].every(isAmount) && isComplete, `${p.char}: reassign`, p.reassign);
+				expect(char && hasChooser && [level, at].every(isAmount) && isComplete, `${p.char}: reassign`, p.reassign);
 			}
 		}
 		// Only a duel has a winner. null is fine: nobody knows who won yet

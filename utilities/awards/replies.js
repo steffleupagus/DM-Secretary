@@ -87,6 +87,9 @@ const CLICK_REPLY =
 		NONE_WAITING: 'You do not have any pending NPCs or Level 20s in this scene.',
 		/// Every NPC and Level 20 of theirs has had its one choice. @choices: What was chosen and by whom, a line for each
 		ALREADY_CHOSEN: (choices) => `The choice was already made:\n${choices}\nIf it is a mistake, please ask Staff to change it.`,
+		/// The deadline has passed (time.getChoiceDeadline), so not even Staff can change anything. @choices: As above. One can still be pending until the
+		/// next reset
+		TOO_LATE: (choices) => `The time to choose is over:\n${choices}`,
 		/// Staff let the player choose again. @choice: The NPC or Level 20, who is pending now
 		RESET: (choice) => `Reset. What was given was taken back, and the player can choose again:\n${choice}`,
 		UNDONE: 'This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved.',
