@@ -5,7 +5,7 @@
 const { ButtonStyle, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../config/${mod}_config.json`);
-const { COMMAND_CANCELED, LAYOUT } = require('../constants.js');
+const { COMMAND_CANCELED, LAYOUT, ROLEPLAY } = require('../constants.js');
 const Prompt = require('../../promptUtils.js');
 
 ///
@@ -59,7 +59,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 	if (charRPData.char)
 	{
 		title  = `Updating Character: \`${charRPData.char}\``;
-		desc   = `*RP as \`${charRPData.name}\`*\n\n`
+		desc   = `*RP as \`${charRPData.name.split(ROLEPLAY.NAME_SEPARATOR).join("`, `")}\`*\n\n`
 	}
 	let footer = "Select the character from the drop down.\n";
 	if (charRPData.char)
@@ -89,7 +89,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
 	}
 	if (options.canReset)
-		desc += ` • \`Reset\` Let the player choose again\n`
+		desc += ` • \`Reset\` Take it back, and let the player choose again\n`
 	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
 	let defaultOption = "Will `skip` this character."
@@ -152,7 +152,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		if (npcAssign) buttons.splice(2,1);
 		if (options.canReset) buttons.splice(2,0,{style:ButtonStyle.Secondary, emoji:"🔁", label:"Reset", custom_id:"reset"});
 		//Create the character selection
-		const selectId = interaction.id + charRPData.name
+		//Discord allows 100 letters, and someone can have several names
+		const selectId = (interaction.id + charRPData.name).slice(0, 100)
 		const charSelect = Prompt.createSelectRow(selectId, charList, 1, 1, 'Select Character...');
 		const buttonRow = Prompt.createButtonRow(buttons);
 

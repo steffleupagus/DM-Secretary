@@ -8,16 +8,13 @@
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
-const { NOTE } = require('../../constants.js');
+const { NOTE, ROLEPLAY } = require('../../constants.js');
 const { checkAward, createAward, createSceneCharacter } = require('../../record.js');
 const { consolidateData } = require('../../participants/roleplay.js');
 const { reportFault } = require('../../report.js');
 const { createJsonAttachment } = require('../../awardFile.js');
 const { calcSceneRewards } = require('./calc.js');
 const { compareSceneRewards, postSceneComparison } = require('./shadow.js');
-
-/// The invisible character that consolidateData puts between the names of a merged character
-const NAME_SEPARATOR = '\u200B';
 
 /// The fields at the end of an approval post. Every other field is a character
 const METADATA_FIELDS = ['Scene', 'Approval'];
@@ -82,7 +79,7 @@ function buildSceneCharacters(characters, result)
 /// One character for the award: who they are and what they wrote from the live bot, and what that earns from calcSceneRewards
 function buildSceneCharacter({ name, rp, daily }, { user, char, level, mult, xp, rpp })
 {
-	const p = createSceneCharacter({ user, char, level, names: name.split(NAME_SEPARATOR),
+	const p = createSceneCharacter({ user, char, level, names: name.split(ROLEPLAY.NAME_SEPARATOR),
 		rp: { posts: rp.posts, length: rp.length, days: rp.days, dates: daily } });
 	p.mult = mult;
 	p.reward.xp.calc = xp;
@@ -94,7 +91,7 @@ function buildSceneCharacter({ name, rp, daily }, { user, char, level, mult, xp,
 function getSceneFromAward(award)
 {
 	return award.participants.map(({ user, char, names, level, rp: { posts, length, days, dates }, mult, reward }) => ({
-		name: names.join(NAME_SEPARATOR), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
+		name: names.join(ROLEPLAY.NAME_SEPARATOR), char, user, level, rp: { length, posts, days }, daily: [...dates], xp: mult,
 		// Only an NPC that gets RPP has it. Without it, an NPC waits for the player's choice
 		...(reward.rpp.calc > 0 ? { rpp: reward.rpp.calc } : {}),
 	}));

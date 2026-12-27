@@ -66,8 +66,8 @@ function mergeByCharacter({ participants })
 /// Who gets an entry's exp: the character it was given to, or else the one who earned it. counted is what calcCappedExp needs, or null without exp
 function getReceiver({ user, char, level, mult, cap, reward, reassign })
 {
-	if (reassign?.toLevel > LEVEL.NPC)
-		return { user, char: reassign.to, level: reassign.toLevel, xp: reassign.xp, counted: reassign, at: reassign.at };
+	if (reassign?.level > LEVEL.NPC)
+		return { user, char: reassign.char, level: reassign.level, xp: reassign.xp, counted: reassign, at: reassign.at };
 	return { user, char, level, xp: reward.xp.applied ?? 0, counted: cap ? { mult, cap } : null, at: 0 };
 }
 

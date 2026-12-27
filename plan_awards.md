@@ -609,9 +609,9 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   - *Pull request 1, NPCs:*
     1. **The nightly clean-up (built 2026-12-25; tests pass on Replit).** Scene 3's reset timer also removes cap days older than 30 days, at midnight UTC and at start-up. A day that
        something was added to in the last 30 days stays, so that a late approval that was cut off isn't paid twice.
-    2. **The choice is saved in the award file (built 2026-12-25; still to be run on Replit and in DEV):** what was chosen, by whom, what it gave, and whether the player's turn is used. The exp log post is made from the file and its text isn't
+    2. **The choice is saved in the award file (built 2026-12-25; still to be run on Replit and in DEV):** what was chosen, when and by whom, and what it gave. The exp log post is made from the file and its text isn't
        read back any more. Approving marks each undecided entry in the file as waiting, and puts a waiting note in the cap record for Scene 6. A day with such a note is never cleared. Undo deletes the exp log post first.
-    3. **Staff change or reset a choice (built 2026-12-26; still to be run on Replit and in DEV).** Changing it takes back what the old one gave first. If the character has other NPCs in the scene, those are worked out again. Undo keeps the choice, and approving again applies it.
+    3. **Staff change or reset a choice (built 2026-12-26; still to be run on Replit and in DEV).** Changing it takes back what the old one gave first. A reset only takes it back, so that the NPC is pending again. If the character has other NPCs in the scene, those are worked out again. Undo keeps the choice, and approving again applies it.
        Older scenes no longer tell a player wrongly that they have no pending NPCs, or overwrite another player's NPC.
   - *Pull request 2, Level 20s:*
     4. **Level 20s wait too,** with Keep as an extra choice. It can be reverted without touching NPCs.
@@ -624,11 +624,12 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
 - **If the approval post was deleted,** its file is gone, so a player who clicks is told to ask a DM. A waiting note that is left over does no harm, and Scene 6's job removes it (decision 77).
 - **Not in this piece (decision 76):** an Assign button on the approval post. DMs can already move an entry with Edit.
 - **Way back:** revert the pull request. Choices already made stay paid. Days that the clean-up removed don't come back, but nothing needs them.
-- **Test part 2 in DEV:** close a scene with two NPCs whose player has characters, and approve it. `award.json` has `"reassign": { "to": null }` for both. Click Assign NPC XP and wait 30 seconds: nothing
-  changes. Give the first to a character: the exp log post shows them with the exp, and the file says who, how much and `playerUsed`. Take RPP for the second: one console line with a plus. Click again: the choice
+- **Test part 2 in DEV:** close a scene with two NPCs whose player has characters, and approve it. `award.json` has `"reassign": null` for both. Click Assign NPC XP and wait 30 seconds: nothing
+  changes. Give the first to a character: the exp log post shows them with the exp, and the file says who (`char`, `level`), how much, when and by whom. The answer ends with a small line: Updated, by whom. Take RPP for the second: one console line with a plus. Click again: the choice
   was already made. Undo: the exp log post goes, and one line with a minus. Approve again: the same choices come back. Open the question, have the scene undone, then answer: nothing is given. An exp log post from before this still works as it did.
 - **Test part 3 in DEV:** after a player chose, click Assign NPC XP as Staff. Give the exp to another character: it moves on the exp log post and in `/expcap`. Change it to RPP and back: one console line with a plus, then one with a minus.
-  Reset it: nothing changes on the post, and the player can choose once more. Undo, edit another character, and approve: the choice is still there.
+  Reset it: the NPC is pending again on the post, the exp or RPP is taken back, `reassign` is `null`, and the player can choose from scratch. Undo, edit another character, and approve: the choice is still there.
+  Edit's answer shows the new level, NPC or Skip. Edit someone who posted under two names to NPC: they keep one name, and the post still says which names they were played as. Use scenes that were approved after this change: DEV scenes approved earlier have an older `reassign` that the bot refuses to read.
   For the older way, close a scene with `FEATURES.AWARDS.SCENE` set to `"off"` (not committed), with NPCs of two players and a character who wrote 100 to 500 letters. After the first player chose, the second can still choose.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.
@@ -715,7 +716,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 
 **Scenes and tables**
 - NPC and Level 20 awards wait for the player's choice. After 30 days they become RPP and are locked. (18, 20, 74)
-- A player chooses once per award. Staff can reset that. (15) No answer changes nothing. (79)
+- A player chooses once per award. Staff can reset that, which takes back what was given. (15, 81) No answer changes nothing. (79)
 - When Staff choose for a player, that is final for the player too. Staff can re-assign it. (80)
 - An NPC's exp uses the daily cap of the character who gets it. Several NPCs given to one character share that one cap.
 - Old Assign NPC XP buttons work as they did until Scene 10. (78)

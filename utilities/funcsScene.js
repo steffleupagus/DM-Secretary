@@ -705,8 +705,8 @@ function describeRpNames({ name, char })
 /// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
 /// @interaction: The click on Edit, already answered
 /// @data: The characters, as retrieveData gives them
-/// Returns: { data, from, to }: a copy of the characters with that one changed but not merged yet, and its name before and after. null if
-///   the DM cancelled or didn't answer
+/// Returns: { data, from, to, level }: a copy of the characters with that one changed but not merged yet, its name before and after, and its
+///   level now. null if the DM cancelled or didn't answer
 ///
 async function askCharacterReassignment(interaction, data)
 {
@@ -734,7 +734,7 @@ async function askCharacterReassignment(interaction, data)
 		entry.sameUser = changed.filter(x => x.user === entry.user && x.char != entry.char)
 								.map(x => { return {name:x.char,level:x.level} })
 		changed[index] = await processCharData(interaction, entry, true);
-		return { data:changed, from, to:changed[index].char };
+		return { data:changed, from, to:changed[index].char, level:changed[index].level };
 	}
 	catch (error)
 	{
@@ -945,7 +945,7 @@ async function assignNPC(interaction)
 	//The award file on the approval post, or the Data links of a post without one
 	const withFile = hasAwardFile(dmEmbed);
 	const award = withFile ? await readAwardForChange(dmEmbed) : null;
-	if (award?.participants.some(p => p.reassign))
+	if (award?.participants.some(p => p.reassign !== undefined))
 		return await chooseForNPC(interaction, dmEmbed, award, modDM);
 	const xpData  = withFile ? getSceneFromAward(award) : retrieveData(dmEmbed);
 

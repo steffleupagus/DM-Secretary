@@ -64,10 +64,14 @@ function createSceneCharacter({ user, char, names, level, rp })
 {
 	// Approving adds what was given: `applied` to xp, after the daily limit, and `paid` to rpp, for those who got some. It also adds:
 	//   cap        for those who earned exp: { prevMult, appliedMult }, from countAwardAgainstCap in capTracker.js
-	//   reassign   for an NPC whose player chooses who gets the exp. { to: null } while waiting, then what was chosen (types/scene/assignNPC.js):
-	//              { to, toLevel, mult, xp, cap, at, by, playerUsed }. to is a character's name, or ASSIGN.RPP with toLevel 0 and no xp or cap. mult is what
-	//              the NPC adds for that character, xp the exp it gave, and playerUsed whether the one choice is used, by the player or by Staff.
-	//              Undo keeps the choice, without mult, xp and cap
+	//   reassign   for an NPC whose player chooses who gets the exp. null while waiting, then what was chosen (types/scene/assignNPC.js):
+	//              { char, level, at, by, mult, xp, cap }
+	//                char, level   who got it, or ASSIGN.RPP and level 0 for RPP, which has no xp or cap
+	//                at, by        when it was chosen (ms), and by whom. With several NPCs for one character, `at` says which came first, because a later
+	//                              one only adds the difference
+	//                mult, xp      what the NPC adds for that character, and the exp that gave after the daily limit
+	//                cap           for that character's daily limit, the same as `cap` above
+	//              Undo keeps the choice, without mult, xp and cap. A reset by Staff makes it null again
 	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
 }
 
@@ -108,13 +112,13 @@ function checkAward(award)
 			expect(Array.isArray(p.names) && p.names.length > 0, `${p.char}: names`, p.names);
 			const { posts, length, days, dates } = p.rp ?? {};
 			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
-			// The choice for an NPC: still waiting (to is null), or complete. Only an approved scene has what the choice gave
-			if (p.reassign !== undefined && p.reassign?.to !== null)
+			// The choice for an NPC: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave
+			if (p.reassign !== undefined && p.reassign !== null)
 			{
-				const { to, toLevel, mult, xp, cap, at, by } = p.reassign ?? {};
-				const given = toLevel === LEVEL.NPC ? [mult] : [mult, xp, cap?.prevMult, cap?.appliedMult];
+				const { char, level, mult, xp, cap, at, by } = p.reassign;
+				const given = level === LEVEL.NPC ? [mult] : [mult, xp, cap?.prevMult, cap?.appliedMult];
 				const isComplete = award.status !== STATUS.APPROVED || given.every(isAmount);
-				expect(to && by && [toLevel, at].every(isAmount) && isComplete, `${p.char}: reassign`, p.reassign);
+				expect(char && by && [level, at].every(isAmount) && isComplete, `${p.char}: reassign`, p.reassign);
 			}
 		}
 		// Only a duel has a winner. null is fine: nobody knows who won yet

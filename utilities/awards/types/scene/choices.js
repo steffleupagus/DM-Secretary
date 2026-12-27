@@ -6,7 +6,7 @@
 /// must be locked, and the caller saves the file unless it says otherwise.
 ///
 /// Changing a choice goes in two steps, each with a save of the file: take the old one back, so that the NPC waits again, then give the new one. So
-/// a change that is cut off never leaves the file saying that something was given while it was taken back.
+/// a change that is cut off never leaves the file saying that something was given while it was taken back. A reset is only the first step.
 ///
 const { saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
@@ -20,10 +20,10 @@ const { calcCappedExp } = require('./calc.js');
 const needsChoice = ({ level, mult, reward }) => level === LEVEL.NPC && mult > 0 && !(reward.rpp.calc > 0);
 
 /// Whether nothing was chosen for an NPC yet
-const isWaiting = (p) => p.reassign?.to === null;
+const isWaiting = (p) => p.reassign === null;
 
 /// Whether an NPC's exp went to a character, and not RPP
-const wentToCharacter = (p) => p.reassign?.toLevel > LEVEL.NPC;
+const wentToCharacter = (p) => p.reassign?.level > LEVEL.NPC;
 
 /// What the cap record and the payments are kept under: the approval post, on the day the scene was closed
 const getRecordId = (message, award) => ({ awardId: message.id, type: 'scene', closedAt: award.loggedAt });
@@ -33,7 +33,7 @@ const getRecordId = (message, award) => ({ awardId: message.id, type: 'scene', c
 /// @message: The approval post
 /// @npc: The NPC, from the award's list of characters
 /// @target: Who gets it: { name, level }, with level LEVEL.NPC for RPP
-/// @by: Who chose. If that was Staff, the player's one choice is used just the same
+/// @by: Who chose, the player or Staff
 ///
 async function giveNewChoice(message, award, npc, target, by)
 {
@@ -46,14 +46,14 @@ async function giveNewChoice(message, award, npc, target, by)
 
 	// Always later than the other choices, because their order says what each one adds (calcMultFor)
 	const at = Math.max(Date.now(), ...listChosen(award).map(p => p.reassign.at + 1));
-	npc.reassign = { to: target.name, toLevel: target.level, at, by, playerUsed: true };
+	npc.reassign = { char: target.name, level: target.level, at, by };
 	try
 	{
 		await giveReward(message, award, npc);
 	}
 	catch (error)
 	{
-		npc.reassign = { to: null };
+		npc.reassign = null;
 		throw error;
 	}
 }
@@ -66,7 +66,7 @@ async function giveNewChoice(message, award, npc, target, by)
 ///
 async function takeBackChoice(message, award, npc, by)
 {
-	const { user, char } = npc, { to } = npc.reassign, id = getRecordId(message, award), ledger = createLedger();
+	const { user, char, reassign: { char: to } } = npc, id = getRecordId(message, award), ledger = createLedger();
 	const hadExp = wentToCharacter(npc);
 	if (npc.reward.rpp.paid > 0)
 	{
@@ -77,11 +77,11 @@ async function takeBackChoice(message, award, npc, by)
 	}
 	await ledger.refundNPCCap({ awardId: message.id, user, npc: char });
 	await ledger.saveWaitingNotes({ ...id, entries: [npc] });
-	npc.reassign = { to: null };
+	npc.reassign = null;
 
 	// Work out the others of the same character again, in the order they were given: they may add more now, or the cap may have room for more of
 	// them. One that adds as much as before, and got all of it, stays as it is
-	for (const other of hadExp ? listChosen(award).filter(p => p.user === user && wentToCharacter(p) && p.reassign.to === to) : [])
+	for (const other of hadExp ? listChosen(award).filter(p => p.user === user && wentToCharacter(p) && p.reassign.char === to) : [])
 	{
 		const { mult, cap } = other.reassign;
 		if (calcMultFor(award, other) === mult && cap.appliedMult === mult)
@@ -101,7 +101,7 @@ async function giveKeptChoices(message, award)
 }
 
 /// The NPCs with a choice, in the order in which they were chosen for
-const listChosen = (award) => award.participants.filter(p => p.reassign && !isWaiting(p)).sort((a, b) => a.reassign.at - b.reassign.at);
+const listChosen = (award) => award.participants.filter(p => p.reassign).sort((a, b) => a.reassign.at - b.reassign.at);
 
 ///
 /// Count an NPC's exp against the cap of the character it goes to, or pay the RPP, and put in the award what that gave. What was counted or paid
@@ -110,7 +110,7 @@ const listChosen = (award) => award.participants.filter(p => p.reassign && !isWa
 ///
 async function giveReward(message, award, npc)
 {
-	const { user, char, reassign: { to, toLevel } } = npc, id = getRecordId(message, award);
+	const { user, char, reassign: { char: to, level } } = npc, id = getRecordId(message, award);
 	if (!wentToCharacter(npc))
 	{
 		const amount = npc.mult * ROLEPLAY.RPP_MULT;
@@ -121,15 +121,15 @@ async function giveReward(message, award, npc)
 	}
 	const mult = calcMultFor(award, npc);
 	const [cap] = await createLedger().countAwardAgainstCap({ ...id, entries: [{ user, char: to, earned: mult, pid: `${user}:${char}` }] });
-	Object.assign(npc.reassign, { mult, xp: calcCappedExp(toLevel, calcSceneExp(toLevel, mult), mult, cap).xp, cap });
+	Object.assign(npc.reassign, { mult, xp: calcCappedExp(level, calcSceneExp(level, mult), mult, cap).xp, cap });
 }
 
 /// The multiplier that an NPC adds for the character it goes to, next to what that character already got exp for in this scene: their own roleplay,
 /// and that of NPCs given to them earlier
 function calcMultFor(award, npc)
 {
-	const { user, reassign: { to, at } } = npc;
-	const isEarlier = (p) => (wentToCharacter(p) ? p.reassign.to === to && p.reassign.at < at : p.char === to && p.level > LEVEL.NPC);
+	const { user, reassign: { char: to, at } } = npc;
+	const isEarlier = (p) => (wentToCharacter(p) ? p.reassign.char === to && p.reassign.at < at : p.char === to && p.level > LEVEL.NPC);
 	return calcAddedMult(npc.rp, award.participants.filter(p => p.user === user && isEarlier(p)).map(p => p.rp), MULT.SCENE);
 }
 

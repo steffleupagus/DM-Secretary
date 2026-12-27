@@ -92,6 +92,8 @@ const ROLEPLAY =
 	MIN_TOTAL_LENGTH: 100,
 	/// The RPP an NPC earns for a multiplier of 1
 	RPP_MULT: 1000,
+	/// The invisible character between the names of someone who posted under several (consolidateData in participants/roleplay.js)
+	NAME_SEPARATOR: '\u200B',
 };
 
 /// The error when someone cancels a question while a scene is being closed

@@ -7,7 +7,7 @@
 ///
 const { EmbedBuilder } = require('discord.js');
 const SceneUtils = require('../../../funcsScene.js');
-const { STATUS } = require('../../constants.js');
+const { LEVEL, STATUS } = require('../../constants.js');
 const { placeNote } = require('../../notes.js');
 const { consolidateData } = require('../../participants/roleplay.js');
 const { CLICK_REPLY } = require('../../replies.js');
@@ -65,9 +65,15 @@ async function editScene(interaction)
 		const characters = consolidateData(change.data);
 		const edited = { ...award, participants: keepChoices(before, buildSceneCharacters(characters, calcSceneRewards(characters))) };
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
-		const what = change.from === change.to ? change.to : `${change.from} → ${change.to}`;
-		return `**Edit Complete**\n${what} · [Updated](${message.url}) by ${interaction.user}`;
+		return `**Edit Complete**\n${describeChange(change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`;
 	});
+}
+
+/// What was changed, for the answer to the DM: the name before, if it is another one now, then the name with the level, NPC or Skip, as on the post
+function describeChange({ from, to, level })
+{
+	const kind = { [LEVEL.NPC]: 'NPC', [LEVEL.SKIP]: 'Skip' }[level] ?? level;
+	return `${from === to ? '' : `${from} → `}${to} (${kind})`;
 }
 
 ///

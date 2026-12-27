@@ -132,7 +132,7 @@ async function giveSceneRewards(message, award)
 	for (const p of given.participants)
 	{
 		if (needsChoice(p))
-			p.reassign ??= { to: null };
+			p.reassign ??= null;
 		else if (p.reward.rpp.calc > 0)
 			p.reward.rpp.paid = p.reward.rpp.calc;
 	}
@@ -286,7 +286,7 @@ async function undoScene(interaction)
 		for (const p of award.participants)
 		{
 			delete p.cap;
-			// A choice stays, with whether the player's turn is used, but not what it gave. Approving again works that out
+			// A choice stays, but not what it gave. Approving again works that out
 			if (isWaiting(p))
 				delete p.reassign;
 			for (const amount of p.reassign ? ['mult', 'xp', 'cap'] : [])
