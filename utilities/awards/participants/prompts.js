@@ -126,7 +126,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 ///   isStaff    only for assigning: whether Staff is asked, who can change it later
 ///   current    only for assigning: what was chosen before, as text. null if nothing was
 ///   canKeep    only for assigning: whether there is a Keep button, for a Level 20's own exp
-///   canReset   whether there is a Reset button. For assigning it takes back the choice, and in Edit what was edited
+///   canReset   only for assigning: whether there is a Reset button, which takes back the choice
 /// Returns: the chosen character, 'npc', 'keep', 'reset', or null for a skip. Throws if someone cancels
 ///
 async function assignUnknownCharacter(interaction, charRPData, npcAssign = false, options = {})

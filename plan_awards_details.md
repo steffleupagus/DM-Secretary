@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-26 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-27 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1756,7 +1756,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 
 **Two parts, as in `plan_awards.md`.**
 
-- *Part 1, Approve, Reject and Undo (built 2026-12-25; still to be run on Replit):*
+- *Part 1, Approve, Reject and Undo (built 2026-12-25):*
   - `payout.js` has `payAwardRpp`, `takeBackDecidedRpp` (Undo) and `takeBackNotedRpp` (Reject after a cut-off), simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
     but it is noted as if it was made, in DEV's own cap record.
   - The note is `rppPaid` on the contribution (`saveRppPaid` and `getRppPaid` in `capTracker.js`). An NPC has no contribution, so it gets one of 0, in a record under the NPC's name.
@@ -1768,7 +1768,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
     cut-off: the RPP first, because the note goes with the contribution.
   - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what Undo takes back.
   - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Only posts without a file still pay there.
-- *Part 2, Take RPP on the exp log post (built 2026-12-25; still to be run on Replit):* `payNPCRpp` in the new `types/scene/assignNPC.js`, where `countNPCAgainstCap` moved too. Both lock
+- *Part 2, Take RPP on the exp log post (built 2026-12-25):* `payNPCRpp` in the new `types/scene/assignNPC.js`, where `countNPCAgainstCap` moved too. Both lock
   the approval post and check that the scene is still approved with the same exp log post (`giveIfApproved`).
   - It pays with `payAwardRpp` under the approval post's id, then saves `reward.rpp.paid` in the file. Nothing else on the approval post changes.
   - If the payment fails, the `rewardStatus` record is deleted, so the player can click again. If saving the file fails, the record stays and later clicks are refused, as with exp.
@@ -1786,7 +1786,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
     the scene debug channel, and the next clean-up does what is left.
   - **An old day stays while something was added to it in the last `LEDGER.DAYS_KEPT` days.** Otherwise, approving a scene older than that and restarting halfway would clear the note of its RPP at start-up, and the
     next click would pay it again.
-- *Part 2, the choice in the file (built 2026-12-25; tests pass on Replit, DEV checks not confirmed).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
+- *Part 2, the choice in the file (built 2026-12-25; tests pass on Replit).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
   - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, saves the choice (`saveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
     characters from the file, so approving also saves each earner's `cap` (`prevMult`, `appliedMult`). The first exp log post is still made by `funcsScene.js`; a test checks that both look the same.
   - **Order:** take back what an earlier try left (`refundNPCCap`, `takeBackNotedRpp`), count or pay, save the file, change the exp log post, remove the waiting note. The note goes last, so that Scene 6 can always
@@ -1807,7 +1807,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **A deleted approval post (decision 77).** Today a click then ends in "Something went wrong". Tell the player that the scene's approval post is gone, and to ask a DM.
   - *Done when:* an NPC waits through approval without using the cap; it can go to a character in the scene, to one who wasn't, or become RPP; a second choice by the player is refused; no answer leaves
     it waiting; an Undo cut off after any step leaves no button that gives something, and the next click finishes it; an old post works as before.
-- *Part 3, Staff (built 2026-12-26; tests pass on Replit, DEV checks not confirmed).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
+- *Part 3, Staff (built 2026-12-26; tests pass on Replit, confirmed working by the owner 2026-12-27).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
   - A change takes back what the old choice gave (only this entry, not the whole award) before it gives the new one. A reset is only the first half: the entry waits again, on the exp log post
     too, with its waiting note (decision 81).
   - **What the file keeps, and why.** `at` puts the NPCs of one character in order, because a later one only adds the difference. `cap` (`prevMult`: how much of the character's day was used before; `appliedMult`: how much of this
@@ -1880,7 +1880,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   re-approve re-applies it, and the XP log post shows the deadline timestamp.
 - **Finding them (decision 77).** The job looks for expiring waiting notes in the cap record, and opens only those awards' files, one at a time. If one fails, its note and its day stay, and the job tries again
   the next night.
-- **A deleted approval post (decision 77).** If Discord says that the post doesn't exist, the job deletes the note, so that the day can go, and tells the debug channel whose entry it was. No RPP is paid,
+- **A deleted approval post (decision 77; replaced by decision 84, which does pay the RPP).** The older plan: if Discord says that the post doesn't exist, the job deletes the note, so that the day can go, and tells the debug channel whose entry it was. No RPP is paid,
   because the file with the amount is gone; a DM can give it by hand. Any other error, such as Discord being down, must not delete the note. *Done when:* both cases are tested.
 
 ### Scene 7 — DM edits
@@ -1891,6 +1891,17 @@ Decisions 25 and 26. In two parts (decision 63):
   bringing back are built here for scenes, by the rules under Duel 25.
 - **Part 2, not placed yet:** un-merging, and the question about Raw. Part 1 keeps `parts` right when it merges, so that part 2 can also split
   what was merged before it.
+
+**Part 1, as built.** Where the older plan below differs, this counts. The steps and the DEV test are in `plan_awards.md`.
+
+- *Step 1, the questions (built 2026-12-27; to be run on Replit and in DEV):*
+  - `askSceneEditDetails` in `approvalPrompts.js` shows the two menus. `types/scene/edit.js` says what is in them (`getTargets`), and works out and saves the edit as before. The texts are `SCENE_EDIT` in `constants.js`.
+  - An option's value is its place in the list, not the name, because Discord refuses a menu with the same value twice.
+  - The role check is `EDITOR_ROLES`, the same list as for duels.
+  - An entry whose player isn't known can't become an NPC, because nobody could get its exp or RPP. Before, that was possible, and gave RPP to nobody.
+  - If the message to everyone can't be posted, the DM who clicked is told instead. The edit is saved by then.
+  - Skip and Reset stay as built in Scene 5: a skipped entry is brought back with Reset, or by picking the character again.
+- *Step 2, `parts`: not built yet.*
 
 What both do:
 
@@ -1947,8 +1958,9 @@ What both do:
 ### Scene 10 — Remove the old scene code
 
 - **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
-  tinyurl constants. Pure deletion PR, after a week `on`.
-- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Tell players beforehand by when to make those choices.
+  tinyurl constants. Pure deletion PR, after a week `on`. Also `askCharacterReassignment` with its `canReset`, the `options` of `processCharData`, and the Reset text for Edit in
+  `constructLevelQuery` (`participants/prompts.js`), which nothing uses since Scene 7 part 1.
+- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
 
 ### Scene 11 — Paired channels: one award
 
@@ -2468,9 +2480,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 76. **No Assign button on the approval post — decided (2026-12-25).** Edit can already give an entry to another character, and Staff can choose on the exp log post right after approving. Giving RPP through
     Edit is an idea for later (Scene 7).
 77. **Undecided entries are noted in the cap record from Scene 5 on — decided (2026-12-25).** The note uses none of the cap. Scene 6's job finds expiring entries by it, instead of opening every award file. It is written
-    a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6).
+    a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6; replaced by 84).
 78. **Old Assign NPC XP buttons work as before until Scene 10 — decided (2026-12-25).** Only how they find an NPC was corrected (2026-12-26, Scene 5 part 3). Old posts aren't converted. They only offer entries that still say "Pending". Known effect: Undo on a post without a file gives
     back neither exp nor RPP, so approving it again can give an NPC's reward twice. DMs should not undo those.
+    **No cutoff date for players (owner, 2026-12-27):** the past scenes have all been given RPP already, so nobody has to be told before Scene 10.
 79. **No answer to Assign changes nothing — decided (2026-12-25).** The entry keeps waiting, and the player's turn isn't used. The Default button stays, because the question says what it picks.
 80. **A choice by Staff is final for the player — decided (2026-12-25).** It counts as if the player had made it, so the player can't choose after it. Staff can re-assign the entry any number of times, whoever chose
     first. This replaces the older rule that a Staff choice doesn't use up the player's turn (§8.3).
@@ -2482,6 +2495,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     the job only removes the waiting note. Staff know already: they deleted it, or were told to click Undo again. The entry stays pending in the file, so if the scene is undone and approved again, it becomes RPP at once (Scene 6).
 84. **A deleted approval post: still pay the RPP — decided (2026-12-27).** The waiting note keeps the amount (`rppDue`) and the exp log post (`log`), so the job pays without the award file and changes the exp log post. The debug channel isn't
     told, as there is nothing to do. This replaces the part of 77 that paid nothing. If the exp log post is gone as well, nothing is paid and nobody is told, as in 83.
+85. **Edit on scenes asks in private, without a reason — decided (2026-12-27).** Only the DM who clicked sees the questions, as for duels. A message in the DMs' channel then says who changed what. No reason is asked for: the note is there for
+    explanations. Scene 7 part 1 has no exp set by hand, and no RPP through Edit (76). Both stay ideas for later, for the owner to decide.
 
 ## 17. Risks
 

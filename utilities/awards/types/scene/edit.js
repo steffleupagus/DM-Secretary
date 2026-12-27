@@ -6,14 +6,18 @@
 /// If a player chose who gets the exp of an NPC or a Level 20 before the scene was undone, any edit of that entry forgets the choice, also picking the
 /// same again.
 ///
-/// The questions are the live bot's (askCharacterReassignment in funcsScene.js). Everyone can see them in the DMs' channel, and who changed what stays
-/// there. Scene 7 replaces them.
+/// Only Staff, Moderators and Builders may edit, and only they see the questions (askSceneEditDetails in approvalPrompts.js). Without an answer, nothing
+/// changes. Everyone in the DMs' channel then sees who changed what, and that stays there.
 ///
 const { EmbedBuilder } = require('discord.js');
+const CharUtils = require('../../../charUtils.js');
 const SceneUtils = require('../../../funcsScene.js');
-const { LEVEL, STATUS } = require('../../constants.js');
+const Utils = require('../../../utilFuncs.js');
+const { askSceneEditDetails } = require('../../approvalPrompts.js');
+const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
+const { EDITOR_ROLES } = require('../../edit.js');
 const { placeNote } = require('../../notes.js');
-const { consolidateData } = require('../../participants/roleplay.js');
+const { consolidateData, pickName } = require('../../participants/roleplay.js');
 const { createSceneCharacter } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
@@ -24,15 +28,21 @@ const { runLocked, sendSceneClickReply } = require('./approval.js');
 const { removeDataLinks, getSceneFromAward, buildSceneCharacters, placeAssigned } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
+/// The player of an entry, if nobody knows who played it (record.js)
+const UNKNOWN_PLAYER = 'Unknown';
+
 ///
 /// Change one entry of a scene.
-/// Works in three steps: check that the scene may be changed, ask the DM, then work everyone's exp out again and save it. The post isn't
-/// locked while the DM is asked, so the last step checks again.
-/// @interaction: The click on Edit, already answered (deferReply)
+/// Works in three steps: check who clicked and that the scene may be changed, ask the DM, then work everyone's exp out again and save it. The post
+/// isn't locked while the DM is asked, so the last step checks again.
+/// @interaction: The click on Edit, already answered privately (deferReply)
 ///
 async function editScene(interaction)
 {
 	const { message, client } = interaction;
+	if (!Utils.hasAnyRole(interaction.member, EDITOR_ROLES))
+		return await sendSceneClickReply(interaction, CLICK_REPLY.SCENE_EDIT.NOT_ALLOWED);
+
 	// The characters as the DM gets to see them, or null if the scene can't be changed
 	let before = null;
 	await runLocked(interaction, 'edit', async (award) =>
@@ -47,7 +57,7 @@ async function editScene(interaction)
 	let change;
 	try
 	{
-		change = await SceneUtils.askCharacterReassignment(interaction, getSceneFromAward({ participants: before }), (i) => canReset(before[i]));
+		change = await askSceneEdit(interaction, before);
 	}
 	catch (error)
 	{
@@ -68,8 +78,76 @@ async function editScene(interaction)
 
 		const edited = { ...award, participants: applyChange(before, change) };
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
-		return `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`;
+		return await tellEveryone(interaction, `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`);
 	});
+}
+
+///
+/// Show what was changed to everyone in the DMs' channel. Mentions in an embed never ping anyone.
+/// @interaction: The click on Edit. Its own reply is private, but one that follows it can be public
+/// → nothing, so that the private reply is taken away. The text if it couldn't be posted: then at least the DM is told, as the edit is saved
+///
+async function tellEveryone(interaction, text)
+{
+	try
+	{
+		await interaction.followUp({ embeds: [{ description: text, thumbnail: { url: THUMB.SCENE } }] });
+	}
+	catch (error)
+	{
+		console.error(error);
+		return text;
+	}
+}
+
+///
+/// Ask the DM which entry to change, and what it should become.
+/// @participants: The award's characters. They aren't changed
+/// → { index, char, level, takesRpp }: the entry's place in the list, and who it becomes. takesRpp is as in getOriginal. { index, isReset: true } for
+///   Reset. null if the DM cancelled or didn't answer
+///
+async function askSceneEdit(interaction, participants)
+{
+	// An option's value is its place in the list, because two players can have an NPC with the same name
+	const toOptions = (list) => list.map(({ label, description, emoji }, i) => ({ label: label.slice(0, 100), description, emoji, value: String(i) }));
+	const entries = participants.map(p => ({ label: describeCharacter(p), description: describeNames(p) }));
+	const who = { question: SCENE_EDIT.WHICH_ENTRY(participants.map(p => ({ name: describeCharacter(p), user: p.user === UNKNOWN_PLAYER ? null : p.user }))), options: toOptions(entries) };
+
+	let targets = [];
+	const answer = await askSceneEditDetails(interaction, who, async (index) =>
+	{
+		targets = await getTargets(participants, index);
+		return { question: SCENE_EDIT.WHAT_BECOMES(describeCharacter(participants[index]), describeNames(participants[index])), options: toOptions(targets) };
+	});
+	return answer && { index: Number(answer.who), ...targets[Number(answer.to)].change };
+}
+
+///
+/// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Reset, if there is something
+/// to undo.
+/// → [{ label, description, emoji, change }]: a menu option, and the change it makes, as askSceneEdit gives it back
+///
+async function getTargets(participants, index)
+{
+	const entry = participants[index], { user, char, names } = entry;
+	const ownName = pickName({ name: names.join(ROLEPLAY.NAME_SEPARATOR), char });
+	const { matches } = await CharUtils.findClosestMatch(ownName, user, true) ?? {};
+	const registered = matches ?? [];
+
+	// Someone in the scene who is also registered is listed once, with their registered level
+	const inScene = participants.filter((p, i) => i !== index && p.user === user);
+	const others = inScene.filter(p => !registered.some(({ name }) => name === p.char)).map(p => ({ name: p.char, level: p.level }));
+	const characters = [...registered, ...others].map(({ name, level, rating }) => ({
+		label: describeCharacter({ char: name, level }),
+		description: inScene.some(p => p.char === name) ? SCENE_EDIT.MERGES : rating ? SCENE_EDIT.MATCH(rating) : undefined,
+		change: { char: name, level },
+	}));
+
+	// As when a scene is closed, a player without characters gets RPP for an NPC. If nobody knows who the player is, nobody can get anything
+	const npc = user === UNKNOWN_PLAYER ? [] : [{ ...SCENE_EDIT.NPC(registered.length > 0), change: { char: ownName, level: LEVEL.NPC, takesRpp: !registered.length } }];
+	const skip = { ...SCENE_EDIT.SKIP, change: { char: ownName, level: LEVEL.SKIP } };
+	const reset = canReset(entry) ? [{ ...SCENE_EDIT.RESET, change: { isReset: true } }] : [];
+	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...npc, skip, ...reset];
 }
 
 /// Whether Reset would do something for an entry: it was edited, or a player chose who gets its exp
@@ -99,13 +177,15 @@ function restoreEntry({ takesRpp, ...part })
 /// The characters after an edit: what is the same character now is merged, and everyone's exp and RPP is worked out again. An entry that isn't what it
 /// was when the scene was closed remembers that (original), for Reset.
 /// @before: The award's characters. They aren't changed
-/// @change: The answers, from askCharacterReassignment in funcsScene.js
+/// @change: The answers, from askSceneEdit
 ///
-function applyChange(before, { data, index, isReset })
+function applyChange(before, { index, char, level, takesRpp, isReset })
 {
-	// Reset puts what the entry was in its place. Otherwise the answers have the same entries, with one changed
+	// Reset puts what the entry was in its place. Otherwise the entry stays, as someone else
 	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index]).map(restoreEntry)) : before;
-	const changed = isReset ? getSceneFromAward({ participants: entries }) : data;
+	const changed = getSceneFromAward({ participants: entries });
+	if (!isReset)
+		Object.assign(changed[index], { char, level }, takesRpp ? { rpp: 1 } : {});
 	// Noted first, because merging changes the list
 	const sources = changed.map(({ user, char }, i) => ({ user, char, original: getOriginal(entries[i]) }));
 
@@ -123,14 +203,26 @@ function applyChange(before, { data, index, isReset })
 	return keepChoices(before.toSpliced(index, 1), after);
 }
 
-/// What was changed, for the answer to the DM: the name before, if it is another one now, then the name with the level, NPC or Skip, as on the post.
-/// A reset can give several, if they were merged. @before, @change: As for applyChange
-function describeChange(before, { from, to, level, index, isReset })
+/// A character's name with the level, NPC or Skip, as on the approval post
+const describeCharacter = ({ char, level }) => `${char} (${{ [LEVEL.NPC]: 'NPC', [LEVEL.SKIP]: 'Skip' }[level] ?? level})`;
+
+/// The names someone was played as, for the text under a menu option, or undefined if it was only their own. Discord allows 100 letters
+function describeNames({ char, names })
 {
-	const describe = (p) => `${p.char} (${{ [LEVEL.NPC]: 'NPC', [LEVEL.SKIP]: 'Skip' }[p.level] ?? p.level})`;
-	const now = isReset ? getOriginal(before[index]) : [{ char: to, level }];
+	if (names.length === 1 && names[0] === char)
+		return undefined;
+	const text = `RP as ${names.join(', ')}`;
+	return text.length > 100 ? `${text.slice(0, 99)}…` : text;
+}
+
+/// What was changed, for the message to everyone: the name before, if it is another one now, then who it is now. A reset can give several, if they were
+/// merged. @before, @change: As for applyChange
+function describeChange(before, { index, char, level, isReset })
+{
+	const from = before[index].char;
+	const now = isReset ? getOriginal(before[index]) : [{ char, level }];
 	const isSameName = now.length === 1 && now[0].char === from;
-	return `${isReset ? 'Reset: ' : ''}${isSameName ? '' : `${from} → `}${now.map(describe).join(', ')}`;
+	return `${isReset ? 'Reset: ' : ''}${isSameName ? '' : `${from} → `}${now.map(describeCharacter).join(', ')}`;
 }
 
 ///

@@ -1,11 +1,12 @@
 ///
-/// What a DM is asked before an award button does anything: a menu only they can see, and a pop-up for typing. Only askDuelEditDetails is
-/// just for duels. Nothing is locked, saved or posted here: each question only gives back the answer, or null when there is none
+/// What a DM is asked before an award button does anything: a menu only they can see, and a pop-up for typing. askDuelEditDetails is
+/// just for duels, and askSceneEditDetails for scenes. Nothing is locked, saved or posted here: each question only gives back the answer, or null when there is none
 /// (cancelled, closed, or no answer in time).
 ///   askRejectionReason   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
 ///   askDuelEditDetails   what to change on a duel (edit.js), for which character, and why
+///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes
 ///   askText              a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
-/// The first two show their menu with showMenu, and every pop-up is shown with showPopUp.
+/// The first three show their menu with showMenu, and every pop-up is shown with showPopUp.
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
 const { ANSWER_TIME, EDIT, LAYOUT, REJECT_PROMPT, TEXT_LIMIT } = require('./constants.js');
@@ -100,6 +101,28 @@ async function askDuelEditTarget(interaction, { value: what, question, placehold
 }
 
 ///
+/// Ask whoever clicked Edit on a scene what to change, in the click's private reply: a menu with the entries, then one with what the picked one can become.
+/// @interaction: The click on Edit, already answered privately (deferReply)
+/// @entries: The first menu: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]
+/// @getTargets: Makes the second menu, in the same shape, once the first is answered: getTargets(index), the number of the picked entry
+/// → { who, to }: the values picked in the first and the second menu. null if they cancelled or didn't answer
+///
+async function askSceneEditDetails(interaction, entries, getTargets)
+{
+	return await showEditMenu(interaction, 'editWho', entries.question, entries.options, async (choice, who) =>
+	{
+		await choice.deferUpdate();
+		const targets = await getTargets(Number(who));
+		// The second menu takes the first one's place in the reply
+		return await showEditMenu(interaction, 'editTo', targets.question, targets.options, async (answer, to) =>
+		{
+			await answer.deferUpdate();
+			return { who, to };
+		});
+	});
+}
+
+///
 /// One of Edit's menus: showMenu, with Cancel below the options. Cancel gives null, and `next` gets every other choice
 /// @placeholder: What the menu says before anything is picked
 ///
@@ -181,4 +204,4 @@ async function showPopUp(from, title, boxes)
 	return await from.awaitModalSubmit({ time: ANSWER_TIME.POPUP, filter: (i) => i.customId === customId }).catch(() => null);
 }
 
-module.exports = { askRejectionReason, askDuelEditDetails, askText };
+module.exports = { askRejectionReason, askDuelEditDetails, askSceneEditDetails, askText };

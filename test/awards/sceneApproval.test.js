@@ -98,15 +98,15 @@ function makeRoleplay(apart)
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
-///              run first, and gives the answer
+///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
-/// → { post, award, logs, debug, capped, store, status, click, assign, runJob }: the approval post as it is now, a function that reads its file, the exp log
-///   posts that are there, the debug channel's posts, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
+/// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob }: the approval post as it is now, a function that reads its file, the exp log
+///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
 async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isOlder = false } = {})
 {
-	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
+	const logs = new Map(), debug = [], told = [], menus = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
 	let sent = null, file = null, logId = 600;
 
@@ -148,11 +148,24 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
 		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
 		({ match: SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 }), matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
-	t.mock.method(Prompt, 'collectAllInteractions', async () =>
+	const nextAnswer = async () =>
 	{
 		const answer = answers.shift();
 		return typeof answer === 'function' ? await answer() : answer;
-	});
+	};
+	t.mock.method(Prompt, 'collectAllInteractions', nextAnswer);
+	/// The DM picks from Edit's menu in a private reply. No answer ends it, as Discord does when the time is up
+	const pickFrom = async (view, user) =>
+	{
+		const [{ custom_id: customId, options }] = view.components[0].toJSON().components;
+		menus.push({ text: view.embeds[0].description, options });
+		const answer = await nextAnswer();
+		if (answer === undefined)
+			throw new Error('time');
+		const picked = options.find(({ label }) => label.toLowerCase().startsWith(String(answer).toLowerCase()));
+		assert.ok(picked, `${answer} isn't in the menu: ${options.map(({ label }) => label)}`);
+		return { customId, user: { id: user }, values: [picked.value], deferUpdate: async () => {} };
+	};
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
 	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
 	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
@@ -179,14 +192,26 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
-	const click = async (customId, { user = DM, message = post, roles = [] } = {}) =>
+	const click = async (customId, { user = DM, message = post, roles = [config.role.Staff] } = {}) =>
 	{
-		let reply = null;
+		// Edit tells everyone what it changed, so that counts as the answer to the click
+		let reply = null, isPrivate = false, isPublic = false;
 		const wasLocked = Mutex.test(message.id);
 		await command.button({
 			id: '500', customId, message, client, guild, channel: dmChannel, user: { id: user, toString: () => `<@${user}>` },
 			member: { displayName: 'Tester', roles: { cache: new Map(roles.map(id => [id, { id }])) } },
-			isContextMenuCommand: () => false, deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
+			isContextMenuCommand: () => false, deferUpdate: async () => {}, update: async (view) => show(view),
+			deferReply: async (options) => { isPrivate = Boolean(options?.flags); },
+			// In DEV, the old code also uses this, to note a payment
+			followUp: async (view) =>
+			{
+				if (customId !== 'scene.edit')
+					return;
+				fail('followUp');
+				told.push(view);
+				isPublic = true;
+				reply = view.embeds[0].description;
+			},
 			// The old code changes the post with this. The new code only tells the DM something
 			editReply: async (view) =>
 			{
@@ -194,10 +219,11 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 					show(view);
 				else if (view.embeds?.length)
 					reply = (view.embeds[0].data ?? view.embeds[0]).description;
-				return { edit: async () => {} };
+				return { edit: async () => {}, awaitMessageComponent: () => pickFrom(view, user) };
 			},
-			deleteReply: async () => { reply = null; },
+			deleteReply: async () => { reply = isPublic ? reply : null; },
 		});
+		assert.ok(isPrivate || !withFile || customId !== 'scene.edit', 'Edit should ask in private');
 		assert.equal(Mutex.test(message.id), wasLocked, 'A click should leave the lock as it found it');
 		return reply;
 	};
@@ -228,7 +254,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	};
 	/// The nightly job runs. It must never throw or leave the post locked
 	const runJob = async () => { await convertExpiredScenes(client); assert.equal(Mutex.test(POST), false); };
-	return { post, award: () => JSON.parse(file), logs, debug, capped, store, status, click, assign, runJob };
+	return { post, award: () => JSON.parse(file), logs, debug, told, menus, capped, store, status, click, assign, runJob };
 }
 
 /// An exp log post without what is different each time
@@ -783,7 +809,7 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	const before = everyone(award());
 	writeNote('Kept');
 	await click('scene.note');
-	assert.ok((await click('scene.edit')).startsWith(`**Edit Complete**\nCorin Vale → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>\n`));
+	assert.equal(await click('scene.edit'), `**Edit Complete**\nCorin Vale → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>`);
 
 	const [first, ...others] = everyone(award());
 	assert.deepEqual(first.slice(0, 2), ['Brann', 3]);
@@ -831,24 +857,43 @@ function spyOnEditMenus(t)
 }
 
 // Corin Vale was played as Corin. The others have the same name in both places, so they get no text. A merged entry lists every name
-for (const withFile of [true, false])
+test('Edit\'s menus show who a character was played as', async (t) =>
 {
-	test(`Edit's menu shows who a character was played as (${withFile ? 'with' : 'without'} a file)`, async (t) =>
-	{
-		const menus = spyOnEditMenus(t);
-		const { click } = await makeScene(t, { withFile, answers: [['Guard'], ['Innkeeper'], ['null']] });
-		await click('scene.edit');
-		await click('scene.edit');
-		const [first, merged] = menus.map(options => Object.fromEntries(options));
-		assert.match(first['Corin Vale'], /^RP as .*Corin/);
-		assert.deepEqual([first.Guard, first.Innkeeper, first['❌ Cancel']], [undefined, undefined, undefined]);
-		if (withFile)
-			assert.match(merged.Innkeeper, /^RP as (Guard, Innkeeper|Innkeeper, Guard)$/);
-	});
-}
+	const { menus, click } = await makeScene(t, { answers: ['Guard', 'Innkeeper', 'Innkeeper', 'cancel'] });
+	await click('scene.edit');
+	await click('scene.edit');
+	const [first, , merged, become] = menus.map(({ options }) => Object.fromEntries(options.map(({ label, description }) => [label, description])));
+	assert.equal(first['Corin Vale (6)'], 'RP as Corin, Corin Vale');
+	assert.deepEqual([first['Guard (NPC)'], first['Innkeeper (NPC)']], [undefined, undefined]);
+	assert.match(merged['Innkeeper (NPC)'], /^RP as (Guard, Innkeeper|Innkeeper, Guard)$/);
+	// Above the menus are the players, and the names again
+	assert.ok(menus[0].text.includes(` • \`Guard (NPC)\` <@${ALDER}>`));
+	assert.match(menus[3].text, /`Innkeeper \(NPC\)` be\?\n\*RP as (Guard, Innkeeper|Innkeeper, Guard)\*/);
+	assert.ok('Alder (5)' in become);
+});
 
-// Discord refuses a longer text, and Edit would then fail
-test('Edit\'s menu cuts off a long list of names', async (t) =>
+test('Edit\'s menu shows who a character was played as (without a file)', async (t) =>
+{
+	const menus = spyOnEditMenus(t);
+	const { click } = await makeScene(t, { withFile: false, answers: [['null']] });
+	await click('scene.edit');
+	const first = Object.fromEntries(menus[0]);
+	assert.match(first['Corin Vale'], /^RP as .*Corin/);
+	assert.deepEqual([first.Guard, first.Innkeeper, first['❌ Cancel']], [undefined, undefined, undefined]);
+});
+
+// Discord refuses a longer text, and Edit would then fail. Both kinds of post have their own menu
+test('Edit\'s menu cuts off long names (with a file)', async (t) =>
+{
+	const long = 'A rather long name for a guard '.repeat(5).trim();
+	changeScene(t, { [long]: { user: ALDER, match: { name: long, level: NPC, rating: 1 } }, Corin: { ...SCENE.Corin, user: ALDER, match: { name: long, level: NPC, rating: 1 } } });
+	const { menus, click } = await makeScene(t, { answers: ['A rather', 'Skip'] });
+	assert.match(await click('scene.edit'), /\(Skip\)/);
+	const [{ options }] = menus, entry = options.find(({ label }) => label.startsWith('A rather'));
+	assert.deepEqual([entry.label.length, entry.description.length, entry.description.at(-1)], [100, 100, '…']);
+});
+
+test('Edit\'s menu cuts off a long list of names (without a file)', async (t) =>
 {
 	const menus = spyOnEditMenus(t);
 	const names = Array.from({ length: 10 }, (_, i) => `A rather long name ${i}`).join('\u200B');
@@ -859,16 +904,79 @@ test('Edit\'s menu cuts off a long list of names', async (t) =>
 	assert.ok(text.length === 100 && text.startsWith('RP as A rather long name 0, ') && text.endsWith('…'), text);
 });
 
-for (const answers of [[['null']], [undefined], [['Corin Vale'], 'cancel']])
+// No answer to the second menu once gave the Guard to Alder, the player's only character. Nobody else hears about it
+for (const answers of [['cancel'], [undefined], ['Corin Vale', 'cancel'], ['Guard', undefined]])
 {
-	test(`Edit changes nothing when it is cancelled: ${JSON.stringify(answers)}`, async (t) =>
+	test(`Edit changes nothing when it is cancelled or not answered: ${JSON.stringify(answers)}`, async (t) =>
 	{
-		const { award, debug, click } = await makeScene(t, { answers });
+		const { award, debug, told, click } = await makeScene(t, { answers });
 		const before = award();
 		assert.match(await click('scene.edit'), /Nothing was changed/);
-		assert.deepEqual([award(), debug], [before, []]);
+		assert.deepEqual([award(), debug, told], [before, [], []]);
 	});
 }
+
+// Helpers can still approve, reject, undo and write the note
+test('only Staff, Moderators and Builders can edit a scene', async (t) =>
+{
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'Skip', 'Innkeeper', 'Skip', 'Corin Vale', 'Skip'] });
+	const before = award(), { Helper, Staff, Moderator, Builder } = config.role;
+	assert.match(await click('scene.edit', { roles: [Helper] }), /Only Staff, Moderators and Builders/);
+	assert.deepEqual([award(), menus], [before, []]);
+	for (const role of [Staff, Moderator, Builder])
+		assert.match(await click('scene.edit', { roles: [role] }), /Edit Complete/);
+});
+
+// If the message to everyone can't be posted, the edit is saved all the same, and the DM still hears of it
+test('everyone in the channel is told what was edited, or else the DM', async (t) =>
+{
+	const { award, debug, told, click } = await makeScene(t, { breaks: { followUp: 1 }, answers: ['Corin Vale', 'Brann', 'Brann', 'Corin Vale'] });
+	assert.match(await click('scene.edit'), /Edit Complete.*\nCorin Vale → Brann \(3\)/);
+	assert.deepEqual([told.length, everyone(award())[0][0]], [0, 'Brann']);
+	await click('scene.edit');
+	assert.match(told[0].embeds[0].description, /Brann → Corin Vale \(6\)/);
+	assert.deepEqual([told.length, told[0].flags, debug], [1, undefined, []]);
+});
+
+// Discord refuses a menu with the same value twice, so an option can't be known by its name
+test('two players\' NPCs with the same name can each be edited', async (t) =>
+{
+	changeScene(t, { Watchman: { user: CORIN, match: { name: 'Guard', level: NPC, rating: 1 } } });
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'Skip'] });
+	const guards = () => award().participants.filter(p => p.char === 'Guard' || p.char === 'Watchman').map(({ user, level }) => [user, level]);
+	const [[firstPlayer]] = guards();
+	await click('scene.edit');
+	assert.equal(new Set(menus[0].options.map(({ value }) => value)).size, menus[0].options.length);
+	// Only the one that was picked, the first, is skipped
+	assert.deepEqual(guards().filter(([, level]) => level === SKIP), [[firstPlayer, SKIP]]);
+	assert.equal(guards().length, 2);
+});
+
+test('the second menu says what each choice does, and never has more than Discord allows', async (t) =>
+{
+	const { menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel'] });
+	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
+	await click('scene.edit');
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Cancel']);
+	assert.match(menus[1].options[1].description, /both are merged/);
+	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
+	await click('scene.edit');
+	assert.ok(menus[3].options.length <= 25);
+	assert.equal(menus[3].options[0].description, '50% match');
+	assert.deepEqual(menus[3].options.slice(-3).map(({ label }) => label), ['NPC', 'Skip', 'Cancel']);
+});
+
+// As when a scene is closed: with no character to give the exp to, the NPC gets RPP at once
+test('an entry of a player without characters gets RPP once it is an NPC', async (t) =>
+{
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'NPC'] });
+	const rppOf = (name) => award().participants.find(p => p.char === name).reward.rpp.calc;
+	assert.equal(rppOf('Guard'), 0);
+	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
+	await click('scene.edit');
+	assert.equal(rppOf('Guard'), INNKEEPER_RPP);
+	assert.match(menus[1].options.find(({ label }) => label === 'NPC').description, /gets RPP/);
+});
 
 // The menus stay open for a while, and another DM can click meanwhile
 test('Edit doesn\'t change a scene that was decided or edited meanwhile', async (t) =>
@@ -1630,13 +1738,12 @@ for (const [what, edits, picked, told] of [
 // An entry that was put back by hand is as it was at the start, so there is nothing to undo
 test('Edit offers Reset beside Skip, only for an entry that was edited', async (t) =>
 {
-	const { click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
-	const asked = [], create = Prompt.createButtonRow;
-	t.mock.method(Prompt, 'createButtonRow', (buttons) => { asked.push(buttons.map(button => button.custom_id)); return create(buttons); });
+	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	assert.deepEqual(asked.filter(ids => ids.includes('skip')),
-		[['default', 'npc', 'skip', 'cancel'], ['default', 'npc', 'skip', 'reset', 'cancel'], ['default', 'npc', 'skip', 'cancel']]);
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip'];
+	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
+		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
 });
 
 // ── Finding the NPC of a player ─────────────────────────────────────────
@@ -1654,7 +1761,7 @@ function changeScene(t, changes)
 	});
 }
 
-// Edit asks nothing when there is no character to choose, but a merge must still be undone
+// There is no character to choose, but a merge must still be undone
 test('Reset in Edit undoes a merge for a player without characters', async (t) =>
 {
 	changeScene(t, {});
