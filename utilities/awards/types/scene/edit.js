@@ -17,7 +17,7 @@ const { askSceneEditDetails } = require('../../approvalPrompts.js');
 const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
 const { EDITOR_ROLES } = require('../../edit.js');
 const { placeNote } = require('../../notes.js');
-const { consolidateData, pickName } = require('../../participants/roleplay.js');
+const { pickName } = require('../../participants/roleplay.js');
 const { createSceneCharacter } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
@@ -25,7 +25,7 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
 const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { removeDataLinks, getSceneFromAward, buildSceneCharacters, placeAssigned } = require('./award.js');
+const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
@@ -164,10 +164,14 @@ function getOriginal({ user, names, rp, char, level, reward, original })
 	return (original ?? [asItIs]).map(part => ({ user, names, rp, ...part }));
 }
 
-/// An entry as it was, to work the scene out again with. @part: One of getOriginal
-function restoreEntry({ takesRpp, ...part })
+/// An entry as it was, to work the scene out again with. @part: One of getOriginal. @parts: What was written under each name of the entry as it is now
+/// (record.js), of which this gets its own, or undefined
+function restoreEntry({ takesRpp, ...part }, parts = [])
 {
 	const entry = createSceneCharacter(part);
+	const own = parts.filter(({ names }) => part.names.includes(names[0]));
+	if (own.length > 1)
+		entry.parts = own;
 	// Only says that it gets RPP. How much is worked out again
 	entry.reward.rpp.calc = takesRpp ? 1 : 0;
 	return entry;
@@ -182,14 +186,14 @@ function restoreEntry({ takesRpp, ...part })
 function applyChange(before, { index, char, level, takesRpp, isReset })
 {
 	// Reset puts what the entry was in its place. Otherwise the entry stays, as someone else
-	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index]).map(restoreEntry)) : before;
-	const changed = getSceneFromAward({ participants: entries });
+	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index]).map(part => restoreEntry(part, before[index].parts))) : before;
+	const changed = getSceneFromAward({ participants: entries }).map((character, i) => ({ ...character, parts: entries[i].parts }));
 	if (!isReset)
 		Object.assign(changed[index], { char, level }, takesRpp ? { rpp: 1 } : {});
 	// Noted first, because merging changes the list
 	const sources = changed.map(({ user, char }, i) => ({ user, char, original: getOriginal(entries[i]) }));
 
-	const characters = consolidateData(changed);
+	const characters = mergeSceneCharacters(changed);
 	const after = buildSceneCharacters(characters, calcSceneRewards(characters));
 	for (const p of after)
 	{

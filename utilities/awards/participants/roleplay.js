@@ -1,7 +1,8 @@
 ///
 /// Recognizes who took part in a session's roleplay: which player and character each name belongs to, how much they wrote, and the
 /// multiplier that earns. Used when a scene is closed, and by Edit and Assign XP on posts without a file (funcsScene.js). Edit on a post with a file
-/// (types/scene/edit.js) uses pickName and consolidateData.
+/// (types/scene/edit.js) uses pickName, and the award files
+/// consolidateData (mergeSceneCharacters in types/scene/award.js).
 ///
 /// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
 /// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier.

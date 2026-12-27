@@ -67,7 +67,7 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 1: step 1 built on `scene_edit`, not tested on Replit or in DEV yet. Part 2 is placed later |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 1: built on `scene_edit`. Step 1 tested by the owner (2026-12-27), step 2 not yet on Replit or in DEV. Not merged yet. Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | Placed later |
@@ -666,13 +666,14 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 Edit could already move, merge, skip and reset an entry on posts with a file, but with the old questions. Two steps, in one pull request:
 
-1. **New questions (built 2026-12-27; to be run on Replit and in DEV).** Two menus that only the DM who clicked sees: who should change, and who they should be. Everyone in the DMs' channel is then told who changed what
+1. **New questions (built 2026-12-27; tested by the owner).** Two menus that only the DM who clicked sees: who should change, and who they should be. Everyone in the DMs' channel is then told who changed what
    (decision 85). No answer changes nothing, where before it could pick a character by itself. Two players' NPCs with the same name can both be edited.
-2. **`parts` (next).** The file keeps each name's own roleplay, from closing on and through merges and Reset, so that part 2 can split them.
+2. **`parts` (built 2026-12-27; to be run on Replit and in DEV).** The file keeps each name's own roleplay, from closing on and through merges and Reset, so that part 2 can split them. DMs notice nothing: no post
+   or amount changes. Scenes that were closed before this don't have it, so part 2 can't split what was merged while closing those.
 
 - **What DMs notice:** only Staff, Moderators and Builders can edit a scene (decision 51). Helpers without one of those roles no longer can. They can still approve, reject, undo and write the note.
 - **Posts without a file** keep the old Edit, with its questions in the channel and without the role check, until Scene 10.
-- **Way back:** revert the pull request. Step 1 changes nothing in the award file.
+- **Way back:** revert the pull request. The older code ignores `parts` in files that have it.
 - **Test step 1 in DEV:** close a scene with a character, two NPCs of one player, and someone skipped.
   1. Click Edit without one of the three roles: it is refused.
   2. Edit an entry to another character, to an NPC, to Skip, and into one that is already there (the menu says that they are merged). Look with a second account: the menus can't be seen, but "Edit Complete" can.
@@ -680,6 +681,10 @@ Edit could already move, merge, skip and reset an entry on posts with a file, bu
   4. Pick an entry, then don't answer until the menu goes away: "Nothing was changed". Do the same with Cancel.
   5. If you can, give two players an NPC with the same name, and edit the second one.
   6. Approve: the exp log post gives what the approval post shows.
+- **Test step 2 in DEV:** close a scene where one character was played under two names, and there are two NPCs of one player. Open `award.json` on the approval post after each step.
+  1. The character has `parts` with both names, each with its own posts, length and dates. They add up to `rp`. Nobody else has `parts`.
+  2. Merge the two NPCs with Edit: the merged one has `parts` too. Reset it: both are back, without `parts`, and the character still has theirs.
+  3. On a waiting post from before this step, Edit, Reset and Approve still work.
 
 #### All scene pieces
 

@@ -50,6 +50,7 @@ RPP awards that DMs approve.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
+    It also merges characters for closing and Edit, and keeps what was written under each name (`parts`).
   - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders). Edit for
     posts without a file and Assign XP for older scenes are still in `funcsScene.js`.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,

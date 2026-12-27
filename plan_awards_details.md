@@ -329,7 +329,7 @@ type files.**
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
     skipped: false,         // a DM left this entry out: kept on the post, but no maths, pay or cap charge (Duel 25)
-    parts: [{ name, rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged (Scene 7)
+    parts: [{ names: [name], rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged. Missing for one name (Scene 7)
     team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
@@ -1894,14 +1894,19 @@ Decisions 25 and 26. In two parts (decision 63):
 
 **Part 1, as built.** Where the older plan below differs, this counts. The steps and the DEV test are in `plan_awards.md`.
 
-- *Step 1, the questions (built 2026-12-27; to be run on Replit and in DEV):*
+- *Step 1, the questions (built 2026-12-27; tested by the owner):*
   - `askSceneEditDetails` in `approvalPrompts.js` shows the two menus. `types/scene/edit.js` says what is in them (`getTargets`), and works out and saves the edit as before. The texts are `SCENE_EDIT` in `constants.js`.
   - An option's value is its place in the list, not the name, because Discord refuses a menu with the same value twice.
   - The role check is `EDITOR_ROLES`, the same list as for duels.
   - An entry whose player isn't known can't become an NPC, because nobody could get its exp or RPP. Before, that was possible, and gave RPP to nobody.
   - If the message to everyone can't be posted, the DM who clicked is told instead. The edit is saved by then.
   - Skip and Reset stay as built in Scene 5: a skipped entry is brought back with Reset, or by picking the character again.
-- *Step 2, `parts`: not built yet.*
+- *Step 2, `parts` (built 2026-12-27; to be run on Replit and in DEV):*
+  - `mergeSceneCharacters` in `types/scene/award.js` notes what was written under each name, then merges with `consolidateData`. Closing and Edit both use it. `consolidateData` itself is unchanged, because posts without a file use it too.
+  - `parts` is `[{ names, rp }]`, with `rp` as for the entry. Only an entry with several names has it, to keep the file small. A name is in a scene only once, so it says which part is whose.
+  - `names` has one name. It has several for an entry that was merged before `parts` were kept and is merged again by Edit: part 2 must offer those as one.
+  - Reset gives each entry its own `parts` back, so it doesn't split what the bot merged while closing.
+  - `original` keeps its own `names` and `rp` as in Scene 5, so files that are waiting now still work.
 
 What both do:
 

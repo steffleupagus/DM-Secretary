@@ -72,6 +72,8 @@ function createSceneCharacter({ user, char, names, level, rp })
 	//                mult, xp      what it adds for that character, and the exp that gave after the daily limit
 	//                cap           for that character's daily limit, the same as `cap` above
 	//              Undo keeps the choice, without mult, xp and cap. A reset by Staff makes it null again
+	// Someone who was merged from several names, when the scene was closed or by Edit, also has `parts`: what was written under each name, as rp has it only
+	// added up: [{ names, rp }] (mergeSceneCharacters in types/scene/award.js). It is missing for one name, and in files of scenes that were closed before this was kept.
 	// Edit adds `original` to an entry it changed: what it was when the scene was closed, for Reset (types/scene/edit.js). Only what can't be found elsewhere:
 	//   [{ char, level }]               for one entry, with takesRpp: true if it was an NPC that got RPP without a choice
 	//   [{ char, level, names, rp }]    several, if Edit merged them, because the entry itself only has their names and roleplay together
@@ -115,6 +117,8 @@ function checkAward(award)
 			expect(Array.isArray(p.names) && p.names.length > 0, `${p.char}: names`, p.names);
 			const { posts, length, days, dates } = p.rp ?? {};
 			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
+			const hasParts = Array.isArray(p.parts) && p.parts.length > 1 && p.parts.every(part => part?.names?.length > 0 && part.rp && isAmount(part.rp.length));
+			expect(p.parts === undefined || hasParts, `${p.char}: parts`, p.parts);
 			const isOriginal = (part) => part?.char && Number.isFinite(part.level) && (p.original.length === 1 || (part.names && part.rp));
 			expect(p.original === undefined || (Array.isArray(p.original) && p.original.length > 0 && p.original.every(isOriginal)), `${p.char}: original`, p.original);
 			// The choice for an NPC or a Level 20: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave

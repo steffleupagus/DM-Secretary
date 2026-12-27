@@ -51,7 +51,7 @@ async function createSceneAward(client, scene)
 	let step = 'score';
 	try
 	{
-		const characters = consolidateData(scene.characters);
+		const characters = mergeSceneCharacters(scene.characters);
 		const result = calcSceneRewards(characters);
 		const comparison = compareSceneRewards(scene.live, result);
 		if (!comparison.same)
@@ -74,17 +74,36 @@ async function createSceneAward(client, scene)
 	}
 }
 
-/// Everyone for the award. @characters: The merged characters. @result: What calcSceneRewards gives for them, in the same order
+///
+/// Merge the characters that are the same, and note what was written under each of their names (parts), because the merged roleplay is added up.
+/// Used when a scene is closed, and by Edit.
+/// @characters: As for consolidateData in participants/roleplay.js, which uses them up. One that was merged before has its parts already
+/// → the merged characters, each with parts: [{ names, rp }], in the order of its names. names is one name. It is several for a character that was merged
+///   before parts were kept: those can't be told apart any more
+///
+function mergeSceneCharacters(characters)
+{
+	// Noted first, because merging changes the characters
+	const sources = characters.map(({ user, char, name, rp, daily, parts }) => ({ user, char,
+		parts: parts ?? [{ names: name.split(ROLEPLAY.NAME_SEPARATOR), rp: { posts: rp.posts, length: rp.length, days: daily.length, dates: [...daily] } }] }));
+	return consolidateData(characters).map(merged => ({ ...merged,
+		parts: sources.filter(({ user, char }) => user === merged.user && char === merged.char).flatMap(source => source.parts) }));
+}
+
+/// Everyone for the award. @characters: The merged characters, from mergeSceneCharacters. @result: What calcSceneRewards gives for them, in the same order
 function buildSceneCharacters(characters, result)
 {
 	return characters.map((character, i) => buildSceneCharacter(character, result[i]));
 }
 
 /// One character for the award: who they are and what they wrote from the live bot, and what that earns from calcSceneRewards
-function buildSceneCharacter({ name, rp, daily }, { user, char, level, mult, xp, rpp })
+function buildSceneCharacter({ name, rp, daily, parts }, { user, char, level, mult, xp, rpp })
 {
 	const p = createSceneCharacter({ user, char, level, names: name.split(ROLEPLAY.NAME_SEPARATOR),
 		rp: { posts: rp.posts, length: rp.length, days: rp.days, dates: daily } });
+	// Someone with one part has the same in rp already
+	if (parts.length > 1)
+		p.parts = parts;
 	p.mult = mult;
 	p.reward.xp.calc = xp;
 	p.reward.rpp.calc = rpp;
@@ -154,4 +173,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, placeAssigned, removeDataLinks, getSceneFromAward, buildSceneCharacters };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters };
