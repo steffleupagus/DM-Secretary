@@ -20,7 +20,8 @@
 /// an NPC that only gets RPP has a contribution of 0, in a record under the NPC's own name.
 ///
 /// An NPC or a Level 20 whose player hasn't chosen yet who gets the exp has a contribution of 0 too, marked as waiting: a "waiting note". It says whose
-/// choice is still open, without opening every award file. A day with a waiting note is never cleared.
+/// choice is still open, without opening every award file. A day with a waiting note is never cleared. The nightly job (types/scene/deadline.js) finds the
+/// ones whose time to choose is over by them.
 ///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
@@ -181,12 +182,13 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	///
 	/// Write a waiting note for each NPC or Level 20 whose player still has to choose, under their own name. One that has a contribution already keeps it.
 	/// @awardId, @type, @closedAt: As for countAwardAgainstCap
-	/// @entries: [{ user, char }]: the NPCs and Level 20s
+	/// @entries: [{ user, char, rppDue, log }]: the NPCs and Level 20s, the RPP each becomes if nobody chooses in time, and the id of the exp log post. The last
+	///   two are kept on the note in case the award file is deleted (types/scene/deadline.js)
 	///
 	async function saveWaitingNotes({ awardId, type, closedAt, entries })
 	{
 		const key = time.getDayKey(closedAt);
-		for (const { user, char } of entries)
+		for (const { user, char, rppDue, log } of entries)
 			await updateCapRecord(user, char, (rec) =>
 			{
 				const pid = `${user}:${char}`;
@@ -194,7 +196,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 					return { save: false };
 				removeExpiredDays(rec, clock(), key);
 				const day = rec.days[key] ??= { awards: [] };
-				day.awards.push({ awardId, pid, ledger: type, appliedMult: 0, prevMult: 0, forgiven: false, waiting: true, at: clock() });
+				day.awards.push({ awardId, pid, ledger: type, appliedMult: 0, prevMult: 0, forgiven: false, waiting: true, rppDue, log, at: clock() });
 				return { save: true };
 			});
 	}
@@ -210,10 +212,27 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		{
 			const isNote = (c) => c.awardId === awardId && c.waiting;
 			const paid = Object.values(rec.days).flatMap(day => day.awards).filter(c => isNote(c) && c.rppPaid > 0);
-			paid.forEach(c => { delete c.waiting; });
+			paid.forEach(c => { delete c.waiting; delete c.rppDue; delete c.log; });
 			const { removed } = removeContributions(rec, isNote);
 			return { save: removed > 0 || paid.length > 0 };
 		});
+	}
+
+	///
+	/// The waiting notes of days that are too old, for the nightly job: the time to choose is over.
+	/// @type: The kind of award, such as 'scene'
+	/// → [{ awardId, user, char, day, rppDue, log, isPaid }]: day is the one the session was closed on, rppDue and log are undefined on notes from before they
+	///   were kept, and isPaid says that RPP was paid, but not saved in the file yet
+	///
+	async function getExpiredWaitingNotes(type)
+	{
+		const notes = [];
+		for (const { user, char, days } of await store.loadAllCapRecords())
+			for (const [day, { awards }] of Object.entries(days))
+				if (time.getCapDayAge(day, clock()) >= LEDGER.DAYS_KEPT)
+					for (const { awardId, rppDue, log, rppPaid } of awards.filter(c => c.waiting && c.ledger === type))
+						notes.push({ awardId, user, char, day, rppDue, log, isPaid: rppPaid > 0 });
+		return notes;
 	}
 
 	///
@@ -310,8 +329,8 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		}
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, refundEntryCap, saveWaitingNotes, removeWaitingNote, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap,
-		clearOldDays };
+	return { countAwardAgainstCap, refundAwardCap, refundEntryCap, saveWaitingNotes, removeWaitingNote, getExpiredWaitingNotes, saveRppPaid, getRppPaid,
+		getCharCapUsed, resetDayCap, clearOldDays };
 }
 
 module.exports = { createLedger, sumDayCapUsed };

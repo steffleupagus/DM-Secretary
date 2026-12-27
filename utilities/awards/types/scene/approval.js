@@ -9,7 +9,7 @@
 /// A rejection gives nothing, so it can simply be clicked again.
 /// Approving gives nothing yet for an NPC or a Level 20, whose player first chooses who gets the exp. It marks them in the file (reassign) and with a waiting note in the cap record.
 /// What the player then chooses, exp or RPP, is given in assignExp.js. Undo takes that back as well, but the choice stays in the file, and approving
-/// again gives it again (choices.js).
+/// again gives it again (choices.js). A scene that is approved after the deadline for choosing gives RPP for them at once.
 /// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
@@ -29,7 +29,7 @@ const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
 const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward, placeAssigned } = require('./award.js');
 const { calcCappedExp } = require('./calc.js');
-const { giveKeptChoices, isWaiting, needsChoice } = require('./choices.js');
+const { getWaitingNote, giveKeptChoices, giveRppToWaiting, isAutomatic, isPastDeadline, isWaiting, needsChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
 
 /// What the button that decides is called in the file and in a rewardStatus record, and how the post shows the decision
@@ -107,15 +107,15 @@ async function approveScene(interaction)
 			return placeCapReset(placeNote(withChoices, award), award);
 		});
 		await status.updateStatus(message.id, { log: { channel: log.channelId, id: log.id } });
-		await saveSceneDecisionToPost(message, paid, APPROVE, { by, at, log });
+		await saveApproval(message, paid, { by, at, log });
 		await deleteSceneStatus(interaction, award);
 	}, CLICK_REPLY.SCENE_DECISION.CLICK_APPROVE_AGAIN);
 }
 
 ///
 /// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP. An NPC or Level 20 whose player still has to choose
-/// gets a waiting note instead, and one with a choice from before an Undo gets that. Doing it again changes nothing and gives the same result, so an approval that was cut off can carry on. Throws if a
-/// payment fails.
+/// is only marked as waiting, or gets RPP if the deadline has passed. One with a choice from before an Undo gets that. Doing it again changes nothing and
+/// gives the same result, so an approval that was cut off can carry on. Throws if a payment fails.
 /// @message: The approval post. Everything is kept under its id
 /// → { paid, live }, as for countSceneAgainstCap. Here, paid also has the RPP that was paid (reward.rpp.paid) and who waits for a choice (reassign),
 ///   and live says that the RPP was paid with isRppPaid
@@ -136,8 +136,9 @@ async function giveSceneRewards(message, award)
 		else if (p.reward.rpp.calc > 0)
 			p.reward.rpp.paid = p.reward.rpp.calc;
 	}
-	await createLedger().saveWaitingNotes({ ...id, entries: given.participants.filter(isWaiting) });
 	await giveKeptChoices(message, given);
+	if (isPastDeadline(given))
+		await giveRppToWaiting(message, given);
 	return { paid: given, live: live.map(data => ({ ...data, isRppPaid: true })) };
 }
 
@@ -204,7 +205,10 @@ async function finishSceneDecision(interaction, award, { by, at, log: where })
 		return false;
 	// Given already, so this only works out the amounts again, for the file
 	const { paid } = await giveSceneRewards(interaction.message, award);
-	await saveSceneDecisionToPost(interaction.message, paid, APPROVE, { by, at, log });
+	// The deadline may have passed since it was sent, and then it still says that someone waits
+	if (paid.participants.some(isAutomatic))
+		await log.edit(buildSceneLogPost(log, paid));
+	await saveApproval(interaction.message, paid, { by, at, log });
 	await deleteSceneStatus(interaction, award);
 	return true;
 }
@@ -327,6 +331,19 @@ async function backdateScene(interaction)
 async function breakScene(interaction)
 {
 	await runLocked(interaction, 'break', async () => { throw new Error('Broken on purpose with the Break (DEV) button'); });
+}
+
+///
+/// Save an approval. Those who wait for a choice first get a waiting note in the cap record, which needs the exp log post. The notes go before the file, so
+/// that nobody ever waits without one.
+/// @paid: The award with what each character gets (giveSceneRewards)
+/// @click: As for saveSceneDecisionToPost
+///
+async function saveApproval(message, paid, click)
+{
+	const entries = paid.participants.filter(isWaiting).map(p => getWaitingNote(p, click.log.id));
+	await createLedger().saveWaitingNotes({ awardId: message.id, type: 'scene', closedAt: paid.loggedAt, entries });
+	await saveSceneDecisionToPost(message, paid, APPROVE, click);
 }
 
 ///

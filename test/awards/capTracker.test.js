@@ -414,6 +414,16 @@ test('a time in seconds is refused', () => {
 	assert.throws(() => time.getDayKey(1765700000), /milliseconds/);
 });
 
+/// The deadline is the reset at which the day has the age that the clean-up goes by, also if the scene was closed right before or after a reset
+test('players can choose until the day of the session is too old', () => {
+	for (const closedAt of [Date.UTC(2026, 11, 14), Date.UTC(2026, 11, 14, 23, 59)])
+	{
+		const deadline = time.getChoiceDeadline(closedAt);
+		assert.equal(deadline, Date.UTC(2026, 11, 14 + LEDGER.DAYS_KEPT));
+		assert.deepEqual([deadline - 1, deadline].map(now => time.getCapDayAge('2026-12-14', now)), [LEDGER.DAYS_KEPT - 1, LEDGER.DAYS_KEPT]);
+	}
+});
+
 /// Age counts whole days, also across a clock change
 test('a day\'s age counts whole days', () => {
 	assert.equal(time.getCapDayAge('2026-12-14', at('2026-12-14')), 0);

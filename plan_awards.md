@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-26 · **On `main`:** Duels 1-13, Scenes 1-4 (scene files are `"on"`), Scene 5 parts 1-3 · **Now:** Scene 5 part 4 (built on `scene_npc`) · **Next:** Scene 6
+**Updated:** 2026-12-26 · **On `main`:** Duels 1-13, Scenes 1-5 (scene files are `"on"`) · **Now:** Scene 6 (on `scene_deadline`) · **Next:** Scene 7 part 1
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -65,8 +65,8 @@ publish → watch it live → next piece.
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25) |
-| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **In progress.** Parts 1-3 (NPCs) are on `main` (PR 284, 2026-12-26), and their tests pass on Replit. Part 4 (Level 20s) is built on `scene_npc`, and still has to run on Replit and in DEV |
-| **Scene 6** | Awards that nobody chose for become RPP after 30 days | |
+| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
+| **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Built** on `scene_deadline`. Tests pass on Replit and in DEV (owner, 2026-12-27). Not merged yet |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
@@ -640,6 +640,27 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   exp log post. Undo: the approval post shows `Assigned:` under both, and approving gives the same again. Approve a scene with a Level 20 but no NPC: the button is there. An exp log post from before this: a Level 20 who got the exp isn't in the menu.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.
+
+#### Scene 6: The choice deadline (started 2026-12-26)
+
+An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was closed. After that, nobody can choose, change or reset anything on that scene, not even Staff. Only Undo of the whole scene still works.
+
+- **One pull request, two parts.** They must go live together, because with part 1 alone a pending entry would be stuck after its deadline.
+  1. **The deadline (built 2026-12-26; tested on Replit and in DEV).** The exp log post says until when a player can choose. Clicks after that are refused. A scene that is approved after the deadline gives RPP at once.
+  2. **The nightly job (built 2026-12-27; tested on Replit and in DEV).** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
+- **The days count from closing, not from approving.** A scene that is approved on day 29 leaves one day to choose.
+- **If the exp log post is gone** (a cut-off Undo, or deleted by hand): nothing is paid, nobody is told, and the waiting note goes. The entry stays pending in the file, so Undo and Approve award the RPP (decision 83).
+- **If the approval post is gone:** the RPP is paid from the waiting note, and the exp log post shows it (decision 84). The debug channel isn't told. Until then nobody can choose any more, and players are told so. Notes
+  from before 2026-12-27 don't have what this needs: then the debug channel asks for the RPP to be given by hand.
+- **Way back:** revert the pull request. But the older code refuses to read files with RPP that was given automatically, so Undo wouldn't work on those scenes.
+- **Test in DEV:** the bot has to start with `LEDGER.DAYS_KEPT` set to 1 (not committed, and only in DEV: it empties DEV's older cap days for good). First, with 30:
+  1. Close and approve a scene with an NPC and a Level 20: both say when they automatically award RPP.
+  2. Close three more with an NPC, click Day Back once on each, and approve them. In the second, delete the exp log post by hand. In the third, delete the approval post.
+  3. Set `DAYS_KEPT` to 1 and start the bot. The first and third exp log posts say "Awarded Automatically", with one console line with a plus for each. The third has no button any more. The scene debug channel has no
+     message. Nothing is paid for the second. Use scenes that were approved with this version: older notes only give a message to pay by hand.
+  4. Start it again: nothing new is posted or paid.
+  5. Click Assign XP on the first, also as Staff: "This option has expired". Undo: a line with a minus. Approve: the RPP comes back at once.
+  6. Undo and approve the second: its NPC gets the RPP at once.
 
 #### All scene pieces
 

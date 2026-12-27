@@ -1,7 +1,8 @@
 ///
 /// Timer: at each reset of the daily caps, posts in the exp log channel that they have reset, and when the next reset is. It pings nobody.
 /// The message is only news: the caps reset by themselves, because their usage is kept for each day apart (utilities/awards/capTracker.js).
-/// It also clears days that are too old out of the cap records, at each reset and when the bot starts.
+/// It also clears days that are too old out of the cap records, at each reset and when the bot starts. Just before that, NPCs and Level 20s that nobody
+/// chose for in time become RPP (utilities/awards/types/scene/deadline.js).
 ///
 /// Only the next reset is ever planned, and nothing is posted at start-up, so a restart can't post twice. If the bot is down at the reset,
 /// that day's message is left out, and the clean-up is done at start-up instead. bot.js loads and starts every file in this folder. DEV has its
@@ -12,6 +13,7 @@ const { createLedger } = require('../../utilities/awards/capTracker.js');
 const { LAYOUT } = require('../../utilities/awards/constants.js');
 const { reportFault } = require('../../utilities/awards/report.js');
 const time = require('../../utilities/awards/time.js');
+const { convertExpiredScenes } = require('../../utilities/awards/types/scene/deadline.js');
 
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
@@ -55,11 +57,12 @@ function planReset(client, reset)
 	}, Math.max(0, reset - Date.now()));
 }
 
-/// Clear old days out of the cap records. Never throws, as postResetMessage: after a fault, the next clean-up does what is left
+/// Give RPP for the choices that nobody made in time, then clear old days out of the cap records. Never throws, as postResetMessage: after a fault, the next clean-up does what is left
 async function cleanUpCapRecords(client)
 {
 	try
 	{
+		await convertExpiredScenes(client);
 		await createLedger().clearOldDays();
 	}
 	catch (error)

@@ -1,7 +1,8 @@
 ///
 /// The Assign XP button on a scene's exp log post, for a scene with an award file: the player gives the exp of an NPC or a Level 20 to one of their
 /// characters, or takes RPP for it. A Level 20 can also keep it. Each of them (an "entry" here) gets one choice, whether the player or Staff makes it. After that, only
-/// Staff can change it, or take it back so that the entry is pending again and the player can choose (reset). assignNPC in funcsScene.js sends the clicks
+/// Staff can change it, or take it back so that the entry is pending again and the player can choose (reset). After the deadline (time.getChoiceDeadline)
+/// nobody can choose or change anything. assignNPC in funcsScene.js sends the clicks
 /// here (chooseForEntry).
 ///
 /// This file asks the questions and shows the result. choices.js gives the exp or RPP. The choice is saved in the award file, and the exp log post is
@@ -28,7 +29,7 @@ const { calcSceneExp } = require('../../rules/exp.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { calcCappedExp } = require('./calc.js');
-const { isWaiting, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice } = require('./choices.js');
+const { isAutomatic, isPastDeadline, isWaiting, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
 
 /// Whether someone may choose for an entry now: Staff always, and the player while nothing was chosen yet
@@ -53,11 +54,13 @@ async function chooseForEntry(interaction, message, award, isStaff)
 	const open = own.filter(p => canChoose(p, isStaff));
 	if (!own.length)
 		return await reply(CLICK_REPLY.SCENE_CHOICE.NONE_WAITING);
-	if (!open.length)
+	const isLate = isPastDeadline(award);
+	if (isLate || !open.length)
 	{
 		// The post may not show the last choice yet, if that was cut off
 		await giveIfApproved(message, logId, (fresh) => showChoices(client, message, fresh));
-		return await reply(CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(own.map(describeChoice).join('\n')));
+		const answer = isLate ? CLICK_REPLY.SCENE_CHOICE.TOO_LATE : CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN;
+		return await reply(answer(own.map(describeChoice).join('\n')));
 	}
 
 	const entry = open.length > 1 ? await askWhichEntry(interaction, open) : open[0];
@@ -79,8 +82,13 @@ function describeResult(p)
 	return `\`${char}\` <@${user}> → ${got}`;
 }
 
-/// The same, with who chose it
-const describeChoice = (p) => describeResult(p) + (isWaiting(p) ? '' : ` · chosen by <@${p.reassign.by}>`);
+/// The same, with a small line below it: who chose it, or that nobody did in time
+function describeChoice(p)
+{
+	if (isWaiting(p))
+		return describeResult(p);
+	return `${describeResult(p)}\n-# - *${isAutomatic(p) ? 'Awarded Automatically' : `Chosen by <@${p.reassign.by}>`}*`;
+}
 
 ///
 /// Ask which of several entries the choice is for.
@@ -153,6 +161,9 @@ async function saveChoice(client, message, award, { user, char }, target, { by, 
 	if (!log)
 		return null;
 	const entry = award.participants.find(p => p.user === user && p.char === char);
+	// It can pass while the question is open
+	if (isPastDeadline(award))
+		return CLICK_REPLY.SCENE_CHOICE.TOO_LATE(describeChoice(entry));
 	if (!canChoose(entry, isStaff))
 		return CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(describeChoice(entry));
 
@@ -179,6 +190,7 @@ async function saveChoice(client, message, award, { user, char }, target, { by, 
 
 ///
 /// Do what is left once choices are saved in the file: show them on the exp log post, then remove their waiting notes. Doing it again changes nothing.
+/// The nightly job uses it too (deadline.js). The approval post must be locked.
 /// @message: The approval post
 /// @award: The award with the choices
 ///
@@ -267,4 +279,4 @@ async function payNPCRpp(message, logId, index, amount, markStarted)
 	});
 }
 
-module.exports = { chooseForEntry, countNPCAgainstCap, payNPCRpp };
+module.exports = { chooseForEntry, showChoices, countNPCAgainstCap, payNPCRpp };
