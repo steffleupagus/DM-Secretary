@@ -66,7 +66,7 @@ publish → watch it live → next piece.
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25) |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
-| **Scene 6** | Awards that nobody chose for become RPP after 30 days | **In progress** on `scene_deadline`. Both parts are built, and still have to run on Replit and in DEV |
+| **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Built** on `scene_deadline`. Tests pass on Replit and in DEV (owner, 2026-12-27). Not merged yet |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
@@ -646,8 +646,8 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
 An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was closed. After that, nobody can choose, change or reset anything on that scene, not even Staff. Only Undo of the whole scene still works.
 
 - **One pull request, two parts.** They must go live together, because with part 1 alone a pending entry would be stuck after its deadline.
-  1. **The deadline (built 2026-12-26; still to be run on Replit and in DEV).** The exp log post says until when a player can choose. Clicks after that are refused. A scene that is approved after the deadline gives RPP at once.
-  2. **The nightly job (built 2026-12-27; still to be run on Replit and in DEV).** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
+  1. **The deadline (built 2026-12-26; tested on Replit and in DEV).** The exp log post says until when a player can choose. Clicks after that are refused. A scene that is approved after the deadline gives RPP at once.
+  2. **The nightly job (built 2026-12-27; tested on Replit and in DEV).** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
 - **The days count from closing, not from approving.** A scene that is approved on day 29 leaves one day to choose.
 - **If the exp log post is gone** (a cut-off Undo, or deleted by hand): nothing is paid, nobody is told, and the waiting note goes. The entry stays pending in the file, so Undo and Approve award the RPP (decision 83).
 - **If the approval post is gone:** the RPP is paid from the waiting note, and the exp log post shows it (decision 84). The debug channel isn't told. Until then nobody can choose any more, and players are told so. Notes

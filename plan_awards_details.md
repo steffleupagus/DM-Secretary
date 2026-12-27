@@ -1849,14 +1849,14 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 §8.3 and decisions 20, 77 and 83. **Agreed with the owner on 2026-12-26.** One pull request in two parts, as in `plan_awards.md`. Where the older plan below differs, "as built" counts.
 
-- *Part 1, the deadline (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).*
+- *Part 1, the deadline (built 2026-12-26; tests pass on Replit and in DEV).*
   - `time.getChoiceDeadline(closedAt)` is the reset at which the scene's day is `LEDGER.DAYS_KEPT` days old. `isPastDeadline` in `choices.js` compares it with now.
   - **Automatic RPP is `reassign.by: null`.** There is no `reassign.auto`: nobody chose it, and that is all there is to know. The file check only allows it for RPP.
   - `chooseForEntry` and `saveChoice` in `assignExp.js` refuse everyone after the deadline, for every entry of the scene, also one with a choice. It is checked again after the question, as the deadline can pass while that is open.
   - **A late approval** writes no waiting notes, gives choices from before an Undo again, and then RPP for the rest (`giveRppToWaiting` in `choices.js`, which part 2 uses too).
   - **On the exp log post (owner, 2026-12-27):** a pending entry says "Automatically awards RPP on <date and time>". This replaces the longer text in §8.3. Once converted: "Awarded automatically", under the RPP.
   - The Assign XP button stays on the post, and then says what became of each entry.
-- *Part 2, the nightly job (built 2026-12-27; passes with stand-ins, still to be run on Replit and in DEV).*
+- *Part 2, the nightly job (built 2026-12-27; tests pass on Replit and in DEV).*
   - `convertExpiredScenes` in `types/scene/deadline.js`. `capReset.js` runs it just before `clearOldDays`, so the day can be cleared in the same run. `getExpiredWaitingNotes` in `capTracker.js` finds the scenes.
   - **Order for a scene:** pay, save the file, change the exp log post, remove the notes. A cut-off or a fault leaves the note, and the next run does the rest without paying twice. A fault is reported at every run until it is solved.
   - **It leaves alone** a scene that a DM is changing at that moment, and an approval that was cut off: that gives the RPP itself when a DM finishes it. Such an approval can leave a waiting note for a decided entry, and an exp log post that still
