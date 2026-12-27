@@ -55,6 +55,7 @@ RPP awards that DMs approve.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
     saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
     deadline (`time.getChoiceDeadline`) nobody can choose or change anything, and a late approval gives RPP (`giveRppToWaiting` in `choices.js`, Scene 6).
+  - `types/scene/deadline.js` is the nightly job that gives RPP for what nobody chose in time. `capReset.js` runs it.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
@@ -65,7 +66,7 @@ RPP awards that DMs approve.
   (`/expcap`), `menuConclude.js` (message menu).
 - **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),
   `messageUtils.js`, `channelUtils.js`, `promptUtils.js`, `mutexUtils.js`.
-- **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC), and clears old days out of the cap records then and at start-up. `bot.js` starts every file in that folder.
+- **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC), and then and at start-up gives RPP for expired choices and clears old days out of the cap records. `bot.js` starts every file in that folder.
 - **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived), `interactionCreate.js`.
 - **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
 

@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
+// The timer loads the scene code, which reads every character when it loads
+require('../../utilities/levelUtils.js').findLevelData = async () => [];
 const timer = require('../../handlers/timers/capReset.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const { LEDGER } = require('../../utilities/awards/constants.js');
@@ -139,6 +141,22 @@ test('a clean-up that fails is reported, and the message and the next clean-up s
 	store.loadAllCapRecords = load;
 	await fire();
 	assert.deepEqual([posts.length, reports.length, store.records.size], [2, 2, 0]);
+});
+
+// A scene whose approval post is gone needs no award file, so it shows that the job for undecided choices runs, and before the days are cleared
+test('expired choices are handled before old days are cleared', async (t) =>
+{
+	const { client, store, reports } = setUpBot(t);
+	client.channels.fetch = async (id) => ({ id, send: async (post) => { reports.push(post); },
+		messages: { fetch: async () => { throw Object.assign(new Error('Gone'), { code: 10008 }); } } });
+	const at = NOON - LEDGER.DAYS_KEPT * DAY;
+	const note = { awardId: 'A', pid: '1:Guard', ledger: 'scene', appliedMult: 0, prevMult: 0, forgiven: false, waiting: true, at };
+	await store.saveCapRecord({ user: '1', char: 'Guard', rev: null, days: { [new Date(at).toISOString().slice(0, 10)]: { awards: [note] } } });
+	await timer.startTimer(client);
+	assert.equal(reports.length, 1);
+	// A note from before the amount was kept
+	assert.match(reports[0].embeds[0].description, /`Guard`.*amount unknown/);
+	assert.equal(store.records.size, 0);
 });
 
 // bot.js only starts a timer with a name, and leaves out one with build set to false

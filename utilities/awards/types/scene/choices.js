@@ -42,6 +42,12 @@ const getReceiverName = ({ char, level, reassign }) => (level === LEVEL.MAX && r
 /// What the cap record and the payments are kept under: the approval post, on the day the scene was closed
 const getRecordId = (message, award) => ({ awardId: message.id, type: 'scene', closedAt: award.loggedAt });
 
+/// The RPP that an entry gives instead of exp
+const calcEntryRpp = ({ mult }) => mult * ROLEPLAY.RPP_MULT;
+
+/// What an entry's waiting note is made from, for saveWaitingNotes in capTracker.js
+const getWaitingNote = (entry) => ({ user: entry.user, char: entry.char, rppDue: calcEntryRpp(entry) });
+
 ///
 /// Give a new choice for an entry that is waiting. Throws if a payment fails. Then the entry still waits, and it can be tried again.
 /// @message: The approval post
@@ -91,7 +97,7 @@ async function takeBackChoice(message, award, entry, by)
 		delete entry.reward.rpp.paid;
 	}
 	await ledger.refundEntryCap({ awardId: message.id, user, char });
-	await ledger.saveWaitingNotes({ ...id, entries: [entry] });
+	await ledger.saveWaitingNotes({ ...id, entries: [getWaitingNote(entry)] });
 	entry.reassign = null;
 
 	// Work out the others of the same character again, in the order they were given: they may add more now, or the cap may have room for more of
@@ -139,7 +145,7 @@ async function giveReward(message, award, entry)
 	const { user, char, reassign: { level } } = entry, id = getRecordId(message, award);
 	if (!wentToCharacter(entry))
 	{
-		const amount = entry.mult * ROLEPLAY.RPP_MULT;
+		const amount = calcEntryRpp(entry);
 		await payAwardRpp({ ...id, entries: [{ user, char, amount }] });
 		entry.reward.rpp.paid = amount;
 		entry.reassign.mult = entry.mult;
@@ -160,5 +166,5 @@ function calcMultFor(award, entry)
 	return calcAddedMult(entry.rp, award.participants.filter(p => p.user === user && (hasNoChoice(p) || isEarlier(p))).map(p => p.rp), MULT.SCENE);
 }
 
-module.exports = { needsChoice, isWaiting, isPastDeadline, isAutomatic, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice, giveKeptChoices,
+module.exports = { needsChoice, getWaitingNote, isWaiting, isPastDeadline, isAutomatic, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice, giveKeptChoices,
 	giveRppToWaiting };

@@ -66,7 +66,7 @@ publish → watch it live → next piece.
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25) |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
-| **Scene 6** | Awards that nobody chose for become RPP after 30 days | **In progress** on `scene_deadline`. Part 1 (the deadline) is built, and still has to run on Replit and in DEV. Part 2 (the nightly job) is next |
+| **Scene 6** | Awards that nobody chose for become RPP after 30 days | **In progress** on `scene_deadline`. Both parts are built, and still have to run on Replit and in DEV |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
@@ -647,13 +647,18 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 - **One pull request, two parts.** They must go live together, because with part 1 alone a pending entry would be stuck after its deadline.
   1. **The deadline (built 2026-12-26; still to be run on Replit and in DEV).** The exp log post says until when a player can choose. Clicks after that are refused. A scene that is approved after the deadline gives RPP at once.
-  2. **The nightly job.** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
+  2. **The nightly job (built 2026-12-27; still to be run on Replit and in DEV).** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
 - **The days count from closing, not from approving.** A scene that is approved on day 29 leaves one day to choose.
-- **If the exp log post is gone** (a cut-off Undo, or deleted by hand): nothing is paid, it is reported once, and the entry stays pending until a DM clicks Undo (decision 83).
-- **If the approval post is gone:** nothing is paid, the waiting note goes, and the debug channel says whose entry it was (decision 77).
+- **If the exp log post is gone** (a cut-off Undo, or deleted by hand): nothing is paid, nobody is told, and the waiting note goes. The entry stays pending in the file, so Undo and Approve award the RPP (decision 83).
+- **If the approval post is gone:** nothing is paid, the waiting note goes, and the debug channel says who should get how much RPP by hand (decisions 77 and 84). Notes from before 2026-12-27 don't have the amount.
 - **Way back:** revert the pull request. But the older code refuses to read files with RPP that was given automatically, so Undo wouldn't work on those scenes.
-- **Test part 1 in DEV:** close a scene with an NPC and a Level 20, and approve it: both say until when to choose. Close another, click Day Back once, and approve it. Then set `LEDGER.DAYS_KEPT` to 1 (not committed, and only in DEV:
-  starting the bot with it empties DEV's older cap days for good) and start the bot. Assign XP on the second scene: the time to choose is over, also for Staff. Undo and approve it again: both became RPP automatically, with one console line with a plus for each. Undo: a line with a minus for each.
+- **Test in DEV:** the bot has to start with `LEDGER.DAYS_KEPT` set to 1 (not committed, and only in DEV: it empties DEV's older cap days for good). First, with 30:
+  1. Close and approve a scene with an NPC and a Level 20: both say when they automatically award RPP.
+  2. Close three more with an NPC, click Day Back once on each, and approve them. In the second, delete the exp log post by hand. In the third, delete the approval post.
+  3. Set `DAYS_KEPT` to 1 and start the bot. The first of the three says "Awarded automatically", with one console line with a plus. The scene debug channel has a message for the third only, with the amount. Neither has a line in the console.
+  4. Start it again: nothing new is posted or paid.
+  5. Click Assign XP on the first, also as Staff: the time to choose is over. Undo: a line with a minus. Approve: the RPP comes back at once.
+  6. Undo and approve the second: its NPC gets the RPP at once.
 
 #### All scene pieces
 

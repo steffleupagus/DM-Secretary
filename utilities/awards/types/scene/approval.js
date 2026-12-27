@@ -29,7 +29,7 @@ const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
 const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward, placeAssigned } = require('./award.js');
 const { calcCappedExp } = require('./calc.js');
-const { giveKeptChoices, giveRppToWaiting, isPastDeadline, isWaiting, needsChoice } = require('./choices.js');
+const { getWaitingNote, giveKeptChoices, giveRppToWaiting, isPastDeadline, isWaiting, needsChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
 
 /// What the button that decides is called in the file and in a rewardStatus record, and how the post shows the decision
@@ -138,7 +138,7 @@ async function giveSceneRewards(message, award)
 	}
 	const isLate = isPastDeadline(given);
 	if (!isLate)
-		await createLedger().saveWaitingNotes({ ...id, entries: given.participants.filter(isWaiting) });
+		await createLedger().saveWaitingNotes({ ...id, entries: given.participants.filter(isWaiting).map(getWaitingNote) });
 	await giveKeptChoices(message, given);
 	if (isLate)
 		await giveRppToWaiting(message, given);

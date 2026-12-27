@@ -1856,7 +1856,13 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   - **A late approval** writes no waiting notes, gives choices from before an Undo again, and then RPP for the rest (`giveRppToWaiting` in `choices.js`, which part 2 uses too).
   - **On the exp log post (owner, 2026-12-27):** a pending entry says "Automatically awards RPP on <date and time>". This replaces the longer text in §8.3. Once converted: "Awarded automatically", under the RPP.
   - The Assign XP button stays on the post, and then says what became of each entry.
-- *Part 2, the nightly job.* As below. An approval that was cut off before the deadline and is finished after it can leave a waiting note for an entry that is decided, and an exp log post that still says pending. The job puts both right (`showChoices`).
+- *Part 2, the nightly job (built 2026-12-27; passes with stand-ins, still to be run on Replit and in DEV).*
+  - `convertExpiredScenes` in `types/scene/deadline.js`. `capReset.js` runs it just before `clearOldDays`, so the day can be cleared in the same run. `getExpiredWaitingNotes` in `capTracker.js` finds the scenes.
+  - **Order for a scene:** pay, save the file, change the exp log post, remove the notes. A cut-off or a fault leaves the note, and the next run does the rest without paying twice. A fault is reported at every run until it is solved.
+  - **It leaves alone** a scene that a DM is changing at that moment, and an approval that was cut off: that gives the RPP itself when a DM finishes it. Such an approval can leave a waiting note for a decided entry, and an exp log post that still
+    says pending. The next run puts both right (`showChoices`).
+  - **A missing exp log post (83):** the note is removed, and nobody is told. One exception: if RPP was paid but the file wasn't saved, the note is the only record of that, so it stays, and a fault is reported at each run until a DM clicks Undo.
+  - **A missing approval post (77, 84)** is reported with the amount to give by hand, from `rppDue` on the note, which is new in the cap record's schema. Notes from before that say "amount unknown". It only counts if Discord says that the message doesn't exist. If the channel can't be found, that is a fault, and the notes stay. The same goes for the exp log channel.
 - **Choice deadline + auto RPP (the older plan).** Needs the daily reset job (§7) and Scene 5 (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
@@ -2469,8 +2475,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     again. There is no `playerUsed` any more: a filled-in `reassign` means that the one choice was made.
 82. **DMs see and clear a kept choice with Edit — decided (2026-12-26).** The waiting approval post shows `Assigned:`. Any edit of that NPC forgets the choice. Reset in Edit puts an entry back as it was when the scene was
     closed, and splits what Edit merged.
-83. **A missing exp log post at the deadline: never pay, report once — decided (2026-12-26).** If a scene's exp log post is gone when the 30 days are up, because an Undo was cut off or someone deleted the post, the job pays
-    nothing. The debug channel hears about it once, and the entry stays pending until a DM clicks Undo. The waiting note remembers that it was reported. If the scene is then approved again, the entry becomes RPP at once (Scene 6).
+83. **A missing exp log post at the deadline: pay nothing, tell nobody — decided (2026-12-26, simplified 2026-12-27).** If a scene's exp log post is gone when the 30 days are up, because an Undo was cut off or someone deleted the post,
+    the job only removes the waiting note. Staff know already: they deleted it, or were told to click Undo again. The entry stays pending in the file, so if the scene is undone and approved again, it becomes RPP at once (Scene 6).
+84. **A deleted approval post: say how much RPP to give by hand — decided (2026-12-27).** The amount is deleted with the award file, so the waiting note keeps it (`rppDue`). This adds to 77.
 
 ## 17. Risks
 

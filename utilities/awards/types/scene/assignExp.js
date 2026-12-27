@@ -189,6 +189,7 @@ async function saveChoice(client, message, award, { user, char }, target, { by, 
 
 ///
 /// Do what is left once choices are saved in the file: show them on the exp log post, then remove their waiting notes. Doing it again changes nothing.
+/// The nightly job uses it too (deadline.js). The approval post must be locked.
 /// @message: The approval post
 /// @award: The award with the choices
 ///
@@ -277,4 +278,4 @@ async function payNPCRpp(message, logId, index, amount, markStarted)
 	});
 }
 
-module.exports = { chooseForEntry, countNPCAgainstCap, payNPCRpp };
+module.exports = { chooseForEntry, showChoices, countNPCAgainstCap, payNPCRpp };
