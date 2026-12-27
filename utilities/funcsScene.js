@@ -941,7 +941,10 @@ async function assignNPC(interaction)
 	});
 	if (!dmEmbed)
 	{
-		const embed = new EmbedBuilder().setDescription(CLICK_REPLY.SCENE_CHOICE.POST_DELETED)
+		//The bot still pays the RPP if the exp log post says so. Then nobody should give it by hand
+		const { promisesRpp } = require(`../utilities/awards/types/scene/logPost.js`);
+		const { POST_DELETED, POST_DELETED_RPP_LATER } = CLICK_REPLY.SCENE_CHOICE;
+		const embed = new EmbedBuilder().setDescription(promisesRpp(xpEmbed) ? POST_DELETED_RPP_LATER : POST_DELETED)
 		await interaction.editReply({embeds:[embed]});
 		return;
 	}

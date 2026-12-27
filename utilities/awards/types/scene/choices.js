@@ -45,8 +45,8 @@ const getRecordId = (message, award) => ({ awardId: message.id, type: 'scene', c
 /// The RPP that an entry gives instead of exp
 const calcEntryRpp = ({ mult }) => mult * ROLEPLAY.RPP_MULT;
 
-/// What an entry's waiting note is made from, for saveWaitingNotes in capTracker.js
-const getWaitingNote = (entry) => ({ user: entry.user, char: entry.char, rppDue: calcEntryRpp(entry) });
+/// What an entry's waiting note is made from, for saveWaitingNotes in capTracker.js. @log: The id of the exp log post
+const getWaitingNote = (entry, log) => ({ user: entry.user, char: entry.char, rppDue: calcEntryRpp(entry), log });
 
 ///
 /// Give a new choice for an entry that is waiting. Throws if a payment fails. Then the entry still waits, and it can be tried again.
@@ -97,7 +97,7 @@ async function takeBackChoice(message, award, entry, by)
 		delete entry.reward.rpp.paid;
 	}
 	await ledger.refundEntryCap({ awardId: message.id, user, char });
-	await ledger.saveWaitingNotes({ ...id, entries: [getWaitingNote(entry)] });
+	await ledger.saveWaitingNotes({ ...id, entries: [getWaitingNote(entry, award.decision.log.id)] });
 	entry.reassign = null;
 
 	// Work out the others of the same character again, in the order they were given: they may add more now, or the cap may have room for more of

@@ -1321,7 +1321,8 @@ test('a player is told when the approval post was deleted', async (t) =>
 	const { debug, store, click, assign } = await makeScene(t, { breaks });
 	await click('scene.approve');
 	breaks.deleted = 1;
-	assert.match(await assign(), /was deleted/);
+	// The bot still pays the RPP later, so it doesn't send them to a DM
+	assert.match(await assign(), /was deleted[^]*still awarded automatically/);
 	assert.deepEqual([debug, waitingNotes(store)], [[], ['Guard']]);
 });
 
@@ -2427,43 +2428,65 @@ test('the job keeps the note if the exp log channel can\'t be found', async (t) 
 	assert.deepEqual([reportsOf(debug), debug.length, waitingNotes(store)], [[], 1, ['Guard']]);
 });
 
-test('without the approval post the job pays nothing, says who should get how much, and removes the note', async (t) =>
+test('without the approval post the job pays the RPP from the note, and shows it on the exp log post', async (t) =>
+{
+	addZora(t);
+	const breaks = {}, scene = await makeScene(t, { breaks }), { award, logs, store, debug, click, runJob } = scene;
+	await click('scene.approve');
+	const paidBefore = sumPaid(), names = namesOf([...logs.values()][0]), corin = textsOnLog(scene, 'Corin Vale (6)');
+	goToDeadline(t, award());
+	breaks.deleted = 1;
+	await runJob();
+	await runJob();
+	// The exp log post says enough, so the debug channel isn't told
+	assert.deepEqual([debug.length, waitingNotes(store), sumPaid() - paidBefore], [0, [], onBot(2 * GUARD_RPP)]);
+	// The post says the same as with the file, and nothing else on it changed
+	for (const name of ['Guard (NPC)', 'Zora (20)'])
+		assert.match(textsOnLog(scene, name)[0], new RegExp(`^<@${ALDER}> - .* \`${GUARD_RPP}\`\n\\*Awarded automatically\\*\n?$`));
+	const [log] = logs.values();
+	assert.deepEqual([namesOf(log), textsOnLog(scene, 'Corin Vale (6)'), log.components], [names, corin, []]);
+});
+
+// logEdit: the RPP was paid, but the exp log post couldn't be changed
+test('a payment from the note is made once if the job is cut off', async (t) =>
 {
 	const breaks = {}, { award, store, debug, click, runJob } = await makeScene(t, { breaks });
 	await click('scene.approve');
 	const paidBefore = sumPaid();
 	goToDeadline(t, award());
-	breaks.deleted = 1;
+	Object.assign(breaks, { deleted: 1, logEdit: 1 });
 	await runJob();
+	// Only the fault is reported
+	assert.deepEqual([debug.length, waitingNotes(store)], [1, ['Guard']]);
 	await runJob();
-	assert.deepEqual([reportsOf(debug).length, debug.length, waitingNotes(store), sumPaid()], [1, 1, [], paidBefore]);
-	assert.match(reportsOf(debug)[0], new RegExp(`deleted[^]*\`Guard\` <@${ALDER}> · ${GUARD_RPP} RPP`));
+	assert.deepEqual([debug.length, waitingNotes(store), sumPaid() - paidBefore], [1, [], onBot(GUARD_RPP)]);
 });
 
-// The payment went through, but the file wasn't saved. Staff must not give it again
-test('the job says it if RPP was paid already before the approval post was deleted', async (t) =>
+test('without both posts the job pays nothing and tells nobody', async (t) =>
 {
-	const breaks = {}, { award, debug, click, runJob } = await makeScene(t, { breaks });
+	const breaks = {}, { award, logs, store, debug, click, runJob } = await makeScene(t, { breaks });
 	await click('scene.approve');
+	const paidBefore = sumPaid();
 	goToDeadline(t, award());
-	breaks.edit = 1;
-	await runJob();
 	breaks.deleted = 1;
+	logs.clear();
 	await runJob();
-	assert.match(reportsOf(debug)[0], /`Guard` <@\d+> · paid already/);
+	assert.deepEqual([debug.length, waitingNotes(store), sumPaid()], [0, [], paidBefore]);
 });
 
-// Staff's reset after RPP makes a new note, which needs the amount too
-test('an entry that was reset keeps its amount on the new note', async (t) =>
+// Staff's reset after RPP makes a new note, which needs the amount and the exp log post too
+test('an entry that was reset is still paid from its new note', async (t) =>
 {
-	const breaks = {}, { award, debug, click, assign, runJob } = await makeScene(t, { breaks, answers: ['npc', 'reset'] });
+	const breaks = {}, scene = await makeScene(t, { breaks, answers: ['npc', 'reset'] }), { award, debug, click, assign, runJob } = scene;
 	await click('scene.approve');
 	await assign();
 	await assign(...STAFF);
+	const paidBefore = sumPaid();
 	goToDeadline(t, award());
 	breaks.deleted = 1;
 	await runJob();
-	assert.match(reportsOf(debug)[0], new RegExp(`\`Guard\` <@\\d+> · ${GUARD_RPP} RPP`));
+	assert.deepEqual([debug.length, sumPaid() - paidBefore], [0, onBot(GUARD_RPP)]);
+	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /Awarded automatically/);
 });
 
 test('the job keeps the note if Discord can\'t be reached', async (t) =>
@@ -2493,16 +2516,17 @@ test('the job skips a scene that a DM is changing', async (t) =>
 	assert.equal(choiceFor(award(), 'Guard').char, 'rpp');
 });
 
-// The first try leaves a note, and its exp log post is never sent. The approval gives the RPP when it is finished
+// The first try sends the exp log post and leaves a note, but the file isn't saved. The approval gives the RPP when it is finished
 test('the job leaves an approval that was cut off to the DM', async (t) =>
 {
-	const { award, store, debug, click, runJob } = await makeScene(t, { breaks: { log: 1 } });
+	const scene = await makeScene(t, { breaks: { edit: 1 } }), { award, store, debug, click, runJob } = scene;
 	await click('scene.approve');
 	const faults = debug.length;
 	goToDeadline(t, award());
 	await runJob();
 	assert.deepEqual([award().status, waitingNotes(store), debug.length], ['pending', ['Guard'], faults]);
 	await click('scene.approve');
+	assert.match(textsOnLog(scene, 'Guard (NPC)')[0], /Awarded automatically/);
 	// The note that is left over goes at the next run
 	await runJob();
 	assert.deepEqual([choiceFor(award(), 'Guard').char, waitingNotes(store), sumPaid()], ['rpp', [], onBot(GUARD_RPP + INNKEEPER_RPP)]);

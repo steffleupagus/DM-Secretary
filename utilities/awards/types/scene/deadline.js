@@ -6,9 +6,10 @@
 /// the RPP, saves the file, changes the exp log post and removes the notes, in this order. Every step can be done again, and a day with a waiting note is
 /// never cleared. So after a fault or a restart, the next run does what is left, and pays nothing twice.
 ///
-/// Nothing is paid if a post is gone, and the notes are removed:
-///   the approval post   the award file is gone with it. The scenes' debug channel is told who should get how much, because the exp log post still promises it
-///   the exp log post    someone deleted it, or an Undo was cut off, which the DM was told then. So nobody is told again
+/// If a post is gone:
+///   the approval post   the award file is gone with it, but the note says how much RPP it is and where the exp log post is. So the RPP is paid from the
+///                       note, and only the exp log post says so
+///   the exp log post    nothing is paid, and the notes are removed. Someone deleted it, or an Undo was cut off, which the DM was told then
 ///
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
@@ -16,14 +17,18 @@ const Mutex = require('../../../mutexUtils.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
 const { STATUS } = require('../../constants.js');
+const { payAwardRpp } = require('../../payout.js');
 const { fetchMessage } = require('../../posts.js');
 const { reportFault } = require('../../report.js');
 const time = require('../../time.js');
 const { showChoices } = require('./assignExp.js');
 const { giveRppToWaiting, isPastDeadline, isWaiting } = require('./choices.js');
+const { buildPaidLogPost, showsAsPending } = require('./logPost.js');
 
 /// The channel with the DMs' approval posts, the same one as in funcsScene.js
 const APPROVAL_CHANNEL = config.DEV ? config.debug.dmPing : config.chan.dmPing;
+/// And the one with the exp log posts
+const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
 ///
 /// Do it for every scene with expired waiting notes, one at a time. A fault in one scene is reported and doesn't stop the others. Throws only if the cap
@@ -57,10 +62,7 @@ async function convertScene(client, awardId, notes)
 	const channel = await client.channels.fetch(APPROVAL_CHANNEL);
 	const post = await fetchMessage(client, { channel: channel.id, id: awardId });
 	if (!post)
-	{
-		await reportDeletedPost(client, notes);
-		return await removeNotes(notes);
-	}
+		return await convertWithoutFile(client, awardId, notes);
 	if (Mutex.test(awardId))
 		return;
 	Mutex.lock(awardId);
@@ -94,6 +96,33 @@ async function convertScene(client, awardId, notes)
 	}
 }
 
+///
+/// Do it for a scene whose approval post was deleted: pay the RPP that the notes say, show it on the exp log post, and remove the notes. Each
+/// payment is noted at once, so a run that carries on after a cut-off doesn't pay it again. Without the exp log post nothing is paid.
+/// @awardId, @notes: As for convertScene
+///
+async function convertWithoutFile(client, awardId, notes)
+{
+	// Notes from before the amount and the exp log post were kept: only the staff can give it
+	if (notes.some(note => note.rppDue === undefined || !note.log))
+	{
+		await tellStaff(client, `The approval post of a scene from ${time.formatCapDay(notes[0].day)} was deleted, so the bot can't award this RPP. Please give it by hand:\n${listNotes(notes)}`);
+		return await removeNotes(notes);
+	}
+	// The channel apart, as in convertScene
+	await client.channels.fetch(XP_LOG);
+	const log = await fetchMessage(client, { channel: XP_LOG, id: notes[0].log });
+	// One that doesn't wait on the post was chosen for, or was paid by a run that was cut off after that
+	const unpaid = log ? notes.filter(note => showsAsPending(log, note)) : [];
+	if (unpaid.length)
+	{
+		// The payments are noted on the waiting notes, so the time only has to be on their day
+		await payAwardRpp({ awardId, type: 'scene', closedAt: Date.parse(notes[0].day), entries: unpaid.map(({ user, char, rppDue }) => ({ user, char, amount: rppDue })) });
+		await log.edit(buildPaidLogPost(log, unpaid));
+	}
+	await removeNotes(notes);
+}
+
 /// Remove a scene's waiting notes, so that their day can be cleared. If the approval post is still there, its file says who waits, so
 /// Undo and Approve would still give the RPP
 async function removeNotes(notes)
@@ -102,22 +131,14 @@ async function removeNotes(notes)
 		await createLedger().removeWaitingNote(note);
 }
 
-/// Tell the staff that an approval post was deleted, with the RPP to give by hand. Pings nobody. Throws if that fails, so that it is tried again at the next
-/// run
-async function reportDeletedPost(client, notes)
-{
-	const lines = notes.map(note => ` • \`${note.char}\` <@${note.user}> · ${describeAmount(note)}`);
-	const channel = await client.channels.fetch(config.debug.scene);
-	await channel.send({ embeds: [{ title: '⏰ Choice deadline', description: `The approval post of a scene from ${time.formatCapDay(notes[0].day)} was deleted, so `
-		+ `the bot can't award this RPP. Please give it by hand:\n${lines.join('\n')}` }], allowedMentions: { parse: [] } });
-}
+/// Whose entries the notes are for and how much RPP, a line for each. Older notes don't have the amount
+const listNotes = (notes) => notes.map(({ user, char, rppDue }) => ` • \`${char}\` <@${user}> · ${rppDue === undefined ? 'amount unknown' : `${rppDue} RPP`}`).join('\n');
 
-/// The RPP to give by hand for a note. One from before the amount was kept doesn't have it
-function describeAmount({ rppDue, isPaid })
+/// Post in the scenes' debug channel, without pinging anyone
+async function tellStaff(client, text)
 {
-	if (isPaid)
-		return 'paid already';
-	return rppDue === undefined ? 'amount unknown' : `${rppDue} RPP`;
+	const channel = await client.channels.fetch(config.debug.scene);
+	await channel.send({ embeds: [{ title: '⏰ Choice deadline', description: text }], allowedMentions: { parse: [] } });
 }
 
 module.exports = { convertExpiredScenes };

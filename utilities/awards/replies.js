@@ -95,6 +95,8 @@ const CLICK_REPLY =
 		UNDONE: 'This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved.',
 		/// The approval post, which has the award file, was deleted
 		POST_DELETED: 'The approval post of this scene was deleted, so the bot can\'t give this any more. Please ask a DM to give it by hand.',
+		/// The same, but the exp log post says when it becomes RPP, and the bot still pays that (types/scene/deadline.js). So a DM must not give it too
+		POST_DELETED_RPP_LATER: 'The approval post of this scene was deleted, so nobody can choose any more. The RPP is still awarded automatically on the date shown.',
 		/// Above the list, when they have more than one
 		WHICH_ENTRY: 'Whose exp is this for?',
 	},

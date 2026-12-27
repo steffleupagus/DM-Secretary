@@ -1862,7 +1862,10 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   - **It leaves alone** a scene that a DM is changing at that moment, and an approval that was cut off: that gives the RPP itself when a DM finishes it. Such an approval can leave a waiting note for a decided entry, and an exp log post that still
     says pending. The next run puts both right (`showChoices`).
   - **A missing exp log post (83):** the note is removed, and nobody is told. One exception: if RPP was paid but the file wasn't saved, the note is the only record of that, so it stays, and a fault is reported at each run until a DM clicks Undo.
-  - **A missing approval post (77, 84)** is reported with the amount to give by hand, from `rppDue` on the note, which is new in the cap record's schema. Notes from before that say "amount unknown". It only counts if Discord says that the message doesn't exist. If the channel can't be found, that is a fault, and the notes stay. The same goes for the exp log channel.
+  - **A missing approval post (77, 84):** `convertWithoutFile` in `deadline.js`. Order: pay (noted on the waiting note at once, as `rppPaid`), change the exp log post (`buildPaidLogPost` in `logPost.js`), remove the notes. A cut-off run
+    is carried on without paying twice, and someone who no longer shows as pending on the post isn't paid. `rppDue` and `log` are new in the cap record's schema. Notes without them are reported with "give it by hand".
+  - **The waiting notes are written after the exp log post is sent,** because they need its id, and just before the file is saved (`saveApproval` in `approval.js`).
+  - **A post is only gone** if Discord says that the message doesn't exist. If the channel can't be found, that is a fault, and the notes stay. The same goes for the exp log channel.
 - **Choice deadline + auto RPP (the older plan).** Needs the daily reset job (§7) and Scene 5 (`assign`). `time.choiceDeadline(dayKey)`; the
   reset job converts `ledger.pendingOn(day)` to a system Take RPP before pruning, and also runs at start-up
   (§7); `assign` gains the system choice (`reassign.auto`, no player turn used), refuses everyone (staff included)
@@ -2477,7 +2480,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     closed, and splits what Edit merged.
 83. **A missing exp log post at the deadline: pay nothing, tell nobody — decided (2026-12-26, simplified 2026-12-27).** If a scene's exp log post is gone when the 30 days are up, because an Undo was cut off or someone deleted the post,
     the job only removes the waiting note. Staff know already: they deleted it, or were told to click Undo again. The entry stays pending in the file, so if the scene is undone and approved again, it becomes RPP at once (Scene 6).
-84. **A deleted approval post: say how much RPP to give by hand — decided (2026-12-27).** The amount is deleted with the award file, so the waiting note keeps it (`rppDue`). This adds to 77.
+84. **A deleted approval post: still pay the RPP — decided (2026-12-27).** The waiting note keeps the amount (`rppDue`) and the exp log post (`log`), so the job pays without the award file and changes the exp log post. The debug channel isn't
+    told, as there is nothing to do. This replaces the part of 77 that paid nothing. If the exp log post is gone as well, nothing is paid and nobody is told, as in 83.
 
 ## 17. Risks
 

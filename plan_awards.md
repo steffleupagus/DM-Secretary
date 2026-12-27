@@ -650,12 +650,14 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
   2. **The nightly job (built 2026-12-27; still to be run on Replit and in DEV).** It runs with the clean-up, at midnight UTC and at start-up. It finds expired entries by their waiting notes, pays the RPP once, and changes the file and the exp log post. If one scene fails, it is tried again the next night.
 - **The days count from closing, not from approving.** A scene that is approved on day 29 leaves one day to choose.
 - **If the exp log post is gone** (a cut-off Undo, or deleted by hand): nothing is paid, nobody is told, and the waiting note goes. The entry stays pending in the file, so Undo and Approve award the RPP (decision 83).
-- **If the approval post is gone:** nothing is paid, the waiting note goes, and the debug channel says who should get how much RPP by hand (decisions 77 and 84). Notes from before 2026-12-27 don't have the amount.
+- **If the approval post is gone:** the RPP is paid from the waiting note, and the exp log post shows it (decision 84). The debug channel isn't told. Until then nobody can choose any more, and players are told so. Notes
+  from before 2026-12-27 don't have what this needs: then the debug channel asks for the RPP to be given by hand.
 - **Way back:** revert the pull request. But the older code refuses to read files with RPP that was given automatically, so Undo wouldn't work on those scenes.
 - **Test in DEV:** the bot has to start with `LEDGER.DAYS_KEPT` set to 1 (not committed, and only in DEV: it empties DEV's older cap days for good). First, with 30:
   1. Close and approve a scene with an NPC and a Level 20: both say when they automatically award RPP.
   2. Close three more with an NPC, click Day Back once on each, and approve them. In the second, delete the exp log post by hand. In the third, delete the approval post.
-  3. Set `DAYS_KEPT` to 1 and start the bot. The first of the three says "Awarded automatically", with one console line with a plus. The scene debug channel has a message for the third only, with the amount. Neither has a line in the console.
+  3. Set `DAYS_KEPT` to 1 and start the bot. The first and third exp log posts say "Awarded automatically", with one console line with a plus for each. The third has no button any more. The scene debug channel has no
+     message. Nothing is paid for the second. Use scenes that were approved with this version: older notes only give a message to pay by hand.
   4. Start it again: nothing new is posted or paid.
   5. Click Assign XP on the first, also as Staff: the time to choose is over. Undo: a line with a minus. Approve: the RPP comes back at once.
   6. Undo and approve the second: its NPC gets the RPP at once.
