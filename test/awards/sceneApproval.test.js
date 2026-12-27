@@ -1576,11 +1576,26 @@ for (const answer of ['npc', 'reset'])
 	});
 }
 
+// Reset needs no more than this. What an entry still has itself isn't saved twice
+test('the file keeps only what an edit changed, and apart only what a merge added up', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Innkeeper'], ['Alder'], ['Guard'], ['Alder']] });
+	const [, guard, innkeeper] = award().participants, find = (name) => award().participants.find(p => p.char === name);
+	await click('scene.edit');
+	assert.deepEqual(find('Brann').original, [{ char: 'Corin Vale', level: 6 }]);
+	await click('scene.edit');
+	assert.deepEqual(find('Alder').original, [{ char: 'Innkeeper', level: NPC, takesRpp: true }]);
+	await click('scene.edit');
+	assert.deepEqual(find('Alder').original.toSorted((a, b) => (a.char < b.char ? -1 : 1)), [
+		{ names: guard.names, rp: guard.rp, char: 'Guard', level: NPC }, { names: innkeeper.names, rp: innkeeper.rp, char: 'Innkeeper', level: NPC, takesRpp: true }]);
+});
+
 // Each list of edits is: who is picked, and what they become. Reset then gives back the file and the characters on the post as they were at the start
 for (const [what, edits, picked, told] of [
 	['another character', [['Corin Vale', ['Brann']]], 'Brann', 'Brann → Corin Vale (6)'],
 	['several edits', [['Corin Vale', ['Brann']], ['Brann', 'npc'], ['Corin', 'skip']], 'Corin', 'Corin → Corin Vale (6)'],
 	['a skip', [['Guard', 'skip']], 'Guard', 'Guard (NPC)'],
+	['another character for an NPC that gets RPP', [['Innkeeper', ['Alder']]], 'Alder', 'Alder → Innkeeper (NPC)'],
 	['a merge', [['Guard', ['Innkeeper']]], 'Innkeeper', 'Innkeeper → Guard (NPC), Innkeeper (NPC)'],
 	['a merge into the first one', [['Innkeeper', ['Guard']]], 'Guard', 'Guard → Guard (NPC), Innkeeper (NPC)'],
 	['a merge that was edited again', [['Guard', ['Innkeeper']], ['Innkeeper', ['Alder']]], 'Alder', 'Alder → Guard (NPC), Innkeeper (NPC)']])

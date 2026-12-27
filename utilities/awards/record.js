@@ -72,8 +72,9 @@ function createSceneCharacter({ user, char, names, level, rp })
 	//                mult, xp      what the NPC adds for that character, and the exp that gave after the daily limit
 	//                cap           for that character's daily limit, the same as `cap` above
 	//              Undo keeps the choice, without mult, xp and cap. A reset by Staff makes it null again
-	// Edit adds `original` to an entry it changed: what it was when the scene was closed, as a list of entries like this one, for Reset (types/scene/edit.js).
-	// It has several if Edit merged them
+	// Edit adds `original` to an entry it changed: what it was when the scene was closed, for Reset (types/scene/edit.js). Only what can't be found elsewhere:
+	//   [{ char, level }]               for one entry, with takesRpp: true if it was an NPC that got RPP without a choice
+	//   [{ char, level, names, rp }]    several, if Edit merged them, because the entry itself only has their names and roleplay together
 	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
 }
 
@@ -114,7 +115,8 @@ function checkAward(award)
 			expect(Array.isArray(p.names) && p.names.length > 0, `${p.char}: names`, p.names);
 			const { posts, length, days, dates } = p.rp ?? {};
 			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
-			expect(p.original === undefined || (Array.isArray(p.original) && p.original.length > 0), `${p.char}: original`, p.original);
+			const isOriginal = (part) => part?.char && Number.isFinite(part.level) && (p.original.length === 1 || (part.names && part.rp));
+			expect(p.original === undefined || (Array.isArray(p.original) && p.original.length > 0 && p.original.every(isOriginal)), `${p.char}: original`, p.original);
 			// The choice for an NPC: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave
 			if (p.reassign !== undefined && p.reassign !== null)
 			{

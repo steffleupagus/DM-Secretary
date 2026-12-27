@@ -13,6 +13,7 @@ const SceneUtils = require('../../../funcsScene.js');
 const { LEVEL, STATUS } = require('../../constants.js');
 const { placeNote } = require('../../notes.js');
 const { consolidateData } = require('../../participants/roleplay.js');
+const { createSceneCharacter } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -73,10 +74,24 @@ async function editScene(interaction)
 /// Whether Reset would do something for an entry: it was edited, or a player chose who gets its exp
 const canReset = ({ original, reassign }) => Boolean(original || reassign);
 
-/// What an entry was when the scene was closed, in a list: several entries if Edit merged them, or itself if it was never edited
-function getOriginal({ original, reassign, ...entry })
+///
+/// What an entry was when the scene was closed, in a list: several if Edit merged them, or as it is now if it was never edited.
+/// The file only has what differs (original in record.js), so the rest is taken from the entry itself.
+/// → [{ user, names, rp, char, level, takesRpp }]. takesRpp is true for an NPC that gets RPP without a choice, and missing for others
+///
+function getOriginal({ user, names, rp, char, level, reward, original })
 {
-	return original ?? [entry];
+	const asItIs = { char, level, ...(reward.rpp.calc > 0 ? { takesRpp: true } : {}) };
+	return (original ?? [asItIs]).map(part => ({ user, names, rp, ...part }));
+}
+
+/// An entry as it was, to work the scene out again with. @part: One of getOriginal
+function restoreEntry({ takesRpp, ...part })
+{
+	const entry = createSceneCharacter(part);
+	// Only says that it gets RPP. How much is worked out again
+	entry.reward.rpp.calc = takesRpp ? 1 : 0;
+	return entry;
 }
 
 ///
@@ -88,7 +103,7 @@ function getOriginal({ original, reassign, ...entry })
 function applyChange(before, { data, index, isReset })
 {
 	// Reset puts what the entry was in its place. Otherwise the answers have the same entries, with one changed
-	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index])) : before;
+	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index]).map(restoreEntry)) : before;
 	const changed = isReset ? getSceneFromAward({ participants: entries }) : data;
 	// Noted first, because merging changes the list
 	const sources = changed.map(({ user, char }, i) => ({ user, char, original: getOriginal(entries[i]) }));
@@ -98,8 +113,11 @@ function applyChange(before, { data, index, isReset })
 	for (const p of after)
 	{
 		const original = sources.filter(({ user, char }) => user === p.user && char === p.char).flatMap(source => source.original);
-		if (original.length > 1 || original[0].char !== p.char || original[0].level !== p.level)
-			p.original = original;
+		// The player is always the same. Names and roleplay are only kept apart if they were added up in a merge
+		if (original.length > 1)
+			p.original = original.map(({ user, ...part }) => part);
+		else if (original[0].char !== p.char || original[0].level !== p.level)
+			p.original = original.map(({ user, names, rp, ...part }) => part);
 	}
 	return keepChoices(before.toSpliced(index, 1), after);
 }
