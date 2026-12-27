@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-25 · **On `main`:** Duels 1-13, Scenes 1-4 (scene files are `"on"`) · **Now:** Scene 5 (parts 1-3, its first pull request, are built on `scene_npc`) · **Next:** Scene 5 part 4
+**Updated:** 2026-12-26 · **On `main`:** Duels 1-13, Scenes 1-4 (scene files are `"on"`), Scene 5 parts 1-3 · **Now:** Scene 5 part 4 (built on `scene_npc`) · **Next:** Scene 6
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -65,7 +65,7 @@ publish → watch it live → next piece.
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
 | **Scene 3** | Scenes use the new cap record, Undo gives the cap back, the cap resets at midnight UTC for both types, and a message says so each day | **Live on `main`** (PRs 281 and 282). Not confirmed yet: the reset menus and the reset message |
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25) |
-| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **In progress.** Two pull requests: NPCs, then Level 20s. Parts 1-3 of 4 are built on `scene_npc`. Part 1's tests pass on Replit; those of parts 2 and 3 still have to |
+| **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **In progress.** Parts 1-3 (NPCs) are on `main` (PR 284, 2026-12-26), and their tests pass on Replit. Part 4 (Level 20s) is built on `scene_npc`, and still has to run on Replit and in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 2 is placed later |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
@@ -609,12 +609,13 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   - *Pull request 1, NPCs:*
     1. **The nightly clean-up (built 2026-12-25; tests pass on Replit).** Scene 3's reset timer also removes cap days older than 30 days, at midnight UTC and at start-up. A day that
        something was added to in the last 30 days stays, so that a late approval that was cut off isn't paid twice.
-    2. **The choice is saved in the award file (built 2026-12-25; still to be run on Replit and in DEV):** what was chosen, when and by whom, and what it gave. The exp log post is made from the file and its text isn't
+    2. **The choice is saved in the award file (built 2026-12-25; tests pass on Replit, DEV checks not confirmed):** what was chosen, when and by whom, and what it gave. The exp log post is made from the file and its text isn't
        read back any more. Approving marks each undecided entry in the file as waiting, and puts a waiting note in the cap record for Scene 6. A day with such a note is never cleared. Undo deletes the exp log post first.
-    3. **Staff change or reset a choice (built 2026-12-26; still to be run on Replit and in DEV).** Changing it takes back what the old one gave first. A reset only takes it back, so that the NPC is pending again. If the character has other NPCs in the scene, those are worked out again. Undo keeps the choice, and approving again applies it.
+    3. **Staff change or reset a choice (built 2026-12-26; tests pass on Replit, DEV checks not confirmed).** Changing it takes back what the old one gave first. A reset only takes it back, so that the NPC is pending again. If the character has other NPCs in the scene, those are worked out again. Undo keeps the choice, and approving again applies it.
        Older scenes no longer tell a player wrongly that they have no pending NPCs, or overwrite another player's NPC.
   - *Pull request 2, Level 20s:*
-    4. **Level 20s wait too,** with Keep as an extra choice. It can be reverted without touching NPCs.
+    4. **Level 20s wait too (built 2026-12-26; still to be run on Replit and in DEV),** with Keep as an extra choice. The button is called Assign XP now. An NPC's exp that goes to a Level 20 whose own exp still waits
+       also makes them keep that, and the question says so. Built on the same branch as parts 1-3 (owner, 2026-12-26), but as its own pull request, so it can be reverted without touching NPCs.
 - **What players notice:** Level 20s no longer get their scene exp when a DM approves. They have to choose first. Tell them beforehand.
 - **No answer changes nothing (decision 79).** Today the question picks something by itself after 30 seconds, which would use up the player's one choice. The Default button stays, because the
   question says what it picks.
@@ -624,7 +625,7 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   scene was closed, also after a merge. (82)
 - **If the approval post was deleted,** its file is gone, so a player who clicks is told to ask a DM. A waiting note that is left over does no harm, and Scene 6's job removes it (decision 77).
 - **Not in this piece (decision 76):** an Assign button on the approval post. DMs can already move an entry with Edit.
-- **Way back:** revert the pull request. Choices already made stay paid. Days that the clean-up removed don't come back, but nothing needs them.
+- **Way back:** revert the pull request. For part 4 alone: scenes in which a Level 20 already chose should not be undone and approved again after that, because the older code doesn't know Keep. Choices already made stay paid. Days that the clean-up removed don't come back, but nothing needs them.
 - **Test part 2 in DEV:** close a scene with two NPCs whose player has characters, and approve it. `award.json` has `"reassign": null` for both. Click Assign NPC XP and wait 30 seconds: nothing
   changes. Give the first to a character: the exp log post shows them with the exp, and the file says who (`char`, `level`), how much, when and by whom. The answer ends with a small line: Updated, by whom. Take RPP for the second: one console line with a plus. Click again: the choice
   was already made. Undo: the exp log post goes, and one line with a minus. Approve again: the same choices come back. Open the question, have the scene undone, then answer: nothing is given. An exp log post from before this still works as it did.
@@ -634,6 +635,9 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   Undo a scene with a choice: the approval post shows `Assigned:` under the NPC. Edit it and pick NPC: the line goes, and approving leaves the NPC pending. Edit an NPC to a character who is already in the scene, so that they merge.
   Edit that character: Reset is beside Skip, and brings both back. An entry that wasn't edited has no Reset.
   For the older way, close a scene with `FEATURES.AWARDS.SCENE` set to `"off"` (not committed), with NPCs of two players and a character who wrote 100 to 500 letters. After the first player chose, the second can still choose.
+- **Test part 4 in DEV:** close a scene with a Level 20 and an NPC of the same player, and approve it. The Level 20 says `Level 20 (Pending)`, and `/expcap` shows nothing used. Click Assign XP: the menu has both. Pick the Level 20, then Keep: the exp
+  shows, also in `/expcap`, and `award.json` has `"char": "keep"`. As Staff, change it to another character, to RPP (one console line with a plus), and Reset it. Then give the NPC to the Level 20 while they wait: the answer has two lines, and both are one entry on the
+  exp log post. Undo: the approval post shows `Assigned:` under both, and approving gives the same again. Approve a scene with a Level 20 but no NPC: the button is there. An exp log post from before this: a Level 20 who got the exp isn't in the menu.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.
 

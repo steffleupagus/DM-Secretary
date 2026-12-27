@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-25 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-26 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1778,7 +1778,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 
 On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
-The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner on 2026-12-25.** Two pull requests, as in `plan_awards.md`: parts 1-3 (NPCs), then part 4 (Level 20s).
+The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner on 2026-12-25.** Two pull requests, as in `plan_awards.md`: parts 1-3 (NPCs, on `main` since 2026-12-26), then part 4 (Level 20s, built). Part 4 renamed `assignNPC.js` to `assignExp.js`, `chooseForNPC` to `chooseForEntry` and `refundNPCCap` to `refundEntryCap`; the parts below use the older names.
 
 - *Part 1, the nightly clean-up (moved here from Duel 6, §16.40; built 2026-12-25, tests pass on Replit).* Added to Scene 3's reset timer (`capReset.js`): at midnight UTC (`time.getNextCapReset`), and at start-up, it removes cap days older
   than `LEDGER.DAYS_KEPT` and deletes records left empty (§7). The reset message is still not posted at start-up. *Done when:* old days go at the next midnight and at start-up, and starting it twice leaves one timer.
@@ -1786,7 +1786,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
     the scene debug channel, and the next clean-up does what is left.
   - **An old day stays while something was added to it in the last `LEDGER.DAYS_KEPT` days.** Otherwise, approving a scene older than that and restarting halfway would clear the note of its RPP at start-up, and the
     next click would pay it again.
-- *Part 2, the choice in the file (built 2026-12-25; passes with stand-ins, still to be run on Replit and in DEV).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
+- *Part 2, the choice in the file (built 2026-12-25; tests pass on Replit, DEV checks not confirmed).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
   - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, saves the choice (`saveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
     characters from the file, so approving also saves each earner's `cap` (`prevMult`, `appliedMult`). The first exp log post is still made by `funcsScene.js`; a test checks that both look the same.
   - **Order:** take back what an earlier try left (`refundNPCCap`, `takeBackNotedRpp`), count or pay, save the file, change the exp log post, remove the waiting note. The note goes last, so that Scene 6 can always
@@ -1807,7 +1807,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **A deleted approval post (decision 77).** Today a click then ends in "Something went wrong". Tell the player that the scene's approval post is gone, and to ask a DM.
   - *Done when:* an NPC waits through approval without using the cap; it can go to a character in the scene, to one who wasn't, or become RPP; a second choice by the player is refused; no answer leaves
     it waiting; an Undo cut off after any step leaves no button that gives something, and the next click finishes it; an old post works as before.
-- *Part 3, Staff (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
+- *Part 3, Staff (built 2026-12-26; tests pass on Replit, DEV checks not confirmed).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
   - A change takes back what the old choice gave (only this entry, not the whole award) before it gives the new one. A reset is only the first half: the entry waits again, on the exp log post
     too, with its waiting note (decision 81).
   - **What the file keeps, and why.** `at` puts the NPCs of one character in order, because a later one only adds the difference. `cap` (`prevMult`: how much of the character's day was used before; `appliedMult`: how much of this
@@ -1831,8 +1831,15 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - Undo keeps the choice, and approving again applies it. Edit keeps them for the entries that weren't picked, although it makes every entry again today. This part must come out
     together with part 2: without a reset, a player's mistake couldn't be corrected.
   - *Done when:* a change moves the exp or RPP exactly, also after a cut-off; a player's second choice is allowed after a reset; undo reverses it all, and approving again gives the same.
-- *Part 4, Level 20s.* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
+- *Part 4, Level 20s (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
   part is live, Level 20s get their exp on approval. *Done when:* a Level 20 uses no cap until the choice; all three choices work; a Level 20 who was paid before this part is never offered one.
+  - **As built.** `needsChoice` in `choices.js` says who has a choice, and everything else goes by the mark in the file. Keep is stored as `char: 'keep'`, and `getReceiverName` gives the name. Default is Keep.
+  - **A Level 20's own roleplay counts for them only once they keep it.** What else is given to them then adds the difference to that. The order of the choices says what each one adds, as for NPCs.
+  - **Settling (§8.3):** `saveChoice` in `assignExp.js` keeps the Level 20's own exp first, then gives the other, and saves the file once. The question says it beforehand, and the answer has a line for each. Taking the other back later
+    leaves the Keep; Staff can reset that too.
+  - **On the exp log post,** a Level 20 who still waits, or took RPP, has a field of their own. If they were also given exp, that is a second field with the same name.
+  - **A post without an award file** gives a Level 20 the exp on approval, as before, because nobody could choose later.
+  - The live bot's code still makes the exp log post first. It gets an empty `capped` for a waiting Level 20, or it would count their exp in the old daily cap.
 - **From the older plan, and not needed here:** a DM's `multOverride`, and `edits.recalculate`, which scenes don't have. Whichever piece adds them must keep a choice right.
 - **Reset message (§16.43):** moved to Scene 3 (2026-12-24).
 

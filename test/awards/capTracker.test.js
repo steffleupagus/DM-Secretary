@@ -190,7 +190,7 @@ test('a day with a waiting note is never cleared, and goes once the note is remo
 	await ledger.clearOldDays();
 	await ledger.countAwardAgainstCap({ ...duel('B', 0.5, now.ms), entries: [{ user: '1', char: 'Guard', earned: 0.5 }] });
 	assert.deepEqual(days(), ['2026-12-13', time.getDayKey(now.ms)]);
-	await ledger.removeWaitingNote({ awardId: 'A', user: '1', npc: 'Guard' });
+	await ledger.removeWaitingNote({ awardId: 'A', user: '1', char: 'Guard' });
 	assert.deepEqual(days(), [time.getDayKey(now.ms)]);
 });
 
@@ -211,7 +211,7 @@ test('removing a waiting note keeps the note of RPP that was paid', async () => 
 	const { ledger, store } = makeLedger();
 	await ledger.saveWaitingNotes(waitFor('A', '2026-12-14'));
 	await ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt: at('2026-12-14'), user: '1', char: 'Guard', amount: 500 });
-	await ledger.removeWaitingNote({ awardId: 'A', user: '1', npc: 'Guard' });
+	await ledger.removeWaitingNote({ awardId: 'A', user: '1', char: 'Guard' });
 	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Guard', amount: 500 }]);
 	assert.equal(store.records.get('1:Guard').days['2026-12-14'].awards[0].waiting, undefined);
 });
@@ -223,7 +223,7 @@ test('an NPC\'s exp is counted and taken back without touching anything else', a
 	await ledger.saveWaitingNotes({ ...scene, entries: [{ user: '1', char: 'Alder' }] });
 	await ledger.countAwardAgainstCap({ ...scene, entries: [{ user: '1', char: 'Alder', earned: 0.5, pid: '1:Guard' }] });
 	assert.deepEqual(await ledger.countAwardAgainstCap({ ...scene, entries: [{ user: '1', char: 'Alder', earned: 1 }] }), [{ prevMult: 0.5, appliedMult: 1 }]);
-	await ledger.refundNPCCap({ awardId: 'A', user: '1', npc: 'Alder' });
+	await ledger.refundEntryCap({ awardId: 'A', user: '1', char: 'Alder' });
 	const left = store.records.get('1:Alder').days['2026-12-14'].awards.map(c => [c.pid, c.appliedMult, c.waiting === true]);
 	assert.deepEqual(left, [['1:Alder', 0, true], ['1:Guard', 0.5, false]]);
 });

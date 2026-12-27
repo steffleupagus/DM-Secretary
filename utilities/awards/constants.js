@@ -70,17 +70,19 @@ const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 /// rewardStatus record (statusRecordDB.js) until it is decided. An undone award is PENDING again
 const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' };
 
-/// A character's level when it isn't a real one: an NPC, or someone who is left out of the award
-const LEVEL = { NPC: 0, SKIP: -1 };
+/// A character's level when it isn't a real one: an NPC, or someone who is left out of the award. MAX is the highest real one, at which players
+/// choose what happens to their exp from scenes (needsChoice in types/scene/choices.js)
+const LEVEL = { NPC: 0, SKIP: -1, MAX: 20 };
 
-/// Who can get the exp of an NPC (types/scene/assignNPC.js)
+/// Who can get the exp of an NPC or a Level 20 (types/scene/assignExp.js)
 const ASSIGN =
 {
-	/// What the award file says instead of a character's name when the player took RPP
+	/// What the award file says instead of a character's name when the player took RPP, and when a Level 20 keeps their own exp
 	RPP: 'rpp',
+	KEEP: 'keep',
 	/// The levels a character must have to get it. The server starts at level 3
 	MIN_LEVEL: 3,
-	MAX_LEVEL: 20,
+	MAX_LEVEL: LEVEL.MAX,
 };
 
 /// Recognizing who took part in a session's roleplay (participants/)

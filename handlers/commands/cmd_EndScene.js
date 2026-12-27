@@ -9,7 +9,7 @@ const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
 /// What the buttons on an approval post with an award file do, by customId. Loaded on the click, so that a problem in it can't stop /scene
 /// from loading. popup is for one that opens with a pop-up, which Discord allows only as a click's first answer, so the action answers
 /// the click itself. isPublic is for one that everyone in the channel can see. dev is for DEV only: the live bot ignores
-/// the click. Travel and Assign NPC XP aren't here, because they work the same with and without a file.
+/// the click. Travel and Assign XP aren't here, because they work the same with and without a file.
 ///
 const loadSceneApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
 const sceneButtonActions = {

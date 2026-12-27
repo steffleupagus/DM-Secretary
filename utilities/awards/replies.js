@@ -81,19 +81,19 @@ const CLICK_REPLY =
 			+ 'If it keeps failing, reject the scene, which takes back what was given.',
 	},
 
-	/// Assign NPC XP on a scene's exp log post (types/scene/assignNPC.js, and assignNPC in funcsScene.js). These are for players too
+	/// Assign XP on a scene's exp log post (types/scene/assignExp.js, and assignNPC in funcsScene.js). These are for players too
 	SCENE_CHOICE:
 	{
-		NONE_WAITING: 'You do not have any pending NPCs in this scene.',
-		/// Every NPC of theirs has had its one choice. @choices: What was chosen and by whom, a line for each
+		NONE_WAITING: 'You do not have any pending NPCs or Level 20s in this scene.',
+		/// Every NPC and Level 20 of theirs has had its one choice. @choices: What was chosen and by whom, a line for each
 		ALREADY_CHOSEN: (choices) => `The choice was already made:\n${choices}\nIf it is a mistake, please ask Staff to change it.`,
-		/// Staff let the player choose again. @choice: The NPC, which is pending now
+		/// Staff let the player choose again. @choice: The NPC or Level 20, who is pending now
 		RESET: (choice) => `Reset. What was given was taken back, and the player can choose again:\n${choice}`,
 		UNDONE: 'This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved.',
 		/// The approval post, which has the award file, was deleted
 		POST_DELETED: 'The approval post of this scene was deleted, so the bot can\'t give this any more. Please ask a DM to give it by hand.',
 		/// Above the list, when they have more than one
-		WHICH_NPC: 'Which NPC is this for?',
+		WHICH_ENTRY: 'Whose exp is this for?',
 	},
 
 	/// Edit on a scene (types/scene/edit.js)

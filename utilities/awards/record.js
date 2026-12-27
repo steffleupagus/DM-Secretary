@@ -63,13 +63,13 @@ function createDuelCharacter({ user, char, level, hp, maxHp = null, rp = null })
 function createSceneCharacter({ user, char, names, level, rp })
 {
 	// Approving adds what was given: `applied` to xp, after the daily limit, and `paid` to rpp, for those who got some. It also adds:
-	//   cap        for those who earned exp: { prevMult, appliedMult }, from countAwardAgainstCap in capTracker.js
-	//   reassign   for an NPC whose player chooses who gets the exp. null while waiting, then what was chosen (types/scene/assignNPC.js):
+	//   cap        for those who earned exp without a choice: { prevMult, appliedMult }, from countAwardAgainstCap in capTracker.js
+	//   reassign   for an NPC or a Level 20, whose player chooses who gets the exp. null while waiting, then what was chosen (types/scene/choices.js):
 	//              { char, level, at, by, mult, xp, cap }
-	//                char, level   who got it, or ASSIGN.RPP and level 0 for RPP, which has no xp or cap
-	//                at, by        when it was chosen (ms), and by whom. With several NPCs for one character, `at` says which came first, because a later
+	//                char, level   who got it. ASSIGN.KEEP for a Level 20 who kept it. ASSIGN.RPP and level 0 for RPP, which has no xp or cap
+	//                at, by        when it was chosen (ms), and by whom. If one character got several, `at` says which came first, because a later
 	//                              one only adds the difference
-	//                mult, xp      what the NPC adds for that character, and the exp that gave after the daily limit
+	//                mult, xp      what it adds for that character, and the exp that gave after the daily limit
 	//                cap           for that character's daily limit, the same as `cap` above
 	//              Undo keeps the choice, without mult, xp and cap. A reset by Staff makes it null again
 	// Edit adds `original` to an entry it changed: what it was when the scene was closed, for Reset (types/scene/edit.js). Only what can't be found elsewhere:
@@ -117,7 +117,7 @@ function checkAward(award)
 			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
 			const isOriginal = (part) => part?.char && Number.isFinite(part.level) && (p.original.length === 1 || (part.names && part.rp));
 			expect(p.original === undefined || (Array.isArray(p.original) && p.original.length > 0 && p.original.every(isOriginal)), `${p.char}: original`, p.original);
-			// The choice for an NPC: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave
+			// The choice for an NPC or a Level 20: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave
 			if (p.reassign !== undefined && p.reassign !== null)
 			{
 				const { char, level, mult, xp, cap, at, by } = p.reassign;

@@ -48,7 +48,7 @@ async function assignUnknownUser(interaction, name)
 /// Make the question about which character a name is: the player's characters, what Default picks, and what happens if nobody answers.
 /// @charRPData: As for assignUnknownCharacter
 /// @showPctMatch: Whether to show how close each name is
-/// @npcAssign: Whether an NPC's exp is being assigned, which changes the choices
+/// @npcAssign: Whether the exp of an NPC or a Level 20 is being assigned, which changes the choices
 /// @options: As for assignUnknownCharacter
 /// Returns: the embed
 ///
@@ -79,8 +79,11 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 		var line = ` • \`${match.name}\` (Level ${match.level})`;
 		const pct = match.rating ? ` - ${Math.round(match.rating * 100) || 0}% Match` : null
 		if (showPctMatch && pct) line += pct
+		if (match.note) line += ` - *${match.note}*`
 		desc += line + "\n";
 	});
+	if (options.canKeep)
+		desc += ` • \`Keep\` The ${config.emoji.xp} Exp stays with \`${charRPData.char}\`\n`
 	if (npcAssign)
 		desc += ` • \`RPP\` Earn bonus ${config.emoji.rpp} RPP instead of ${config.emoji.xp} Exp\n`
 	else
@@ -94,7 +97,9 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
 	let defaultOption = "Will `skip` this character."
-	if (charRPData.match)
+	if (options.canKeep)
+		defaultOption = `Will \`Keep\` the exp on \`${charRPData.char}\`.`;
+	else if (charRPData.match)
 	 	defaultOption = `Will choose the highest % match (\`${charRPData.match.name}\`)`;
 	else if (charRPData.matches?.length == 1)
 		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
@@ -112,16 +117,17 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 
 ///
 /// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the closest name, else the player's
-/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped. For an NPC's exp, only the Default button picks
-/// those: no answer is the same as Cancel, because a player can choose only once.
+/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped. When exp is assigned, only the Default button picks
+/// those, or Keep for a Level 20: no answer is the same as Cancel, because a player can choose only once.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
-/// @charRPData: The name, with the characters it could be in matches, and the closest one in match
-/// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
+/// @charRPData: The name, with the characters it could be in matches, and the closest one in match. One in matches can have a note, shown behind it
+/// @npcAssign: Whether the exp of an NPC or a Level 20 is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
 /// @options: For the buttons on a scene's posts:
-///   isStaff    only for an NPC's exp: whether Staff is asked, who can change it later
-///   current    only for an NPC's exp: what was chosen before, as text. null if nothing was
-///   canReset   whether there is a Reset button. For an NPC's exp it takes back the choice, and in Edit what was edited
-/// Returns: the chosen character, 'npc', 'reset', or null for a skip. Throws if someone cancels
+///   isStaff    only for assigning: whether Staff is asked, who can change it later
+///   current    only for assigning: what was chosen before, as text. null if nothing was
+///   canKeep    only for assigning: whether there is a Keep button, for a Level 20's own exp
+///   canReset   whether there is a Reset button. For assigning it takes back the choice, and in Edit what was edited
+/// Returns: the chosen character, 'npc', 'keep', 'reset', or null for a skip. Throws if someone cancels
 ///
 async function assignUnknownCharacter(interaction, charRPData, npcAssign = false, options = {})
 {
@@ -151,6 +157,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},
 				  ];
 		if (npcAssign) buttons.splice(2,1);
+		//After Default. With Reset there are five buttons then, the most that fit in a row
+		if (options.canKeep) buttons.splice(1,0,{style:ButtonStyle.Secondary, emoji:config.emoji.xp, label:"Keep", custom_id:"keep"});
 		//Before Cancel, which stays last
 		if (options.canReset) buttons.splice(-1,0,{style:ButtonStyle.Secondary, emoji:"🔄", label:"Reset", custom_id:"reset"});
 		//Create the character selection
@@ -181,6 +189,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		throw new Error(COMMAND_CANCELED);
 	if (!response || ("default").includes(response))
 	{
+		if (options.canKeep)
+			return 'keep';
 		if (charRPData.match)
 			return charRPData.match;
 		else if (charRPData.matches?.length == 1)
@@ -188,7 +198,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		response = charRPData.t ? 'npc' : 'skip'
 	}
 
-	if (response === "reset")
+	if (response === "reset" || response === "keep")
 		return response;
 	if (("skip").includes(response))
 		return null;
