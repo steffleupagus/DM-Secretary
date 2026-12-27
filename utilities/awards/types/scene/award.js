@@ -8,7 +8,7 @@
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
-const { NOTE, ROLEPLAY } = require('../../constants.js');
+const { LEVEL, NOTE, ROLEPLAY, STATUS } = require('../../constants.js');
 const { checkAward, createAward, createSceneCharacter } = require('../../record.js');
 const { consolidateData } = require('../../participants/roleplay.js');
 const { reportFault } = require('../../report.js');
@@ -21,6 +21,9 @@ const METADATA_FIELDS = ['Scene', 'Approval'];
 
 /// The link at the end of a character's field (generateDMEmbed in funcsScene.js)
 const DATA_LINK_REGEX = / \| \[Data\]\(.*\)$/;
+
+/// The line under an NPC whose exp was given to someone before the scene was undone (placeAssigned)
+const ASSIGNED_REGEX = /\nAssigned: .*$/;
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -129,4 +132,25 @@ function removeDataLinks(fields)
 	return fields.map(field => ({ ...field, value: field.value.replace(DATA_LINK_REGEX, '') }));
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, removeDataLinks, getSceneFromAward, buildSceneCharacters };
+///
+/// Show under each NPC on an approval post who its exp goes to when the scene is approved again: what was chosen before an Undo (choices.js). Only while
+/// the scene waits, because after that the exp log post shows it, and Staff can change it there.
+/// @embed: The post's embed, whose first fields are the award's characters, in the same order. It isn't changed
+/// → a new embed, as an EmbedBuilder
+///
+function placeAssigned(embed, { status, participants })
+{
+	const fields = embed.toJSON().fields.map((field, i) =>
+	{
+		if (i >= participants.length)
+			return field;
+		const { reassign } = participants[i], value = field.value.replace(ASSIGNED_REGEX, '');
+		if (status !== STATUS.PENDING || !reassign)
+			return { ...field, value };
+		const receiver = reassign.level > LEVEL.NPC ? `${reassign.char} (${reassign.level})` : 'RPP';
+		return { ...field, value: `${value}\nAssigned: \`${receiver}\`` };
+	});
+	return new EmbedBuilder({ ...embed.toJSON(), fields });
+}
+
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, placeAssigned, removeDataLinks, getSceneFromAward, buildSceneCharacters };

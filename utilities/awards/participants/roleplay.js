@@ -75,9 +75,10 @@ function pickName({ name, char })
 /// @charRPData: The name and its roleplay, or a character that is being changed. It is changed in place
 /// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign NPC XP buttons
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
-/// Returns: the character. Throws if someone cancels
+/// @options: As for assignUnknownCharacter in prompts.js. Only Edit has any: whether there is a Reset button
+/// Returns: the character, or 'reset'. Throws if someone cancels
 ///
-async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false)
+async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false, options = {})
 {
 	const ownName = pickName(charRPData);
 
@@ -111,12 +112,14 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 		if (matchRating < ROLEPLAY.MIN_NAME_MATCH || forcePrompt)
 		{
 			const numChars = charRPData.matches?.length || 0;
-			if (numChars > 0)
+			if (numChars > 0 || options.canReset)
 			{
 				try {
-					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign)
+					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign, options)
 				}
 				catch (err) { throw err; }
+				if (charRPData.match === "reset")
+					return charRPData.match;
 			}
 			else
 			{

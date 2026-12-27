@@ -27,7 +27,7 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
-const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward } = require('./award.js');
+const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward, placeAssigned } = require('./award.js');
 const { calcCappedExp } = require('./calc.js');
 const { giveKeptChoices, isWaiting, needsChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
@@ -364,13 +364,13 @@ async function deleteSceneStatus({ message, client }, award, id = message.id)
 /// Adds when the cap of the scene's day resets to its exp log post, as the last field
 const placeCapReset = (embed, award) => embed.addFields([buildDailyCapField(Math.floor(time.getNextCapReset(award.loggedAt) / 1000))]);
 
-/// The approval post with the note as it is in the award, another last field, and other rows of buttons. The ping above it goes once a
-/// DM has clicked
+/// The approval post with the note and the choices for NPCs as they are in the award, another last field, and other rows of buttons. The ping above it
+/// goes once a DM has clicked
 function buildSceneApprovalPost(message, award, lastField, components)
 {
 	const embed = message.embeds[0].toJSON();
 	const changed = new EmbedBuilder({ ...embed, fields: [...embed.fields.slice(0, -1), lastField] });
-	return { content: '', embeds: [placeNote(changed, award)], components };
+	return { content: '', embeds: [placeNote(placeAssigned(changed, award), award)], components };
 }
 
 /// The post's first row of buttons, with Approve, Reject and Edit greyed out or not. Note and Travel always stay clickable

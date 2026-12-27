@@ -705,10 +705,11 @@ function describeRpNames({ name, char })
 /// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
 /// @interaction: The click on Edit, already answered
 /// @data: The characters, as retrieveData gives them
-/// Returns: { data, from, to, level }: a copy of the characters with that one changed but not merged yet, its name before and after, and its
-///   level now. null if the DM cancelled or didn't answer
+/// @canReset: Optionally, whether the character at a place in the list gets a Reset button. Only for a post with an award file
+/// Returns: { data, from, to, level, index }: a copy of the characters with that one changed but not merged yet, its name before and after, its
+///   level now, and its place in the list. { from, index, isReset } if the DM clicked Reset. null if the DM cancelled or didn't answer
 ///
-async function askCharacterReassignment(interaction, data)
+async function askCharacterReassignment(interaction, data, canReset = () => false)
 {
 	const copy = () => JSON.parse(JSON.stringify(data));
 	const changed = copy();
@@ -733,8 +734,10 @@ async function askCharacterReassignment(interaction, data)
 		const entry = changed[index];
 		entry.sameUser = changed.filter(x => x.user === entry.user && x.char != entry.char)
 								.map(x => { return {name:x.char,level:x.level} })
-		changed[index] = await processCharData(interaction, entry, true);
-		return { data:changed, from, to:changed[index].char, level:changed[index].level };
+		const answer = await processCharData(interaction, entry, true, false, { canReset:canReset(index) });
+		if (answer === "reset") return { from, index, isReset:true };
+		changed[index] = answer;
+		return { data:changed, from, to:answer.char, level:answer.level, index };
 	}
 	catch (error)
 	{

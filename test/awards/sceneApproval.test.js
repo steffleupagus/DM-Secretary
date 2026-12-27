@@ -1533,6 +1533,84 @@ for (const [answers, kept] of [[[['Corin Vale'], ['Brann']], true], [[['Guard'],
 	});
 }
 
+// The post lists who the exp goes to once it is approved again. It says so only while the scene waits
+for (const [first, line] of [[['Alder'], 'Assigned: `Alder (5)`'], ['npc', 'Assigned: `RPP`']])
+{
+	test(`a scene that waits again shows "${line}" until it is decided`, async (t) =>
+	{
+		const { post, click, assign } = await makeScene(t, { answers: [first, ['Corin Vale'], ['Brann']] });
+		const shown = () => post.embeds[0].fields.filter(field => field.value.includes('Assigned:')).map(field => [field.name, field.value.split('\n').at(-1)]);
+		// A note may say the same words, and is never touched
+		writeNote('Mine\nAssigned: nobody');
+		await click('scene.note');
+		const noted = [['📝 Note', 'Assigned: nobody']], both = [['Guard (NPC)', line], ...noted];
+		await click('scene.approve');
+		await assign();
+		assert.deepEqual(shown(), noted);
+		await click('scene.undo');
+		assert.deepEqual(shown(), both);
+		// Editing someone else keeps it, once
+		await click('scene.edit');
+		assert.deepEqual(shown(), both);
+		await click('scene.approve');
+		assert.deepEqual(shown(), noted);
+		await click('scene.undo');
+		assert.deepEqual(shown(), both);
+	});
+}
+
+for (const answer of ['npc', 'reset'])
+{
+	test(`Edit forgets who an NPC's exp was assigned to after ${answer}`, async (t) =>
+	{
+		const { post, award, store, click, assign } = await makeScene(t, { answers: [['Alder'], ['Guard'], answer] });
+		const before = award();
+		await click('scene.approve');
+		await assign();
+		await click('scene.undo');
+		assert.match(await click('scene.edit'), answer === 'reset' ? /\nReset: Guard \(NPC\)\n/ : /\nGuard \(NPC\)\n/);
+		assert.deepEqual(award(), before);
+		assert.ok(!post.embeds[0].fields.some(field => field.value.includes('Assigned:')));
+		await click('scene.approve');
+		assert.deepEqual([alderUsed(store), waitingNotes(store)], [[], ['Guard']]);
+	});
+}
+
+// Each list of edits is: who is picked, and what they become. Reset then gives back the file and the characters on the post as they were at the start
+for (const [what, edits, picked, told] of [
+	['another character', [['Corin Vale', ['Brann']]], 'Brann', 'Brann → Corin Vale (6)'],
+	['several edits', [['Corin Vale', ['Brann']], ['Brann', 'npc'], ['Corin', 'skip']], 'Corin', 'Corin → Corin Vale (6)'],
+	['a skip', [['Guard', 'skip']], 'Guard', 'Guard (NPC)'],
+	['a merge', [['Guard', ['Innkeeper']]], 'Innkeeper', 'Innkeeper → Guard (NPC), Innkeeper (NPC)'],
+	['a merge into the first one', [['Innkeeper', ['Guard']]], 'Guard', 'Guard → Guard (NPC), Innkeeper (NPC)'],
+	['a merge that was edited again', [['Guard', ['Innkeeper']], ['Innkeeper', ['Alder']]], 'Alder', 'Alder → Guard (NPC), Innkeeper (NPC)']])
+{
+	test(`Reset in Edit undoes ${what}`, async (t) =>
+	{
+		const { post, award, click } = await makeScene(t, { answers: [...edits, [picked, 'reset']].flatMap(([who, answer]) => [[who], answer]) });
+		// Which of two NPCs comes first doesn't matter
+		const read = () => [award().participants.toSorted((a, b) => (a.char < b.char ? -1 : 1)), namesOf(post).toSorted()];
+		const before = read();
+		for (const _ of edits)
+			await click('scene.edit');
+		assert.notDeepEqual(read(), before);
+		assert.ok((await click('scene.edit')).includes(`\nReset: ${told}\n`));
+		assert.deepEqual(read(), before);
+	});
+}
+
+// An entry that was put back by hand is as it was at the start, so there is nothing to undo
+test('Edit offers Reset beside Skip, only for an entry that was edited', async (t) =>
+{
+	const { click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
+	const asked = [], create = Prompt.createButtonRow;
+	t.mock.method(Prompt, 'createButtonRow', (buttons) => { asked.push(buttons.map(button => button.custom_id)); return create(buttons); });
+	for (let i = 0; i < 3; i++)
+		await click('scene.edit');
+	assert.deepEqual(asked.filter(ids => ids.includes('skip')),
+		[['default', 'npc', 'skip', 'cancel'], ['default', 'npc', 'skip', 'reset', 'cancel'], ['default', 'npc', 'skip', 'cancel']]);
+});
+
 // ── Finding the NPC of a player ─────────────────────────────────────────
 
 /// Change who is in SCENE for one test. @changes: { name: entry }. An entry replaces the one with that name
@@ -1547,6 +1625,20 @@ function changeScene(t, changes)
 		Object.assign(SCENE, before);
 	});
 }
+
+// Edit asks nothing when there is no character to choose, but a merge must still be undone
+test('Reset in Edit undoes a merge for a player without characters', async (t) =>
+{
+	changeScene(t, {});
+	delete SCENE.Zyx;
+	const { award, click } = await makeScene(t, { answers: [['Guard'], ['Innkeeper'], ['Innkeeper'], 'reset'] });
+	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
+	const names = () => award().participants.map(p => p.char).toSorted();
+	await click('scene.edit');
+	assert.deepEqual(names(), ['Corin Vale', 'Innkeeper']);
+	await click('scene.edit');
+	assert.deepEqual(names(), ['Corin Vale', 'Guard', 'Innkeeper']);
+});
 
 /// The characters on the exp log post, without the fields below them
 const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Daily Cap'].includes(name));

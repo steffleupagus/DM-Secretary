@@ -89,7 +89,8 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
 	}
 	if (options.canReset)
-		desc += ` • \`Reset\` Take it back, and let the player choose again\n`
+		desc += npcAssign ? ` • \`Reset\` Take it back, and let the player choose again\n`
+						  : ` • \`Reset\` Undo all edits of this character, and forget who the exp was assigned to\n`
 	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
 	let defaultOption = "Will `skip` this character."
@@ -116,10 +117,10 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the closest one in match
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
-/// @options: Only for an NPC's exp, from types/scene/assignNPC.js:
-///   isStaff    whether Staff is asked, who can change it later
-///   current    what was chosen before, as text. null if nothing was
-///   canReset   whether there is a Reset button
+/// @options: For the buttons on a scene's posts:
+///   isStaff    only for an NPC's exp: whether Staff is asked, who can change it later
+///   current    only for an NPC's exp: what was chosen before, as text. null if nothing was
+///   canReset   whether there is a Reset button. For an NPC's exp it takes back the choice, and in Edit what was edited
 /// Returns: the chosen character, 'npc', 'reset', or null for a skip. Throws if someone cancels
 ///
 async function assignUnknownCharacter(interaction, charRPData, npcAssign = false, options = {})
@@ -150,7 +151,8 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 					{style:ButtonStyle.Secondary, emoji:"❌", label:"Cancel", custom_id:"cancel"},
 				  ];
 		if (npcAssign) buttons.splice(2,1);
-		if (options.canReset) buttons.splice(2,0,{style:ButtonStyle.Secondary, emoji:"🔁", label:"Reset", custom_id:"reset"});
+		//Before Cancel, which stays last
+		if (options.canReset) buttons.splice(-1,0,{style:ButtonStyle.Secondary, emoji:"🔄", label:"Reset", custom_id:"reset"});
 		//Create the character selection
 		//Discord allows 100 letters, and someone can have several names
 		const selectId = (interaction.id + charRPData.name).slice(0, 100)

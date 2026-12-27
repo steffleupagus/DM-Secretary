@@ -620,7 +620,8 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
   question says what it picks.
 - **Old Assign NPC XP buttons keep working as today until Scene 10 (decision 78).** They only offer entries that still say "Pending", so a finished one can't be assigned again. The new rules
   are only for entries that are marked as waiting in the file. Level 20s from before have no mark and were paid already, so they get no choice.
-- **Edit after Undo** must keep the choices of the entries that the DM didn't change.
+- **Edit after Undo** keeps the choices of the entries that the DM didn't pick, and forgets the choice of the one they did. The waiting post shows each choice as `Assigned:`. Reset in Edit puts an entry back as it was when the
+  scene was closed, also after a merge. (82)
 - **If the approval post was deleted,** its file is gone, so a player who clicks is told to ask a DM. A waiting note that is left over does no harm, and Scene 6's job removes it (decision 77).
 - **Not in this piece (decision 76):** an Assign button on the approval post. DMs can already move an entry with Edit.
 - **Way back:** revert the pull request. Choices already made stay paid. Days that the clean-up removed don't come back, but nothing needs them.
@@ -630,6 +631,8 @@ Keep). Until then nothing is paid or counted. Each entry gets one choice. Staff 
 - **Test part 3 in DEV:** after a player chose, click Assign NPC XP as Staff. Give the exp to another character: it moves on the exp log post and in `/expcap`. Change it to RPP and back: one console line with a plus, then one with a minus.
   Reset it: the NPC is pending again on the post, the exp or RPP is taken back, `reassign` is `null`, and the player can choose from scratch. Undo, edit another character, and approve: the choice is still there.
   Edit's answer shows the new level, NPC or Skip. Edit someone who posted under two names to NPC: they keep one name, and the post still says which names they were played as. Use scenes that were approved after this change: DEV scenes approved earlier have an older `reassign` that the bot refuses to read.
+  Undo a scene with a choice: the approval post shows `Assigned:` under the NPC. Edit it and pick NPC: the line goes, and approving leaves the NPC pending. Edit an NPC to a character who is already in the scene, so that they merge.
+  Edit that character: Reset is beside Skip, and brings both back. An entry that wasn't edited has no Reset.
   For the older way, close a scene with `FEATURES.AWARDS.SCENE` set to `"off"` (not committed), with NPCs of two players and a character who wrote 100 to 500 letters. After the first player chose, the second can still choose.
 - **Test part 1 in DEV:** start the bot: no fault in the scene debug channel. To see it clear something, set `LEDGER.DAYS_KEPT` to 1 for the test (not committed, and only in DEV) and start it again. In
   `rewardLedger_dev`, everything from before yesterday is gone, and `/expcap` still shows today. Start it once more: nothing changes. This empties DEV's older days for good.

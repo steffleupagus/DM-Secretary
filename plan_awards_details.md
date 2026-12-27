@@ -1814,6 +1814,9 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
     fitted) shows `[Cap: total / limit]` on the exp log post again, and tells whether an NPC must be worked out again when another is taken away. The cap record can't be asked for that, as its old days are cleared.
   - **Several names (owner, 2026-12-26).** Someone who posted under several names and becomes an NPC, or is skipped, goes by one name: the one of their character if they posted as that, or else the first (`pickName` in
     `participants/roleplay.js`). Before, all their names were joined into one. The closest character is looked for by that one name too.
+  - **Edit and the choice (owner, 2026-12-26; decision 82).** While a scene waits again after Undo, its approval post shows `Assigned:` under each NPC with a choice (`placeAssigned` in `award.js`). Picking that NPC in Edit
+    forgets the choice, also when it stays an NPC. Edit has a Reset button beside Skip, for an entry that was edited or has a choice. An edited entry keeps what it was when the scene was closed (`original` in the file, a list), so
+    Reset also splits entries that Edit merged. Names that the bot merged while closing stay together: splitting those is still Scene 7 part 2.
   - **Answers to Edit and Assign** show the character with the level (or NPC, or Skip for Edit), then a small line `-# - [Updated](link) by @who` (owner, 2026-12-26). The older routes in `funcsScene.js` keep theirs until Scene 10.
   - **As built.** `types/scene/choices.js` gives a choice, takes it back, and gives kept choices again on approval; `assignNPC.js` only asks and shows. A change saves the file twice: first with the entry waiting again,
     then with the new choice. So a cut-off never leaves the file saying that something was given while it was taken back. RPP is taken back by the amount in the file, with the same list as Undo (`rppTaken`), so also after the
@@ -1824,8 +1827,8 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **Older scenes find the right NPC too (owner, 2026-12-26).** `assignNPC` in `funcsScene.js` told some players that they had no pending NPCs. It looked for the name that the NPC posted under instead of its own, and used the
     place in the scene's data as the place on the exp log post, which differs when someone wrote too little. So a choice could also overwrite another player's NPC. `getLogFieldPlaces` gives the right place now. A post that
     was already overwritten isn't repaired.
-  - Staff can also change choices for their own NPCs. The approval post doesn't show a kept choice while the scene waits; `award.json` and the new exp log post do.
-  - Undo keeps the choice, and approving again applies it. Edit keeps them for the entries it doesn't change, although it makes every entry again today. This part must come out
+  - Staff can also change choices for their own NPCs.
+  - Undo keeps the choice, and approving again applies it. Edit keeps them for the entries that weren't picked, although it makes every entry again today. This part must come out
     together with part 2: without a reset, a player's mistake couldn't be corrected.
   - *Done when:* a change moves the exp or RPP exactly, also after a cut-off; a player's second choice is allowed after a reset; undo reverses it all, and approving again gives the same.
 - *Part 4, Level 20s.* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
@@ -2449,6 +2452,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     first. This replaces the older rule that a Staff choice doesn't use up the player's turn (§8.3).
 81. **A reset takes the choice back completely — decided (2026-12-26).** The exp or RPP goes, `reassign` is null again, and the exp log post shows the NPC as pending. Before, what was given stayed until the player chose
     again. There is no `playerUsed` any more: a filled-in `reassign` means that the one choice was made.
+82. **DMs see and clear a kept choice with Edit — decided (2026-12-26).** The waiting approval post shows `Assigned:`. Any edit of that NPC forgets the choice. Reset in Edit puts an entry back as it was when the scene was
+    closed, and splits what Edit merged.
 
 ## 17. Risks
 
