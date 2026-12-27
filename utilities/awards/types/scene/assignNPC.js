@@ -1,17 +1,177 @@
 ///
-/// What a player's choice on Assign NPC XP gives, for a scene with an award file: exp for one of their characters, or RPP. assignNPC in funcsScene.js
-/// asks the questions and changes the exp log post.
+/// The Assign NPC XP button on a scene's exp log post, for a scene with an award file: the NPC's player gives its exp to one of their characters,
+/// or takes RPP for it. Each NPC gets one choice, whether the player or Staff makes it. After that, only Staff can change it, or take it back so that
+/// the NPC is pending again and the player can choose (reset). assignNPC in funcsScene.js sends the clicks here (chooseForNPC).
 ///
-/// Both work on the approval post, which is locked meanwhile, so that a DM can't undo the scene halfway. Undo (approval.js) takes both back.
+/// This file asks the questions and shows the result. choices.js gives the exp or RPP. The choice is saved in the award file, and the exp log post is
+/// made again from that (logPost.js). A choice is given in this order: count the exp or pay the RPP, save the file, change the exp log post, remove the
+/// waiting note. If it is cut off before the file is saved, the NPC still waits, and the next choice first takes back what this one gave. If it is cut
+/// off after that, the next click does the rest.
+/// The approval post is locked meanwhile, so that a DM can't undo the scene halfway. Undo (approval.js) takes everything back.
 ///
+/// countNPCAgainstCap and payNPCRpp are for scenes that were approved before choices were saved in the file. Their NPCs have no mark (reassign),
+/// and assignNPC in funcsScene.js does the rest for them. Scene 10 removes both.
+///
+const { EmbedBuilder } = require('discord.js');
+const CharUtils = require('../../../charUtils.js');
 const Mutex = require('../../../mutexUtils.js');
+const Prompt = require('../../../promptUtils.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
+const { ASSIGN, COMMAND_CANCELED, LEVEL } = require('../../constants.js');
+const { assignUnknownCharacter } = require('../../participants/prompts.js');
 const { payAwardRpp } = require('../../payout.js');
+const { fetchMessage } = require('../../posts.js');
+const { CLICK_REPLY } = require('../../replies.js');
 const { calcSceneExp } = require('../../rules/exp.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
-const { calcCappedExp } = require('./approval.js');
+const { calcCappedExp } = require('./calc.js');
+const { isWaiting, wentToCharacter, giveNewChoice, takeBackChoice } = require('./choices.js');
+const { buildSceneLogPost } = require('./logPost.js');
+
+/// Whether someone may choose for an NPC now: Staff always, and the player while nothing was chosen yet
+const canChoose = (p, isStaff) => isStaff || isWaiting(p);
+
+///
+/// Let a player choose what happens to the exp of their NPC. Staff and Moderators can choose for anyone, also after a choice was made.
+/// Works in three steps: find the NPCs they can choose for, ask, then give what was chosen (saveChoice). Without an answer, nothing changes.
+/// @interaction: The click on Assign NPC XP, already answered (deferReply)
+/// @message: The approval post
+/// @award: Its award, as it was read for this click
+/// @isStaff: Whether Staff or a Moderator clicked
+///
+async function chooseForNPC(interaction, message, award, isStaff)
+{
+	const { client, user } = interaction, logId = interaction.message.id;
+	// Also takes away the menus of the question
+	const reply = async (text) => { await interaction.editReply({ content: '', embeds: [new EmbedBuilder().setDescription(text)], components: [] }); };
+
+	// An entry without a mark (reassign) has nothing to choose
+	const own = award.participants.filter(p => p.reassign !== undefined && (isStaff || p.user === user.id));
+	const open = own.filter(p => canChoose(p, isStaff));
+	if (!own.length)
+		return await reply(CLICK_REPLY.SCENE_CHOICE.NONE_WAITING);
+	if (!open.length)
+	{
+		// The post may not show the last choice yet, if that was cut off
+		await giveIfApproved(message, logId, (fresh) => showChoices(client, message, fresh));
+		return await reply(CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(own.map(describeChoice).join('\n')));
+	}
+
+	const npc = open.length > 1 ? await askWhichNPC(interaction, open) : open[0];
+	const target = npc && await askReceiver(interaction, npc, isStaff);
+	if (!target)
+		return await reply(CLICK_REPLY.COMMON.NOTHING_CHANGED);
+	const text = await giveIfApproved(message, logId, (fresh) => saveChoice(client, message, fresh, npc, target, { by: user.id, isStaff }));
+	await reply(text ?? CLICK_REPLY.SCENE_CHOICE.UNDONE);
+}
+
+/// An NPC and what it became, in one line: the character with their level and the exp, or the RPP. Mentions in an embed never ping anyone
+function describeResult(p)
+{
+	const { user, char, reward, reassign } = p;
+	if (isWaiting(p))
+		return `\`${char}\` <@${user}> · *Pending*`;
+	const got = wentToCharacter(p) ? `\`${reassign.char} (${reassign.level})\` · ${reassign.xp} exp` : `${reward.rpp.paid} RPP`;
+	return `\`${char}\` <@${user}> → ${got}`;
+}
+
+/// The same, with who chose it
+const describeChoice = (p) => describeResult(p) + (isWaiting(p) ? '' : ` · chosen by <@${p.reassign.by}>`);
+
+///
+/// Ask which of several NPCs the choice is for.
+/// @open: The NPCs they can choose for, from the award
+/// → one of them, or null if it was cancelled or not answered
+///
+async function askWhichNPC(interaction, open)
+{
+	const embed = new EmbedBuilder().setDescription(`${CLICK_REPLY.SCENE_CHOICE.WHICH_NPC}\n${open.map(p => ` • ${describeChoice(p)}`).join('\n')}`);
+	// An option's value is its place in the list, because two players can have an NPC with the same name
+	const options = open.map((p, i) => Prompt.createSelectOption(p.char.slice(0, 100), isWaiting(p) ? 'Pending' : `Now: ${p.reassign.char}`.slice(0, 100), String(i)));
+	const cancel = Prompt.createSelectOption('❌ Cancel', '', 'null');
+	const select = Prompt.createSelectRow(interaction.id + interaction.customId, [...options, cancel], 1, 1, 'Select an NPC...');
+	const prompt = await interaction.editReply({ embeds: [embed], components: [select] });
+	const answer = await Prompt.collectAllInteractions(prompt, {}, null);
+	return open[answer?.[0]] ?? null;
+}
+
+///
+/// Ask who gets an NPC's exp: one of the player's characters who can earn exp, or nobody, for RPP. Staff can also reset a choice that was made.
+/// → { name, level }: the character, or level LEVEL.NPC for RPP. { reset: true } for a reset. null if it was cancelled or not answered
+///
+async function askReceiver(interaction, npc, isStaff)
+{
+	const { user, char } = npc;
+	const canEarn = ({ level }) => level >= ASSIGN.MIN_LEVEL && level <= ASSIGN.MAX_LEVEL;
+	const { match, matches } = await CharUtils.findClosestMatch(char, user, true) ?? {};
+	try
+	{
+		// t says that it is an NPC, so that Default can be RPP
+		const answer = await assignUnknownCharacter(interaction, { name: char, char, user, t: true, matches: (matches ?? []).filter(canEarn),
+			match: match && canEarn(match) ? match : null }, true,
+			{ isStaff, current: isWaiting(npc) ? null : describeChoice(npc), canReset: isStaff && !isWaiting(npc) });
+		if (answer === 'reset')
+			return { reset: true };
+		return answer === 'npc' ? { name: ASSIGN.RPP, level: LEVEL.NPC } : answer;
+	}
+	catch (error)
+	{
+		if (error?.message === COMMAND_CANCELED)
+			return null;
+		throw error;
+	}
+}
+
+///
+/// Do what was answered: give a first choice, change one, or reset one. Saves it in the award file, and shows it. Only called through giveIfApproved.
+/// Throws if a payment or a save fails. Then the NPC waits, or still has its old choice, and it can be tried again.
+/// @message: The approval post
+/// @award: The award, read fresh. It is changed
+/// @npc: Whose exp it is: { user, char }
+/// @target: The answer, from askReceiver
+/// @click: { by, isStaff }: who chose
+/// → what to tell them. null if the exp log post is gone, because the scene is being undone: then nothing was given
+///
+async function saveChoice(client, message, award, { user, char }, target, { by, isStaff })
+{
+	const log = await fetchMessage(client, award.decision.log);
+	if (!log)
+		return null;
+	const npc = award.participants.find(p => p.user === user && p.char === char);
+	if (!canChoose(npc, isStaff))
+		return CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(describeChoice(npc));
+
+	const updated = CLICK_REPLY.COMMON.UPDATED_BY(log.url, by);
+	// A change and a reset both start by taking the old choice back
+	if (!isWaiting(npc))
+	{
+		await takeBackChoice(message, award, npc, by);
+		// Shown at once, so that the post never says that someone has exp that was taken back, also not if the new choice then fails
+		await showChoices(client, message, award);
+	}
+	if (target.reset)
+		return `${CLICK_REPLY.SCENE_CHOICE.RESET(describeResult(npc))}\n${updated}`;
+	await giveNewChoice(message, award, npc, target, by);
+	// Only the file changes: the approval post still says what the scene earned
+	await saveAwardToPost(message, award, {});
+	await showChoices(client, message, award);
+	return `${describeResult(npc)}\n${updated}`;
+}
+
+///
+/// Do what is left once choices are saved in the file: show them on the exp log post, then remove their waiting notes. Doing it again changes nothing.
+/// @message: The approval post
+/// @award: The award with the choices
+///
+async function showChoices(client, message, award)
+{
+	const log = await fetchMessage(client, award.decision.log);
+	await log?.edit(buildSceneLogPost(log, award));
+	for (const { user, char } of award.participants.filter(p => p.reassign))
+		await createLedger().removeWaitingNote({ awardId: message.id, user, npc: char });
+}
 
 ///
 /// Lock the approval post, and give something if its scene is still approved.
@@ -90,4 +250,4 @@ async function payNPCRpp(message, logId, index, amount, markStarted)
 	});
 }
 
-module.exports = { countNPCAgainstCap, payNPCRpp };
+module.exports = { chooseForNPC, countNPCAgainstCap, payNPCRpp };

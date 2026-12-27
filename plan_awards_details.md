@@ -333,7 +333,9 @@ type files.**
     team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
-    reassign: { to /* char|'rpp'|'keep' */, toLevel, mult /* mult that moved (§8.3) */, at, by, playerUsed /* one player choice per entry */,
+    // as built for scenes, Scene 5 marks an entry that waits for a choice from its approval on. One without the mark follows the old rules (decision 78)
+    // missing = nothing to choose, null = waiting, an object = the one choice is made (80, 81)
+    reassign: { char /* name|'rpp'|'keep' */, level, mult /* mult that moved (§8.3) */, xp, cap, at /* orders the NPCs of one character */, by,
                 auto /* true = converted to RPP at the deadline; locked (§8.3) */ } | null,
     capWaiver: null,        // Staff let this entry past the daily cap: null | 'all' | extra mult (§8.2, Duel 24)
     cap: { prevMult, dayCap, appliedMult, waivedMult, overflowMult, ratio },   // written by ledger.apply (§8.2)
@@ -408,12 +410,13 @@ full, permanent record of what was earned and paid.
 
 ```js
 // database/rewardLedgerSchema.js  (collection rewardLedger / rewardLedger_dev)
+// as built, a waiting entry's contribution also has `waiting: true` (Scene 5)
 { user, char, rev,                                       // rev goes up on every write (stale writes are refused)
   days: {                                                // keyed by close dayKey, at most TIME.LEDGER_DAYS entries
     '2026-12-10': { awards: [{ awardId, pid, ledger, appliedMult, waivedMult, prevMult, rppPaid, at }] },
   } }                                                    // pid = source participant key (user:char) in that award
 // unique: { user, char }    char: null = the player's "unassigned" record, which holds pending NPC entries
-// appliedMult: LEDGER.PENDING (-1) = a pending entry waiting for a choice (§8.3); never counted as usage
+// a pending entry waiting for a choice (§8.3) is a contribution of 0 with a mark of its own (decision 77); never counted as usage
 // waivedMult: earned past the cap by a Staff waiver (§8.2); never counted as usage either
 ```
 
@@ -434,13 +437,11 @@ full, permanent record of what was earned and paid.
   award's close day: **Keep** charges the Level 20 character itself, an assign charges the target's record. A later
   re-pick moves the charge: the current contribution is reverted and the new one is charged. "Take RPP" charges
   no cap.
-- **Pending entries are recorded, not charged (§16.20).** On approval, `apply` writes a pending contribution for
-  each undecided entry, `appliedMult: LEDGER.PENDING` (-1): on the Level 20 character's own record, or for an NPC
-  on the player's `char: null` record, under the award's close day. A choice is the usual revert → apply: `revert`
-  removes the pending contribution (same (awardId, pid) key) and `apply` writes the real one. Undo removes pending
-  contributions with everything else.
-  - **`-1` must never reach the maths.** Code uses `LEDGER.PENDING` and `isPending(c)`, never a bare `-1`, and
-    every usage total goes through `sumDayCapUsed`, which skips pending contributions. The schema sets `min: -1`.
+- **Pending entries are recorded, not charged (§16.20, 77).** On approval, each undecided entry gets a waiting note: a
+  contribution with `appliedMult` 0 and a mark that it waits (`waiting: true`), under the award's close day, in the record of the Level 20
+  character, or under the NPC's own name, as for RPP since Scene 4. A choice removes the note last, once it is saved in the award file, so that a
+  cut-off never leaves an undecided entry without one. Counting exp therefore skips waiting notes. Undo removes it with everything else.
+  - This replaces `appliedMult: LEDGER.PENDING` (-1) and the record with `char: null`: a 0 can't upset the sums, and the schema needs a character.
 - `revert(award, pids?)`: remove the matching contributions from that day, whichever of the player's characters
   they are on. Exact, with no guessing. It refuses (`LEDGER_PAID`) while `rppPaid` is set, because the marker would
   be lost: always `payout.reverse` first.
@@ -448,7 +449,8 @@ full, permanent record of what was earned and paid.
 - **Daily reset:** at `time.getNextCapReset()` (midnight on the server clock, §16.7) a job removes `days` entries older than
   `TIME.LEDGER_DAYS` and deletes records left empty (`ledger.prune`, which also returns the `overdue` pending
   entries of every expired day). `apply` also prunes on read, so a missed job does no harm.
-  **The job comes with Scene 5 (§16.40).** Until then, old days are only cleared when a record is saved.
+  **As built in Scene 5, part 1 (§16.40):** `clearOldDays` in `capTracker.js`, also run at start-up. It keeps an old day while something was added to it
+  in the last `LEDGER.DAYS_KEPT` days.
   - **Auto RPP first (§16.20).** Before removing a day, the job converts every pending contribution on it: it
     fetches the award by `awardId` from the DM approval channel (`config.chan.dmPing`; every approval message lives
     there) and runs the `assign` action as a **system** Take RPP (`reassign.auto = true`; it doesn't use the
@@ -471,8 +473,8 @@ full, permanent record of what was earned and paid.
   retry would pay again.
 - **Write-ahead (§7.1, §16.45):** approve, reject and undo first write a small `rewardStatus` record, before any side
   effect, and edit `award.json` only once, at the end. If an action finds a record (a crash mid-action), it resumes
-  that action; every step is idempotent, so resuming is safe. Undo's record comes with Scene 5; until then Undo has
-  none (Duel 7), except a list of whose RPP was taken back (Scene 4).
+  that action; every step is idempotent, so resuming is safe. Undo has none (Duel 7, decision 75), except a list of whose
+  RPP was taken back (Scene 4).
 - **Gold and loot** (`gp`, `lp`) are *logged* kinds: the bot does not pay them. Players record them with
   `!coins <#>` / `!loot <#>` (log footer). They need no ledger fields of their own: the shared mult cap (§8.2)
   scales them with exp.
@@ -490,7 +492,7 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
 {
   awardId,                        // the DM approval post's id; unique, so a post never has two
   action,                         // what the first click asked for: its button's id after "duel." ('approve', 'decline', and
-                                  // before Duel 10 part 3 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' from Scene 5
+                                  // before Duel 10 part 3 the presets 'winOnly', 'lossOnly', 'draw', 'reverse'); 'undo' only for the list of RPP taken back (Scene 4)
   by, at /* ms */,                // who clicked first, and when
   log?: { channel, id },          // the exp log post, once sent, so a resume reuses it instead of sending another
   reason?,                        // the reason that post shows (null for none), saved with it, so the file says the same. A
@@ -605,9 +607,8 @@ kind)` picks the step. `LP` may change with §16.19.
   - **NPC** entries (issue `AWARD.PENDING_NPC`): **Assign** to a character or **Take RPP**.
   - **Level 20** entries (issue `AWARD.PENDING_L20`): **Keep** (take the exp, gold and loot on the Level 20
     character itself, charged to its own cap), **Assign** to another character, or **Take RPP**.
-  - The choice is stored as `reassign.to`: a character name, `'rpp'`, or `'keep'` (Level 20 only).
-- A **👥 Assign** button appears for reassignable entries: on the DM message while pending (DMs only), and on the
-  xpLog post after approval (`<cmd>.assign:<pointer>`; the owning player or a DM). For Level 20 entries its menu
+  - The choice is stored as `reassign.char`: a character name, `'rpp'`, or `'keep'` (Level 20 only), with the level in `reassign.level`.
+- A **👥 Assign** button appears for reassignable entries on the xpLog post after approval (`<cmd>.assign:<pointer>`; the owning player or a DM), and not on the DM message (decision 76). For Level 20 entries its menu
   also offers **Keep**.
 - Assign targets: any of the same player's characters that can earn, **levels 3–20** (the server starts at
   level 3; Level 20 characters can receive a reassigned award like anyone else).
@@ -623,24 +624,24 @@ kind)` picks the step. `LP` may change with §16.19.
     own cap with the usual overflow → RPP (§8.2).
   - **Take RPP:** `rpp.calc = round10(RPP.PER_MULT × mult)`, charged to no cap.
   - **No choice** (default, or auto-close): NPC and Level 20 entries both stay pending.
-- **Before approval**, a DM's assign just edits the pending award (re-`calculate`).
+- **Before approval** nothing can be chosen (decision 76). A DM can move an entry to another character with Edit.
 - **After approval (§16.15):** an assign takes effect **immediately**, with no DM confirmation. Under the
   DM-message mutex: `payout.reverse(award, [pid])` → `ledger.revert(award, [pid])` (removes whatever the entry is currently charged to, if
   anything: the L20 character itself after Keep, or an earlier target) → `ledger.apply(award, [pid])` against the new target, **on the award's
   close day** → `payout.pay(award, [pid])` (Take RPP, overflow) → rewrite
   `award.json` and the log post. The change is recorded in `history` and shown on the DM message
   with issue `AWARD.PLAYER_ASSIGNED` (info), so staff can see it.
-- **Players get one choice per entry.** Any player choice (Assign, Take RPP, or Keep for Level 20) sets
-  `reassign.playerUsed = true`; after that the Assign
+- **Players get one choice per entry.** Any choice (Assign, Take RPP, or Keep for Level 20) fills in
+  `reassign`; after that the Assign
   button refuses that player for that entry ("Already reassigned; ask staff to reset it"). **Staff** (DM roles) are
-  not limited: they can assign at any time, which doesn't use up the player's turn, and can **Reset assign**
-  (`assignReset`) to clear `playerUsed` so the player can choose again after a mistake.
+  not limited: they can assign and re-assign at any time. Their choice is final for the player, as if the player had made it (decision 80). They can **Reset assign**
+  (`assignReset`): it takes back what was given and sets `reassign` to null, so the player can choose again after a mistake (decision 81).
 - Undoing the award reverts any assignment made after approval; the chosen target is kept in `award.json`, so
-  re-approving applies it again. `playerUsed` is kept as well.
+  re-approving applies it again.
 - **Choice deadline → automatic RPP (§16.20).** A pending entry on an **approved** award can be decided until its
   close day leaves the ledger window: the host-local midnight that starts close day + `TIME.LEDGER_DAYS`
   (`time.choiceDeadline(dayKey)`). Unapproved awards never convert: they have no ledger contributions.
-  - **At the deadline** the daily reset converts the entry to **Take RPP** (§7): `reassign = { to: 'rpp', auto:
+  - **At the deadline** the daily reset converts the entry to **Take RPP** (§7): `reassign = { char: 'rpp', level: 0, auto:
     true, by: null }`, RPP paid, `AWARD.AUTO_RPP` (info) added, `award.json`, the DM message and the log post
     re-rendered.
   - **Locked completely.** Once `reassign.auto` is set, `assign` and `assignReset` refuse the entry for everyone,
@@ -684,14 +685,14 @@ Every action:
 1. Locks on the DM message id.
 2. Runs `store.read`, and looks for the post's `rewardStatus` record (found → resume that action, §7.1).
 3. Acts on the in-memory award. While it runs, the lock refuses other clicks.
-4. For approve, reject and undo: writes the `rewardStatus` record (write-ahead). The post doesn't change yet. Undo's record
-   comes with Scene 5: until then it has none (Duel 7).
+4. For approve, reject and undo: writes the `rewardStatus` record (write-ahead). The post doesn't change yet. Undo has
+   none (Duel 7, decision 75).
 5. Applies side effects in the order ledger → payout → posts, each idempotent. Posts sent are noted in the record.
 6. Runs `store.write` with the final state, the action's only edit of the file. Then reactions, then deletes the record.
 7. On error, runs `report()` and tells the DM privately. Without a record nothing was saved, so the message is
    unchanged. With one, the record keeps the progress so far, the post is unchanged, and clicking again resumes it.
 
-**Pending-only edits:** `override`, `cap`, `edit:<id>`, `raw` and DM `assign` work only while `status:'pending'`. To change
+**Pending-only edits:** `override`, `cap`, `edit:<id>` and `raw` work only while `status:'pending'`. To change
 an approved award, Undo first. The one exception is `assign` of an NPC or Level 20 entry after approval (§8.3): a
 player's one assign per entry, or a staff assign, which applies immediately.
 
@@ -704,8 +705,8 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `override` | Pick a participant → modal for `mult` (not in duels, §16.29) or a single kind → `multOverride` / `reward[kind].override` (shown as "Manual override"; an empty amount removes it; "Clear all" removes every one, and "Reverse a change" puts back what an amount was before its latest override, Duel 11, §16.33). A reason is required, and is kept in the notes post, which only DMs see. An undecided NPC / Level 20 offers only `mult` |
 | `cap` | **`config.role.Staff` only**, checked on the click; anyone else is refused privately. Pick a participant → Normal / Allow all / Allow some (modal: extra mult) → `capWaiver` (§8.2). A reason is required and goes in the notes post. Offered only for entries that are charged to a cap |
 | `edit:<id>` | Type edits: duel `outcome` (pick the winning side; a note is required), duel `teams` (Duels 18-21), scene/table `reassign` (another of the player's characters, NPC or Skip; picking a character already in the award merges the entries, and a merged RP name can be moved out again; replaces `handleEdit`, §16.25), every type `skip` (leave an entry out, or bring it back; Duel 25), duel `level` (Level Correction, Duel 12) → re-`calculate`. The old 👑 💀 ⏸️ 🔀 preset buttons are not ported (§16.16) |
-| `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Before approval: a DM edit. After approval: applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
-| `assignReset` | Staff only: clears an entry's `playerUsed` so the player can reassign again (§8.3) |
+| `assign` | NPC/L20 reassignment for scenes and tables (§8.3). Only after approval (decision 76): applied immediately, from the log post; the owning player can do it once per entry, staff any number of times |
+| `assignReset` | Staff only: takes back an entry's choice, so that it waits again and the player can choose (§8.3) |
 | `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
 | `inspect` | Ephemeral summary of history and closure; takes no lock. Approve and Undo show only who and when, not every value they changed. The full data is the `award.json` attachment |
@@ -809,7 +810,7 @@ const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };                 // d
 const RPP   = { PER_MULT: 1000 };
 const ROUND = { XP: 10, RPP: 10, GP: 1, LP: 1, DUEL: { XP: 1 } };             // per-kind rounding; DUEL overrides (§8.2)
 const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
-const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.to values (§8.3)
+const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.char values (§8.3)
 const LEDGER = { PENDING: -1, MAX_SAVE_ATTEMPTS: 5 };                         // pending appliedMult; tries to save (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
 const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14, NOTE: 850 };   // NOTE: reject reasons and notes (Duel 8)
@@ -1087,8 +1088,8 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
      buttons and a `pending` file (no `decision`, no `reward.xp.applied`).
      - **No `undoing` mark (decided 2026-12-15).** Until the last edit the file still says approved and keeps its Undo button. Every
        step does nothing the second time, and a post that is already gone is fine, so a click after a restart starts again from the top
-       and finishes it. Nothing reads the status in between: Approve and Day Back refuse an approved duel anyway. The mark comes back
-       with Scene 5, the first piece that acts on an approved award without undoing it.
+       and finishes it. Nothing reads the status in between: Approve and Day Back refuse an approved duel anyway. Scenes
+       need no mark either (decision 75).
      - Only approved duels can be undone. Any DM who can approve can undo, without an "are you sure?" question.
      - The decision's field on the post is found by its link to the exp log post, the one place the post's text is read. The footer and
        buttons come from `funcsDuel.js` (`buildDuelApprovalFooter`, `getApprovalButtons`, and `getDuelDecisionLabel` for the reaction's emoji).
@@ -1104,7 +1105,7 @@ Undo and the steps every action follows are in §9. Resuming after a restart is 
      - After the last edit: the reaction, then the record is deleted. A click that finds a record while the file is already decided
        adds the reaction if it is missing, deletes the record, and is then refused as decided.
      - Day Back refuses a duel that has a record, as it refuses one a DM has clicked today.
-     - Undo still has no record of its own (part 3's decision); it gets one with Scene 5. It does delete a record left over from
+     - Undo still has no record of its own (part 3's decision, and decision 75). It does delete a record left over from
        approving, so that approving again after it starts afresh instead of carrying on with the old action, log post and reason.
      - One small gap stays: a restart in the instant between sending the exp log post and noting it in the record would still post
        it twice.
@@ -1777,34 +1778,63 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 
 On the shelf: 1c, 1d and the job from 2a-2 (see "Finished on the shelf").
 
-The rules are §8.3 and decisions 13, 15 and 18.
+The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner on 2026-12-25.** Two pull requests, as in `plan_awards.md`: parts 1-3 (NPCs), then part 4 (Level 20s).
 
-- **Nightly clean-up (moved here from Duel 6, §16.40).** Added to Scene 3's reset timer: at the cap's
-  midnight (`time.getNextCapReset`, midnight UTC by then, §16.42), and at start-up, it removes cap days older than `TIME.LEDGER_DAYS` and
-  deletes records left empty (§7). It never removes a day that still holds a pending entry. Scene 6 adds turning those into RPP before
-  the day goes. *Done when:* the job prunes at the next midnight and at start-up, keeps days with pending entries, and starting it twice
-  leaves one timer.
+- *Part 1, the nightly clean-up (moved here from Duel 6, §16.40; built 2026-12-25, tests pass on Replit).* Added to Scene 3's reset timer (`capReset.js`): at midnight UTC (`time.getNextCapReset`), and at start-up, it removes cap days older
+  than `LEDGER.DAYS_KEPT` and deletes records left empty (§7). The reset message is still not posted at start-up. *Done when:* old days go at the next midnight and at start-up, and starting it twice leaves one timer.
+  - It is `clearOldDays` in `capTracker.js`, with `loadAllCapRecords` and `deleteCapRecord` in `capRecordDB.js`. A record that an approval saves at the same moment is left for the next night. A fault goes to
+    the scene debug channel, and the next clean-up does what is left.
+  - **An old day stays while something was added to it in the last `LEDGER.DAYS_KEPT` days.** Otherwise, approving a scene older than that and restarting halfway would clear the note of its RPP at start-up, and the
+    next click would pay it again.
+- *Part 2, the choice in the file (built 2026-12-25; passes with stand-ins, still to be run on Replit and in DEV).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
+  - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, saves the choice (`saveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
+    characters from the file, so approving also saves each earner's `cap` (`prevMult`, `appliedMult`). The first exp log post is still made by `funcsScene.js`; a test checks that both look the same.
+  - **Order:** take back what an earlier try left (`refundNPCCap`, `takeBackNotedRpp`), count or pay, save the file, change the exp log post, remove the waiting note. The note goes last, so that Scene 6 can always
+    find an entry that isn't decided in the file. If it finds a note whose entry is decided, it only has to remove the note.
+  - **On the exp log post,** an NPC given to a character who already has a field is added to that field, which names everyone they were played as. There is no "Merged with previous" line any more.
+    The button stays on the post, so that Staff can change a choice.
+  - **Staff can already choose for a player** whose NPC still waits, as before. That is final for the player, as their own choice is (decision 80).
+  - Characters of levels 0-2 aren't offered. A player who has no other gets a question with only RPP.
+  - **Approving** marks each undecided entry as waiting in the file (`reassign`, §5), and writes its waiting note (§7). `clearOldDays` and `removeExpiredDays` must never remove a day with such a note. An entry that earned nothing has nothing to choose. An NPC whose player has no
+    characters still gets RPP on approval, as today.
+  - **A choice** is refused if the player's turn is used. Targets are the player's characters of levels 3-20. It works from the file: what the target already has comes from its own entry and the choices
+    made before, not from the exp log post's text. It removes the note, counts the exp or pays the RPP on the close day, saves the file, and makes the exp log post again from the file.
+  - **The file says what the choice gave,** so that it can be taken back after the cap record was cleared.
+  - **No answer changes nothing (decision 79).** The question's footer must stop saying that Default is chosen after 30 seconds. While a scene is being closed, and in Edit, no answer still takes the default.
+  - **Undo deletes the exp log post first (decision 75),** then takes back the RPP and the cap. A choice checks, with the approval post locked, that the scene is approved with this exp log post and that the
+    post still exists. Otherwise nothing is given.
+  - **Old entries (decision 78).** One without the mark takes today's way, in `assignNPC` in `funcsScene.js`, also on a post with a file.
+  - **A deleted approval post (decision 77).** Today a click then ends in "Something went wrong". Tell the player that the scene's approval post is gone, and to ask a DM.
+  - *Done when:* an NPC waits through approval without using the cap; it can go to a character in the scene, to one who wasn't, or become RPP; a second choice by the player is refused; no answer leaves
+    it waiting; an Undo cut off after any step leaves no button that gives something, and the next click finishes it; an old post works as before.
+- *Part 3, Staff (built 2026-12-26; passes with stand-ins, still to be run on Replit and in DEV).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
+  - A change takes back what the old choice gave (only this entry, not the whole award) before it gives the new one. A reset is only the first half: the entry waits again, on the exp log post
+    too, with its waiting note (decision 81).
+  - **What the file keeps, and why.** `at` puts the NPCs of one character in order, because a later one only adds the difference. `cap` (`prevMult`: how much of the character's day was used before; `appliedMult`: how much of this
+    fitted) shows `[Cap: total / limit]` on the exp log post again, and tells whether an NPC must be worked out again when another is taken away. The cap record can't be asked for that, as its old days are cleared.
+  - **Several names (owner, 2026-12-26).** Someone who posted under several names and becomes an NPC, or is skipped, goes by one name: the one of their character if they posted as that, or else the first (`pickName` in
+    `participants/roleplay.js`). Before, all their names were joined into one. The closest character is looked for by that one name too.
+  - **Edit and the choice (owner, 2026-12-26; decision 82).** While a scene waits again after Undo, its approval post shows `Assigned:` under each NPC with a choice (`placeAssigned` in `award.js`). Picking that NPC in Edit
+    forgets the choice, also when it stays an NPC. Edit has a Reset button beside Skip, for an entry that was edited or has a choice. An edited entry keeps what it was when the scene was closed (`original` in the file, a list), so
+    Reset also splits entries that Edit merged. That is only the character and level, as the rest is still in the entry. A merge also keeps each one's names and roleplay, because the entry only has them together. Names that the bot merged while closing stay together: splitting those is still Scene 7 part 2.
+  - **Answers to Edit and Assign** show the character with the level (or NPC, or Skip for Edit), then a small line `-# - [Updated](link) by @who` (owner, 2026-12-26). The older routes in `funcsScene.js` keep theirs until Scene 10.
+  - **As built.** `types/scene/choices.js` gives a choice, takes it back, and gives kept choices again on approval; `assignNPC.js` only asks and shows. A change saves the file twice: first with the entry waiting again,
+    then with the new choice. So a cut-off never leaves the file saying that something was given while it was taken back. RPP is taken back by the amount in the file, with the same list as Undo (`rppTaken`), so also after the
+    cap record was cleared.
+  - **Other NPCs of the same character are worked out again when one is taken away.** They only got what they added to it, and what fitted under its cap, so without this the character would lose exp. This goes beyond "only this entry".
+  - **The cap is the receiving character's,** at that character's level: their own exp and that of every NPC given to them share it (owner, 2026-12-26). An NPC has no cap.
+  - Whoever may not choose any more is told what was chosen and by whom. Staff see the current choice in the question, with a Reset button.
+  - **Older scenes find the right NPC too (owner, 2026-12-26).** `assignNPC` in `funcsScene.js` told some players that they had no pending NPCs. It looked for the name that the NPC posted under instead of its own, and used the
+    place in the scene's data as the place on the exp log post, which differs when someone wrote too little. So a choice could also overwrite another player's NPC. `getLogFieldPlaces` gives the right place now. A post that
+    was already overwritten isn't repaired.
+  - Staff can also change choices for their own NPCs.
+  - Undo keeps the choice, and approving again applies it. Edit keeps them for the entries that weren't picked, although it makes every entry again today. This part must come out
+    together with part 2: without a reset, a player's mistake couldn't be corrected.
+  - *Done when:* a change moves the exp or RPP exactly, also after a cut-off; a player's second choice is allowed after a reset; undo reverses it all, and approving again gives the same.
+- *Part 4, Level 20s.* They wait like NPCs, with Keep: their own exp, counted against their own cap. An NPC's exp given to a waiting Level 20 of the same scene settles that entry as Keep (§8.3). Until this
+  part is live, Level 20s get their exp on approval. *Done when:* a Level 20 uses no cap until the choice; all three choices work; a Level 20 who was paid before this part is never offered one.
+- **From the older plan, and not needed here:** a DM's `multOverride`, and `edits.recalculate`, which scenes don't have. Whichever piece adds them must keep a choice right.
 - **Reset message (§16.43):** moved to Scene 3 (2026-12-24).
-
-- **Assign action.** The generic `assign` action using
-  `rules/reassign.js` (NPC/L20 → a level 3–20 character or RPP, plus Keep for L20, from the DM message or a
-  pointer on another message; every kind recalculated at the target's level), applied immediately after approval
-  (charged on the close day), with the one-per-entry player limit and staff `assignReset`. *Done when:* `_echo`
-  with an NPC and an L20 participant leaves both pending (uncharged) through approval; each can be assigned both
-  ways, and the L20 kept, before and after approval; an L20 Keep followed by a staff reassign moves the charge; a
-  player's second choice is refused until staff reset it; a staff assign doesn't use up the
-  player's turn; a DM's `multOverride` on an NPC/L20 entry still counts when it is assigned (`rules/reassign.toCharacter`
-  works from the RP and ignores it today); `edits.recalculate` (run by override and reopen) keeps an assigned entry's
-  amounts at the target's level (today it would put them back to the entry's own); undo reverses it all.
-- **Undo marks the award first (moved here from Duel 7, decided 2026-12-15).** Up to this piece Undo needs no mark: nothing else acts
-  on an approved award. From here a player's assign on the exp log post, and the nightly job (Scene 6), charge the cap and pay RPP on
-  approved awards. An Undo cut off halfway, with the cap already freed but the log post still there, would let them charge and pay
-  again. So Undo first writes a `rewardStatus` record with `action:'undo'` (§7.1, §9 step 4; Scene 4 has one already, but only for an Undo that takes RPP back); a later Undo click carries on, and
-  assign and the job refuse an award that has one. *Done when:* an Undo cut off after freeing the cap leaves
-  the award marked; an assign and the job refuse it; the next Undo click finishes it.
-  - **Review first (asked 2026-12-15).** Before building the mark, check with the owner whether it is truly needed. For example, Undo
-    could delete the exp log post (where assign is clicked) before freeing the cap, or assign and the job could check the cap record
-    themselves. If something simpler covers the half-undone case, use that instead.
 
 ### Scene 6 — The choice deadline
 
@@ -1824,6 +1854,10 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   never converted, every assign/reset after `auto` (player and staff) is refused, a click after the deadline but
   before the job runs is refused, a missed midnight converts at start-up, undo of the award reverses the RPP and
   re-approve re-applies it, and the XP log post shows the deadline timestamp.
+- **Finding them (decision 77).** The job looks for expiring waiting notes in the cap record, and opens only those awards' files, one at a time. If one fails, its note and its day stay, and the job tries again
+  the next night.
+- **A deleted approval post (decision 77).** If Discord says that the post doesn't exist, the job deletes the note, so that the day can go, and tells the debug channel whose entry it was. No RPP is paid,
+  because the file with the amount is gone; a DM can give it by hand. Any other error, such as Discord being down, must not delete the note. *Done when:* both cases are tested.
 
 ### Scene 7 — DM edits
 
@@ -1890,6 +1924,7 @@ What both do:
 
 - **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
   tinyurl constants. Pure deletion PR, after a week `on`.
+- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Tell players beforehand by when to make those choices.
 
 ### Scene 11 — Paired channels: one award
 
@@ -2227,8 +2262,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     converts to **Take RPP** automatically when its close day leaves the ledger window (midnight starting close
     day + `TIME.LEDGER_DAYS`). After that it is **locked completely**: no player or staff assign or reset; only undo
     of the whole award reverses it. Players are pinged once, when the XP log post goes up (changed 2026-12-13), and
-    **not** again at the deadline or the conversion; the post shows the deadline as a Discord timestamp. Pending entries are kept in the ledger itself as contributions with `appliedMult: LEDGER.PENDING`
-    (-1), so no separate collection is needed (§7, §8.3; Scene 6).
+    **not** again at the deadline or the conversion; the post shows the deadline as a Discord timestamp. Pending entries are kept in the ledger itself as waiting notes
+    (77), so no separate collection is needed (§7, §8.3; Scene 6).
 21. **Duel exp rounding — decided (2026-12-11).** Duel exp is **not** rounded to 10 at approval: it keeps today's
     exact parity values (e.g. 563), rounding only to whole exp when the daily cap scales it (`ROUND.DUEL.XP = 1`).
     Scene and table exp still round to 10 (§8.2).
@@ -2320,7 +2355,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
       between the exp log post and the last edit no longer posts the log twice (Duel 7).
     - **What it replaces:** the file's `applying` / `reverting` write-ahead (§5, §7, §9). The file is still the only full copy of the
       award and is replaced on every change (§1, 10); the record holds only the click and message ids, and only while an action runs.
-    - **Built in:** Duel 7, part 4 (chosen 2026-12-16), for approve and reject. Undo's record comes with Scene 5.
+    - **Built in:** Duel 7, part 4 (chosen 2026-12-16), for approve and reject. Undo gets none (75).
 
 46. **Room for notes — replaced by 47 (2026-12-18).** Kept for the record: A duel's exp log post is one message (6000 characters), and every
     note is shown in it. All notes together may take up `LIMIT.NOTES` (4000); a note past that is refused, and the DM who wrote it
@@ -2404,6 +2439,21 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     the database keeps track of whose RPP was taken back, and the file is saved once, at the end. (This replaces a first version, where a Builder took the RPP back by hand.)
 74. **30 days instead of 7 — decided (2026-12-25).** `LEDGER.DAYS_KEPT` is 30, for duels and scenes. That one number is how long the cap record keeps a day (8), how far back Staff can look in `/expcap`, and, from Scene 6 on, how long players can choose for an NPC or Level 20 entry (20). The owner wants
     the players' limit to stay the same as the rest, so it gets no setting of its own.
+75. **Undo deletes a scene's exp log post first — decided (2026-12-25).** This replaces the "being undone" mark that was planned for Scene 5. Once the post is gone nobody can click Assign on it, and a choice
+    that was already open checks that the post still exists. Scene 6's job must also leave a half-undone award alone; how is settled there.
+76. **No Assign button on the approval post — decided (2026-12-25).** Edit can already give an entry to another character, and Staff can choose on the exp log post right after approving. Giving RPP through
+    Edit is an idea for later (Scene 7).
+77. **Undecided entries are noted in the cap record from Scene 5 on — decided (2026-12-25).** The note uses none of the cap. Scene 6's job finds expiring entries by it, instead of opening every award file. It is written
+    a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6).
+78. **Old Assign NPC XP buttons work as before until Scene 10 — decided (2026-12-25).** Only how they find an NPC was corrected (2026-12-26, Scene 5 part 3). Old posts aren't converted. They only offer entries that still say "Pending". Known effect: Undo on a post without a file gives
+    back neither exp nor RPP, so approving it again can give an NPC's reward twice. DMs should not undo those.
+79. **No answer to Assign changes nothing — decided (2026-12-25).** The entry keeps waiting, and the player's turn isn't used. The Default button stays, because the question says what it picks.
+80. **A choice by Staff is final for the player — decided (2026-12-25).** It counts as if the player had made it, so the player can't choose after it. Staff can re-assign the entry any number of times, whoever chose
+    first. This replaces the older rule that a Staff choice doesn't use up the player's turn (§8.3).
+81. **A reset takes the choice back completely — decided (2026-12-26).** The exp or RPP goes, `reassign` is null again, and the exp log post shows the NPC as pending. Before, what was given stayed until the player chose
+    again. There is no `playerUsed` any more: a filled-in `reassign` means that the one choice was made.
+82. **DMs see and clear a kept choice with Edit — decided (2026-12-26).** The waiting approval post shows `Assigned:`. Any edit of that NPC forgets the choice. Reset in Edit puts an entry back as it was when the scene was
+    closed, and splits what Edit merged.
 
 ## 17. Risks
 

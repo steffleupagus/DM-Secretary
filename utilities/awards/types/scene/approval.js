@@ -7,26 +7,30 @@
 /// An approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click on Approve carries on, because nothing is
 /// counted or paid twice. Undo takes back the RPP and gives the cap back, and so does rejecting a scene whose approval was cut off.
 /// A rejection gives nothing, so it can simply be clicked again.
-/// What a player chooses for an NPC afterwards, exp or RPP, is given in assignNPC.js. Undo takes that back as well.
+/// Approving also marks each NPC whose player still has to choose who gets the exp, in the file (reassign) and with a waiting note in the cap record.
+/// What the player then chooses, exp or RPP, is given in assignNPC.js. Undo takes that back as well, but the choice stays in the file, and approving
+/// again gives it again (choices.js).
 /// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const Mutex = require('../../../mutexUtils.js');
 const SceneUtils = require('../../../funcsScene.js');
 const { askRejectionReason } = require('../../approvalPrompts.js');
-const { CAP, PREFIX, STATUS, THUMB } = require('../../constants.js');
+const { PREFIX, STATUS, THUMB } = require('../../constants.js');
 const { createLedger } = require('../../capTracker.js');
 const { getNote, placeNote, setNote } = require('../../notes.js');
 const { getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp } = require('../../payout.js');
 const { buildDailyCapField, deleteMessage, fetchMessage, sendClickReply } = require('../../posts.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
-const { roundToStep } = require('../../rules/round.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
-const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward } = require('./award.js');
+const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward, placeAssigned } = require('./award.js');
+const { calcCappedExp } = require('./calc.js');
+const { giveKeptChoices, isWaiting, needsChoice } = require('./choices.js');
+const { buildSceneLogPost } = require('./logPost.js');
 
 /// What the button that decides is called in the file and in a rewardStatus record, and how the post shows the decision
 const APPROVE = { id: 'approve', status: STATUS.APPROVED, title: '✅ Scene Approved' };
@@ -96,7 +100,12 @@ async function approveScene(interaction)
 		const { by, at } = record ?? await status.startStatus({ awardId: message.id, action: APPROVE.id, by: user.id, at: Date.now() });
 		const { paid, live } = await giveSceneRewards(message, award);
 		// Assign NPC XP finds this post again by the id in the exp log post's footer
-		const log = await SceneUtils.sendPlayerAwardLog(interaction, live, message.id, (embed) => placeCapReset(placeNote(embed, award), award));
+		const log = await SceneUtils.sendPlayerAwardLog(interaction, live, message.id, (embed) =>
+		{
+			// The characters come from the award, because the live bot's code doesn't know about choices that were made before an Undo
+			const [withChoices] = buildSceneLogPost({ embeds: [embed] }, paid).embeds;
+			return placeCapReset(placeNote(withChoices, award), award);
+		});
 		await status.updateStatus(message.id, { log: { channel: log.channelId, id: log.id } });
 		await saveSceneDecisionToPost(message, paid, APPROVE, { by, at, log });
 		await deleteSceneStatus(interaction, award);
@@ -104,20 +113,32 @@ async function approveScene(interaction)
 }
 
 ///
-/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP. Doing it again changes nothing and gives the
-/// same result, so an approval that was cut off can carry on. Throws if a payment fails.
+/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP. An NPC whose player still has to choose gets
+/// a waiting note instead, and one with a choice from before an Undo gets that. Doing it again changes nothing and gives the same result, so an approval that was cut off can carry on. Throws if a
+/// payment fails.
 /// @message: The approval post. Everything is kept under its id
-/// → { paid, live }, as for countSceneAgainstCap. Here, paid also has the RPP that was paid (reward.rpp.paid), and live says so with isRppPaid
+/// → { paid, live }, as for countSceneAgainstCap. Here, paid also has the RPP that was paid (reward.rpp.paid) and who waits for a choice (reassign),
+///   and live says that the RPP was paid with isRppPaid
 ///
 async function giveSceneRewards(message, award)
 {
 	const { paid, live } = await countSceneAgainstCap(message, award);
+	const id = { awardId: message.id, type: 'scene', closedAt: award.loggedAt };
 	const entries = award.participants.map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.calc })).filter(({ amount }) => amount > 0);
-	await payAwardRpp({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
+	await payAwardRpp({ ...id, entries });
 
-	const participants = paid.participants.map(p =>
-		(p.reward.rpp.calc > 0 ? { ...p, reward: { ...p.reward, rpp: { ...p.reward.rpp, paid: p.reward.rpp.calc } } } : p));
-	return { paid: { ...paid, participants }, live: live.map(data => ({ ...data, isRppPaid: true })) };
+	// A copy all the way down, so that the award itself stays as it is on the post
+	const given = structuredClone(paid);
+	for (const p of given.participants)
+	{
+		if (needsChoice(p))
+			p.reassign ??= null;
+		else if (p.reward.rpp.calc > 0)
+			p.reward.rpp.paid = p.reward.rpp.calc;
+	}
+	await createLedger().saveWaitingNotes({ ...id, entries: given.participants.filter(isWaiting) });
+	await giveKeptChoices(message, given);
+	return { paid: given, live: live.map(data => ({ ...data, isRppPaid: true })) };
 }
 
 ///
@@ -125,7 +146,7 @@ async function giveSceneRewards(message, award)
 /// again changes nothing and gives the same result, so an approval that was cut off can carry on.
 /// @message: The approval post. The scene is counted under its id
 /// → { paid, live }
-///     paid   a copy of the award with the exp that each character gets (reward.xp.applied)
+///     paid   a copy of the award with the exp that each character gets (reward.xp.applied), and what was counted for it (cap)
 ///     live   the characters for sendPlayerAwardLog. The ones who earned exp have capped: { xp, total, cap }: what they get, what their day comes
 ///            to with it, and the most a day can give
 ///
@@ -137,25 +158,12 @@ async function countSceneAgainstCap(message, award)
 	const counted = await createLedger().countAwardAgainstCap({ awardId: message.id, type: 'scene', closedAt: award.loggedAt, entries });
 
 	const capped = new Map(earners.map((p, i) => [p, calcCappedExp(p.level, p.reward.xp.calc, p.mult, counted[i])]));
+	const caps = new Map(earners.map((p, i) => [p, { cap: counted[i] }]));
 
 	const participants = award.participants.map(p =>
-		({ ...p, reward: { ...p.reward, xp: { ...p.reward.xp, applied: capped.get(p)?.xp ?? 0 } } }));
+		({ ...p, ...caps.get(p), reward: { ...p.reward, xp: { ...p.reward.xp, applied: capped.get(p)?.xp ?? 0 } } }));
 	const live = getSceneFromAward(award).map((data, i) => ({ ...data, capped: capped.get(award.participants[i]) }));
 	return { paid: { ...award, participants }, live };
-}
-
-///
-/// What someone gets of the exp they earned, for the exp log post.
-/// @xp, @mult: The exp they earned before the daily cap, and its multiplier
-/// @counted: What countAwardAgainstCap gave back for it: { prevMult, appliedMult }
-/// → capped, as for countSceneAgainstCap
-///
-function calcCappedExp(level, xp, mult, { prevMult, appliedMult })
-{
-	const { EXP, DAY_MULT, ROUND_TO } = CAP.SCENE;
-	const limit = EXP[level];
-	// The exp is scaled by how much of what they earned fitted under the cap
-	return { xp: mult > 0 ? roundToStep(xp * appliedMult / mult, ROUND_TO) : 0, total: roundToStep((prevMult + appliedMult) * limit, ROUND_TO), cap: limit * DAY_MULT };
 }
 
 ///
@@ -249,9 +257,10 @@ async function rejectScene(interaction)
 }
 
 ///
-/// The Undo button. Take a decision back: take back the RPP that approving paid, free the daily cap the scene and its NPCs used, delete its exp log
-/// post, and put the approval post back as it was, waiting for a DM. The file is saved once, at the end. Every step does nothing the second time, so
-/// Undo can be clicked again after a fault.
+/// The Undo button. Take a decision back: delete its exp log post, take back the RPP that approving paid, free the daily cap the scene and its NPCs
+/// used, and put the approval post back as it was, waiting for a DM. The exp log post goes first, so that no player can choose anything for an NPC on
+/// it while the rest is taken back, also not if the Undo is cut off. The file is saved once, at the end. Every step does nothing the second time,
+/// so Undo can be clicked again after a fault.
 /// @interaction: The click on Undo, already answered privately (deferReply)
 ///
 async function undoScene(interaction)
@@ -265,17 +274,23 @@ async function undoScene(interaction)
 		// One left over from the approval would keep the scene from being approved again
 		const status = StatusRecordDB.awardStatusDB();
 		await status.deleteStatus(message.id);
-		await takeBackSceneRewards(message, award, user.id);
 		if (award.decision.log)
 		{
 			await deleteMessage(client, award.decision.log);
-			// Assign NPC XP keeps one for the exp log post, which nobody can click any more
+			// Assign NPC XP keeps one for the exp log post of an older scene, which nobody can click any more
 			await status.deleteStatus(award.decision.log.id);
 		}
+		await takeBackSceneRewards(message, award, user.id);
 		award.status = STATUS.PENDING;
 		delete award.decision;
 		for (const p of award.participants)
 		{
+			delete p.cap;
+			// A choice stays, but not what it gave. Approving again works that out
+			if (isWaiting(p))
+				delete p.reassign;
+			for (const amount of p.reassign ? ['mult', 'xp', 'cap'] : [])
+				delete p.reassign[amount];
 			delete p.reward.xp.applied;
 			delete p.reward.rpp.paid;
 		}
@@ -349,13 +364,13 @@ async function deleteSceneStatus({ message, client }, award, id = message.id)
 /// Adds when the cap of the scene's day resets to its exp log post, as the last field
 const placeCapReset = (embed, award) => embed.addFields([buildDailyCapField(Math.floor(time.getNextCapReset(award.loggedAt) / 1000))]);
 
-/// The approval post with the note as it is in the award, another last field, and other rows of buttons. The ping above it goes once a
-/// DM has clicked
+/// The approval post with the note and the choices for NPCs as they are in the award, another last field, and other rows of buttons. The ping above it
+/// goes once a DM has clicked
 function buildSceneApprovalPost(message, award, lastField, components)
 {
 	const embed = message.embeds[0].toJSON();
 	const changed = new EmbedBuilder({ ...embed, fields: [...embed.fields.slice(0, -1), lastField] });
-	return { content: '', embeds: [placeNote(changed, award)], components };
+	return { content: '', embeds: [placeNote(placeAssigned(changed, award), award)], components };
 }
 
 /// The post's first row of buttons, with Approve, Reject and Edit greyed out or not. Note and Travel always stay clickable
@@ -366,4 +381,4 @@ function buildSceneButtons(message, disabled)
 	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
 }
 
-module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, calcCappedExp, runLocked, sendSceneClickReply };
+module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, runLocked, sendSceneClickReply };

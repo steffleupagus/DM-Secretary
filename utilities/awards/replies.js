@@ -21,6 +21,8 @@ const CLICK_REPLY =
 		RETURN_TYPED_TEXT: (what, text) => `Your ${what} wasn't saved. Here it is, to copy:\n\`\`\`\n${text.replaceAll('```', "'''")}\n\`\`\``,
 		/// After FAILED, when an Undo stopped part way
 		CLICK_UNDO_AGAIN: 'Click Undo again to finish undoing it.',
+		/// The last line of an answer, in small letters: a link to the post that was changed, and who changed it
+		UPDATED_BY: (url, user) => `-# - [Updated](${url}) by <@${user}>`,
 	},
 
 	/// Approve and Reject on a duel (approval.js). `button` is a button's id
@@ -77,6 +79,21 @@ const CLICK_REPLY =
 		/// After FAILED, when an approval stopped part way
 		CLICK_APPROVE_AGAIN: 'Click Approve again to finish the approval: what was already given isn\'t given again.\n'
 			+ 'If it keeps failing, reject the scene, which takes back what was given.',
+	},
+
+	/// Assign NPC XP on a scene's exp log post (types/scene/assignNPC.js, and assignNPC in funcsScene.js). These are for players too
+	SCENE_CHOICE:
+	{
+		NONE_WAITING: 'You do not have any pending NPCs in this scene.',
+		/// Every NPC of theirs has had its one choice. @choices: What was chosen and by whom, a line for each
+		ALREADY_CHOSEN: (choices) => `The choice was already made:\n${choices}\nIf it is a mistake, please ask Staff to change it.`,
+		/// Staff let the player choose again. @choice: The NPC, which is pending now
+		RESET: (choice) => `Reset. What was given was taken back, and the player can choose again:\n${choice}`,
+		UNDONE: 'This scene was undone, or a DM is changing it right now, so nothing was given.\nTry again once it is approved.',
+		/// The approval post, which has the award file, was deleted
+		POST_DELETED: 'The approval post of this scene was deleted, so the bot can\'t give this any more. Please ask a DM to give it by hand.',
+		/// Above the list, when they have more than one
+		WHICH_NPC: 'Which NPC is this for?',
 	},
 
 	/// Edit on a scene (types/scene/edit.js)

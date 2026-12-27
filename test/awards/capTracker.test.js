@@ -139,6 +139,111 @@ test('a save that collides with another approval is tried again', async () => {
 	await assert.rejects(stuck.ledger.countAwardAgainstCap(duel('A', 0.5)), /kept changing/);
 });
 
+// ── The nightly clean-up ────────────────────────────────────────────────
+
+/// Unlike the clearing above, this reaches characters who earn nothing any more
+test('the clean-up removes days that are too old, and records with no days left', async () => {
+	const { ledger, store, now } = makeLedger();
+	const birch = { awardId: 'B', type: 'scene', closedAt: at('2026-12-14'), entries: [{ user: '2', char: 'Birch', earned: 1 }] };
+	await ledger.countAwardAgainstCap(duel('A', 0.5));
+	await ledger.countAwardAgainstCap(birch);
+	now.ms += 5 * time.DAY_MS;
+	await ledger.countAwardAgainstCap(duel('C', 0.5, now.ms));
+
+	// The last day that the 14th is kept: nothing changes, so nothing is saved either
+	now.ms = at('2026-12-14') + (LEDGER.DAYS_KEPT - 1) * time.DAY_MS;
+	const before = structuredClone([...store.records]);
+	await ledger.clearOldDays();
+	assert.deepEqual([...store.records], before);
+
+	// A day later it goes. Birch had nothing else, so the whole record goes. Doing it again changes nothing
+	now.ms += time.DAY_MS;
+	for (let i = 0; i < 2; i++)
+	{
+		await ledger.clearOldDays();
+		assert.deepEqual([...store.records.keys()], ['1:Alder']);
+		assert.deepEqual(Object.keys(store.records.get('1:Alder').days), ['2026-12-19']);
+	}
+});
+
+/// An approval that was cut off needs its notes for the next click, also when the scene was closed too long ago. Otherwise RPP is paid twice
+test('the clean-up keeps an old day while something was added to it lately', async () => {
+	const { ledger, now } = makeLedger();
+	const closedAt = now.ms - 2 * LEDGER.DAYS_KEPT * time.DAY_MS;
+	await ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt, user: '1', char: 'Alder', amount: 500 });
+	await ledger.clearOldDays();
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Alder', amount: 500 }]);
+	now.ms += LEDGER.DAYS_KEPT * time.DAY_MS;
+	await ledger.clearOldDays();
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), []);
+});
+
+/// A waiting note for the NPC Guard, in an award closed on a day
+const waitFor = (awardId, day) => ({ awardId, type: 'scene', closedAt: at(day), entries: [{ user: '1', char: 'Guard' }] });
+
+/// Scene 6 finds the entries that nobody chose for by these notes. So neither the clean-up nor another award on the same record may clear their day
+test('a day with a waiting note is never cleared, and goes once the note is removed', async () => {
+	const { ledger, store, now } = makeLedger();
+	await ledger.saveWaitingNotes(waitFor('A', '2026-12-13'));
+	const days = () => Object.keys(store.records.get('1:Guard')?.days ?? {});
+	now.ms += 3 * LEDGER.DAYS_KEPT * time.DAY_MS;
+	await ledger.clearOldDays();
+	await ledger.countAwardAgainstCap({ ...duel('B', 0.5, now.ms), entries: [{ user: '1', char: 'Guard', earned: 0.5 }] });
+	assert.deepEqual(days(), ['2026-12-13', time.getDayKey(now.ms)]);
+	await ledger.removeWaitingNote({ awardId: 'A', user: '1', npc: 'Guard' });
+	assert.deepEqual(days(), [time.getDayKey(now.ms)]);
+});
+
+/// Writing a note twice, as after a cut-off, leaves one. It uses none of the cap, and only the award's own note is removed
+test('a waiting note is written once, uses no cap, and Undo takes it out', async () => {
+	const { ledger, store } = makeLedger();
+	const notes = () => Object.values(store.records.get('1:Guard').days).flatMap(day => day.awards).map(c => [c.awardId, c.appliedMult, c.waiting]);
+	for (const award of ['A', 'A', 'B'])
+		await ledger.saveWaitingNotes(waitFor(award, '2026-12-14'));
+	assert.deepEqual(notes(), [['A', 0, true], ['B', 0, true]]);
+	assert.deepEqual(await ledger.getCharCapUsed('1', 'scene'), { Guard: 0 });
+	assert.equal(await ledger.refundAwardCap(undo('A')), 1);
+	assert.deepEqual(notes(), [['B', 0, true]]);
+});
+
+/// Whoever got RPP must stay noted, or it could be paid again. Only the mark goes
+test('removing a waiting note keeps the note of RPP that was paid', async () => {
+	const { ledger, store } = makeLedger();
+	await ledger.saveWaitingNotes(waitFor('A', '2026-12-14'));
+	await ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt: at('2026-12-14'), user: '1', char: 'Guard', amount: 500 });
+	await ledger.removeWaitingNote({ awardId: 'A', user: '1', npc: 'Guard' });
+	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Guard', amount: 500 }]);
+	assert.equal(store.records.get('1:Guard').days['2026-12-14'].awards[0].waiting, undefined);
+});
+
+/// An NPC can have the name of the character who gets its exp. Its note is then in the same record, and must not be taken for exp that was counted
+test('an NPC\'s exp is counted and taken back without touching anything else', async () => {
+	const { ledger, store } = makeLedger();
+	const scene = { awardId: 'A', type: 'scene', closedAt: at('2026-12-14') };
+	await ledger.saveWaitingNotes({ ...scene, entries: [{ user: '1', char: 'Alder' }] });
+	await ledger.countAwardAgainstCap({ ...scene, entries: [{ user: '1', char: 'Alder', earned: 0.5, pid: '1:Guard' }] });
+	assert.deepEqual(await ledger.countAwardAgainstCap({ ...scene, entries: [{ user: '1', char: 'Alder', earned: 1 }] }), [{ prevMult: 0.5, appliedMult: 1 }]);
+	await ledger.refundNPCCap({ awardId: 'A', user: '1', npc: 'Alder' });
+	const left = store.records.get('1:Alder').days['2026-12-14'].awards.map(c => [c.pid, c.appliedMult, c.waiting === true]);
+	assert.deepEqual(left, [['1:Alder', 0, true], ['1:Guard', 0.5, false]]);
+});
+
+/// The clean-up works from a copy. What an approval saves after that copy was read must not be lost
+test('the clean-up leaves a record alone that an approval saves at the same moment', async () => {
+	const { ledger, store, now } = makeLedger();
+	await ledger.countAwardAgainstCap(duel('A', 0.5));
+	now.ms += LEDGER.DAYS_KEPT * time.DAY_MS;
+	const loadAll = store.loadAllCapRecords;
+	store.loadAllCapRecords = async () =>
+	{
+		const copies = await loadAll();
+		await ledger.countAwardAgainstCap(duel('B', 0.75, now.ms));
+		return copies;
+	};
+	await ledger.clearOldDays();
+	assert.equal(await alderToday(ledger), 0.75);
+});
+
 // ── Staff's reset ───────────────────────────────────────────────────────
 
 /// A reset gives the full cap back for today, and keeps the contributions, only marked as forgiven

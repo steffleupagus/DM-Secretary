@@ -83,6 +83,10 @@ test('a wrong value in an award is refused', () => {
 		[makeScene, ({ participants: [p] }) => { p.names = []; }, /Alder: names is \[\]/],
 		[makeScene, ({ participants: [p] }) => { p.rp = null; }, /Alder: rp is null/],
 		[makeScene, ({ participants: [p] }) => { delete p.reward.rpp; }, /Alder: reward\.rpp/],
+		// A choice for an NPC must say who chose, and in an approved scene what it gave
+		[makeScene, ({ participants: [p] }) => { p.reassign = { char: 'rpp', level: 0, at: 1 }; }, /Alder: reassign/],
+		[makeScene, (award) => { award.status = 'approved'; award.participants[0].reassign = { char: 'Brann', level: 3, mult: 1, at: 1, by: '1' }; }, /Alder: reassign/],
+		[makeScene, ({ participants: [p] }) => { p.reassign = {}; }, /Alder: reassign/],
 		[makeDuel, ({ participants: [p] }) => { p.level = -1; }, /Alder: level is -1/],
 		[makeDuel, ({ participants: [p] }) => { delete p.win; }, /Alder: win/],
 	];

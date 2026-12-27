@@ -1,11 +1,14 @@
-/// Tests for the message that the daily caps have reset (handlers/timers/capReset.js): when it is posted, and that a fault doesn't stop the
-/// next one. The clock, the timers and Discord are stand-ins.
+/// Tests for the timer of the daily caps (handlers/timers/capReset.js): when the message that they have reset is posted, when old days are cleared
+/// out of the cap records, and that a fault doesn't stop the next reset. The clock, the timers, the database and Discord are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const timer = require('../../handlers/timers/capReset.js');
+const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
+const { LEDGER } = require('../../utilities/awards/constants.js');
+const { memoryStore } = require('./memoryStore.js');
 
 const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,12 +19,14 @@ const NOON = Date.UTC(2026, 11, 30, 12), MIDNIGHT = Date.UTC(2026, 11, 31);
 ///
 /// Set up a bot at noon.
 ///   breaks   how many times sending the message fails first
-/// → { client, clock, planned, posts, reports, fire }: the time now as clock.now, the timers that are waiting, the posts in the exp log and in
-///   the debug channel, and a function that moves the clock to the next timer and runs it. It can go off `late` by some ms, or early (negative)
+/// → { client, clock, store, planned, posts, reports, fire }: the time now as clock.now, the cap records, the timers that are waiting, the posts in
+///   the exp log and in the debug channel, and a function that moves the clock to the next timer and runs it. It can go off `late` by some ms, or
+///   early (negative)
 ///
 function setUpBot(t, { breaks = 0 } = {})
 {
-	const clock = { now: NOON }, planned = [], posts = [], reports = [];
+	const clock = { now: NOON }, store = memoryStore(), planned = [], posts = [], reports = [];
+	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
 	t.mock.method(Date, 'now', () => clock.now);
 	t.mock.method(globalThis, 'setTimeout', (run, delay) => { const entry = { run, delay }; planned.push(entry); return entry; });
 	t.mock.method(globalThis, 'clearTimeout', (entry) => { if (planned.includes(entry)) planned.splice(planned.indexOf(entry), 1); });
@@ -41,7 +46,15 @@ function setUpBot(t, { breaks = 0 } = {})
 		clock.now += delay + late;
 		await run();
 	};
-	return { client, clock, planned, posts, reports, fire };
+	return { client, clock, store, planned, posts, reports, fire };
+}
+
+/// Give a character a cap record with one award, which was closed and approved `ago` days before noon
+async function addRecord(store, char, ago)
+{
+	const at = NOON - ago * DAY;
+	const award = { awardId: char, pid: `1:${char}`, ledger: 'scene', appliedMult: 1, prevMult: 0, forgiven: false, at };
+	await store.saveCapRecord({ user: '1', char, rev: null, days: { [new Date(at).toISOString().slice(0, 10)]: { awards: [award] } } });
 }
 
 /// The next reset that a post gives, in ms
@@ -97,6 +110,35 @@ test('a message that can\'t be sent is reported, and the next one still comes', 
 	assert.deepEqual([posts.length, reports.length], [0, 1]);
 	await fire();
 	assert.deepEqual([posts.length, reports.length], [1, 1]);
+});
+
+// At start-up it catches up on resets while the bot was down
+test('old days are cleared at start-up and at each reset', async (t) =>
+{
+	const { client, store, reports, fire } = setUpBot(t);
+	await addRecord(store, 'Alder', LEDGER.DAYS_KEPT);
+	await addRecord(store, 'Birch', LEDGER.DAYS_KEPT - 1);
+	await timer.startTimer(client);
+	assert.deepEqual([...store.records.keys()], ['1:Birch']);
+	// At the first midnight, Birch's award is not a full 30 days old yet, as it was approved at noon. At the second one it is
+	await fire();
+	assert.deepEqual([...store.records.keys()], ['1:Birch']);
+	await fire();
+	assert.deepEqual([[...store.records.keys()], reports], [[], []]);
+});
+
+test('a clean-up that fails is reported, and the message and the next clean-up still come', async (t) =>
+{
+	const { client, store, planned, posts, reports, fire } = setUpBot(t);
+	await addRecord(store, 'Alder', LEDGER.DAYS_KEPT);
+	const load = store.loadAllCapRecords;
+	store.loadAllCapRecords = async () => { throw new Error('No database'); };
+	await timer.startTimer(client);
+	await fire();
+	assert.deepEqual([posts.length, reports.length, planned.length, store.records.size], [1, 2, 1, 1]);
+	store.loadAllCapRecords = load;
+	await fire();
+	assert.deepEqual([posts.length, reports.length, store.records.size], [2, 2, 0]);
 });
 
 // bot.js only starts a timer with a name, and leaves out one with build set to false

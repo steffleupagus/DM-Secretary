@@ -58,15 +58,30 @@ async function processData(interaction, stats)
 }
 
 ///
+/// The one name to go by for someone who may have posted under several. It is who they are now, if they posted as that, or else the first name. It is
+/// used to look for their character, and it is what they are called as an NPC or when they are skipped.
+/// @name: What they posted as, with an invisible character between several names
+/// @char: Who they are now, or null if that isn't known yet
+///
+function pickName({ name, char })
+{
+	const names = name.split(ROLEPLAY.NAME_SEPARATOR);
+	return names.includes(char) ? char : names[0];
+}
+
+///
 /// Find out which player and character a name belongs to, asking if it isn't clear.
 /// @interaction: As for processData
 /// @charRPData: The name and its roleplay, or a character that is being changed. It is changed in place
 /// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign NPC XP buttons
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
-/// Returns: the character. Throws if someone cancels
+/// @options: As for assignUnknownCharacter in prompts.js. Only Edit has any: whether there is a Reset button
+/// Returns: the character, or 'reset'. Throws if someone cancels
 ///
-async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false)
+async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false, options = {})
 {
+	const ownName = pickName(charRPData);
+
 	//Prompt the players to identify the user who played an unknown character
 	if (interaction && !charRPData.user)
 	{
@@ -76,7 +91,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	//Find a match for this character based on the user
 	if (charRPData.user)
 	{
-		const charDBData = await CharUtils.findClosestMatch(charRPData.name, charRPData.user, forcePrompt);
+		const charDBData = await CharUtils.findClosestMatch(ownName, charRPData.user, forcePrompt);
 		charRPData.match =  charDBData?.match;
 		charRPData.matches = charDBData?.matches;
 
@@ -97,12 +112,14 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 		if (matchRating < ROLEPLAY.MIN_NAME_MATCH || forcePrompt)
 		{
 			const numChars = charRPData.matches?.length || 0;
-			if (numChars > 0)
+			if (numChars > 0 || options.canReset)
 			{
 				try {
-					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign)
+					charRPData.match = await assignUnknownCharacter(interaction, charRPData, npcAssign, options)
 				}
 				catch (err) { throw err; }
+				if (charRPData.match === "reset")
+					return charRPData.match;
 			}
 			else
 			{
@@ -111,9 +128,9 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 			}
 
 			if (charRPData.match == "npc")
-				charRPData.match = { name:charRPData.name, level:NPC }
+				charRPData.match = { name:ownName, level:NPC }
 			else if (!charRPData.match)
-				charRPData.match = { name:charRPData.name, level:SKIP }
+				charRPData.match = { name:ownName, level:SKIP }
 		}
 
 		//Apply the matched character to the data
@@ -130,7 +147,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 
 	if (!charRPData.char)
 	{
-		charRPData.char = charRPData.name;
+		charRPData.char = ownName;
 		charRPData.level = SKIP;
 	}
 
@@ -160,7 +177,7 @@ function consolidateData(expData)
 					(dataI.char == dataJ.char)&&
 					(dataI.user == dataJ.user))
 				{
-					dataI.name += "\u200B" + dataJ.name;
+					dataI.name += ROLEPLAY.NAME_SEPARATOR + dataJ.name;
 					dataI.rp.length += dataJ.rp.length;
 					dataI.rp.posts += dataJ.rp.posts;
 

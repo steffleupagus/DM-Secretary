@@ -64,26 +64,30 @@ async function payAwardRpp({ awardId, type, closedAt, entries })
 }
 
 ///
-/// Take back the RPP of an approval that was cut off, so that the award can be rejected. Its file doesn't say yet what was paid, but the notes in the cap
-/// record do. Exactly that goes back, once: after that, there is nothing left to take.
+/// Take back the RPP of an approval that was cut off, so that the award can be rejected, or of one NPC's choice that was cut off, so that the player can
+/// choose something else. The file doesn't say yet what was paid, but the notes in the cap record do. Exactly that goes back, once: after that, there
+/// is nothing left to take.
 /// @awardId, @type, @closedAt: As for payAwardRpp
 /// @users: The players in the award
+/// @npc: Only the RPP of the NPC with this name. All of it if not given
 ///
-async function takeBackNotedRpp({ awardId, type, closedAt, users })
+async function takeBackNotedRpp({ awardId, type, closedAt, users, npc = null })
 {
 	const ledger = createLedger();
 	for (const { user, char, amount } of await ledger.getRppPaid({ awardId, users }))
 	{
+		if (npc !== null && char !== npc)
+			continue;
 		await changeBalance(user, -amount);
 		await ledger.saveRppPaid({ awardId, type, closedAt, user, char, amount: 0 });
 	}
 }
 
 ///
-/// Take back the RPP of an approved award (Undo), however long ago it was paid. Everyone whose RPP was taken back is put on a list right away, so that
+/// Take back the RPP of an approved award (Undo, or a changed choice for one NPC), however long ago it was paid. Everyone whose RPP was taken back is put on a list right away, so that
 /// an Undo after a cut-off skips them. The caller deletes the list (getRppUndoId) once the file no longer says that the RPP was paid.
 /// @awardId: The award's DM approval post
-/// @by: The DM who clicked Undo
+/// @by: Who clicked Undo, or changes the choice
 /// @decidedAt: When the award was approved (ms). An award can be approved and undone again, so this says which approval a list is for
 /// @entries: [{ user, char, amount }]: what was paid
 ///
@@ -113,7 +117,21 @@ async function takeBackDecidedRpp({ awardId, by, decidedAt, entries })
 	}
 }
 
+///
+/// Take someone off the list of takeBackDecidedRpp, once the file no longer says that their RPP was paid. For a changed choice of an NPC
+/// (types/scene/choices.js): the scene stays approved, and RPP that is paid for the NPC after this must be taken back again by an Undo.
+/// @awardId: The award's DM approval post
+///
+async function forgetRppTakenBack({ awardId, user, char })
+{
+	const status = StatusRecordDB.awardStatusDB(), id = getRppUndoId(awardId);
+	const taken = (await status.loadStatus(id))?.rppTaken ?? [], left = taken.filter(pid => pid !== `${user}:${char}`);
+	if (left.length === taken.length)
+		return;
+	await (left.length ? status.updateStatus(id, { rppTaken: left }) : status.deleteStatus(id));
+}
+
 /// What an Undo's rewardStatus record is kept under. Not the post itself, because a record there means that an approval is in progress
 const getRppUndoId = (awardId) => `undo-${awardId}`;
 
-module.exports = { getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp };
+module.exports = { forgetRppTakenBack, getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp };

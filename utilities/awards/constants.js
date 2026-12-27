@@ -51,7 +51,7 @@ const LEDGER =
 {
 	/// How many times a save is tried, the first one included, when other approvals change the same record at the same moment
 	MAX_SAVE_ATTEMPTS: 5,
-	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved.
+	/// How many days of usage a record keeps, counting today. Older days are cleared when the record is saved, and each night.
 	/// An award can be approved this late and still be counted against the day it was closed
 	DAYS_KEPT: 30,
 };
@@ -73,6 +73,16 @@ const STATUS = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' 
 /// A character's level when it isn't a real one: an NPC, or someone who is left out of the award
 const LEVEL = { NPC: 0, SKIP: -1 };
 
+/// Who can get the exp of an NPC (types/scene/assignNPC.js)
+const ASSIGN =
+{
+	/// What the award file says instead of a character's name when the player took RPP
+	RPP: 'rpp',
+	/// The levels a character must have to get it. The server starts at level 3
+	MIN_LEVEL: 3,
+	MAX_LEVEL: 20,
+};
+
 /// Recognizing who took part in a session's roleplay (participants/)
 const ROLEPLAY =
 {
@@ -82,6 +92,8 @@ const ROLEPLAY =
 	MIN_TOTAL_LENGTH: 100,
 	/// The RPP an NPC earns for a multiplier of 1
 	RPP_MULT: 1000,
+	/// The invisible character between the names of someone who posted under several (consolidateData in participants/roleplay.js)
+	NAME_SEPARATOR: '\u200B',
 };
 
 /// The error when someone cancels a question while a scene is being closed
@@ -219,5 +231,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

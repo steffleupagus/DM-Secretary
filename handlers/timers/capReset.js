@@ -1,11 +1,14 @@
 ///
 /// Timer: at each reset of the daily caps, posts in the exp log channel that they have reset, and when the next reset is. It pings nobody.
 /// The message is only news: the caps reset by themselves, because their usage is kept for each day apart (utilities/awards/capTracker.js).
+/// It also clears days that are too old out of the cap records, at each reset and when the bot starts.
 ///
 /// Only the next reset is ever planned, and nothing is posted at start-up, so a restart can't post twice. If the bot is down at the reset,
-/// that day's message is left out. bot.js loads and starts every file in this folder, and DEV has its own channel.
+/// that day's message is left out, and the clean-up is done at start-up instead. bot.js loads and starts every file in this folder. DEV has its
+/// own channel and its own cap records.
 ///
 const { EmbedBuilder } = require('discord.js');
+const { createLedger } = require('../../utilities/awards/capTracker.js');
 const { LAYOUT } = require('../../utilities/awards/constants.js');
 const { reportFault } = require('../../utilities/awards/report.js');
 const time = require('../../utilities/awards/time.js');
@@ -16,37 +19,53 @@ const config = require(`../../config/${mod}_config.json`);
 /// Where the message goes: the channel that the exp log posts are in
 const XP_LOG = config.DEV ? config.debug.xpLog : config.chan.xpLog;
 
-/// The planned message, or null while there is none
-let nextMessage = null;
+/// The timer for the next reset, or null while there is none
+let nextReset = null;
 
-/// Plan the message for the next reset. Starting again replaces the plan, instead of adding a second one
+/// Plan the next reset, and clean up now. Starting again replaces the plan, instead of adding a second one
 async function startTimer(client)
 {
-	planResetMessage(client, time.getNextCapReset());
+	planReset(client, time.getNextCapReset());
+	await cleanUpCapRecords(client);
 }
 
-/// Take the planned message back
+/// Take the planned reset back
 function stopTimer()
 {
-	clearTimeout(nextMessage);
-	nextMessage = null;
+	clearTimeout(nextReset);
+	nextReset = null;
 }
 
 ///
-/// Plan the message for one reset. When it is due, the one after it is planned first, so that nothing that goes wrong can stop the later ones.
+/// Plan the message and the clean-up for one reset. When it is due, the one after it is planned first, so that nothing that goes wrong can stop
+/// the later ones.
 /// @reset: The reset (ms)
 ///
-function planResetMessage(client, reset)
+function planReset(client, reset)
 {
 	stopTimer();
-	nextMessage = setTimeout(async () =>
+	nextReset = setTimeout(async () =>
 	{
 		// Counted from the planned reset, because a timer can go off a moment early, and the next reset would then still be this one. If it
 		// goes off very late, such as after the computer slept, the resets that were missed are skipped
 		const following = time.getNextCapReset(Math.max(reset, Date.now()));
-		planResetMessage(client, following);
+		planReset(client, following);
 		await postResetMessage(client, following);
+		await cleanUpCapRecords(client);
 	}, Math.max(0, reset - Date.now()));
+}
+
+/// Clear old days out of the cap records. Never throws, as postResetMessage: after a fault, the next clean-up does what is left
+async function cleanUpCapRecords(client)
+{
+	try
+	{
+		await createLedger().clearOldDays();
+	}
+	catch (error)
+	{
+		await reportFault(error, { client, type: 'scene', channel: XP_LOG, step: 'cap clean-up' });
+	}
 }
 
 ///
