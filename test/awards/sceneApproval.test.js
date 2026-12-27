@@ -1,4 +1,4 @@
-/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign NPC XP on its exp log post. The approval post is
+/// Tests for Approve, Reject, Undo, Edit and Note on a scene's approval post, and Assign XP on its exp log post. The approval post is
 /// made by closing a scene, with an award file, or with Data links as before. So the same scene can be decided from either, and the
 /// results compared.
 /// Discord, the databases, the roleplay, the DM's answers and the payments are stand-ins.
@@ -9,7 +9,7 @@ const ALDER = '100000000000000001', CORIN = '100000000000000002', DM = '10000000
 const CHANNEL = '200000000000000001', GUILD = '400000000000000001', POST = '300000000000000001';
 const TRAVEL = 'travel.dmtoggle:1';
 const NPC = 0, SKIP = -1;
-/// The characters that Edit and Assign NPC XP can give an entry to, by player
+/// The characters that Edit and Assign XP can give an entry to, by player
 const CHARACTERS = { [CORIN]: [{ name: 'Corin Vale', level: 6 }, { name: 'Brann', level: 3 }], [ALDER]: [{ name: 'Alder', level: 5 }] };
 
 /// Everyone in the scene, and who they are found to be: a character with a level under two names, an NPC waiting for the player's choice,
@@ -96,7 +96,7 @@ function makeRoleplay(apart)
 ///   store      the cap record, if something is to be in it already
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
-///   answers    the answers to the menus of Edit and Assign NPC XP, in order: a list with the menu's choice, or a button's name. A function is
+///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
 ///              run first, and gives the answer
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
 /// → { post, award, logs, debug, capped, store, status, click }: the approval post as it is now, a function that reads its file, the exp log
@@ -212,7 +212,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 			for (const day of Object.values(days))
 				day.awards = day.awards.filter(c => !c.waiting);
 	};
-	/// A player clicks Assign NPC XP on the exp log post. → what they were told
+	/// A player clicks Assign XP on the exp log post. → what they were told
 	const assign = async (user = ALDER, roles = []) =>
 	{
 		if (isOlder)
@@ -662,7 +662,7 @@ test('a note can be added, changed and removed, before and after approval', asyn
 	await click('scene.approve');
 	const [log] = logs.values();
 	assert.deepEqual([noteIn(post), noteIn(log)], ['First', 'First']);
-	// Assign NPC XP finds the approval post by this
+	// Assign XP finds the approval post by this
 	assert.equal(log.embeds[0].toJSON().footer.text, POST);
 
 	writeNote('Second');
@@ -891,7 +891,7 @@ test('a failed Edit is reported, and can be tried again', async (t) =>
 	assert.equal(everyone(award())[0][0], 'Brann');
 });
 
-// ── Assign NPC XP on older scenes ───────────────────────────────────────
+// ── Assign XP on older scenes ───────────────────────────────────────
 // They were approved before choices were saved in the file, and work this way until Scene 10
 
 /// A scene as makeScene gives it, but older
@@ -914,7 +914,7 @@ const gainOn = ({ logs }, name) =>
 const alderUsed = (store) => usage(store).filter(([char]) => char === 'Alder').map(([, day, mult]) => [day, mult]);
 
 // The exp log post is from January, so this also shows that the exp counts on the day the scene was closed
-test('Assign NPC XP reads the file, and counts in the cap record', async (t) =>
+test('Assign XP reads the file, and counts in the cap record', async (t) =>
 {
 	const scene = await makeOlderScene(t, { answers: [['Alder']] });
 	const { logs, debug, capped, store, status, click, assign } = scene;
@@ -1074,7 +1074,7 @@ test('an NPC\'s exp is never given twice after a cut-off, until the scene is und
 	assert.deepEqual([usage(store), status.records.size], [[], 0]);
 });
 
-// ── Assign NPC XP ───────────────────────────────────────────────────────
+// ── Assign XP ───────────────────────────────────────────────────────
 // Each NPC gets one choice, which is saved in the file. Guard and Innkeeper are the first and second in the menu that asks which NPC it is
 
 /// The choice in the file for an NPC, without the time. null while it waits, and undefined if there is none to make
@@ -1313,7 +1313,7 @@ test('a player is told when the approval post was deleted', async (t) =>
 
 // ── Staff change or reset a choice ──────────────────────────────────────
 
-/// Staff clicks Assign NPC XP
+/// Staff clicks Assign XP
 const STAFF = [DM, [config.role.Staff]];
 
 /// Give Alder's player a second character for this test
@@ -1687,6 +1687,29 @@ for (const [kind, options] of Object.entries({ 'without a file': { withFile: fal
 		assert.match([...scene.logs.values()][0].embeds[0].toJSON().fields[1].value, /Gain: `1000`xp/);
 	});
 
+	// Whichever NPC is picked, only that one changes. Someone who wrote too little, above the NPCs in the scene's data, may not shift that
+	for (const [who, tooLittle] of [['everyone wrote enough', {}], ['someone wrote too little', { Brann: { user: CORIN, length: 300, match: { name: 'Brann', level: 3, rating: 1 } } }]])
+	{
+		for (const [place, picked] of ['Guard', 'Innkeeper', 'Smith'].entries())
+		{
+			test(`with three NPCs of one player, only the ${picked} is replaced when ${who} (${kind})`, async (t) =>
+			{
+				changeScene(t, { ...tooLittle, Smith: { user: ALDER, match: { name: 'Smith', level: NPC, rating: 1 } } });
+				const answers = [];
+				const scene = await makeScene(t, { ...options, paysRpp: false, answers });
+				await scene.click('scene.approve');
+				const before = charactersOnLog(scene);
+				assert.deepEqual(before, ['Corin Vale (6)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Smith (NPC)']);
+				// The menu's answer, as in the test above
+				const shift = Object.keys(options).length ? 1 + Object.keys(tooLittle).length : 0;
+				answers.push([String(place + shift)], ['Alder']);
+				await scene.assign();
+				assert.deepEqual(charactersOnLog(scene), before.with(place + 1, 'Alder (5)'));
+				assert.match([...scene.logs.values()][0].embeds[0].toJSON().fields[place + 1].value, new RegExp(`RP as \`${picked}\``));
+			});
+		}
+	}
+
 	test(`an NPC that posted under two names is found (${kind})`, async (t) =>
 	{
 		const scene = await makeScene(t, { ...options, paysRpp: false, answers: [['Innkeeper'], ['Guard'], ['Alder']] });
@@ -1718,6 +1741,247 @@ for (const [kind, options] of Object.entries({ 'without a file': { withFile: fal
 		assert.deepEqual(charactersOnLog(scene), ['Corin Vale (6)', 'Alder (5)', 'Brann (3)']);
 	});
 }
+
+// ── Level 20s ───────────────────────────────────────────────────────────
+
+///
+/// Give Alder's player a Level 20 in this test's scene, worth a full 1, and Brann as another character. Zora is the first in the menu that asks whose exp,
+/// and the Guard the second
+/// @date: The day they wrote on, the Guard's if not given. On another day, both together earn more than one does
+///
+function addZora(t, date = '01.01.2026')
+{
+	changeScene(t, { Zora: { user: ALDER, date, match: { name: 'Zora', level: 20, rating: 1 } } });
+	const before = CHARACTERS[ALDER];
+	CHARACTERS[ALDER] = [...before, BRANN, { name: 'Zora', level: 20 }];
+	t.after(() => { CHARACTERS[ALDER] = before; });
+}
+
+/// The exp counted for characters other than Corin Vale: [character, how much of the limit]
+const countedFor = (store) => usage(store).filter(([char]) => char !== 'Corin Vale').map(([char, , mult]) => [char, mult]).toSorted();
+
+/// The texts of a character's fields on the exp log post
+const textsOnLog = ({ logs }, name) => [...logs.values()][0].embeds[0].toJSON().fields.filter(field => field.name === name).map(field => field.value);
+
+// Also the only one with a choice in the scene, so that the button doesn't depend on an NPC
+test('a Level 20 waits for the player when a scene is approved, and uses none of the cap', async (t) =>
+{
+	addZora(t);
+	delete SCENE.Guard;
+	const scene = await makeScene(t);
+	const { award, logs, store, capped, click } = scene;
+	const before = award();
+	await click('scene.approve');
+	assert.deepEqual([choiceFor(award(), 'Zora'), given(award())[0]], [null, ['Zora', 0]]);
+	// Neither in the record nor in the old daily cap
+	assert.deepEqual([waitingNotes(store), countedFor(store), capped], [['Zora'], [], []]);
+	assert.deepEqual(textsOnLog(scene, 'Zora (20)'), [`<@${ALDER}> - \`Level 20 (Pending)\`\n`]);
+	assert.deepEqual(readLog([...logs.values()][0]).buttons.map(button => [button.custom_id, button.label]), [['scene.npc', 'Assign XP']]);
+	await click('scene.undo');
+	assert.deepEqual([award(), waitingNotes(store), usage(store)], [before, [], []]);
+});
+
+// Without a file nobody can choose later, so it works as before
+test('a Level 20 on a post without a file gets the exp on approval', async (t) =>
+{
+	addZora(t);
+	const { capped, click } = await makeScene(t, { withFile: false });
+	await click('scene.approve');
+	assert.deepEqual(capped, [['Zora', 5700], ['Corin Vale', capped[1][1]]]);
+});
+
+/// Each choice for Zora: the answer, what the player is told, the name on the exp log post, what the file says, and what is counted
+const ZORA_CHOICES = [
+	['keep', 'Zora → Zora (20) · 5700 exp', 'Zora (20)', { char: 'keep', level: 20 }, [['Zora', 1]]],
+	['default', 'Zora → Zora (20) · 5700 exp', 'Zora (20)', { char: 'keep', level: 20 }, [['Zora', 1]]],
+	[['Brann'], 'Zora → Brann (3) · 150 exp', 'Brann (3)', { char: 'Brann', level: 3 }, [['Brann', 1]]],
+	['npc', 'Zora → 1000 RPP', 'Zora (20)', { char: 'rpp', level: 0 }, []]];
+for (const [answer, told, name, choice, counted] of ZORA_CHOICES)
+{
+	test(`a Level 20's exp is given once after ${answer}, and again after Undo`, async (t) =>
+	{
+		addZora(t);
+		const scene = await makeScene(t, { answers: [['0'], answer, undefined] });
+		const { award, store, status, debug, click, assign } = scene;
+		const rpp = answer === 'npc' ? 1000 : 0;
+		const read = () =>
+		{
+			const { char, level } = choiceFor(award(), 'Zora');
+			return [{ char, level }, countedFor(store), waitingNotes(store), guardPaid(), textsOnLog(scene, name)];
+		};
+		await click('scene.approve');
+		assert.ok((await assign()).startsWith(`${told}\n`));
+		const after = read();
+		assert.deepEqual(after.slice(0, 4), [choice, counted, ['Guard'], config.DEV ? 0 : rpp]);
+		assert.match(after[4][0], rpp ? /`1000`/ : /Gain: `(5700|150)`xp/);
+		// Only the Guard is left for the player, so there is no menu any more, and no answer changes nothing
+		assert.match(await assign(), /Nothing was changed/);
+		assert.deepEqual(read(), after);
+
+		await click('scene.undo');
+		assert.deepEqual([usage(store), notedRpp(store), waitingNotes(store), status.records.size], [[], [], [], 0]);
+		assert.equal(paid.reduce((sum, [, amount]) => sum + amount, 0), 0);
+		assert.deepEqual(choiceFor(award(), 'Zora').char, choice.char);
+		await click('scene.approve');
+		assert.deepEqual([choiceFor(award(), 'Zora').char, textsOnLog(scene, name).length > 0, debug], [choice.char, true, []]);
+	});
+}
+
+test('a Level 20 who keeps the exp only gets what is left of the cap', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t, { store: await usedToday(2.5, 'scene', { user: ALDER, char: 'Zora' }), answers: [['0'], 'keep'] });
+	await scene.click('scene.approve');
+	assert.match(await scene.assign(), /Zora \(20\) · 2850 exp/);
+	assert.deepEqual(gainOn(scene, 'Zora (20)'), [2850, 17100, 17100]);
+});
+
+// The same as for a character without a choice: the roleplay is put together. So on the same day the Guard adds nothing, and on another day a full 1
+for (const [date, xp] of [['01.01.2026', 5700], ['03.01.2026', 11400]])
+{
+	test(`an NPC given to a Level 20 who still waits settles both, on ${date}`, async (t) =>
+	{
+		addZora(t, date);
+		const scene = await makeScene(t, { answers: [['1'], ['Zora']] });
+		const { award, store, click, assign } = scene;
+		await click('scene.approve');
+		assert.match(await assign(), new RegExp(`^Guard → Zora \\(20\\) · ${xp - 5700} exp\nZora → Zora \\(20\\) · 5700 exp\n`));
+		assert.deepEqual([choiceFor(award(), 'Zora').char, choiceFor(award(), 'Guard').char, waitingNotes(store)], ['keep', 'Zora', []]);
+		assert.deepEqual(gainOn(scene, 'Zora (20)'), [xp, xp, 17100]);
+		assert.match(textsOnLog(scene, 'Zora (20)')[0], /RP as `Zora`,`Guard`/);
+		assert.match(await assign(), /already made/);
+	});
+}
+
+// What is given to someone stays when their own exp is taken back, and is worked out again: the Guard added nothing next to Zora's own roleplay
+test('Staff can take back what a Level 20 kept, and what others gave them stays', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t, { answers: [['1'], ['Zora'], ['0'], 'reset', 'keep', ['0'], 'npc'] });
+	const { award, store, click, assign } = scene;
+	const xpOf = (name) => choiceFor(award(), name).xp;
+	await click('scene.approve');
+	await assign();
+	assert.match(await assign(...STAFF), /^Reset\.[^]*Zora <@\d+> · \*Pending\*/);
+	assert.deepEqual([choiceFor(award(), 'Zora'), xpOf('Guard'), waitingNotes(store), countedFor(store)], [null, 5700, ['Zora'], [['Zora', 1]]]);
+	// Apart on the post: one waits, and the other is the Guard's exp
+	const texts = textsOnLog(scene, 'Zora (20)');
+	assert.equal(texts.length, 2);
+	assert.match(texts[0], /Level 20 \(Pending\)/);
+	assert.match(texts[1], /RP as `Guard`[^]*Gain: `5700`xp/);
+
+	// The player keeps it now, as the later one, so together it is still a full 1
+	assert.match(await assign(), /Zora \(20\) · 0 exp/);
+	assert.deepEqual(gainOn(scene, 'Zora (20)'), [5700, 5700, 17100]);
+	await assign(...STAFF);
+	assert.deepEqual([xpOf('Guard'), guardPaid(), textsOnLog(scene, 'Zora (20)').length], [5700, config.DEV ? 0 : 1000, 2]);
+});
+
+// Kept as the later one, Zora's own exp added nothing next to the Guard's. Without the Guard, it is worth the full 1
+test('what a Level 20 kept is worked out again when an NPC is taken away from them', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t, { answers: [['1'], ['Zora'], ['0'], 'reset', 'keep', ['1'], ['Brann']] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.assign(...STAFF);
+	await scene.assign();
+	assert.equal(choiceFor(scene.award(), 'Zora').xp, 0);
+	await scene.assign(...STAFF);
+	assert.deepEqual([choiceFor(scene.award(), 'Zora').xp, countedFor(scene.store)], [5700, [['Brann', 1], ['Zora', 1]]]);
+	assert.deepEqual(gainOn(scene, 'Zora (20)'), [5700, 5700, 17100]);
+});
+
+// Edit makes the Guard Alder, so Alder has roleplay of their own
+test('a Level 20\'s exp given to a character in the scene only adds the difference', async (t) =>
+{
+	addZora(t, '03.01.2026');
+	const scene = await makeScene(t, { answers: [['Guard'], ['Alder'], ['Alder']] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	assert.match(await scene.assign(), /Zora → Alder \(5\) · 500 exp/);
+	assert.deepEqual(gainOn(scene, 'Alder (5)'), [1000, 1000, 1500]);
+});
+
+// The most that Discord allows in a row is five. Zora isn't in Zora's own menu, because Keep is that
+test('the question offers Keep only to a Level 20, and says when a choice also keeps their own exp', async (t) =>
+{
+	addZora(t);
+	const { click, assign } = await makeScene(t, { answers: [['0'], undefined, ['1'], undefined, ['0'], 'keep', ['0'], undefined] });
+	await click('scene.approve');
+	const buttons = [], menus = [], notes = [], { createButtonRow, createSelectRow } = Prompt;
+	t.mock.method(Prompt, 'createButtonRow', (list) => { buttons.push(list.map(button => button.custom_id)); return createButtonRow(list); });
+	t.mock.method(Prompt, 'createSelectRow', (id, options, ...rest) => { menus.push(options.map(({ value }) => value)); return createSelectRow(id, options, ...rest); });
+	const { setDescription } = require('discord.js').EmbedBuilder.prototype;
+	t.mock.method(require('discord.js').EmbedBuilder.prototype, 'setDescription', function (text) { notes.push(/Zora` \(Level 20\).*Also keeps/.test(text)); return setDescription.call(this, text); });
+	const ask = async (...who) =>
+	{
+		buttons.length = menus.length = notes.length = 0;
+		await assign(...who);
+		return [buttons[0], menus.at(-1), notes.includes(true)];
+	};
+	assert.deepEqual(await ask(), [['default', 'keep', 'npc', 'cancel'], ['Alder', 'Brann'], false]);
+	assert.deepEqual(await ask(), [['default', 'npc', 'cancel'], ['Alder', 'Brann', 'Zora'], true]);
+	await ask();
+	assert.deepEqual((await ask(...STAFF))[0], ['default', 'keep', 'npc', 'reset', 'cancel']);
+});
+
+// Approved before Level 20s had a choice: Zora has no mark, and got the exp then. The file is changed to that after approving
+test('a Level 20 who was paid on approval gets no choice, and an NPC only adds to that', async (t) =>
+{
+	addZora(t);
+	const scene = await makeScene(t, { answers: [['Zora']] });
+	await scene.click('scene.approve');
+	const older = scene.award(), zora = older.participants.find(p => p.char === 'Zora');
+	delete zora.reassign;
+	Object.assign(zora, { cap: { prevMult: 0, appliedMult: 1 } });
+	zora.reward.xp.applied = 5700;
+	const read = globalThis.fetch;
+	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => structuredClone(older) }));
+	// Nobody asks whose exp it is, because only the Guard has a choice
+	const told = await scene.assign();
+	t.mock.method(globalThis, 'fetch', read);
+	assert.match(told, /^Guard → Zora \(20\) · 0 exp\n-#/);
+	assert.equal(choiceFor(scene.award(), 'Zora'), undefined);
+	assert.deepEqual(gainOn(scene, 'Zora (20)')[0], 5700);
+});
+
+test('a scene that waits again shows what a Level 20 kept, and Edit keeps or forgets it', async (t) =>
+{
+	addZora(t);
+	const { award, post, click, assign } = await makeScene(t, { answers: [['0'], 'keep', ['Guard'], 'skip', ['Zora'], 'reset'] });
+	await click('scene.approve');
+	await assign();
+	await click('scene.undo');
+	const line = () => post.embeds[0].fields[0].value.match(/\nAssigned: .*$/)?.[0];
+	assert.equal(line(), '\nAssigned: `Zora (20)`');
+	// Another entry is edited, and then Zora
+	await click('scene.edit');
+	assert.deepEqual([line(), choiceFor(award(), 'Zora').char], ['\nAssigned: `Zora (20)`', 'keep']);
+	await click('scene.edit');
+	assert.deepEqual([line(), choiceFor(award(), 'Zora')], [undefined, undefined]);
+});
+
+// Both choices are made before the file is saved, so either both are in it or none
+test('settling an NPC and a Level 20 together can be cut off and done again', async (t) =>
+{
+	addZora(t);
+	for (const next of [['Zora'], ['Brann']])
+	{
+		const breaks = {};
+		const { award, store, click, assign } = await makeScene(t, { breaks, answers: [['1'], ['Zora'], ['1'], next, 'keep'] });
+		await click('scene.approve');
+		breaks.edit = 1;
+		assert.match(await assign(), /Something went wrong/);
+		assert.deepEqual([choiceFor(award(), 'Zora'), choiceFor(award(), 'Guard'), waitingNotes(store).toSorted()], [null, null, ['Guard', 'Zora']]);
+		await assign();
+		// The second time, Zora still has to choose
+		if (next[0] === 'Brann')
+			await assign();
+		assert.deepEqual([countedFor(store).filter(([, mult]) => mult > 0), waitingNotes(store)], [next[0] === 'Zora' ? [['Zora', 1]] : [['Brann', 1], ['Zora', 1]], []]);
+		t.mock.restoreAll();
+	}
+});
 
 // ── Choices that are cut off ────────────────────────────────────────────
 
@@ -1835,10 +2099,13 @@ function makeRandom(seed)
 
 // Many scenes in which players and Staff choose, change and reset, and DMs undo and approve, in a random order. Any step may fail once, wherever it saves
 // something. After each round without a failure, what was counted and paid must be exactly what the file says. One failure is left out: right after a
-// payment, before it is noted, because that gap can't be closed (payout.js). DEV makes no payments
+// payment, before it is noted, because that gap can't be closed (payout.js). DEV makes no payments. Everyone with a choice is one player's: a Level 20
+// and two NPCs
 test('whatever is clicked and wherever it is cut off, what was given is what the file says', { skip: config.DEV }, async (t) =>
 {
-	addBrann(t);
+	addZora(t);
+	// Who had the exp in the end, so that a test that never gets to a case can't pass
+	const seen = new Set();
 	for (let seed = 1; seed <= 150; seed++)
 	{
 		const random = makeRandom(seed * 7919), answers = [];
@@ -1873,10 +2140,11 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 				return history.push('approve', failAt) && await click('scene.approve');
 			if (!scene.logs.size || random(8) === 0)
 				return history.push('undo', failAt) && await click('scene.undo');
-			// The menu that asks which NPC, if there is one, then the question. Staff see both NPCs
-			const isStaff = random(2) === 0, answer = [['Alder'], ['Brann'], 'npc', 'reset'][random(isStaff ? 4 : 3)];
+			// The menu that asks whose exp, if there are several, then the question. Staff see everyone with a choice
+			const isStaff = random(2) === 0, picked = [['Alder'], ['Brann'], ['Zora'], 'npc', 'reset'][random(isStaff ? 5 : 4)];
 			const open = award().participants.filter(p => p.reassign === null || (isStaff && p.reassign));
 			const which = random(open.length || 1);
+			const answer = open[which]?.char === 'Zora' && picked[0] === 'Zora' ? 'keep' : picked;
 			answers.splice(0, Infinity, ...(open.length > 1 ? [[String(which)]] : []), answer === 'reset' && !open[which]?.reassign ? 'cancel' : answer);
 			history.push(isStaff ? 'Staff' : 'player', which, String(answer), failAt);
 			await assign(...(isStaff ? STAFF : []));
@@ -1884,20 +2152,28 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 		for (let round = 0; round < 6; round++)
 		{
 			await clickSomething(true);
-			// Whoever is cut off tries again, or something else happens. Staff then choose for both NPCs without a failure
+			// Whoever is cut off tries again, or something else happens. Staff then choose for all three without a failure
 			failAt = -1;
 			while (award().status !== 'approved' || !scene.logs.size)
 				await click(award().status === 'approved' ? 'scene.undo' : 'scene.approve');
-			for (const which of ['0', '1'])
+			for (const which of ['0', '1', '2'])
 			{
-				answers.splice(0, Infinity, [which], [['Alder'], ['Brann'], 'npc'][random(3)]);
+				answers.splice(0, Infinity, [which], [['Alder'], ['Brann'], which === '0' ? 'keep' : ['Zora'], 'npc'][random(4)]);
 				assert.match(await assign(...STAFF), /→/, `seed ${seed}: ${history}`);
 			}
 			const chosen = award().participants.filter(p => p.reassign);
-			const inFile = chosen.filter(p => p.reassign.level > 0).map(p => [`${ALDER}:${p.char}`, p.reassign.char, p.reassign.mult]).toSorted();
+			chosen.forEach(p => seen.add(`${p.char} ${p.reassign.char}`));
+			const inFile = chosen.filter(p => p.reassign.level > 0)
+				.map(p => [`${ALDER}:${p.char}`, p.reassign.char === 'keep' ? p.char : p.reassign.char, p.reassign.mult]).toSorted();
 			const counted = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards)
 				.filter(c => c.rppPaid === undefined && !c.waiting && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
 			assert.deepEqual(counted, inFile, `seed ${seed}: ${history}`);
+			// Whoever has the exp of several gets exactly what their roleplay together is worth: 1 for each day. Only the Innkeeper can have another day
+			for (const name of ['Alder', 'Brann', 'Zora'])
+			{
+				const its = inFile.filter(([, to]) => to === name), days = new Set(its.map(([pid]) => seed % 2 === 0 && pid.endsWith('Innkeeper')));
+				assert.equal(its.reduce((sum, [, , mult]) => sum + mult, 0), days.size, `seed ${seed}: ${history}`);
+			}
 			const rppInFile = chosen.reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
 			assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), notedRpp(store).reduce((sum, [, rpp]) => sum + rpp, 0), waitingNotes(store)], [rppInFile, rppInFile, []],
 				`seed ${seed}: ${history}`);
@@ -1906,6 +2182,7 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, [], [], []], `seed ${seed}: ${history}`);
 		t.mock.restoreAll();
 	}
+	assert.equal(seen.size, 12, [...seen].join(', '));
 });
 
 // ── Break ───────────────────────────────────────────────────────────────

@@ -1,11 +1,12 @@
 ///
-/// The Assign NPC XP button on a scene's exp log post, for a scene with an award file: the NPC's player gives its exp to one of their characters,
-/// or takes RPP for it. Each NPC gets one choice, whether the player or Staff makes it. After that, only Staff can change it, or take it back so that
-/// the NPC is pending again and the player can choose (reset). assignNPC in funcsScene.js sends the clicks here (chooseForNPC).
+/// The Assign XP button on a scene's exp log post, for a scene with an award file: the player gives the exp of an NPC or a Level 20 to one of their
+/// characters, or takes RPP for it. A Level 20 can also keep it. Each of them (an "entry" here) gets one choice, whether the player or Staff makes it. After that, only
+/// Staff can change it, or take it back so that the entry is pending again and the player can choose (reset). assignNPC in funcsScene.js sends the clicks
+/// here (chooseForEntry).
 ///
 /// This file asks the questions and shows the result. choices.js gives the exp or RPP. The choice is saved in the award file, and the exp log post is
 /// made again from that (logPost.js). A choice is given in this order: count the exp or pay the RPP, save the file, change the exp log post, remove the
-/// waiting note. If it is cut off before the file is saved, the NPC still waits, and the next choice first takes back what this one gave. If it is cut
+/// waiting note. If it is cut off before the file is saved, the entry still waits, and the next choice first takes back what this one gave. If it is cut
 /// off after that, the next click does the rest.
 /// The approval post is locked meanwhile, so that a DM can't undo the scene halfway. Undo (approval.js) takes everything back.
 ///
@@ -27,21 +28,21 @@ const { calcSceneExp } = require('../../rules/exp.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { calcCappedExp } = require('./calc.js');
-const { isWaiting, wentToCharacter, giveNewChoice, takeBackChoice } = require('./choices.js');
+const { isWaiting, wentToCharacter, getReceiverName, giveNewChoice, takeBackChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
 
-/// Whether someone may choose for an NPC now: Staff always, and the player while nothing was chosen yet
+/// Whether someone may choose for an entry now: Staff always, and the player while nothing was chosen yet
 const canChoose = (p, isStaff) => isStaff || isWaiting(p);
 
 ///
-/// Let a player choose what happens to the exp of their NPC. Staff and Moderators can choose for anyone, also after a choice was made.
-/// Works in three steps: find the NPCs they can choose for, ask, then give what was chosen (saveChoice). Without an answer, nothing changes.
-/// @interaction: The click on Assign NPC XP, already answered (deferReply)
+/// Let a player choose what happens to the exp of their NPC or Level 20. Staff and Moderators can choose for anyone, also after a choice was made.
+/// Works in three steps: find the entries they can choose for, ask, then give what was chosen (saveChoice). Without an answer, nothing changes.
+/// @interaction: The click on Assign XP, already answered (deferReply)
 /// @message: The approval post
 /// @award: Its award, as it was read for this click
 /// @isStaff: Whether Staff or a Moderator clicked
 ///
-async function chooseForNPC(interaction, message, award, isStaff)
+async function chooseForEntry(interaction, message, award, isStaff)
 {
 	const { client, user } = interaction, logId = interaction.message.id;
 	// Also takes away the menus of the question
@@ -59,21 +60,22 @@ async function chooseForNPC(interaction, message, award, isStaff)
 		return await reply(CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(own.map(describeChoice).join('\n')));
 	}
 
-	const npc = open.length > 1 ? await askWhichNPC(interaction, open) : open[0];
-	const target = npc && await askReceiver(interaction, npc, isStaff);
+	const entry = open.length > 1 ? await askWhichEntry(interaction, open) : open[0];
+	const target = entry && await askReceiver(interaction, award, entry, isStaff);
 	if (!target)
 		return await reply(CLICK_REPLY.COMMON.NOTHING_CHANGED);
-	const text = await giveIfApproved(message, logId, (fresh) => saveChoice(client, message, fresh, npc, target, { by: user.id, isStaff }));
+	const text = await giveIfApproved(message, logId, (fresh) => saveChoice(client, message, fresh, entry, target, { by: user.id, isStaff }));
 	await reply(text ?? CLICK_REPLY.SCENE_CHOICE.UNDONE);
 }
 
-/// An NPC and what it became, in one line: the character with their level and the exp, or the RPP. Mentions in an embed never ping anyone
+/// An entry and what it became, in one line: the character with their level and the exp, or the RPP. A Level 20 who kept it is on both sides of the
+/// arrow. Mentions in an embed never ping anyone
 function describeResult(p)
 {
 	const { user, char, reward, reassign } = p;
 	if (isWaiting(p))
 		return `\`${char}\` <@${user}> · *Pending*`;
-	const got = wentToCharacter(p) ? `\`${reassign.char} (${reassign.level})\` · ${reassign.xp} exp` : `${reward.rpp.paid} RPP`;
+	const got = wentToCharacter(p) ? `\`${getReceiverName(p)} (${reassign.level})\` · ${reassign.xp} exp` : `${reward.rpp.paid} RPP`;
 	return `\`${char}\` <@${user}> → ${got}`;
 }
 
@@ -81,39 +83,45 @@ function describeResult(p)
 const describeChoice = (p) => describeResult(p) + (isWaiting(p) ? '' : ` · chosen by <@${p.reassign.by}>`);
 
 ///
-/// Ask which of several NPCs the choice is for.
-/// @open: The NPCs they can choose for, from the award
+/// Ask which of several entries the choice is for.
+/// @open: The entries they can choose for, from the award
 /// → one of them, or null if it was cancelled or not answered
 ///
-async function askWhichNPC(interaction, open)
+async function askWhichEntry(interaction, open)
 {
-	const embed = new EmbedBuilder().setDescription(`${CLICK_REPLY.SCENE_CHOICE.WHICH_NPC}\n${open.map(p => ` • ${describeChoice(p)}`).join('\n')}`);
+	const embed = new EmbedBuilder().setDescription(`${CLICK_REPLY.SCENE_CHOICE.WHICH_ENTRY}\n${open.map(p => ` • ${describeChoice(p)}`).join('\n')}`);
 	// An option's value is its place in the list, because two players can have an NPC with the same name
-	const options = open.map((p, i) => Prompt.createSelectOption(p.char.slice(0, 100), isWaiting(p) ? 'Pending' : `Now: ${p.reassign.char}`.slice(0, 100), String(i)));
+	const options = open.map((p, i) => Prompt.createSelectOption(p.char.slice(0, 100), isWaiting(p) ? 'Pending' : `Now: ${getReceiverName(p)}`.slice(0, 100), String(i)));
 	const cancel = Prompt.createSelectOption('❌ Cancel', '', 'null');
-	const select = Prompt.createSelectRow(interaction.id + interaction.customId, [...options, cancel], 1, 1, 'Select an NPC...');
+	const select = Prompt.createSelectRow(interaction.id + interaction.customId, [...options, cancel], 1, 1, 'Select whose exp...');
 	const prompt = await interaction.editReply({ embeds: [embed], components: [select] });
 	const answer = await Prompt.collectAllInteractions(prompt, {}, null);
 	return open[answer?.[0]] ?? null;
 }
 
 ///
-/// Ask who gets an NPC's exp: one of the player's characters who can earn exp, or nobody, for RPP. Staff can also reset a choice that was made.
-/// → { name, level }: the character, or level LEVEL.NPC for RPP. { reset: true } for a reset. null if it was cancelled or not answered
+/// Ask who gets an entry's exp: one of the player's characters who can earn exp, or nobody, for RPP. A Level 20 can keep it. Staff can also reset a
+/// choice that was made.
+/// → { name, level }, as for giveNewChoice. { reset: true } for a reset. null if it was cancelled or not answered
 ///
-async function askReceiver(interaction, npc, isStaff)
+async function askReceiver(interaction, award, entry, isStaff)
 {
-	const { user, char } = npc;
-	const canEarn = ({ level }) => level >= ASSIGN.MIN_LEVEL && level <= ASSIGN.MAX_LEVEL;
+	const { user, char, level: ownLevel } = entry, canKeep = ownLevel === LEVEL.MAX;
+	// The Level 20 themselves isn't in the menu, because Keep is that
+	const canGet = ({ name, level }) => level >= ASSIGN.MIN_LEVEL && level <= ASSIGN.MAX_LEVEL && !(canKeep && name === char);
+	// Say it beforehand if the choice also settles another one (saveChoice)
+	const addNote = (option) => (findKeeper(award, entry, option) ? { ...option, note: 'Also keeps their own exp from this scene' } : option);
 	const { match, matches } = await CharUtils.findClosestMatch(char, user, true) ?? {};
 	try
 	{
 		// t says that it is an NPC, so that Default can be RPP
-		const answer = await assignUnknownCharacter(interaction, { name: char, char, user, t: true, matches: (matches ?? []).filter(canEarn),
-			match: match && canEarn(match) ? match : null }, true,
-			{ isStaff, current: isWaiting(npc) ? null : describeChoice(npc), canReset: isStaff && !isWaiting(npc) });
+		const answer = await assignUnknownCharacter(interaction, { name: char, char, user, t: true, matches: (matches ?? []).filter(canGet).map(addNote),
+			match: match && canGet(match) ? match : null }, true,
+			{ isStaff, canKeep, current: isWaiting(entry) ? null : describeChoice(entry), canReset: isStaff && !isWaiting(entry) });
 		if (answer === 'reset')
 			return { reset: true };
+		if (answer === 'keep')
+			return { name: ASSIGN.KEEP, level: ownLevel };
 		return answer === 'npc' ? { name: ASSIGN.RPP, level: LEVEL.NPC } : answer;
 	}
 	catch (error)
@@ -124,12 +132,17 @@ async function askReceiver(interaction, npc, isStaff)
 	}
 }
 
+/// The Level 20 in the scene who is given an entry's exp while their own still waits, or undefined. @receiver: Who gets the exp: { name }
+const findKeeper = (award, entry, receiver) =>
+	award.participants.find(p => p.level === LEVEL.MAX && isWaiting(p) && p.user === entry.user && p.char === receiver.name && p.char !== entry.char);
+
 ///
 /// Do what was answered: give a first choice, change one, or reset one. Saves it in the award file, and shows it. Only called through giveIfApproved.
-/// Throws if a payment or a save fails. Then the NPC waits, or still has its old choice, and it can be tried again.
+/// A Level 20 who is given exp while their own still waits keeps that too: their roleplay is worked out together.
+/// Throws if a payment or a save fails. Then the entry waits, or still has its old choice, and it can be tried again.
 /// @message: The approval post
 /// @award: The award, read fresh. It is changed
-/// @npc: Whose exp it is: { user, char }
+/// @entry: Whose exp it is: { user, char }
 /// @target: The answer, from askReceiver
 /// @click: { by, isStaff }: who chose
 /// → what to tell them. null if the exp log post is gone, because the scene is being undone: then nothing was given
@@ -139,25 +152,29 @@ async function saveChoice(client, message, award, { user, char }, target, { by, 
 	const log = await fetchMessage(client, award.decision.log);
 	if (!log)
 		return null;
-	const npc = award.participants.find(p => p.user === user && p.char === char);
-	if (!canChoose(npc, isStaff))
-		return CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(describeChoice(npc));
+	const entry = award.participants.find(p => p.user === user && p.char === char);
+	if (!canChoose(entry, isStaff))
+		return CLICK_REPLY.SCENE_CHOICE.ALREADY_CHOSEN(describeChoice(entry));
 
 	const updated = CLICK_REPLY.COMMON.UPDATED_BY(log.url, by);
 	// A change and a reset both start by taking the old choice back
-	if (!isWaiting(npc))
+	if (!isWaiting(entry))
 	{
-		await takeBackChoice(message, award, npc, by);
+		await takeBackChoice(message, award, entry, by);
 		// Shown at once, so that the post never says that someone has exp that was taken back, also not if the new choice then fails
 		await showChoices(client, message, award);
 	}
 	if (target.reset)
-		return `${CLICK_REPLY.SCENE_CHOICE.RESET(describeResult(npc))}\n${updated}`;
-	await giveNewChoice(message, award, npc, target, by);
+		return `${CLICK_REPLY.SCENE_CHOICE.RESET(describeResult(entry))}\n${updated}`;
+	// First, so that what is given to them only adds the difference
+	const keeper = findKeeper(award, entry, target);
+	if (keeper)
+		await giveNewChoice(message, award, keeper, { name: ASSIGN.KEEP, level: keeper.level }, by);
+	await giveNewChoice(message, award, entry, target, by);
 	// Only the file changes: the approval post still says what the scene earned
 	await saveAwardToPost(message, award, {});
 	await showChoices(client, message, award);
-	return `${describeResult(npc)}\n${updated}`;
+	return `${[entry, keeper].filter(Boolean).map(describeResult).join('\n')}\n${updated}`;
 }
 
 ///
@@ -170,7 +187,7 @@ async function showChoices(client, message, award)
 	const log = await fetchMessage(client, award.decision.log);
 	await log?.edit(buildSceneLogPost(log, award));
 	for (const { user, char } of award.participants.filter(p => p.reassign))
-		await createLedger().removeWaitingNote({ awardId: message.id, user, npc: char });
+		await createLedger().removeWaitingNote({ awardId: message.id, user, char });
 }
 
 ///
@@ -250,4 +267,4 @@ async function payNPCRpp(message, logId, index, amount, markStarted)
 	});
 }
 
-module.exports = { chooseForNPC, countNPCAgainstCap, payNPCRpp };
+module.exports = { chooseForEntry, countNPCAgainstCap, payNPCRpp };

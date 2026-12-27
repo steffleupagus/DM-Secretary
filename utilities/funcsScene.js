@@ -360,7 +360,7 @@ async function updateStatus(interaction, content)
 ///
 /// Make a character's field in the exp log post. This also pays an NPC's RPP, and uses up the old daily cap (ExpUtils.updateDailyExp),
 /// unless that was done already. A scene with an award file brings the exp as data.capped: { xp, total, cap } (countSceneAgainstCap in
-/// awards/types/scene/approval.js, countNPCAgainstCap in assignNPC.js there), and data.isRppPaid if its RPP was paid (giveSceneRewards and payNPCRpp).
+/// awards/types/scene/approval.js, countNPCAgainstCap in assignExp.js there), and data.isRppPaid if its RPP was paid (giveSceneRewards and payNPCRpp).
 /// With an NPC's exp, data.before is the exp the character already had from this scene
 /// @data: The character, as retrieveData gives it, with the multiplier in xp. It is changed
 /// Returns: the field, { name, value }
@@ -634,8 +634,8 @@ async function handleUndoExp(interaction, message)
 /// this also pays the RPP of NPCs and uses up the old daily cap (see generatePlayerXPField), so it must run only once for each approval.
 /// It says approved or rejected by which button was clicked
 /// @interaction: The click on Approve or Reject, already answered
-/// @data: The characters, as retrieveData gives them. They are changed
-/// @footer: The text at the bottom, or null. Assign NPC XP needs the approval post's id there
+/// @data: The characters, as retrieveData gives them. They are changed. With an award file, hasChoice says whose exp the player still assigns
+/// @footer: The text at the bottom, or null. Assign XP needs the approval post's id there
 /// @finishLogEmbed: Optionally, makes the last changes to the embed and returns it, such as adding the award's note
 /// Returns: the sent message
 ///
@@ -648,8 +648,8 @@ async function sendPlayerAwardLog(interaction, data, footer, finishLogEmbed = (e
 
 	//Looked for before the embed is made, because that changes the data
 	const npcButtonRow = [];
-	if (!reject && data.find(x => unassignedNPC(x)))
-		npcButtonRow.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign NPC XP", custom_id:"scene.npc"}]) )
+	if (!reject && data.find(x => x.hasChoice || unassignedNPC(x)))
+		npcButtonRow.push( Prompt.createButtonRow([{style:ButtonStyle.Secondary, emoji:"👥", label:"Assign XP", custom_id:"scene.npc"}]) )
 	const players = [...new Set(data.map(x => x.user))];
 	const pings = reject ? "" : `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
 
@@ -885,9 +885,9 @@ function getLogFieldPlaces(data)
 }
 
 ///
-/// Let a player give the exp of their NPC to a character, or take RPP for it. Staff and Moderators can do it for anyone.
+/// Let a player choose what happens to the exp of their NPC or Level 20. Staff and Moderators can do it for anyone.
 /// A fault is reported in the debug channel, and the post is always unlocked again. assignNPC makes sure nothing is given twice
-/// @interaction: The click on Assign NPC XP, on an exp log post
+/// @interaction: The click on Assign XP, on an exp log post
 ///
 async function handleNPC(interaction)
 {
@@ -906,9 +906,9 @@ async function handleNPC(interaction)
 }
 
 ///
-/// Does the work of handleNPC. If the scene's award file has NPCs that are marked for a choice, chooseForNPC does it all (awards/types/scene/assignNPC.js).
+/// Does the work of handleNPC. If the scene's award file has anyone who is marked for a choice, chooseForEntry does it all (awards/types/scene/assignExp.js).
 /// The rest is for older scenes, until Scene 10.
-/// If an older scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap in assignNPC.js),
+/// If an older scene has an award file, the exp counts against the cap record, on the day the scene was closed (countNPCAgainstCap in assignExp.js),
 /// and RPP is paid so that Undo can take it back (payNPCRpp there). Otherwise the live bot's own code gives both.
 /// The exp or RPP is given just before the exp log post is changed. So a rewardStatus record (awards/statusRecordDB.js) is kept from before the one
 /// until after the other. If it is still there on a click, that was cut off, and it is refused, because nobody knows whether it was given
@@ -917,7 +917,7 @@ async function assignNPC(interaction)
 {
 	//Loaded here, as in createAwardIfEnabled
 	const { getSceneFromAward } = require(`../utilities/awards/types/scene/award.js`);
-	const { chooseForNPC, countNPCAgainstCap, payNPCRpp } = require(`../utilities/awards/types/scene/assignNPC.js`);
+	const { chooseForEntry, countNPCAgainstCap, payNPCRpp } = require(`../utilities/awards/types/scene/assignExp.js`);
 	const logId = interaction.message.id;
 	const status = StatusRecordDB.awardStatusDB();
 	if (await status.loadStatus(logId))
@@ -949,7 +949,7 @@ async function assignNPC(interaction)
 	const withFile = hasAwardFile(dmEmbed);
 	const award = withFile ? await readAwardForChange(dmEmbed) : null;
 	if (award?.participants.some(p => p.reassign !== undefined))
-		return await chooseForNPC(interaction, dmEmbed, award, modDM);
+		return await chooseForEntry(interaction, dmEmbed, award, modDM);
 	const xpData  = withFile ? getSceneFromAward(award) : retrieveData(dmEmbed);
 
 	const start   = xpEmbed?.fields?.find( x => x.name === "Scene" || x.name === "Start");

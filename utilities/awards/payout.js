@@ -4,7 +4,7 @@
 ///
 /// The award file is only saved once, at the end of a click. Until then the database says what was done, so that a click after a cut-off doesn't do it
 /// again:
-///   Approve   notes each payment in the cap record (saveRppPaid in capTracker.js). So does Take RPP for an NPC (types/scene/assignNPC.js)
+///   Approve   notes each payment in the cap record (saveRppPaid in capTracker.js). So does RPP that a player chose (types/scene/choices.js)
 ///   Undo      reads from the file what was paid, and keeps a list of whose RPP was taken back in a rewardStatus record (statusRecordDB.js). The file has no
 ///             time limit, so neither has Undo, while the notes in the cap record are cleared after LEDGER.DAYS_KEPT days
 /// One gap can't be closed: if a payment went through but couldn't be noted, because the bot stopped right then or the answer was lost, the next click
@@ -64,19 +64,19 @@ async function payAwardRpp({ awardId, type, closedAt, entries })
 }
 
 ///
-/// Take back the RPP of an approval that was cut off, so that the award can be rejected, or of one NPC's choice that was cut off, so that the player can
+/// Take back the RPP of an approval that was cut off, so that the award can be rejected, or of one choice that was cut off, so that the player can
 /// choose something else. The file doesn't say yet what was paid, but the notes in the cap record do. Exactly that goes back, once: after that, there
 /// is nothing left to take.
 /// @awardId, @type, @closedAt: As for payAwardRpp
 /// @users: The players in the award
-/// @npc: Only the RPP of the NPC with this name. All of it if not given
+/// @only: Only the RPP noted under this name, of an NPC or a Level 20. All of it if not given
 ///
-async function takeBackNotedRpp({ awardId, type, closedAt, users, npc = null })
+async function takeBackNotedRpp({ awardId, type, closedAt, users, only = null })
 {
 	const ledger = createLedger();
 	for (const { user, char, amount } of await ledger.getRppPaid({ awardId, users }))
 	{
-		if (npc !== null && char !== npc)
+		if (only !== null && char !== only)
 			continue;
 		await changeBalance(user, -amount);
 		await ledger.saveRppPaid({ awardId, type, closedAt, user, char, amount: 0 });
@@ -84,7 +84,7 @@ async function takeBackNotedRpp({ awardId, type, closedAt, users, npc = null })
 }
 
 ///
-/// Take back the RPP of an approved award (Undo, or a changed choice for one NPC), however long ago it was paid. Everyone whose RPP was taken back is put on a list right away, so that
+/// Take back the RPP of an approved award (Undo, or a choice that is changed), however long ago it was paid. Everyone whose RPP was taken back is put on a list right away, so that
 /// an Undo after a cut-off skips them. The caller deletes the list (getRppUndoId) once the file no longer says that the RPP was paid.
 /// @awardId: The award's DM approval post
 /// @by: Who clicked Undo, or changes the choice
@@ -118,8 +118,8 @@ async function takeBackDecidedRpp({ awardId, by, decidedAt, entries })
 }
 
 ///
-/// Take someone off the list of takeBackDecidedRpp, once the file no longer says that their RPP was paid. For a changed choice of an NPC
-/// (types/scene/choices.js): the scene stays approved, and RPP that is paid for the NPC after this must be taken back again by an Undo.
+/// Take someone off the list of takeBackDecidedRpp, once the file no longer says that their RPP was paid. For a choice that is changed
+/// (types/scene/choices.js): the scene stays approved, and RPP that is paid for the same one after this must be taken back again by an Undo.
 /// @awardId: The award's DM approval post
 ///
 async function forgetRppTakenBack({ awardId, user, char })

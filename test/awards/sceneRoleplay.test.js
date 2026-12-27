@@ -174,7 +174,7 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 			return update && readEntries(update);
 		},
 
-		// The players' Assign NPC XP button, on an exp log post where Corin is a pending NPC. → that post's field afterwards, or null
+		// The players' Assign XP button, on an exp log post where Corin is a pending NPC. → that post's field afterwards, or null
 		assignNPC: async () =>
 		{
 			let update = null;
@@ -408,10 +408,10 @@ test('Edit changes nothing when it is cancelled', async (t) =>
 	assert.equal(await server.edit(), null);
 });
 
-// --- The Assign NPC XP button ---
+// --- The Assign XP button ---
 
 // Level 6 earns 600 for a full multiplier. An NPC can't be skipped here, so there is no Skip button
-test('Assign NPC XP gives the exp to a character', async (t) =>
+test('Assign XP gives the exp to a character', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', ['Corin Vale']] });
 	await server.close();
@@ -424,7 +424,7 @@ test('Assign NPC XP gives the exp to a character', async (t) =>
 });
 
 // Only here is the button called RPP. Closing a scene and the DMs' Edit still say NPC
-test('the NPC button is called RPP only in Assign NPC XP', async (t) =>
+test('the NPC button is called RPP only in Assign XP', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', ['Corin'], 'npc', 'npc'] });
 	await server.close();
@@ -434,7 +434,7 @@ test('the NPC button is called RPP only in Assign NPC XP', async (t) =>
 });
 
 // The RPP button pays RPP instead. DEV never pays
-test('Assign NPC XP can give RPP instead', async (t) =>
+test('Assign XP can give RPP instead', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', 'npc'] });
 	await server.close();
@@ -444,7 +444,7 @@ test('Assign NPC XP can give RPP instead', async (t) =>
 	assert.deepEqual(paid, config.DEV ? [] : [[GUILD, CORIN, { cash: 1000 }]]);
 });
 
-test('Assign NPC XP changes nothing when it is cancelled', async (t) =>
+test('Assign XP changes nothing when it is cancelled', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME], answers: ['npc', 'cancel'] });
 	await server.close();

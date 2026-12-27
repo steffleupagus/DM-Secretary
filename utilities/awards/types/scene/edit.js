@@ -3,7 +3,8 @@
 /// an NPC, or skips it. Two entries that become the same character are merged. Reset undoes all that was edited about an entry.
 /// cmd_EndScene.js sends the clicks here.
 ///
-/// If a player chose who gets an NPC's exp before the scene was undone, any edit of that NPC forgets the choice, also picking NPC again.
+/// If a player chose who gets the exp of an NPC or a Level 20 before the scene was undone, any edit of that entry forgets the choice, also picking the
+/// same again.
 ///
 /// The questions are the live bot's (askCharacterReassignment in funcsScene.js). Everyone can see them in the DMs' channel, and who changed what stays
 /// there. Scene 7 replaces them.
@@ -133,7 +134,7 @@ function describeChange(before, { from, to, level, index, isReset })
 }
 
 ///
-/// Copy the choices that were made for NPCs before an Undo (reassign) to the edited characters. Only for an NPC that is still the same: one that
+/// Copy the choices that were made before an Undo (reassign) to the edited characters. Only for an NPC or Level 20 that is still the same: one that
 /// something was merged into has to be chosen for again.
 /// @before: The award's characters before the edit, without the one that was picked in Edit: that one's choice is always forgotten
 /// @after: The characters after the edit. → the same list

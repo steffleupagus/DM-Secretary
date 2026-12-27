@@ -19,8 +19,8 @@
 /// A contribution also notes the RPP that was paid for it (payout.js), so that it is paid once. RPP uses none of the cap, so
 /// an NPC that only gets RPP has a contribution of 0, in a record under the NPC's own name.
 ///
-/// An NPC whose player hasn't chosen yet who gets the exp has a contribution of 0 too, marked as waiting: a "waiting note". It says whose choice is
-/// still open, without opening every award file. A day with a waiting note is never cleared.
+/// An NPC or a Level 20 whose player hasn't chosen yet who gets the exp has a contribution of 0 too, marked as waiting: a "waiting note". It says whose
+/// choice is still open, without opening every award file. A day with a waiting note is never cleared.
 ///
 const { CAP, LEDGER } = require('./constants.js');
 const time = require('./time.js');
@@ -109,8 +109,9 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	/// @awardId: The award's DM approval post
 	/// @type: Whose cap it uses: 'duel' or 'scene'
 	/// @closedAt: When the session was closed (ms). Its day is the one that is used
-	/// @entries: [{ user, char, earned, pid }]: what each character earned, as a part of the type's exp limit. pid is only given for the exp
-	///   of an NPC that goes to this character: 'user:npc name'. It is counted next to what the character earned in the same award
+	/// @entries: [{ user, char, earned, pid }]: what each character earned, as a part of the type's exp limit. pid is only given for exp that a player
+	///   chose to give to this character: 'user:name', with the name of the NPC or Level 20 who earned it. It is counted next to what the character
+	///   earned in the same award
 	/// → for each entry, in the same order: { prevMult, appliedMult }
 	///     prevMult      how much of that day's cap was already used before this award
 	///     appliedMult   how much of `earned` fitted under the cap. Scale the exp by appliedMult / earned
@@ -165,22 +166,22 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	}
 
 	///
-	/// Take back the exp that was counted for one NPC of an award, whichever of the player's characters got it. Everything else stays: the rest of
-	/// the award, the NPC's waiting note, and the note of RPP that was paid.
+	/// Take back the exp that was counted for one NPC or Level 20 of an award, whichever of the player's characters got it. Everything else stays: the
+	/// rest of the award, their waiting note, and the note of RPP that was paid.
 	/// @awardId: The award's DM approval post
-	/// @user, @npc: The player and the NPC's name
+	/// @user, @char: The player, and the name of the NPC or Level 20 who earned it
 	///
-	async function refundNPCCap({ awardId, user, npc })
+	async function refundEntryCap({ awardId, user, char })
 	{
-		const isItsExp = (c) => c.awardId === awardId && c.pid === `${user}:${npc}` && !c.waiting && !c.rppPaid;
-		for (const { char } of await store.loadPlayerCapRecords(user))
-			await updateCapRecord(user, char, (rec) => removeContributions(rec, isItsExp));
+		const isItsExp = (c) => c.awardId === awardId && c.pid === `${user}:${char}` && !c.waiting && !c.rppPaid;
+		for (const { char: receiver } of await store.loadPlayerCapRecords(user))
+			await updateCapRecord(user, receiver, (rec) => removeContributions(rec, isItsExp));
 	}
 
 	///
-	/// Write a waiting note for each NPC whose player still has to choose, under the NPC's own name. One that has a contribution already keeps it.
+	/// Write a waiting note for each NPC or Level 20 whose player still has to choose, under their own name. One that has a contribution already keeps it.
 	/// @awardId, @type, @closedAt: As for countAwardAgainstCap
-	/// @entries: [{ user, char }]: the NPCs
+	/// @entries: [{ user, char }]: the NPCs and Level 20s
 	///
 	async function saveWaitingNotes({ awardId, type, closedAt, entries })
 	{
@@ -199,13 +200,13 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	}
 
 	///
-	/// Remove an NPC's waiting note, once its choice is saved in the award file. If RPP was paid for the NPC, that stays noted, and only the mark goes.
+	/// Remove a waiting note, once the choice is saved in the award file. If RPP was paid for the choice, that stays noted, and only the mark goes.
 	/// Nothing happens if there is no note.
-	/// @awardId, @user, @npc: As for refundNPCCap
+	/// @awardId, @user, @char: As for refundEntryCap
 	///
-	async function removeWaitingNote({ awardId, user, npc })
+	async function removeWaitingNote({ awardId, user, char })
 	{
-		await updateCapRecord(user, npc, (rec) =>
+		await updateCapRecord(user, char, (rec) =>
 		{
 			const isNote = (c) => c.awardId === awardId && c.waiting;
 			const paid = Object.values(rec.days).flatMap(day => day.awards).filter(c => isNote(c) && c.rppPaid > 0);
@@ -309,7 +310,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		}
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, refundNPCCap, saveWaitingNotes, removeWaitingNote, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap,
+	return { countAwardAgainstCap, refundAwardCap, refundEntryCap, saveWaitingNotes, removeWaitingNote, saveRppPaid, getRppPaid, getCharCapUsed, resetDayCap,
 		clearOldDays };
 }
 

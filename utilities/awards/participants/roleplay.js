@@ -1,6 +1,6 @@
 ///
 /// Recognizes who took part in a session's roleplay: which player and character each name belongs to, how much they wrote, and the
-/// multiplier that earns. Used when a scene is closed, and by the Edit and Assign NPC XP buttons (funcsScene.js).
+/// multiplier that earns. Used when a scene is closed, and by the Edit and Assign XP buttons (funcsScene.js).
 ///
 /// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
 /// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier.
@@ -73,7 +73,7 @@ function pickName({ name, char })
 /// Find out which player and character a name belongs to, asking if it isn't clear.
 /// @interaction: As for processData
 /// @charRPData: The name and its roleplay, or a character that is being changed. It is changed in place
-/// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign NPC XP buttons
+/// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign XP buttons
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
 /// @options: As for assignUnknownCharacter in prompts.js. Only Edit has any: whether there is a Reset button
 /// Returns: the character, or 'reset'. Throws if someone cancels
