@@ -1977,10 +1977,13 @@ combined RP and one cap charge.
     amount isn't: nobody may remember what it was.
 - **RPP for a scene's exp over the daily cap** (decisions 35 and 92). Taken out of Duel 23 for scenes, because they pay no gold, and the code that pays RPP and takes it back is there since Scene 4. Duels and tables stay under Duel 23.
   - **The rule.** What doesn't fit under the cap is paid as RPP on approval, 1000 for a full multiplier, the same as for an NPC, rounded to 10. Example: a level 10 who used 2.5 of 3.0 today and earns 1.0 more gets 600 exp and 500 RPP. There is no limit (owner).
-  - *Step 1, a character's own exp (built 2026-12-27; to be run on Replit and in DEV):* `calcOverCapRpp` in `types/scene/calc.js`. The amount is `reward.rpp.paid` in the file, next to the exp, so Undo and Reject take it back like any other RPP, and the note in the cap record is on
-    the character's own contribution. Levels 0 to 2 earn no exp, so they get none.
-  - *Step 2, exp that is given or kept:* for an NPC's or Level 20's exp, only what it adds next to the character's own roleplay counts (`calcAddedMult`), and of that, what doesn't fit becomes RPP. If Staff change or reset the choice, exactly that RPP goes back. Others that are worked out again
-    then may fit under the cap after all, so their RPP has to be corrected too.
+  - *Step 1, a character's own exp (built 2026-12-27; to be run on Replit and in DEV):* `calcOverCapRpp` in `types/scene/calc.js`. The amount is `reward.rpp.paid` in the file, next to the exp, so Undo and Reject take it back like any other RPP, with a note in the
+    cap record. Levels 0 to 2 earn no exp, so they get none.
+  - *Step 2, exp that is given or kept (built 2026-12-27; to be run on Replit and in DEV):* for an NPC's or Level 20's exp, only what it adds next to the character's own roleplay counts (`calcAddedMult`), and of that, what doesn't fit becomes RPP. If Staff change or reset the choice, that RPP
+    is put right, also for others that are worked out again then. The RPP is noted and saved under the NPC's or Level 20's own name.
+    - `setEntryRpp` in `payout.js` pays or takes back only the difference with what was paid. So a change that is cut off can be clicked again.
+    - The note of a payment is its own line in the cap record, next to the one for exp. In step 1 it was on that line, but then the exp couldn't be taken back and counted again.
+    - Undo goes by the notes, and by the file only if a note is gone, because the file is behind after a cut-off.
   - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.
 - Anything else about editing scenes that comes up and doesn't belong to another part is added here.
 

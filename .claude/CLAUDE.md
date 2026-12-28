@@ -45,7 +45,8 @@ RPP awards that DMs approve.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
-    the file, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
+    those notes, or from the file once they are cleared, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
+    Scene exp over the daily cap is paid as RPP (`calcOverCapRpp` in `types/scene/calc.js`), also when it was given to a character (`setEntryRpp`).
   - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit (duels and scenes) and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.

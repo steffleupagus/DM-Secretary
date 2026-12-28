@@ -71,14 +71,15 @@ async function chooseForEntry(interaction, message, award, isStaff)
 	await reply(text ?? CLICK_REPLY.SCENE_CHOICE.UNDONE);
 }
 
-/// An entry and what it became, in one line: the character with their level and the exp, or the RPP. A Level 20 who kept it is on both sides of the
+/// An entry and what it became, in one line: the character with their level and the exp, with the RPP for what was over the daily cap, or only the RPP. A Level 20 who kept it is on both sides of the
 /// arrow. Mentions in an embed never ping anyone
 function describeResult(p)
 {
 	const { user, char, reward, reassign } = p;
 	if (isWaiting(p))
 		return `\`${char}\` <@${user}> · *Pending*`;
-	const got = wentToCharacter(p) ? `\`${getReceiverName(p)} (${reassign.level})\` · ${reassign.xp} exp` : `${reward.rpp.paid} RPP`;
+	const rpp = reward.rpp.paid > 0 ? `${reward.rpp.paid} RPP` : '';
+	const got = wentToCharacter(p) ? `\`${getReceiverName(p)} (${reassign.level})\` · ${reassign.xp} exp${rpp ? ` · ${rpp}` : ''}` : rpp;
 	return `\`${char}\` <@${user}> → ${got}`;
 }
 

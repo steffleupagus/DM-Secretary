@@ -44,7 +44,8 @@ function buildSceneLogPost(log, award)
 /// RPP, stays apart under its own name, also if it is a Level 20 who was given other exp.
 /// → [{ user, char, level, names, xp, rpp, isPending, isAuto, day }], in the order of the award
 ///     names       the names they were played as, those of who gave them exp included
-///     rpp         the RPP that was paid. 0 or undefined for none. With exp, it is for what didn't fit under the daily cap
+///     rpp         the RPP that was paid. 0 or undefined for none. With exp, it is for what didn't fit under the daily cap, also
+///                 of exp that was given to them
 ///     isPending   whether the player still has to choose
 ///     isAuto      whether the RPP was given because nobody chose in time
 ///     day         { total, cap }: the character's exp for the day and the most it can be, as it was when the last of their exp was counted

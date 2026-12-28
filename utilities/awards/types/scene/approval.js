@@ -3,7 +3,8 @@
 /// Works like approval.js and undo.js do for duels: one click at a time, the file read fresh, and the decision saved in it.
 ///
 /// Approving first gives everything: it counts the scene against the daily cap (capTracker.js), on the day the scene was closed, and pays the RPP
-/// (payout.js), also for exp that doesn't fit under the cap. Only then does the live bot's code (sendPlayerAwardLog in funcsScene.js) make the exp log post, which gives nothing itself.
+/// (payout.js), also for exp that doesn't fit under the cap. Only then does the live bot's code (sendPlayerAwardLog in funcsScene.js) make the exp log
+/// post, which gives nothing itself.
 /// An approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click on Approve carries on, because nothing is
 /// counted or paid twice. Undo takes back the RPP and gives the cap back, and so does rejecting a scene whose approval was cut off.
 /// A rejection gives nothing, so it can simply be clicked again.
@@ -117,8 +118,8 @@ async function approveScene(interaction)
 const getRppOnApproval = ({ mult, cap, reward }) => (cap ? calcOverCapRpp(mult, cap) : reward.rpp.calc);
 
 ///
-/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP, also for exp over the cap. An NPC or Level 20 whose player still has to choose
-/// is only marked as waiting, or gets RPP if the deadline has passed. One with a choice from before an Undo gets that. Doing it again changes nothing and
+/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP, also for exp over the cap. An NPC or Level 20 whose
+/// player still has to choose is only marked as waiting, or gets RPP if the deadline has passed. One with a choice from before an Undo gets that. Doing it again changes nothing and
 /// gives the same result, so an approval that was cut off can carry on. Throws if a payment fails.
 /// @message: The approval post. Everything is kept under its id
 /// → { paid, live }, as for countSceneAgainstCap. Here, paid also has the RPP that was paid (reward.rpp.paid) and who waits for a choice (reassign),
@@ -186,11 +187,12 @@ async function takeBackSceneRewards(message, award, by)
 	// The RPP goes first, because the notes of its payments go with the cap
 	if (award.decision)
 	{
-		const inFile = award.participants.map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.paid })).filter(({ amount }) => amount > 0);
-		// RPP that a player took is missing from the file if the bot was cut off before saving it, but it was noted
-		const noted = await createLedger().getRppPaid({ awardId, users });
-		const missing = noted.filter(({ user, char }) => !inFile.some(p => p.user === user && p.char === char));
-		await takeBackDecidedRpp({ awardId, by, decidedAt: award.decision.at, entries: [...inFile, ...missing] });
+		// The notes say what was paid last. The file can be behind, if the bot was cut off while a choice was given or changed. But the notes are cleared
+		// after a while, and then only the file has it
+		const noted = await createLedger().getRppPaid({ awardId, users, withTakenBack: true });
+		const isNoted = (p) => noted.some(note => note.user === p.user && note.char === p.char);
+		const inFile = award.participants.filter(p => p.reward.rpp.paid > 0 && !isNoted(p)).map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.paid }));
+		await takeBackDecidedRpp({ awardId, by, decidedAt: award.decision.at, entries: [...noted, ...inFile] });
 	}
 	else	// An approval that was cut off isn't in the file yet, so only the notes say what was paid
 		await takeBackNotedRpp({ awardId, type: 'scene', closedAt: award.loggedAt, users });

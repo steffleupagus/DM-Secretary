@@ -5,7 +5,7 @@
 /// The award file is only saved once, at the end of a click. Until then the database says what was done, so that a click after a cut-off doesn't do it
 /// again:
 ///   Approve   notes each payment in the cap record (saveRppPaid in capTracker.js). So does RPP that a player chose (types/scene/choices.js)
-///   Undo      reads from the file what was paid, and keeps a list of whose RPP was taken back in a rewardStatus record (statusRecordDB.js). The file has no
+///   Undo      reads what was paid from those notes, or from the file once they are cleared, and keeps a list of whose RPP was taken back in a rewardStatus record (statusRecordDB.js). The file has no
 ///             time limit, so neither has Undo, while the notes in the cap record are cleared after LEDGER.DAYS_KEPT days
 /// One gap can't be closed: if a payment went through but couldn't be noted, because the bot stopped right then or the answer was lost, the next click
 /// makes it again.
@@ -64,20 +64,35 @@ async function payAwardRpp({ awardId, type, closedAt, entries })
 }
 
 ///
-/// Take back the RPP of an approval that was cut off, so that the award can be rejected, or of one choice that was cut off, so that the player can
-/// choose something else. The file doesn't say yet what was paid, but the notes in the cap record do. Exactly that goes back, once: after that, there
-/// is nothing left to take.
+/// Make the RPP that one NPC or Level 20 got for an award the right amount: pay what is missing, or take back what is too much. Doing it again changes
+/// nothing. So it also puts right what an earlier try left that was cut off.
+/// @awardId, @type, @closedAt: As for payAwardRpp
+/// @user, @char: The player, and the name of the NPC or Level 20
+/// @amount: The RPP they should have in the end. Can be 0
+/// @inFile: What the award file says was paid. Only used if the cap record has no note of it, because the file may not be saved yet
+///
+async function setEntryRpp({ awardId, type, closedAt, user, char, amount, inFile = 0 })
+{
+	const ledger = createLedger();
+	const notes = await ledger.getRppPaid({ awardId, users: [user], withTakenBack: true });
+	const now = notes.find(note => note.char === char)?.amount ?? inFile;
+	if (now === amount)
+		return;
+	await changeBalance(user, amount - now);
+	await ledger.saveRppPaid({ awardId, type, closedAt, user, char, amount });
+}
+
+///
+/// Take back the RPP of an approval that was cut off, so that the award can be rejected. The file doesn't say yet what was paid, but the notes in the
+/// cap record do. Exactly that goes back, once: after that, there is nothing left to take.
 /// @awardId, @type, @closedAt: As for payAwardRpp
 /// @users: The players in the award
-/// @only: Only the RPP noted under this name, of an NPC or a Level 20. All of it if not given
 ///
-async function takeBackNotedRpp({ awardId, type, closedAt, users, only = null })
+async function takeBackNotedRpp({ awardId, type, closedAt, users })
 {
 	const ledger = createLedger();
 	for (const { user, char, amount } of await ledger.getRppPaid({ awardId, users }))
 	{
-		if (only !== null && char !== only)
-			continue;
 		await changeBalance(user, -amount);
 		await ledger.saveRppPaid({ awardId, type, closedAt, user, char, amount: 0 });
 	}
@@ -89,7 +104,7 @@ async function takeBackNotedRpp({ awardId, type, closedAt, users, only = null })
 /// @awardId: The award's DM approval post
 /// @by: Who clicked Undo, or changes the choice
 /// @decidedAt: When the award was approved (ms). An award can be approved and undone again, so this says which approval a list is for
-/// @entries: [{ user, char, amount }]: what was paid
+/// @entries: [{ user, char, amount }]: what was paid. With 0, they only go on the list, so that a later click doesn't take back what the file still says
 ///
 async function takeBackDecidedRpp({ awardId, by, decidedAt, entries })
 {
@@ -111,7 +126,8 @@ async function takeBackDecidedRpp({ awardId, by, decidedAt, entries })
 		const pid = `${user}:${char}`;
 		if (taken.includes(pid))
 			continue;
-		await changeBalance(user, -amount);
+		if (amount > 0)
+			await changeBalance(user, -amount);
 		taken.push(pid);
 		await status.updateStatus(id, { rppTaken: taken });
 	}
@@ -134,4 +150,4 @@ async function forgetRppTakenBack({ awardId, user, char })
 /// What an Undo's rewardStatus record is kept under. Not the post itself, because a record there means that an approval is in progress
 const getRppUndoId = (awardId) => `undo-${awardId}`;
 
-module.exports = { forgetRppTakenBack, getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp };
+module.exports = { forgetRppTakenBack, getRppUndoId, payAwardRpp, setEntryRpp, takeBackDecidedRpp, takeBackNotedRpp };

@@ -1,7 +1,7 @@
 ///
 /// Gives what was chosen for the exp of an NPC or a Level 20 in a scene, and takes it back. The exp goes to one of the player's characters, a Level 20
-/// can also keep it, or it becomes RPP. The questions and the exp log post are in assignExp.js. Approving a scene again after Undo gives the choices that
-/// were made before from here too (approval.js).
+/// can also keep it, or it becomes RPP. Exp that doesn't fit under the character's daily cap becomes RPP too. The questions and the exp log post are in
+/// assignExp.js. Approving a scene again after Undo gives the choices that were made before from here too (approval.js).
 ///
 /// The choice is in the award file, in the entry's reassign (createSceneCharacter in record.js). An "entry" here is the NPC or Level 20 whose exp it is, from
 /// the award's list of characters. These functions change the award they get. The approval post must be locked, and the caller saves the file unless it says otherwise.
@@ -14,11 +14,11 @@
 const { saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
 const { ASSIGN, LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
-const { forgetRppTakenBack, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp } = require('../../payout.js');
+const { forgetRppTakenBack, setEntryRpp, takeBackDecidedRpp } = require('../../payout.js');
 const { calcSceneExp } = require('../../rules/exp.js');
 const { calcAddedMult } = require('../../rules/reassign.js');
 const time = require('../../time.js');
-const { calcCappedExp } = require('./calc.js');
+const { calcCappedExp, calcOverCapRpp } = require('./calc.js');
 
 /// Whether a player must choose who gets this entry's exp: a Level 20 or an NPC that earned something. Not an NPC that gets RPP already (calcSceneRewards
 /// in calc.js)
@@ -58,11 +58,9 @@ const getWaitingNote = (entry, log) => ({ user: entry.user, char: entry.char, rp
 async function giveNewChoice(message, award, entry, target, by)
 {
 	const { user, char } = entry;
-	// Clear what an earlier try left that was cut off before the file was saved: exp counted for another character, or RPP
+	// Clear what an earlier try left that was cut off before the file was saved: exp counted for another character. giveReward puts its RPP right
 	await createLedger().refundEntryCap({ awardId: message.id, user, char });
 	await forgetRppTakenBack({ awardId: message.id, user, char });
-	if (target.level > LEVEL.NPC)
-		await takeBackNotedRpp({ ...getRecordId(message, award), users: [user], only: char });
 
 	// Always later than the other choices, because their order says what each one adds (calcMultFor)
 	const at = Math.max(Date.now(), ...listChosen(award).map(p => p.reassign.at + 1));
@@ -79,8 +77,9 @@ async function giveNewChoice(message, award, entry, target, by)
 }
 
 ///
-/// Take back what was chosen for an entry, so that it waits again, and save the file. Only this entry's exp or RPP goes. Others given to the same character
-/// may get more now, because they only got what they added to it (calcAddedMult), and what fitted under its daily cap. Doing it again after a cut-off takes nothing twice.
+/// Take back what was chosen for an entry, so that it waits again, and save the file. Only this entry's exp and RPP go. Others given to the same character
+/// may get more exp now, because they only got what they added to it (calcAddedMult), and what fitted under its daily cap. Their RPP for what didn't fit
+/// changes with it. Doing it again after a cut-off takes nothing twice.
 /// @message, @entry: As for giveNewChoice
 /// @by: Who is changing it
 ///
@@ -108,6 +107,8 @@ async function takeBackChoice(message, award, entry, by)
 		if (calcMultFor(award, other) === mult && cap.appliedMult === mult)
 			continue;
 		await ledger.refundEntryCap({ awardId: message.id, user, char: other.char });
+		// It may be on the list from a change of its own that was cut off
+		await forgetRppTakenBack({ awardId: message.id, user, char: other.char });
 		await giveReward(message, award, other);
 	}
 	await saveAwardToPost(message, award, {});
@@ -136,24 +137,31 @@ async function giveRppToWaiting(message, award)
 const listChosen = (award) => award.participants.filter(p => p.reassign).sort((a, b) => a.reassign.at - b.reassign.at);
 
 ///
-/// Count an entry's exp against the cap of the character it goes to, or pay the RPP, and put in the award what that gave. What was counted or paid
-/// already isn't again.
+/// Count an entry's exp against the cap of the character it goes to and pay RPP for what doesn't fit, or only pay the RPP. Puts in the award what that
+/// gave. What was counted or paid already isn't again. RPP from before is changed to the right amount.
 /// @entry: The NPC or Level 20, whose reassign says who gets it
 ///
 async function giveReward(message, award, entry)
 {
-	const { user, char, reassign: { level } } = entry, id = getRecordId(message, award);
+	const { user, char, reward: { rpp }, reassign: { level } } = entry, id = getRecordId(message, award);
+	const setRpp = async (amount) =>
+	{
+		await setEntryRpp({ ...id, user, char, amount, inFile: rpp.paid });
+		// Missing if there is none, as for everyone else
+		delete rpp.paid;
+		if (amount > 0)
+			rpp.paid = amount;
+	};
 	if (!wentToCharacter(entry))
 	{
-		const amount = calcEntryRpp(entry);
-		await payAwardRpp({ ...id, entries: [{ user, char, amount }] });
-		entry.reward.rpp.paid = amount;
+		await setRpp(calcEntryRpp(entry));
 		entry.reassign.mult = entry.mult;
 		return;
 	}
 	const mult = calcMultFor(award, entry);
 	const [cap] = await createLedger().countAwardAgainstCap({ ...id, entries: [{ user, char: getReceiverName(entry), earned: mult, pid: `${user}:${char}` }] });
 	Object.assign(entry.reassign, { mult, xp: calcCappedExp(level, calcSceneExp(level, mult), mult, cap).xp, cap });
+	await setRpp(calcOverCapRpp(mult, cap));
 }
 
 /// The multiplier that an entry adds for the character it goes to, next to what that character already got exp for in this scene: their own roleplay,

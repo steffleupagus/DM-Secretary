@@ -121,14 +121,18 @@ test('a note of RPP says what was paid, until it is taken back or its day is cle
 	assert.deepEqual(await ledger.getRppPaid(undo('A')), []);
 });
 
-/// RPP is no exp, so it uses none of the cap. If the character also earned exp in the award, the note goes with that
+/// RPP is no exp, so it uses none of the cap. If the character also earned exp in the award, the note is next to that
 test('noting RPP leaves the cap as it was', async () => {
 	const { ledger, store } = makeLedger();
 	await ledger.countAwardAgainstCap(duel('A', 0.5));
 	for (const awardId of ['A', 'B'])
 		await ledger.saveRppPaid({ awardId, type: 'duel', closedAt: at('2026-12-14'), user: '1', char: 'Alder', amount: 100 });
 	assert.equal(await alderToday(ledger), 0.5);
-	assert.deepEqual(store.records.get('1:Alder').days['2026-12-14'].awards.map(c => [c.awardId, c.appliedMult, c.rppPaid]), [['A', 0.5, 100], ['B', 0, 100]]);
+	assert.deepEqual(store.records.get('1:Alder').days['2026-12-14'].awards.map(c => [c.awardId, c.appliedMult, c.rppPaid]), [['A', 0.5, undefined], ['A', 0, 100], ['B', 0, 100]]);
+	// Counting again after a cut-off still finds the exp, and the exp can be taken back without losing the note
+	assert.deepEqual(await ledger.countAwardAgainstCap(duel('A', 0.5)), [{ prevMult: 0, appliedMult: 0.5 }]);
+	await ledger.refundEntryCap({ awardId: 'A', user: '1', char: 'Alder' });
+	assert.deepEqual([await alderToday(ledger), await ledger.getRppPaid(undo('A'))], [0, [{ user: '1', char: 'Alder', amount: 100 }]]);
 });
 
 /// If another approval saves the record in between, the save is tried again with the new copy, up to LEDGER.MAX_SAVE_ATTEMPTS times

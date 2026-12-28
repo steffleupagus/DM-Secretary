@@ -67,7 +67,7 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap | Parts 1, 2 and 5: **live on `main`** (PRs 287 and 288, 2026-12-27). All tests pass (owner). Part 6: step 1 built on `scene_cap_rpp` |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap | Parts 1, 2 and 5: **live on `main`** (PRs 287 and 288, 2026-12-27). All tests pass (owner). Part 6: built on `scene_cap_rpp` |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | Placed later |
@@ -677,7 +677,7 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **3** | Giving RPP for an entry through Edit | Dropped by the owner (2026-12-27, decision 88) |
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
 | **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Live (PR 288, 2026-12-27), see below (decision 90) |
-| **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Step 1 built on `scene_cap_rpp`, see below. Step 2 is next (decisions 91 and 92) |
+| **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Both steps built on `scene_cap_rpp`, see below (decisions 91 and 92) |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
 
@@ -747,9 +747,11 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 #### Scene 7, part 6: RPP for exp over the daily cap (started 2026-12-27)
 
 1. **A character's own exp (built 2026-12-27; to be run on Replit and in DEV).** Whatever doesn't fit under the scene cap when a DM approves is paid as RPP, 1000 for a full multiplier. No limit (owner). The exp log post shows it under the exp.
-2. **Exp that a player gives to a character,** from an NPC or a Level 20, and what a Level 20 keeps. The same rule. Not built yet: until then, what doesn't fit is lost, as before.
+2. **Exp that a player gives to a character,** from an NPC or a Level 20, and what a Level 20 keeps (built 2026-12-27; to be run on Replit and in DEV). The same rule. If Staff change or reset the choice, the RPP is put right.
 
-- **What players notice in step 1:** a line "500 for exp over the daily cap" on the exp log post, and the RPP on their balance.
+- **What players notice:** a line "500 for exp over the daily cap" on the exp log post, and the RPP on their balance. After Assign XP, the answer says it too: "Guard → Brann (3) · 80 exp · 500 RPP".
+- **A change can also correct others:** if Staff take exp away from a character, there may be room under the cap for other exp that was given to that character in the same scene. That then becomes exp, and its RPP goes back.
+- **Not for scenes approved before choices were saved in the file (Scene 5), or posts without a file:** Assign XP there still loses what is over the cap, until Scene 10 removes that code.
 - **What DMs notice:** nothing on the approval post. It doesn't say beforehand that the cap is reached, because the cap is only counted on approval.
 - **Undo takes the RPP back,** and approving again pays what is over the cap then.
 - **A reset with `/expcap`** frees the cap for later scenes. RPP that was paid stays paid.
@@ -759,6 +761,11 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
   2. Undo the last one: the console has the same amount with a minus. Approve again: the same amount as before.
   3. A scene under the cap shows no such line.
   4. In a capped scene with an NPC, let the player give the NPC's exp to another character: the capped character's RPP line stays.
+- **Test step 2 in DEV,** with an NPC in the scene and a character of the same player who has reached the cap (level 3 to 19):
+  1. Give the NPC's exp to that character. The answer, the exp log post and the console show the RPP.
+  2. As Staff, change it to RPP. The console only shows the difference. Then reset it: all of it goes back.
+  3. Choose the capped character again, then Undo the scene: the same amount with a minus. Approve again: the choice and its RPP are back.
+  4. A Level 20 who has reached the cap and keeps the exp gets RPP in the same way.
 
 #### All scene pieces
 
