@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1, 2 and 5 (done; 3 and 4 were dropped), Scene 7 part 6, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1, 2 and 5 (done; 3 and 4 were dropped), Scene 7 parts 6 and 7, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
   places Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -76,7 +76,7 @@ RPP awards that DMs approve.
 
 - **Style:** tabs, Allman braces and `///` doc comments in new code. In existing files, match what is there.
 - **Structured constants:** `CAP.DUEL.EXP`, `SHARE.VICTOR`, not flat `SNAKE_CASE`.
-- **File size:** keep files in `utilities/awards/` under about 400 lines.
+- **File size:** keep files in `utilities/awards/` under about 400 lines. `types/scene/edit.js` may be longer, so that Edit's menu stays in one file.
 - **Comments are required and must stay current,** because the owner reads the code through them.
   - Every function, constant group and test gets a comment in plain words: what it does, and why if that isn't plain.
   - Each main step inside a function gets a short `//` line.

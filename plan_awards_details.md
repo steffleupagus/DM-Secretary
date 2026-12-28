@@ -1895,6 +1895,7 @@ Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order
 - **Part 4:** reversing single changes. Dropped.
 - **Part 5:** Change Player, instead of Raw.
 - **Part 6:** RPP for exp over the daily cap.
+- **Part 7:** buttons in Edit.
 
 **Part 1, as built.** Where the older plan below differs, this counts. The steps and the DEV test are in `plan_awards.md`.
 
@@ -1985,6 +1986,11 @@ combined RP and one cap charge.
     - The note of a payment is its own line in the cap record, next to the one for exp. In step 1 it was on that line, but then the exp couldn't be taken back and counted again.
     - Undo goes by the notes, and by the file only if a note is gone, because the file is behind after a cut-off.
   - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.
+**Part 7 — Buttons in Edit** (decision 93; planned, after part 6 is merged)
+
+- The layout is in `plan_awards.md`. The code is `getTargets`, `getSplitTargets` and `getPlayerTargets` in `types/scene/edit.js`, and `askSceneEditDetails` in `approvalPrompts.js`, which today only knows menus. A button gives back its place in the same list of targets, so nothing after the question changes.
+- `SCENE_EDIT.MAX_CHARACTERS` becomes 25, and the descriptions of the options that matter move to the text above the menu.
+- **`edit.js` may go over 400 lines** (owner), so that everything about Edit's menu stays together. It isn't split up for this.
 - Anything else about editing scenes that comes up and doesn't belong to another part is added here.
 
 ### Scene 8 — Warnings for DMs
@@ -2578,6 +2584,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     Anyone in the channel may answer in `/scene`, as today (confirmed by the owner). The 2 minutes are as proposed.
 91. **No exp set by hand on scenes — decided (2026-12-27).** Edit already puts the player, the character, the level and merged names right. An amount set by hand would also need rules for the cap, for choices, and for taking it back (89).
 92. **RPP for scene exp over the daily cap — decided (2026-12-27).** All of it is paid, without a daily limit, also for exp that a player gives to a capped character. It is what is left of Scene 7 part 6, and comes before Duel 14 with Scene 8. This answers 35 for scenes. Duels and tables still wait (Duel 23).
+93. **Buttons in Edit on scenes — decided (2026-12-27).** The options that aren't characters leave the menu and become buttons. A piece of its own, Scene 7 part 7, because it only changes how Edit looks. `types/scene/edit.js` may go over 400 lines for it.
 
 ## 17. Risks
 
