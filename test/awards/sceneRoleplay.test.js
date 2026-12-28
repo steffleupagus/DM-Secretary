@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const ALDER = '100000000000000001', CORIN = '100000000000000002', NEWCOMER = '100000000000000003', STRANGER = '100000000000000009';
+const ALDER = '100000000000000001', CORIN = '100000000000000002', NEWCOMER = '100000000000000003', BOT = '100000000000000005';
 const CHANNEL = '200000000000000001', GUILD = '400000000000000001';
 /// The characters that have a level on record. Alder's player has one, Corin Vale's has two, and the newcomer has none
 const CHARACTERS = [
@@ -86,20 +86,20 @@ const describeQuestion = ({ embeds, components }) => ({
 /// Set up a server with one scene in it. Call it once in a test.
 ///   names    who posted, as for makeRoleplay
 ///   answers  the answers to the menus and buttons, in order: a button's name, a list with the menu's choice, or null for no answer
-///   ping     the answer to "Who played this?": a player's id, 'skip', 'cancel', or null for no answer
+///   players  the answers to "Who played this?", in order: a player's id, 'skip', 'cancel', or null for no answer
+///   isPrivate  whether only whoever closes the scene sees its messages
 ///   shadow   whether a closed scene is compared with the new code: true, false, or 'fails' if the debug channel can't be reached
-/// → { asked, npcButtons, pinged, debug, close, autoClose, edit, assignNPC }: the questions that were asked, their NPC buttons, whether someone was asked for a
-///   player, the posts in the debug channel, and the ways to use the scene code. close and autoClose give { entries, error }: the
+/// → { asked, npcButtons, playerQuestions, told, debug, close, autoClose, edit, assignNPC }: the questions that were asked, their NPC buttons, the questions about
+///   a player as { text, buttons, time, ids }, what the channel was told, the posts in the debug channel, and the ways to use the scene code. close and autoClose give { entries, error }: the
 ///   characters on the DMs' post, or null if there is none, and the message of the error it ended with
 ///
-function makeServer(t, { names, answers = [], ping = null, shadow = false })
+function makeServer(t, { names, answers = [], players = [], isPrivate = true, shadow = false })
 {
-	const dm = [], asked = [], npcButtons = [], pinged = [], debug = [];
+	const dm = [], asked = [], npcButtons = [], playerQuestions = [], told = [], debug = [];
 	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data], attachments: [] });
 	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
 						messages: { fetch: async () => dmMessage() } };
-	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) },
-					members: { resolve: (id) => (id === STRANGER ? null : { id }) } };
+	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, isThread: () => false, send: async () => {}, toString: () => `<#${CHANNEL}>` };
 	const channels = { fetch: async () =>
 	{
@@ -132,7 +132,18 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 		npcButtons.push(button && [button.label, button.emoji.name]);
 		return answers.shift() ?? null;
 	});
-	t.mock.method(Prompt, 'promptUserPing', async () => { pinged.push(true); return ping; });
+	/// Alder's player answers who played someone. No answer ends it, as Discord does when the time is up
+	const answerPlayer = async ({ embeds, components }, { time, filter }) =>
+	{
+		const [menu, ...buttons] = components.flatMap(row => row.toJSON().components), answer = players.shift() ?? null;
+		playerQuestions.push({ text: embeds[0].description, buttons: buttons.map(({ label }) => label), time, ids: [menu, ...buttons].map(({ custom_id: id }) => id) });
+		if (answer === null)
+			throw new Error('time');
+		const button = buttons.find(({ label }) => label.toLowerCase() === answer);
+		const choice = { customId: (button ?? menu).custom_id, user: { id: ALDER }, values: [answer], users: new Map([[answer, { bot: answer === BOT }]]), deferUpdate: async () => {} };
+		assert.ok(filter(choice), 'Anyone should be able to answer');
+		return choice;
+	};
 	// From the message menu, the staff member closes it for real
 	t.mock.method(Questions, 'askCloseType', async () => 'official');
 	CharUtils.charCache = CHARACTERS;
@@ -144,10 +155,12 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	///   message  the post that a clicked button is on
 	///
 	const makeInteraction = ({ isMenu = false, message = null } = {}) => ({
-		id: '500000000000000001', customId: 'scene', guild, channel, client, message, ephemeral: true,
+		id: '500000000000000001', customId: 'scene', guild, channel, client, message, ephemeral: isPrivate,
 		user: { id: CORIN, toString: () => `<@${CORIN}>` }, member: { displayName: 'Tester', roles: { cache: new Map() } },
-		isContextMenuCommand: () => isMenu, deferReply: async () => {}, followUp: async () => {},
-		editReply: async (post) => ({ post, edit: async () => {} }),
+		isContextMenuCommand: () => isMenu, deferReply: async () => {},
+		// In DEV, the old code also notes a payment with this, without an embed
+		followUp: async ({ embeds }) => { told.push(embeds?.[0].description ?? ''); return { delete: async () => {} }; },
+		editReply: async (post) => ({ post, edit: async () => {}, awaitMessageComponent: (options) => answerPlayer(post, options) }),
 	});
 
 	// Run something that closes the scene, and read what the DMs got
@@ -160,7 +173,7 @@ function makeServer(t, { names, answers = [], ping = null, shadow = false })
 	};
 
 	return {
-		asked, npcButtons, pinged, debug,
+		asked, npcButtons, playerQuestions, told, debug,
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
 
@@ -206,7 +219,7 @@ test('characters under their own names are recognized without asking', async (t)
 		entry({ name: 'Alder', user: ALDER, level: 5 }),
 	]);
 	assert.deepEqual(server.asked, []);
-	assert.deepEqual(server.pinged, []);
+	assert.deepEqual(server.playerQuestions, []);
 });
 
 // Below 100 characters a name is left out. A little more is listed, but earns nothing and counts as skipped
@@ -304,27 +317,51 @@ for (const { what, name, expected } of DEFAULTS)
 
 // Each answer to the question about a name whose player isn't known
 const PLAYERS = [
-	{ ping: ALDER, what: 'a player', expected: { user: ALDER, level: 5 } },
-	{ ping: 'skip', what: 'skip', expected: { user: 'Unknown', level: SKIP } },
-	{ ping: null, what: 'no answer', expected: { user: 'Unknown', level: SKIP } },
-	// Someone who isn't on the server is accepted too. That is a known fault, kept here so that moving the code doesn't change it
-	{ ping: STRANGER, what: 'someone who isn\'t on the server', expected: { user: STRANGER, level: NPC, rpp: 1000 } },
+	{ player: ALDER, what: 'a player', expected: { user: ALDER, level: 5 }, says: `Alder: <@${ALDER}>\n-# - Selected by <@${ALDER}>` },
+	{ player: NEWCOMER, what: 'a player without characters', expected: { user: NEWCOMER, level: NPC, rpp: 1000 }, says: `Alder: <@${NEWCOMER}>\n-# - Selected by <@${ALDER}>` },
+	{ player: 'skip', what: 'skip', expected: { user: 'Unknown', level: SKIP }, says: `<@${ALDER}> skipped \`Alder\`, so they get nothing for now. A DM can still change that.` },
+	{ player: null, what: 'no answer', expected: { user: 'Unknown', level: SKIP }, says: 'Nobody said who played `Alder`, so they get nothing for now. A DM can still change that.' },
 ];
-for (const { ping, what, expected } of PLAYERS)
+for (const { player, what, expected, says } of PLAYERS)
 {
 	test(`an unknown player is asked for: ${what}`, async (t) =>
 	{
-		const server = makeServer(t, { names: [{ name: 'Alder' }], ping });
-		const { entries, error } = await server.close();
-		assert.equal(error, null);
-		assert.deepEqual(entries, [entry({ name: 'Alder', ...expected })]);
-		assert.equal(server.pinged.length, 1);
+		// The channel is told who answered, but not if the command is private
+		for (const isPrivate of [false, true])
+		{
+			const server = makeServer(t, { names: [{ name: 'Alder' }], players: [player], isPrivate });
+			const { entries, error } = await server.close();
+			assert.equal(error, null);
+			assert.deepEqual(entries, [entry({ name: 'Alder', ...expected })]);
+			assert.deepEqual(server.playerQuestions.map(({ buttons, time }) => [buttons, time]), [[['Skip', 'Cancel'], 2 * 60 * 1000]]);
+			assert.match(server.playerQuestions[0].text, /^Who played `Alder`\?/);
+			assert.deepEqual(server.told.filter(text => text.includes('Alder')), isPrivate ? [] : [says]);
+			t.mock.restoreAll();
+		}
 	});
 }
 
+test('a bot can\'t be picked as the player', async (t) =>
+{
+	const server = makeServer(t, { names: [{ name: 'Alder' }], players: [BOT, ALDER] });
+	assert.deepEqual((await server.close()).entries, [entry({ name: 'Alder', user: ALDER, level: 5 })]);
+	assert.match(server.playerQuestions[1].text, /A bot can't be a player/);
+});
+
+// A late click on the first question must not answer the second
+test('two unknown players are asked for one after the other', async (t) =>
+{
+	let now = Date.now();
+	t.mock.method(Date, 'now', () => ++now);
+	const server = makeServer(t, { names: [{ name: 'Alder' }, { name: 'Brann' }], players: [ALDER, CORIN] });
+	assert.deepEqual((await server.close()).entries.map(({ char, user }) => [char, user]).toSorted(), [['Alder', ALDER], ['Brann', CORIN]]);
+	const [first, second] = server.playerQuestions;
+	assert.ok(first.ids.every(id => !second.ids.includes(id) && !id.includes('.')));
+});
+
 test('an unknown player is asked for: cancel', async (t) =>
 {
-	const { entries, error } = await makeServer(t, { names: [{ name: 'Alder' }], ping: 'cancel' }).close();
+	const { entries, error } = await makeServer(t, { names: [{ name: 'Alder' }], players: ['cancel'] }).close();
 	assert.equal(entries, null);
 	assert.equal(error, 'Command cancelled.');
 	assert.equal(Mutex.test(CHANNEL), false);
@@ -335,7 +372,7 @@ test('with nobody to ask, an unknown player is skipped', async (t) =>
 	const server = makeServer(t, { names: [{ name: 'Alder' }] });
 	const { entries } = await server.autoClose();
 	assert.deepEqual(entries, [entry({ name: 'Alder', user: 'Unknown', level: SKIP })]);
-	assert.deepEqual(server.pinged, []);
+	assert.deepEqual(server.playerQuestions, []);
 });
 
 // --- Shadow mode ---

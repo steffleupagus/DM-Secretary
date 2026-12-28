@@ -30,9 +30,10 @@ const ASSIGNED_REGEX = /\nAssigned: .*$/;
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
 
 /// DEV only: the row under the usual buttons of a waiting post with a file. Day Back moves the scene's close time back a day, to try a late
-/// approval, and Break breaks on purpose, to try the error report
+/// approval. Unknown makes the player of an entry unknown, to try Change Player in Edit. Break breaks on purpose, to try the error report
 const DEV_ROWS = config.DEV ? [{ type: ComponentType.ActionRow, components: [
 	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '⏪' }, label: 'Day Back (DEV)', custom_id: 'scene.backdate' },
+	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '❓' }, label: 'Unknown (DEV)', custom_id: 'scene.unknown' },
 	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '💥' }, label: 'Break (DEV)', custom_id: 'scene.break' }] }] : [];
 
 /// The first line of the debug channel's post when the two results differ

@@ -18,6 +18,7 @@ const sceneButtonActions = {
 	"scene.edit":    { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).editScene(interaction) },
 	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).editNote(interaction), popup: true },
 	"scene.backdate": { run: (interaction) => loadSceneApproval().backdateScene(interaction), dev: true },
+	"scene.unknown": { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).forgetPlayer(interaction), dev: true },
 	"scene.break":   { run: (interaction) => loadSceneApproval().breakScene(interaction), dev: true },
 }
 

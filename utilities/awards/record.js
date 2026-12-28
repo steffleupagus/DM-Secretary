@@ -79,6 +79,7 @@ function createSceneCharacter({ user, char, names, level, rp })
 	//   [{ char, level }]               for one entry, with takesRpp: true if it was an NPC that got RPP without a choice
 	//   [{ char, level, names, rp }]    several, if Edit merged them, because the entry itself only has their names and roleplay together
 	// After Split Merged, a half that became someone else has who the whole entry was. The other half has none if it is still that
+	// Each also has `user` if someone else played it back then, because Change Player changed that
 	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
 }
 

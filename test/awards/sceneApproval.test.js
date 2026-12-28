@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', DM = '100000000000000009';
+const BOT = '100000000000000005';
 const CHANNEL = '200000000000000001', GUILD = '400000000000000001', POST = '300000000000000001';
 const TRAVEL = 'travel.dmtoggle:1';
 const NPC = 0, SKIP = -1;
@@ -38,7 +39,7 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 LevelUtils.findLevelData = async () => [];
 const { assignUnknownCharacter } = require('../../utilities/awards/participants/prompts.js');
 
-const { Embed } = require('discord.js');
+const { ComponentType, Embed } = require('discord.js');
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
@@ -81,10 +82,12 @@ function makeRoleplay(apart)
 	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
 	for (const [name, { user, date = '01.01.2026', length = 10000 }] of Object.entries(SCENE))
 	{
-		roleplay[0].char[name] = { uId: user, t: true };
-		roleplay[user] ??= { char: {} };
 		const day = apart && name === 'Innkeeper' ? '03.01.2026' : date;
-		roleplay[user].char[name] = { length, posts: 10, t: true, chan: [CHANNEL], dates: { [day]: {} } };
+		const written = { length, posts: 10, t: true, chan: [CHANNEL], dates: { [day]: {} } };
+		// Without a player, the roleplay is under the name itself
+		roleplay[0].char[name] = user ? { uId: user, t: true } : written;
+		if (user)
+			(roleplay[user] ??= { char: {} }).char[name] = written;
 	}
 	return roleplay;
 }
@@ -98,7 +101,8 @@ function makeRoleplay(apart)
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
-///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case
+///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case. For who
+///              played someone, it is the player's id, or 'cancel'
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
 /// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
 ///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
@@ -157,11 +161,17 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	/// The DM picks from Edit's menu in a private reply. No answer ends it, as Discord does when the time is up
 	const pickFrom = async (view, user) =>
 	{
-		const [{ custom_id: customId, options }] = view.components[0].toJSON().components;
+		const [{ type, custom_id: customId, options }] = view.components[0].toJSON().components;
 		menus.push({ text: view.embeds[0].description, options });
 		const answer = await nextAnswer();
 		if (answer === undefined)
 			throw new Error('time');
+		// Discord's menu of members has no options of its own. Its buttons are in the row below
+		if (type === ComponentType.UserSelect)
+		{
+			const button = view.components[1].toJSON().components.find(({ label }) => label.toLowerCase() === answer);
+			return { customId: button?.custom_id ?? customId, user: { id: user }, values: [answer], users: new Map([[answer, { bot: answer === BOT }]]), deferUpdate: async () => {} };
+		}
 		const picked = options.find(({ label }) => label.toLowerCase().startsWith(String(answer).toLowerCase()));
 		assert.ok(picked, `${answer} isn't in the menu: ${options.map(({ label }) => label)}`);
 		return { customId, user: { id: user }, values: [picked.value], deferUpdate: async () => {} };
@@ -205,7 +215,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 			// In DEV, the old code also uses this, to note a payment
 			followUp: async (view) =>
 			{
-				if (customId !== 'scene.edit')
+				if (!['scene.edit', 'scene.unknown'].includes(customId))
 					return;
 				fail('followUp');
 				told.push(view);
@@ -314,7 +324,7 @@ async function usedToday(mult, type = 'scene', { user, char } = { user: CORIN, c
 }
 
 /// The buttons of a waiting post. DEV has two more
-const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.backdate', false], ['scene.break', false]] : [])];
+const WAITING = [['scene.approve', false], ['scene.decline', false], ['scene.edit', false], ['scene.note', false], [TRAVEL, false], ...(config.DEV ? [['scene.backdate', false], ['scene.unknown', false], ['scene.break', false]] : [])];
 /// And of a decided one: only Travel, Note and Undo can be clicked
 const DECIDED = [['scene.approve', true], ['scene.decline', true], ['scene.edit', true], ['scene.note', false], [TRAVEL, false], ['scene.undo', false]];
 
@@ -971,13 +981,13 @@ test('the second menu says what each choice does, and never has more than Discor
 	const { menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel'] });
 	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
 	await click('scene.edit');
-	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Cancel']);
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Change Player', 'Cancel']);
 	assert.match(menus[1].options[1].description, /both are merged/);
 	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
 	await click('scene.edit');
 	assert.ok(menus[3].options.length <= 25);
 	assert.equal(menus[3].options[0].description, '50% match');
-	assert.deepEqual(menus[3].options.slice(-3).map(({ label }) => label), ['NPC', 'Skip', 'Cancel']);
+	assert.deepEqual(menus[3].options.slice(-4).map(({ label }) => label), ['NPC', 'Skip', 'Change Player', 'Cancel']);
 });
 
 // As when a scene is closed: with no character to give the exp to, the NPC gets RPP at once
@@ -1844,7 +1854,7 @@ test('Edit offers Reset beside Skip, only for an entry that was edited', async (
 	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged'];
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged', 'Change Player'];
 	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
 		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
 });
@@ -2020,6 +2030,151 @@ test('merging into a character that was skipped gives the level that was picked'
 	for (let i = 0; i < 3; i++)
 		await scene.click('scene.edit');
 	assert.equal(entryOf(scene, 'Corin Vale').level, 6);
+});
+
+// ── Changing the player ─────────────────────────────────────────────────
+
+/// Someone whose player nobody knows, as when a scene closes by itself: there is nobody to ask
+const addStranger = (t) => changeScene(t, { Stranger: { user: null } });
+
+test('Change Player gives an entry with an unknown player to someone, who then gets the exp', async (t) =>
+{
+	addStranger(t);
+	const scene = await makeScene(t, { answers: ['Stranger', 'Change Player', CORIN, 'Brann'] });
+	const { post, menus, click } = scene;
+	assert.deepEqual([entryOf(scene, 'Stranger').user, entryOf(scene, 'Stranger').level], ['Unknown', SKIP]);
+	assert.equal(await click('scene.edit'), `**Edit Complete**\nStranger → Brann (3), played by <@${CORIN}> instead of an unknown player\n-# - [Updated](${post.url}) by <@${DM}>`);
+
+	// An unknown player has no characters, and can't have an NPC
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Skip', 'Change Player', 'Cancel']);
+	assert.match(menus[2].text, /^Who played `Stranger`\?/);
+	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Cancel']);
+
+	const brann = entryOf(scene, 'Brann');
+	assert.deepEqual([brann.user, brann.names, brann.original], [CORIN, ['Stranger'], [{ user: 'Unknown', char: 'Stranger', level: SKIP }]]);
+	assert.ok(post.embeds[0].fields.find(({ name }) => name === 'Brann (3)').value.includes(`<@${CORIN}>`));
+	await click('scene.approve');
+	assert.ok(entryOf(scene, 'Brann').reward.xp.applied > 0);
+	assert.ok(usage(scene.store).some(([char]) => char === 'Brann'));
+	await click('scene.undo');
+	assert.deepEqual(usage(scene.store), []);
+});
+
+// What the entry becomes for the new player, and what Reset says. Guard was played by Alder's player
+for (const [to, picked, told] of [
+	['Brann', 'Brann', `Brann → Guard (NPC), played by <@${ALDER}> instead of <@${CORIN}>`],
+	['NPC', 'Guard (NPC)', `Guard (NPC), played by <@${ALDER}> instead of <@${CORIN}>`],
+	['Skip', 'Guard (Skip)', `Guard (NPC), played by <@${ALDER}> instead of <@${CORIN}>`],
+	['Corin Vale', 'Corin Vale', `Corin Vale → Corin Vale (6), Guard (NPC), played by <@${ALDER}> instead of <@${CORIN}>`]])
+{
+	test(`Reset gives an entry back to its first player after Change Player to ${to}`, async (t) =>
+	{
+		const scene = await makeScene(t, { answers: ['Guard', 'Change Player', CORIN, to, picked, 'Reset'] });
+		const before = readSorted(scene);
+		await scene.click('scene.edit');
+		assert.deepEqual(scene.award().participants.filter(p => p.user === ALDER).map(p => p.names).flat().includes('Guard'), false);
+		checkParts(scene.award());
+		assert.ok((await scene.click('scene.edit')).includes(`\nReset: ${told}\n`));
+		assert.deepEqual(readSorted(scene), before);
+	});
+}
+
+test('Reset gives back the first player, also after several changes', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Guard', 'Change Player', CORIN, 'NPC', 'Guard', 'Change Player', DM, 'Skip', 'Guard', 'Reset'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Guard').user, entryOf(scene, 'Guard').original], [DM, [{ user: ALDER, char: 'Guard', level: NPC }]]);
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+test('an entry that is given back to its first player by hand has nothing to reset', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Guard', 'Change Player', CORIN, 'NPC', 'Guard', 'Change Player', ALDER, 'NPC'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// Guard, from another player, was merged into Corin Vale. Split Merged takes him out, but he then belongs to Corin Vale's player until he is reset
+test('a name from another player can be split off, and Reset gives it back to that player', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Guard', 'Change Player', CORIN, 'Corin Vale', 'Corin Vale', 'Split Merged', 'Guard', 'Brann', 'Brann', 'Reset'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Brann').user, entryOf(scene, 'Brann').original, entryOf(scene, 'Corin Vale').original], [CORIN, [{ user: ALDER, char: 'Guard', level: NPC }], undefined]);
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// Innkeeper gets RPP because the scene was closed without a character for their player. That must not go along to someone who has characters
+test('whether an NPC gets RPP without a choice depends on the new player', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Innkeeper', 'Change Player', CORIN, 'NPC', 'Innkeeper', 'Change Player', DM, 'NPC'] });
+	assert.equal(entryOf(scene, 'Innkeeper').reward.rpp.calc, INNKEEPER_RPP);
+	await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Innkeeper').reward.rpp.calc, 0);
+	// The DM has no characters in CHARACTERS
+	await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Innkeeper').reward.rpp.calc, INNKEEPER_RPP);
+});
+
+// The entry is then the same as one from a scene that closed by itself
+test('Unknown makes a player unknown in DEV, and does nothing on the live bot', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Guard', 'Guard', 'Change Player', CORIN, 'Brann', 'Brann', 'Reset'] });
+	const before = scene.award(), reply = await scene.click('scene.unknown');
+	if (!config.DEV)
+		return assert.deepEqual([reply, scene.award()], [null, before]);
+
+	assert.match(reply, new RegExp(`Guard \\(Skip\\), played by an unknown player instead of <@${ALDER}>`));
+	const guard = entryOf(scene, 'Guard'), unknown = readSorted(scene);
+	assert.deepEqual([guard.user, guard.level, guard.original, guard.reward.xp.calc], ['Unknown', SKIP, undefined, 0]);
+	assert.equal(scene.award().participants.length, before.participants.length);
+	// Change Player works on it, and Reset makes it unknown again
+	await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Brann').user, CORIN);
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), unknown);
+});
+
+test('Change Player asks again after a bot was picked', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Guard', 'Change Player', BOT, CORIN, 'Brann'] });
+	assert.match(await scene.click('scene.edit'), /Guard → Brann/);
+	assert.ok(!scene.menus[2].text.includes('bot') && scene.menus[3].text.includes('A bot can\'t be a player'));
+	assert.equal(entryOf(scene, 'Brann').user, CORIN);
+});
+
+test('Change Player changes nothing when it is cancelled or not answered', async (t) =>
+{
+	for (const answers of [['Guard', 'Change Player', 'cancel'], ['Guard', 'Change Player'], ['Guard', 'Change Player', CORIN, 'cancel'], ['Guard', 'Change Player', CORIN]])
+	{
+		const { award, click } = await makeScene(t, { answers });
+		const before = award();
+		assert.match(await click('scene.edit'), /Nothing was changed/);
+		assert.deepEqual(award(), before);
+		t.mock.restoreAll();
+	}
+});
+
+// The old player chose, so the new one has to choose for themselves
+test('Change Player forgets who the exp was assigned to, and the new player can choose', async (t) =>
+{
+	const scene = await makeScene(t, { answers: [['Alder'], 'Guard', 'Change Player', CORIN, 'NPC', ['Brann']] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.click('scene.undo');
+	assert.equal(entryOf(scene, 'Guard').reassign.char, 'Alder');
+	await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Guard').reassign, undefined);
+	await scene.click('scene.approve');
+	assert.match(await scene.assign(CORIN), /Guard → Brann/);
+	assert.deepEqual([entryOf(scene, 'Guard').user, entryOf(scene, 'Guard').reassign.char], [CORIN, 'Brann']);
 });
 
 // ── Finding the NPC of a player ─────────────────────────────────────────

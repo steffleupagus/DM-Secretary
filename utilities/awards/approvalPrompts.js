@@ -6,10 +6,12 @@
 ///   askDuelEditDetails   what to change on a duel (edit.js), for which character, and why
 ///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes, in as many menus as that needs
 ///   askText              a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
-/// The first three show their menu with showMenu, and every pop-up is shown with showPopUp.
+/// The first three show their menu with showMenu, and every pop-up is shown with showPopUp. Who played someone is asked with askPlayer
+/// (participants/prompts.js).
 ///
 const { ModalBuilder, TextInputStyle } = require('discord.js');
 const { ANSWER_TIME, EDIT, LAYOUT, REJECT_PROMPT, TEXT_LIMIT } = require('./constants.js');
+const { askPlayer } = require('./participants/prompts.js');
 const Prompt = require('../promptUtils.js');
 
 ///
@@ -103,21 +105,35 @@ async function askDuelEditTarget(interaction, { value: what, question, placehold
 ///
 /// Ask whoever clicked Edit on a scene what to change, in the click's private reply: one menu after another, starting with the entries.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @menu: The menu to show: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]. A value is a number
-/// @getNext: Makes the next menu, in the same shape, once one is answered: getNext(answers), all the numbers picked so far. null if nothing more is asked
+/// @menu: The menu to show: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]. A value is a number.
+///   Or { player }, to ask who played that name instead
+/// @getNext: Makes the next menu, in the same shape, once one is answered: getNext(answers), all that was picked so far. null if nothing more is asked
 /// @answers: What was picked in the menus before this one. Only this function itself gives it, when it calls itself for the next menu
-/// → the numbers that were picked, one for each menu. null if they cancelled or didn't answer
+/// → the numbers that were picked, one for each menu, and for { player } the player's id. null if they cancelled or didn't answer
 ///
 async function askSceneEditDetails(interaction, menu, getNext, answers = [])
 {
+	// The next menu takes this one's place in the reply
+	const goOn = async (value) =>
+	{
+		const picked = [...answers, value];
+		const next = await getNext(picked);
+		return next ? await askSceneEditDetails(interaction, next, getNext, picked) : picked;
+	};
+
+	if (menu.player)
+	{
+		// Only ever asked after a menu, which takes the question away in the end (showMenu)
+		const answer = await askPlayer({ name: menu.player, id: interaction.id, buttons: [EDIT.CANCEL], time: ANSWER_TIME.MENU,
+			show: (view) => interaction.editReply(view), filter: (i) => i.user.id === interaction.user.id });
+		return answer?.user ? await goOn(answer.user) : null;
+	}
+
 	// Every menu needs its own id, so that a second pick in one doesn't answer the next
 	return await showEditMenu(interaction, `editScene${answers.length}`, menu.question, menu.options, async (choice, value) =>
 	{
 		await choice.deferUpdate();
-		const picked = [...answers, Number(value)];
-		const next = await getNext(picked);
-		// The next menu takes this one's place in the reply
-		return next ? await askSceneEditDetails(interaction, next, getNext, picked) : picked;
+		return await goOn(Number(value));
 	});
 }
 

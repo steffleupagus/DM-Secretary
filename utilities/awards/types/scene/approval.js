@@ -10,7 +10,7 @@
 /// Approving gives nothing yet for an NPC or a Level 20, whose player first chooses who gets the exp. It marks them in the file (reassign) and with a waiting note in the cap record.
 /// What the player then chooses, exp or RPP, is given in assignExp.js. Undo takes that back as well, but the choice stays in the file, and approving
 /// again gives it again (choices.js). A scene that is approved after the deadline for choosing gives RPP for them at once.
-/// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back and Break, for testing.
+/// The Note button is in notes.js, the same as for duels, and Edit in edit.js. DEV posts also have Day Back, Break and Unknown (in edit.js), for testing.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const Mutex = require('../../../mutexUtils.js');
