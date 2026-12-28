@@ -1982,7 +1982,10 @@ combined RP and one cap charge.
     cap record. Levels 0 to 2 earn no exp, so they get none.
   - *Step 2, exp that is given or kept (built 2026-12-27; to be run on Replit and in DEV):* for an NPC's or Level 20's exp, only what it adds next to the character's own roleplay counts (`calcAddedMult`), and of that, what doesn't fit becomes RPP. If Staff change or reset the choice, that RPP
     is put right, also for others that are worked out again then. The RPP is noted and saved under the NPC's or Level 20's own name.
-    - `setEntryRpp` in `payout.js` pays or takes back only the difference with what was paid. So a change that is cut off can be clicked again.
+    - `setEntryRpp` in `payout.js` pays or takes back only the difference with what was paid. So a change that is cut off can be clicked again. Approve, choices and Reject after a cut-off all use it.
+    - **Simplified on 2026-12-27.** At first, a change also kept whose RPP was taken back on Undo's list (`forgetRppTakenBack`). A cut-off between the two could take the same RPP back twice. Now only the note says it, and only Undo has a list.
+      The random test in `sceneApproval.test.js` found it, once it had characters at the cap and more scenes (600 now).
+    - **Once, when this goes live:** if Staff took back someone's RPP before, and the RPP is given again after, a later Undo of that scene doesn't take it back, because they are still on the old list. Check the balance if that happens.
     - The note of a payment is its own line in the cap record, next to the one for exp. In step 1 it was on that line, but then the exp couldn't be taken back and counted again.
     - Undo goes by the notes, and by the file only if a note is gone, because the file is behind after a cut-off.
   - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.

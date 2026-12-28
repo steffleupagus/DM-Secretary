@@ -212,7 +212,8 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 	}
 
 	///
-	/// Remove a waiting note, once the choice is saved in the award file. If RPP was paid for the choice, that stays noted, and only the mark goes.
+	/// Remove a waiting note, once the choice is saved in the award file. If RPP was paid for the choice, or taken back, that stays
+	/// noted, and only the mark goes: the file may still say that it was paid, if a change was cut off.
 	/// Nothing happens if there is no note.
 	/// @awardId, @user, @char: As for refundEntryCap
 	///
@@ -221,10 +222,10 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		await updateCapRecord(user, char, (rec) =>
 		{
 			const isNote = (c) => c.awardId === awardId && c.waiting;
-			const paid = Object.values(rec.days).flatMap(day => day.awards).filter(c => isNote(c) && c.rppPaid > 0);
-			paid.forEach(c => { delete c.waiting; delete c.rppDue; delete c.log; });
+			const noted = Object.values(rec.days).flatMap(day => day.awards).filter(c => isNote(c) && c.rppPaid !== undefined);
+			noted.forEach(c => { delete c.waiting; delete c.rppDue; delete c.log; });
 			const { removed } = removeContributions(rec, isNote);
-			return { save: removed > 0 || paid.length > 0 };
+			return { save: removed > 0 || noted.length > 0 };
 		});
 	}
 

@@ -14,7 +14,7 @@
 const { saveAwardToPost } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
 const { ASSIGN, LEVEL, MULT, ROLEPLAY } = require('../../constants.js');
-const { forgetRppTakenBack, setEntryRpp, takeBackDecidedRpp } = require('../../payout.js');
+const { setEntryRpp } = require('../../payout.js');
 const { calcSceneExp } = require('../../rules/exp.js');
 const { calcAddedMult } = require('../../rules/reassign.js');
 const time = require('../../time.js');
@@ -60,7 +60,6 @@ async function giveNewChoice(message, award, entry, target, by)
 	const { user, char } = entry;
 	// Clear what an earlier try left that was cut off before the file was saved: exp counted for another character. giveReward puts its RPP right
 	await createLedger().refundEntryCap({ awardId: message.id, user, char });
-	await forgetRppTakenBack({ awardId: message.id, user, char });
 
 	// Always later than the other choices, because their order says what each one adds (calcMultFor)
 	const at = Math.max(Date.now(), ...listChosen(award).map(p => p.reassign.at + 1));
@@ -81,20 +80,15 @@ async function giveNewChoice(message, award, entry, target, by)
 /// may get more exp now, because they only got what they added to it (calcAddedMult), and what fitted under its daily cap. Their RPP for what didn't fit
 /// changes with it. Doing it again after a cut-off takes nothing twice.
 /// @message, @entry: As for giveNewChoice
-/// @by: Who is changing it
 ///
-async function takeBackChoice(message, award, entry, by)
+async function takeBackChoice(message, award, entry)
 {
 	const { user, char } = entry, id = getRecordId(message, award), ledger = createLedger();
 	// Who had the exp. null after RPP
 	const to = wentToCharacter(entry) ? getReceiverName(entry) : null;
-	if (entry.reward.rpp.paid > 0)
-	{
-		// The amount comes from the file, because the notes in the cap record are cleared after a while
-		await takeBackDecidedRpp({ awardId: message.id, by, decidedAt: award.decision.at, entries: [{ user, char, amount: entry.reward.rpp.paid }] });
-		await ledger.saveRppPaid({ ...id, user, char, amount: 0 });
-		delete entry.reward.rpp.paid;
-	}
+	// The amount in the file is only for when the notes were cleared
+	await setEntryRpp({ ...id, user, char, amount: 0, inFile: entry.reward.rpp.paid });
+	delete entry.reward.rpp.paid;
 	await ledger.refundEntryCap({ awardId: message.id, user, char });
 	await ledger.saveWaitingNotes({ ...id, entries: [getWaitingNote(entry, award.decision.log.id)] });
 	entry.reassign = null;
@@ -107,8 +101,6 @@ async function takeBackChoice(message, award, entry, by)
 		if (calcMultFor(award, other) === mult && cap.appliedMult === mult)
 			continue;
 		await ledger.refundEntryCap({ awardId: message.id, user, char: other.char });
-		// It may be on the list from a change of its own that was cut off
-		await forgetRppTakenBack({ awardId: message.id, user, char: other.char });
 		await giveReward(message, award, other);
 	}
 	await saveAwardToPost(message, award, {});

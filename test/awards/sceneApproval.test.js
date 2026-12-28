@@ -2828,13 +2828,16 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 	addZora(t);
 	// Who had the exp in the end, so that a test that never gets to a case can't pass
 	const seen = new Set();
-	for (let seed = 1; seed <= 150; seed++)
+	for (let seed = 1; seed <= 600; seed++)
 	{
 		const random = makeRandom(seed * 7919), answers = [];
-		const scene = await makeScene(t, { paysRpp: false, apart: seed % 2 === 0, answers });
+		// In two of three scenes, one of the characters has only half a multiplier left of the day's cap, or nothing
+		const cappedName = ['', 'Zora', 'Brann'][seed % 3], room = cappedName ? [0.5, 0][seed % 4 >> 1] : 3;
+		const capStore = cappedName ? await usedToday(3 - room, 'scene', { user: ALDER, char: cappedName }) : memoryStore(), usedBefore = usage(capStore);
+		const scene = await makeScene(t, { paysRpp: false, apart: seed % 2 === 0, answers, store: capStore });
 		const { award, store, status, post, click, assign } = scene;
 		// The save at which this click fails, counting down. Below 0, none does
-		let failAt = -1, payments = 0;
+		let failAt = -1, payments = 0, wasCutOff = false;
 		const failing = (object, name) =>
 		{
 			const original = object[name];
@@ -2843,7 +2846,10 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 				const isRightAfterPayment = paid.length !== payments;
 				payments = paid.length;
 				if (failAt >= 0 && failAt-- === 0 && !isRightAfterPayment)
+				{
+					wasCutOff = true;
 					throw new Error('Restarted');
+				}
 				return await original(...args);
 			};
 		};
@@ -2886,22 +2892,27 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 			const chosen = award().participants.filter(p => p.reassign);
 			chosen.forEach(p => seen.add(`${p.char} ${p.reassign.char}`));
 			const inFile = chosen.filter(p => p.reassign.level > 0)
-				.map(p => [`${ALDER}:${p.char}`, p.reassign.char === 'keep' ? p.char : p.reassign.char, p.reassign.mult]).toSorted();
+				.map(p => [`${ALDER}:${p.char}`, p.reassign.char === 'keep' ? p.char : p.reassign.char, p.reassign.cap.appliedMult]).toSorted();
 			const counted = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards)
-				.filter(c => c.rppPaid === undefined && !c.waiting && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
+				.filter(c => c.rppPaid === undefined && !c.waiting && c.awardId !== 'other' && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
 			assert.deepEqual(counted, inFile, `seed ${seed}: ${history}`);
 			// Whoever has the exp of several gets exactly what their roleplay together is worth: 1 for each day. Only the Innkeeper can have another day
 			for (const name of ['Alder', 'Brann', 'Zora'])
 			{
 				const its = inFile.filter(([, to]) => to === name), days = new Set(its.map(([pid]) => seed % 2 === 0 && pid.endsWith('Innkeeper')));
-				assert.equal(its.reduce((sum, [, , mult]) => sum + mult, 0), days.size, `seed ${seed}: ${history}`);
+				// A choice that was cut off keeps its room under the cap until it is made again, so others can get RPP for that instead
+				const fits = Math.min(days.size, name === cappedName ? room : 3), exp = its.reduce((sum, [, , mult]) => sum + mult, 0);
+				assert.ok(exp === fits || (wasCutOff && name === cappedName && exp < fits), `seed ${seed}: ${history}`);
+				// And RPP for the rest
+				const rpp = chosen.filter(p => its.some(([pid]) => pid === `${ALDER}:${p.char}`)).reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
+				assert.equal(rpp, 1000 * (days.size - exp), `seed ${seed}: ${history}`);
 			}
 			const rppInFile = chosen.reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
 			assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), notedRpp(store).reduce((sum, [, rpp]) => sum + rpp, 0), waitingNotes(store)], [rppInFile, rppInFile, []],
 				`seed ${seed}: ${history}`);
 		}
 		await click('scene.undo');
-		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, [], [], []], `seed ${seed}: ${history}`);
+		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, usedBefore, [], []], `seed ${seed}: ${history}`);
 		t.mock.restoreAll();
 	}
 	assert.equal(seen.size, 12, [...seen].join(', '));

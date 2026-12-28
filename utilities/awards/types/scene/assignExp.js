@@ -172,7 +172,7 @@ async function saveChoice(client, message, award, { user, char }, target, { by, 
 	// A change and a reset both start by taking the old choice back
 	if (!isWaiting(entry))
 	{
-		await takeBackChoice(message, award, entry, by);
+		await takeBackChoice(message, award, entry);
 		// Shown at once, so that the post never says that someone has exp that was taken back, also not if the new choice then fails
 		await showChoices(client, message, award);
 	}

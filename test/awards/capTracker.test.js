@@ -218,6 +218,11 @@ test('removing a waiting note keeps the note of RPP that was paid', async () => 
 	await ledger.removeWaitingNote({ awardId: 'A', user: '1', char: 'Guard' });
 	assert.deepEqual(await ledger.getRppPaid(undo('A')), [{ user: '1', char: 'Guard', amount: 500 }]);
 	assert.equal(store.records.get('1:Guard').days['2026-12-14'].awards[0].waiting, undefined);
+	// Also that it was taken back: the file may still say that it was paid
+	await ledger.saveRppPaid({ awardId: 'A', type: 'scene', closedAt: at('2026-12-14'), user: '1', char: 'Guard', amount: 0 });
+	await ledger.saveWaitingNotes(waitFor('A', '2026-12-14'));
+	await ledger.removeWaitingNote({ awardId: 'A', user: '1', char: 'Guard' });
+	assert.deepEqual(await ledger.getRppPaid({ ...undo('A'), withTakenBack: true }), [{ user: '1', char: 'Guard', amount: 0 }]);
 });
 
 /// An NPC can have the name of the character who gets its exp. Its note is then in the same record, and must not be taken for exp that was counted
