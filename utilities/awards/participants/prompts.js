@@ -1,12 +1,12 @@
 ///
 /// Asks who took part in a session when the names don't make it clear: which player it was, and which of their characters.
 /// Used by roleplay.js. The questions replace the text of the command's reply. closingPrompts.js in the folder above asks a duel's questions.
-/// askPlayer is for Change Player in Edit (approvalPrompts.js).
+/// askPlayer is the question who played a name, for /scene (assignUnknownUser) and for Change Player in Edit (approvalPrompts.js).
 ///
 const { ActionRowBuilder, ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../config/${mod}_config.json`);
-const { COMMAND_CANCELED, LAYOUT, PLAYER_PROMPT, ROLEPLAY } = require('../constants.js');
+const { ANSWER_TIME, COMMAND_CANCELED, LAYOUT, PLAYER_PROMPT, ROLEPLAY } = require('../constants.js');
 const Prompt = require('../../promptUtils.js');
 
 ///
@@ -17,7 +17,7 @@ const Prompt = require('../../promptUtils.js');
 /// @show: Shows the question: show({ embeds, components }) → the message it is in
 /// @filter: Whether a click counts, for who may answer
 /// @time: How long to wait (ms)
-/// → { user }: the player's id, or { button }: the value of the button that was clicked. null if nobody answered in time
+/// → { user, by }: the player's id, or { button, by }: the value of the button that was clicked. by is the id of whoever answered. null if nobody did in time
 ///
 async function askPlayer({ name, id, buttons, show, filter, time })
 {
@@ -35,49 +35,55 @@ async function askPlayer({ name, id, buttons, show, filter, time })
 		if (!choice)
 			return null;
 		await choice.deferUpdate();
+		const by = choice.user.id;
 		if (choice.customId !== menuId)
-			return { button: buttons.find(button => getButtonId(button) === choice.customId).value };
+			return { button: buttons.find(button => getButtonId(button) === choice.customId).value, by };
 		const user = choice.values[0];
 		if (!choice.users.get(user)?.bot)
-			return { user };
+			return { user, by };
 		warning = PLAYER_PROMPT.NO_BOTS;
 	}
 }
 
 ///
-/// Ask which player posted under a name. Rarely needed: only when Tupperbox's record of a message can't be found.
-/// @interaction: The command that is closing the scene
+/// Ask which player posted under a name. Rarely needed: only when Tupperbox's record of a message can't be found. Anyone who sees the question may answer,
+/// because whoever closes the scene may not know. The first answer counts, and the channel is shown who gave it.
+/// @interaction: The command that is closing the scene. The question takes the place of its reply's embed
 /// @name: The name they posted under
 /// Returns: the player's ID, or null if it was skipped or nobody answered. Throws if someone cancels
 ///
 async function assignUnknownUser(interaction, name)
 {
-	let channel = interaction.channel
-	let guild = interaction.guild
+	// There can be a question for several names, so the time makes the ids of each different
+	const answer = await askPlayer({ name, id: `${interaction.id}-${Date.now()}`, buttons: PLAYER_PROMPT.CLOSING_BUTTONS, time: ANSWER_TIME.MENU,
+		show: (view) => interaction.editReply(view), filter: () => true });
+	// Only for show: the command's status text stays in the reply
+	await interaction.editReply({ embeds: [], components: [] }).catch(console.error);
 
-	let embed = new EmbedBuilder()
-		embed.setTitle("Who played `" + name + "`?");
-		embed.setDescription("Couldn't automatically match a character in the scene to the player.\n**@ping** the person who played `"+name+"`\n`s` to `skip` this character\n`c` to `cancel` the command entirely");
+	if (answer?.button === 'cancel')
+		throw new Error(COMMAND_CANCELED);
+	await showAnswer(interaction, PLAYER_PROMPT.ANSWERED(name, answer));
+	return answer?.user ?? null;
+}
 
-	let message = await interaction.editReply({embeds:[embed], ephemeral: interaction.ephemeral});	//.followUp(
-	let response = await Prompt.promptUserPing(channel, message, null)
-
-	let authorId = null
-	if (response)
+///
+/// Show the channel for a while what was answered, so that a wrong answer is noticed. Not for a private command: only the one who answered would see it.
+/// Never throws, because the scene can be closed without it
+///
+async function showAnswer(interaction, text)
+{
+	if (interaction.ephemeral)
+		return;
+	try
 	{
-		if (("cancel").includes(response))
-			throw new Error(COMMAND_CANCELED);
-		if (("skip").includes(response))
-			return authorId;
-		authorId = response.match(/[0-9]+/g)[0];
-
-		//Someone who isn't on the server is only logged. Their ID is still used
-		var member = guild.members.resolve(authorId);
-		if (member) return authorId;
-		console.error(`User ID ${authorId} is not a member of the server`)
+		const message = await interaction.followUp({ embeds: [{ description: text }] });
+		// unref: waiting for this must not keep the bot from stopping
+		setTimeout(() => message.delete().catch(console.error), PLAYER_PROMPT.ANSWER_SHOWN).unref();
 	}
-	else console.error(`assignUnknownUser NO RESPONSE`)
-	return authorId;
+	catch (error)
+	{
+		console.error(error);
+	}
 }
 
 ///

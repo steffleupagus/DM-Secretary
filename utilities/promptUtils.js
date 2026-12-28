@@ -703,7 +703,7 @@ async function promptModal(interaction, title="Modal", customId="modal", inputs 
 }
 
 module.exports = {
-	promptUserPing,				//<-- funcsScene: Used to ping player of unknown tupper messages
+	promptUserPing,				//Nothing uses this any more, and Scene 10 of the awards plan removes it
 	promptUserButton,			//<-- funcsDuels: Use buttons for confirming a duel
 	promptModal,				//<-- cmdGuild: Prompt for character name
 	collectSelectInteractions,	//<-- cmdGuild: Prompt for character from list in main interaction reply

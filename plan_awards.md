@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1 and 2 (scene files are `"on"`) · **Now:** Scene 7 part 5, step 1 (on `scene_player`) · **Next:** step 2
+**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1 and 2 (scene files are `"on"`) · **Now:** Scene 7 part 5 (on `scene_player`) · **Next:** Scene 7 part 6, to be reviewed by the owner
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -676,7 +676,7 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **2** | Splitting merged characters: a DM takes one name out of an entry | Live, see below |
 | **3** | Giving RPP for an entry through Edit | Dropped by the owner (2026-12-27, decision 88) |
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
-| **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Step 1 built on `scene_player`, see below. Step 2 is next (decision 90) |
+| **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Built on `scene_player`, see below (decision 90) |
 | **6** | Loose ends: setting a scene's exp by hand, and RPP for a scene's exp over the daily cap | To be reviewed by the owner |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
@@ -725,9 +725,11 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 #### Scene 7, part 5: Change Player (started 2026-12-27)
 
 1. **Change Player in Edit (built 2026-12-27; to be run on Replit and in DEV).** Edit's second menu has it for every entry. Discord's member menu asks who played the entry, then the usual menu asks which of that player's characters it is, or NPC or Skip.
-2. **The same question in `/scene`,** instead of the typed ping. Not built yet.
+2. **The same question in `/scene`,** instead of the typed ping (built 2026-12-27; to be run on Replit and in DEV). Below the member menu are Skip and Cancel. Anyone in the channel may answer, within 2 minutes instead of 30 seconds. The channel then sees for a minute
+   who was picked, and by whom.
 
-- **What DMs notice in step 1:** the new option, and "played by @new instead of @old" in the DMs' channel. `/scene` and closing are unchanged.
+- **What DMs notice in step 1:** the new option, and "played by @new instead of @old" in the DMs' channel.
+- **What players notice in step 2:** the new question when `/scene` doesn't know who played a name. Closing by itself still asks nobody.
 - **Reset gives the entry back to the first player,** also after several changes, a merge or a split.
 - **Way back:** revert the pull request. The older version can read the changed files, and Reset there still gives back the player, because `original` has it.
 - **Test step 1 in DEV:** close a scene with an NPC. The new button Unknown (DEV) on the approval post makes the player of an entry unknown, as if the scene had closed by itself.
@@ -736,6 +738,11 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
   3. Change the player of the NPC, once to an NPC of the new player, once to a character who is in the scene already (they merge). Reset each: the post is as it was.
   4. Cancel at the member menu, and once don't answer: "Nothing was changed".
   5. Approve: the exp log post mentions the new player. Only they can use Assign XP. Undo, and approve again.
+- **Test step 2 in DEV:** this needs a name that the bot can't match, such as one posted through Tupperbox where the Tupper log has no record of it. Close the scene with `/scene`, not in private.
+  1. The question has the member menu, Skip and Cancel. Answer with a second account that didn't run the command. The channel sees who was picked and by whom, and that goes away after a minute.
+  2. Close it again: Skip, then no answer for 2 minutes, both leave the name with an unknown player. Cancel stops the command, and the scene stays open.
+  3. With two such names, both are asked for, one after the other.
+  4. With `private`, the question works and the channel sees nothing.
 
 #### All scene pieces
 

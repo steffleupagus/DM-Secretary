@@ -1946,7 +1946,7 @@ combined RP and one cap charge.
 - **Today.** Reset undoes all edits of one entry at once, also merges, and forgets a choice. The file keeps what an entry was at closing (`original`), not the steps in between, and a scene's edits aren't in `corrections`.
 - **To consider:** whether Reset is enough, as editing again also puts a wrong edit right; the file would grow by every edit; and who may reverse whose edit. For duels, Staff can only reverse their own.
 
-**Part 5 — Change Player** (decisions 59 and 90; in two steps, the first built 2026-12-27)
+**Part 5 — Change Player** (decisions 59 and 90; built 2026-12-27, in two steps)
 
 - **Why.** Edit can't change whose entry it is. A player can be unknown (closed automatically, so nobody was asked; or nobody answered within 30 seconds; or someone answered `s`) or wrong (anyone in the channel can answer, and the first ping counts).
   An entry with an unknown player can only be skipped.
@@ -1964,6 +1964,8 @@ combined RP and one cap charge.
   - Anyone in the channel may answer, as today, and the first answer counts. The bot shows who answered and what. If the command is private, only whoever ran it can.
   - It waits 2 minutes instead of 30 seconds. Without an answer it carries on with an unknown player, as today.
   - Automatic closing still asks nobody.
+  - *As built (to be run on Replit and in DEV):* `assignUnknownUser` uses `askPlayer`. What was answered is a message that goes away after a minute (`showAnswer`). The menu only lists people on the server, so someone who isn't can no longer be given (a known fault of the typed ping).
+    `promptUserPing` in `promptUtils.js` has no users left. Scene 10 removes it.
 - *Done when:* an unknown entry can be given to a player, approved, undone and reset; a wrong player can be put right, also after a merge or a split; `/scene` gives the same scene as with a typed ping.
 - **No Raw.** Everything else it could change is read from the messages or from the registered characters, or covered by Edit and Split Merged, and a typing mistake in an ID could pay the wrong person.
 
@@ -2022,7 +2024,7 @@ combined RP and one cap charge.
 
 - **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
   tinyurl constants. Pure deletion PR, after a week `on`. Also `askCharacterReassignment` with its `canReset`, the `options` of `processCharData`, and the Reset text for Edit in
-  `constructLevelQuery` (`participants/prompts.js`), which nothing uses since Scene 7 part 1.
+  `constructLevelQuery` (`participants/prompts.js`), which nothing uses since Scene 7 part 1, and `promptUserPing` (`promptUtils.js`), unused since part 5.
 - **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
 
 ### Scene 11 — Paired channels: one award
