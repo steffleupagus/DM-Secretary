@@ -104,6 +104,7 @@ const CLICK_REPLY =
 	/// Edit on a scene (types/scene/edit.js)
 	SCENE_EDIT:
 	{
+		NOT_ALLOWED: 'Only Staff, Moderators and Builders can edit a scene.',
 		APPROVAL_CUT_OFF: 'This scene was cut off while it was being approved, so it can\'t be changed. Click Approve to finish it, or Reject to take back what was given.',
 		CHANGED_MEANWHILE: 'Someone else edited this scene meanwhile, so nothing was changed. Click Edit again to see it as it is now.',
 	},

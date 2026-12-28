@@ -98,15 +98,15 @@ function makeRoleplay(apart)
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
-///              run first, and gives the answer
+///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
-/// → { post, award, logs, debug, capped, store, status, click, assign, runJob }: the approval post as it is now, a function that reads its file, the exp log
-///   posts that are there, the debug channel's posts, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
+/// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
+///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
 async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isOlder = false } = {})
 {
-	const logs = new Map(), debug = [], capped = [], status = memoryStatus();
+	const logs = new Map(), debug = [], told = [], menus = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
 	let sent = null, file = null, logId = 600;
 
@@ -148,11 +148,24 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
 		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
 		({ match: SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 }), matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
-	t.mock.method(Prompt, 'collectAllInteractions', async () =>
+	const nextAnswer = async () =>
 	{
 		const answer = answers.shift();
 		return typeof answer === 'function' ? await answer() : answer;
-	});
+	};
+	t.mock.method(Prompt, 'collectAllInteractions', nextAnswer);
+	/// The DM picks from Edit's menu in a private reply. No answer ends it, as Discord does when the time is up
+	const pickFrom = async (view, user) =>
+	{
+		const [{ custom_id: customId, options }] = view.components[0].toJSON().components;
+		menus.push({ text: view.embeds[0].description, options });
+		const answer = await nextAnswer();
+		if (answer === undefined)
+			throw new Error('time');
+		const picked = options.find(({ label }) => label.toLowerCase().startsWith(String(answer).toLowerCase()));
+		assert.ok(picked, `${answer} isn't in the menu: ${options.map(({ label }) => label)}`);
+		return { customId, user: { id: user }, values: [picked.value], deferUpdate: async () => {} };
+	};
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
 	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
 	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
@@ -179,14 +192,26 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
-	const click = async (customId, { user = DM, message = post, roles = [] } = {}) =>
+	const click = async (customId, { user = DM, message = post, roles = [config.role.Staff] } = {}) =>
 	{
-		let reply = null;
+		// Edit tells everyone what it changed, so that counts as the answer to the click
+		let reply = null, isPrivate = false, isPublic = false;
 		const wasLocked = Mutex.test(message.id);
 		await command.button({
 			id: '500', customId, message, client, guild, channel: dmChannel, user: { id: user, toString: () => `<@${user}>` },
 			member: { displayName: 'Tester', roles: { cache: new Map(roles.map(id => [id, { id }])) } },
-			isContextMenuCommand: () => false, deferReply: async () => {}, deferUpdate: async () => {}, followUp: async () => {}, update: async (view) => show(view),
+			isContextMenuCommand: () => false, deferUpdate: async () => {}, update: async (view) => show(view),
+			deferReply: async (options) => { isPrivate = Boolean(options?.flags); },
+			// In DEV, the old code also uses this, to note a payment
+			followUp: async (view) =>
+			{
+				if (customId !== 'scene.edit')
+					return;
+				fail('followUp');
+				told.push(view);
+				isPublic = true;
+				reply = view.embeds[0].description;
+			},
 			// The old code changes the post with this. The new code only tells the DM something
 			editReply: async (view) =>
 			{
@@ -194,10 +219,11 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 					show(view);
 				else if (view.embeds?.length)
 					reply = (view.embeds[0].data ?? view.embeds[0]).description;
-				return { edit: async () => {} };
+				return { edit: async () => {}, awaitMessageComponent: () => pickFrom(view, user) };
 			},
-			deleteReply: async () => { reply = null; },
+			deleteReply: async () => { reply = isPublic ? reply : null; },
 		});
+		assert.ok(isPrivate || !withFile || customId !== 'scene.edit', 'Edit should ask in private');
 		assert.equal(Mutex.test(message.id), wasLocked, 'A click should leave the lock as it found it');
 		return reply;
 	};
@@ -215,6 +241,20 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 			for (const day of Object.values(days))
 				day.awards = day.awards.filter(c => !c.waiting);
 	};
+	/// Take away the number of days everyone wrote on. The dates stay
+	const removeDays = () =>
+	{
+		const award = JSON.parse(file);
+		award.participants.forEach(p => delete p.rp.days);
+		file = JSON.stringify(award);
+	};
+	/// Take away what was written under each name, as in a scene that was closed before the file kept that
+	const removeParts = () =>
+	{
+		const award = JSON.parse(file);
+		award.participants.forEach(p => delete p.parts);
+		file = JSON.stringify(award);
+	};
 	/// A player clicks Assign XP on the exp log post. → what they were told
 	const assign = async (user = ALDER, roles = []) =>
 	{
@@ -228,7 +268,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	};
 	/// The nightly job runs. It must never throw or leave the post locked
 	const runJob = async () => { await convertExpiredScenes(client); assert.equal(Mutex.test(POST), false); };
-	return { post, award: () => JSON.parse(file), logs, debug, capped, store, status, click, assign, runJob };
+	return { post, award: () => JSON.parse(file), logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts };
 }
 
 /// An exp log post without what is different each time
@@ -783,7 +823,7 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	const before = everyone(award());
 	writeNote('Kept');
 	await click('scene.note');
-	assert.ok((await click('scene.edit')).startsWith(`**Edit Complete**\nCorin Vale → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>\n`));
+	assert.equal(await click('scene.edit'), `**Edit Complete**\nCorin Vale → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>`);
 
 	const [first, ...others] = everyone(award());
 	assert.deepEqual(first.slice(0, 2), ['Brann', 3]);
@@ -831,24 +871,43 @@ function spyOnEditMenus(t)
 }
 
 // Corin Vale was played as Corin. The others have the same name in both places, so they get no text. A merged entry lists every name
-for (const withFile of [true, false])
+test('Edit\'s menus show who a character was played as', async (t) =>
 {
-	test(`Edit's menu shows who a character was played as (${withFile ? 'with' : 'without'} a file)`, async (t) =>
-	{
-		const menus = spyOnEditMenus(t);
-		const { click } = await makeScene(t, { withFile, answers: [['Guard'], ['Innkeeper'], ['null']] });
-		await click('scene.edit');
-		await click('scene.edit');
-		const [first, merged] = menus.map(options => Object.fromEntries(options));
-		assert.match(first['Corin Vale'], /^RP as .*Corin/);
-		assert.deepEqual([first.Guard, first.Innkeeper, first['❌ Cancel']], [undefined, undefined, undefined]);
-		if (withFile)
-			assert.match(merged.Innkeeper, /^RP as (Guard, Innkeeper|Innkeeper, Guard)$/);
-	});
-}
+	const { menus, click } = await makeScene(t, { answers: ['Guard', 'Innkeeper', 'Innkeeper', 'cancel'] });
+	await click('scene.edit');
+	await click('scene.edit');
+	const [first, , merged, become] = menus.map(({ options }) => Object.fromEntries(options.map(({ label, description }) => [label, description])));
+	assert.equal(first['Corin Vale (6)'], 'RP as Corin, Corin Vale');
+	assert.deepEqual([first['Guard (NPC)'], first['Innkeeper (NPC)']], [undefined, undefined]);
+	assert.match(merged['Innkeeper (NPC)'], /^RP as (Guard, Innkeeper|Innkeeper, Guard)$/);
+	// Above the menus are the players, and the names again
+	assert.ok(menus[0].text.includes(` • \`Guard (NPC)\` <@${ALDER}>`));
+	assert.match(menus[3].text, /`Innkeeper \(NPC\)` be\?\n\*RP as (Guard, Innkeeper|Innkeeper, Guard)\*/);
+	assert.ok('Alder (5)' in become);
+});
 
-// Discord refuses a longer text, and Edit would then fail
-test('Edit\'s menu cuts off a long list of names', async (t) =>
+test('Edit\'s menu shows who a character was played as (without a file)', async (t) =>
+{
+	const menus = spyOnEditMenus(t);
+	const { click } = await makeScene(t, { withFile: false, answers: [['null']] });
+	await click('scene.edit');
+	const first = Object.fromEntries(menus[0]);
+	assert.match(first['Corin Vale'], /^RP as .*Corin/);
+	assert.deepEqual([first.Guard, first.Innkeeper, first['❌ Cancel']], [undefined, undefined, undefined]);
+});
+
+// Discord refuses a longer text, and Edit would then fail. Both kinds of post have their own menu
+test('Edit\'s menu cuts off long names (with a file)', async (t) =>
+{
+	const long = 'A rather long name for a guard '.repeat(5).trim();
+	changeScene(t, { [long]: { user: ALDER, match: { name: long, level: NPC, rating: 1 } }, Corin: { ...SCENE.Corin, user: ALDER, match: { name: long, level: NPC, rating: 1 } } });
+	const { menus, click } = await makeScene(t, { answers: ['A rather', 'Skip'] });
+	assert.match(await click('scene.edit'), /\(Skip\)/);
+	const [{ options }] = menus, entry = options.find(({ label }) => label.startsWith('A rather'));
+	assert.deepEqual([entry.label.length, entry.description.length, entry.description.at(-1)], [100, 100, '…']);
+});
+
+test('Edit\'s menu cuts off a long list of names (without a file)', async (t) =>
 {
 	const menus = spyOnEditMenus(t);
 	const names = Array.from({ length: 10 }, (_, i) => `A rather long name ${i}`).join('\u200B');
@@ -859,16 +918,79 @@ test('Edit\'s menu cuts off a long list of names', async (t) =>
 	assert.ok(text.length === 100 && text.startsWith('RP as A rather long name 0, ') && text.endsWith('…'), text);
 });
 
-for (const answers of [[['null']], [undefined], [['Corin Vale'], 'cancel']])
+// No answer to the second menu once gave the Guard to Alder, the player's only character. Nobody else hears about it
+for (const answers of [['cancel'], [undefined], ['Corin Vale', 'cancel'], ['Guard', undefined]])
 {
-	test(`Edit changes nothing when it is cancelled: ${JSON.stringify(answers)}`, async (t) =>
+	test(`Edit changes nothing when it is cancelled or not answered: ${JSON.stringify(answers)}`, async (t) =>
 	{
-		const { award, debug, click } = await makeScene(t, { answers });
+		const { award, debug, told, click } = await makeScene(t, { answers });
 		const before = award();
 		assert.match(await click('scene.edit'), /Nothing was changed/);
-		assert.deepEqual([award(), debug], [before, []]);
+		assert.deepEqual([award(), debug, told], [before, [], []]);
 	});
 }
+
+// Helpers can still approve, reject, undo and write the note
+test('only Staff, Moderators and Builders can edit a scene', async (t) =>
+{
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'Skip', 'Innkeeper', 'Skip', 'Corin Vale', 'Skip'] });
+	const before = award(), { Helper, Staff, Moderator, Builder } = config.role;
+	assert.match(await click('scene.edit', { roles: [Helper] }), /Only Staff, Moderators and Builders/);
+	assert.deepEqual([award(), menus], [before, []]);
+	for (const role of [Staff, Moderator, Builder])
+		assert.match(await click('scene.edit', { roles: [role] }), /Edit Complete/);
+});
+
+// If the message to everyone can't be posted, the edit is saved all the same, and the DM still hears of it
+test('everyone in the channel is told what was edited, or else the DM', async (t) =>
+{
+	const { award, debug, told, click } = await makeScene(t, { breaks: { followUp: 1 }, answers: ['Corin Vale', 'Brann', 'Brann', 'Corin Vale'] });
+	assert.match(await click('scene.edit'), /Edit Complete.*\nCorin Vale → Brann \(3\)/);
+	assert.deepEqual([told.length, everyone(award())[0][0]], [0, 'Brann']);
+	await click('scene.edit');
+	assert.match(told[0].embeds[0].description, /Brann → Corin Vale \(6\)/);
+	assert.deepEqual([told.length, told[0].flags, debug], [1, undefined, []]);
+});
+
+// Discord refuses a menu with the same value twice, so an option can't be known by its name
+test('two players\' NPCs with the same name can each be edited', async (t) =>
+{
+	changeScene(t, { Watchman: { user: CORIN, match: { name: 'Guard', level: NPC, rating: 1 } } });
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'Skip'] });
+	const guards = () => award().participants.filter(p => p.char === 'Guard' || p.char === 'Watchman').map(({ user, level }) => [user, level]);
+	const [[firstPlayer]] = guards();
+	await click('scene.edit');
+	assert.equal(new Set(menus[0].options.map(({ value }) => value)).size, menus[0].options.length);
+	// Only the one that was picked, the first, is skipped
+	assert.deepEqual(guards().filter(([, level]) => level === SKIP), [[firstPlayer, SKIP]]);
+	assert.equal(guards().length, 2);
+});
+
+test('the second menu says what each choice does, and never has more than Discord allows', async (t) =>
+{
+	const { menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel'] });
+	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
+	await click('scene.edit');
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Cancel']);
+	assert.match(menus[1].options[1].description, /both are merged/);
+	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
+	await click('scene.edit');
+	assert.ok(menus[3].options.length <= 25);
+	assert.equal(menus[3].options[0].description, '50% match');
+	assert.deepEqual(menus[3].options.slice(-3).map(({ label }) => label), ['NPC', 'Skip', 'Cancel']);
+});
+
+// As when a scene is closed: with no character to give the exp to, the NPC gets RPP at once
+test('an entry of a player without characters gets RPP once it is an NPC', async (t) =>
+{
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'NPC'] });
+	const rppOf = (name) => award().participants.find(p => p.char === name).reward.rpp.calc;
+	assert.equal(rppOf('Guard'), 0);
+	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
+	await click('scene.edit');
+	assert.equal(rppOf('Guard'), INNKEEPER_RPP);
+	assert.match(menus[1].options.find(({ label }) => label === 'NPC').description, /gets RPP/);
+});
 
 // The menus stay open for a while, and another DM can click meanwhile
 test('Edit doesn\'t change a scene that was decided or edited meanwhile', async (t) =>
@@ -1603,6 +1725,95 @@ test('the file keeps only what an edit changed, and apart only what a merge adde
 		{ names: guard.names, rp: guard.rp, char: 'Guard', level: NPC }, { names: innkeeper.names, rp: innkeeper.rp, char: 'Innkeeper', level: NPC, takesRpp: true }]);
 });
 
+/// What the file says was written under each name of a character: [name, posts, length, dates]. undefined if it has no parts
+const partsOf = (award, name) => award.participants.find(p => p.char === name).parts?.map(({ names, rp }) => [names.join('+'), rp.posts, rp.length, rp.dates]);
+
+/// Everyone's parts must add up to what the file says they wrote, under the same names
+function checkParts({ participants })
+{
+	for (const { names, rp, parts } of participants.filter(p => p.parts))
+	{
+		const sum = (key) => parts.reduce((total, part) => total + part.rp[key], 0);
+		assert.deepEqual([parts.flatMap(part => part.names), sum('posts'), sum('length')], [names, rp.posts, rp.length]);
+		assert.deepEqual([...new Set(parts.flatMap(part => part.rp.dates))].toSorted(), rp.dates.toSorted());
+	}
+}
+
+// Corin Vale posted as Corin on one day and as Corin Vale on the next. Merging adds that up, so it has to be kept apart as well
+test('the file keeps what was written under each name, from closing on and through edits', async (t) =>
+{
+	const { award, click } = await makeScene(t, { answers: ['Guard', 'Innkeeper', 'Innkeeper', 'Alder', 'Alder', 'Reset', 'Corin Vale', 'Brann'] });
+	const corin = [['Corin', 10, 10000, ['01.01.2026']], ['Corin Vale', 10, 10000, ['02.01.2026']]];
+	const npcs = [['Guard', 10, 10000, ['01.01.2026']], ['Innkeeper', 10, 10000, ['01.01.2026']]];
+	assert.deepEqual([partsOf(award(), 'Corin Vale'), partsOf(award(), 'Guard')], [corin, undefined]);
+
+	// Merged, then given to someone else. Someone who isn't edited keeps theirs
+	for (const name of ['Innkeeper', 'Alder'])
+	{
+		await click('scene.edit');
+		assert.deepEqual([partsOf(award(), name).toSorted(), partsOf(award(), 'Corin Vale')], [npcs, corin]);
+		checkParts(award());
+	}
+	// Reset splits them again
+	await click('scene.edit');
+	assert.deepEqual([partsOf(award(), 'Guard'), partsOf(award(), 'Innkeeper')], [undefined, undefined]);
+	await click('scene.edit');
+	assert.deepEqual(partsOf(award(), 'Brann'), corin);
+	checkParts(award());
+});
+
+// Corin and Corin Vale were merged at closing, and Edit merges Brann into that. Reset must only undo the edit
+test('Reset keeps apart what was already merged when the scene was closed', async (t) =>
+{
+	changeScene(t, { Brann: { user: CORIN, match: { name: 'Brann', level: 3, rating: 1 } } });
+	const { award, click } = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Reset'] });
+	const before = partsOf(award(), 'Corin Vale');
+	await click('scene.edit');
+	assert.deepEqual(partsOf(award(), 'Corin Vale').map(([name]) => name).toSorted(), ['Brann', 'Corin', 'Corin Vale']);
+	checkParts(award());
+	await click('scene.edit');
+	assert.deepEqual([partsOf(award(), 'Corin Vale'), partsOf(award(), 'Brann')], [before, undefined]);
+});
+
+// The exp depends on the number of days, which is counted from the dates. Older files have it saved, and a later version may leave it out
+test('a scene gives the same with and without the number of days in its file', async (t) =>
+{
+	const results = [];
+	for (const isSaved of [true, false])
+	{
+		const { post, award, removeDays, debug, click } = await makeScene(t, { apart: true, answers: ['Innkeeper', 'Guard', 'Guard', 'Reset', 'Guard', 'Alder'] });
+		assert.ok(award().participants.every(p => p.rp.days === p.rp.dates.length));
+		if (!isSaved)
+			removeDays();
+		const steps = [];
+		for (const button of ['scene.edit', 'scene.edit', 'scene.edit', 'scene.approve', 'scene.undo', 'scene.approve'])
+		{
+			await click(button);
+			steps.push([everyone(award()), post.embeds[0].fields.slice(0, 3).map(({ name, value }) => [name, value]), given(award())]);
+		}
+		assert.deepEqual(debug, []);
+		results.push(steps);
+		t.mock.restoreAll();
+	}
+	assert.deepEqual(results[1], results[0]);
+});
+
+// A scene that was closed before the file kept this. What was merged by then stays one part
+test('a file without parts can still be edited, reset and approved', async (t) =>
+{
+	changeScene(t, { Brann: { user: CORIN, match: { name: 'Brann', level: 3, rating: 1 } } });
+	const { award, removeParts, debug, click } = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Reset'] });
+	removeParts();
+	const before = award();
+	await click('scene.edit');
+	assert.deepEqual(partsOf(award(), 'Corin Vale').map(([name]) => name).toSorted(), ['Brann', 'Corin+Corin Vale']);
+	checkParts(award());
+	await click('scene.edit');
+	assert.deepEqual(award(), before);
+	await click('scene.approve');
+	assert.deepEqual([award().status, debug], ['approved', []]);
+});
+
 // Each list of edits is: who is picked, and what they become. Reset then gives back the file and the characters on the post as they were at the start
 for (const [what, edits, picked, told] of [
 	['another character', [['Corin Vale', ['Brann']]], 'Brann', 'Brann → Corin Vale (6)'],
@@ -1630,13 +1841,185 @@ for (const [what, edits, picked, told] of [
 // An entry that was put back by hand is as it was at the start, so there is nothing to undo
 test('Edit offers Reset beside Skip, only for an entry that was edited', async (t) =>
 {
-	const { click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
-	const asked = [], create = Prompt.createButtonRow;
-	t.mock.method(Prompt, 'createButtonRow', (buttons) => { asked.push(buttons.map(button => button.custom_id)); return create(buttons); });
+	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	assert.deepEqual(asked.filter(ids => ids.includes('skip')),
-		[['default', 'npc', 'skip', 'cancel'], ['default', 'npc', 'skip', 'reset', 'cancel'], ['default', 'npc', 'skip', 'cancel']]);
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged'];
+	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
+		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
+});
+
+// ── Splitting merged names ──────────────────────────────────────────────
+
+/// Everyone in the file, and the names on the post, without the order in which names and characters were merged
+const readSorted = ({ award, post }) => [namesOf(post).toSorted(), award().participants.map(({ names, parts, original, rp, ...p }) => ({ ...p,
+	names: names.toSorted(), parts: parts?.toSorted((a, b) => (a.names[0] < b.names[0] ? -1 : 1)), rp: { ...rp, dates: rp.dates.toSorted() },
+	original: original?.map(({ names, rp, ...one }) => ({ ...one, names: names?.toSorted(), rp: rp && { ...rp, dates: rp.dates.toSorted() } })).toSorted((a, b) => (a.char < b.char ? -1 : 1)) }))
+	.toSorted((a, b) => (a.char < b.char ? -1 : 1))];
+
+/// One entry of the file, by its character
+const entryOf = ({ award }, name) => award().participants.find(p => p.char === name);
+
+/// Brann takes part under his own name, so Edit can merge him into Corin Vale, who was merged from two names when the scene was closed
+const addBrannToScene = (t) => changeScene(t, { Brann: { user: CORIN, match: { name: 'Brann', level: 3, rating: 1 } } });
+
+// Corin Vale posted as Corin on one day and as Corin Vale on the next, and the bot merged them. Each half must earn what it would have earned alone
+test('Split Merged gives one name of an entry to another character, with its own roleplay', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann'] });
+	const { award, post, menus, click } = scene, whole = entryOf(scene, 'Corin Vale');
+	const [corin, corinVale] = whole.parts;
+	assert.equal(await click('scene.edit'), `**Edit Complete**\nSplit from Corin Vale: Corin → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>`);
+
+	const kept = entryOf(scene, 'Corin Vale'), taken = entryOf(scene, 'Brann');
+	assert.deepEqual([kept.names, kept.level, kept.rp], [['Corin Vale'], 6, { ...corinVale.rp, days: 1 }]);
+	assert.deepEqual([taken.names, taken.level, taken.rp], [['Corin'], 3, { ...corin.rp, days: 1 }]);
+	assert.deepEqual([kept.parts, taken.parts, kept.original, taken.original], [undefined, undefined, undefined, [{ char: 'Corin Vale', level: 6 }]]);
+	// Guard wrote as much as each half, on one day
+	assert.deepEqual([kept.mult, taken.mult], [entryOf(scene, 'Guard').mult, entryOf(scene, 'Guard').mult]);
+	assert.ok(kept.reward.xp.calc > 0 && kept.reward.xp.calc < whole.reward.xp.calc && taken.reward.xp.calc > 0);
+	assert.equal(post.embeds[0].fields.filter(({ name }) => /Corin Vale|Brann/.test(name)).length, 2);
+
+	// The name that the entry goes by stays, so it isn't in the menu. Who it was taken from isn't either
+	assert.deepEqual(menus[2].options.map(({ label, description }) => [label, description]), [['Corin', '10 posts, 10000 letters'], ['Cancel', menus[2].options[1].description]]);
+	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Brann (3)', 'NPC', 'Skip', 'Cancel']);
+	assert.equal(award().participants.length, 5);
+});
+
+test('Split Merged is only offered for an entry with several names that are kept apart', async (t) =>
+{
+	const { menus, removeParts, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Corin Vale', 'cancel', 'Corin Vale', 'cancel'] });
+	const isOffered = (menu) => menu.options.some(({ label }) => label === 'Split Merged');
+	await click('scene.edit');
+	await click('scene.edit');
+	removeParts();
+	await click('scene.edit');
+	assert.deepEqual([menus[1], menus[3], menus[5]].map(isOffered), [false, true, false]);
+});
+
+// Each way of splitting is what the name becomes. The other half stays Corin Vale, so resetting the name merges them again
+for (const [to, picked] of [['Brann', 'Brann'], ['NPC', 'Corin (NPC)'], ['Skip', 'Corin (Skip)']])
+{
+	test(`Reset puts a name that was split off as ${to} back`, async (t) =>
+	{
+		const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', to, picked, 'Reset'] });
+		const before = readSorted(scene);
+		await scene.click('scene.edit');
+		assert.notDeepEqual(readSorted(scene), before);
+		assert.match(await scene.click('scene.edit'), /\nReset: .*Corin Vale \(6\)\n/);
+		assert.deepEqual(readSorted(scene), before);
+	});
+}
+
+// Both halves are someone else now. Each is reset on its own, in either order, and they only merge once both are Corin Vale again
+for (const order of [['Corin (Skip)', 'Corin Vale (Skip)'], ['Corin Vale (Skip)', 'Corin (Skip)']])
+{
+	test(`each half of a split can be reset on its own: first ${order[0]}`, async (t) =>
+	{
+		const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Skip', 'Corin Vale', 'Skip', ...order.flatMap(name => [name, 'Reset'])] });
+		const before = readSorted(scene);
+		for (let i = 0; i < 4; i++)
+			await scene.click('scene.edit');
+		assert.deepEqual(readSorted(scene), before);
+	});
+}
+
+test('picking the character by hand merges a split again, as before', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann', 'Brann', 'Corin Vale'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+test('Split Merged takes out again what Edit merged', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Split Merged', 'Brann', 'Brann'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// The entry then has two merges in it: the bot's (Corin and Corin Vale), and Edit's (Brann). Taking Corin out goes through the bot's
+test('a split of an entry that was merged twice can be reset, in both halves', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Split Merged', 'Corin', 'NPC', 'Corin Vale', 'Reset', 'Corin (NPC)', 'Reset'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Corin Vale').names.toSorted(), entryOf(scene, 'Corin').original], [['Brann', 'Corin Vale'], [{ char: 'Corin Vale', level: 6 }]]);
+	checkParts(scene.award());
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Corin Vale').names, entryOf(scene, 'Brann').names], [['Corin Vale'], ['Brann']]);
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// Merged by hand from a file without parts, Corin and Corin Vale can't be told apart any more
+test('names that were merged before the file kept them apart are split off as one', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Brann', 'Brann', 'Split Merged', 'Corin, Corin Vale', 'Corin Vale'] });
+	scene.removeParts();
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// The choice was for the exp of both names together
+test('Split Merged forgets who the exp of the entry was assigned to', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, answers: ['Guard', 'Innkeeper', ['Alder'], 'Innkeeper', 'Split Merged', 'Guard', 'NPC'] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.click('scene.undo');
+	assert.equal(entryOf(scene, 'Innkeeper').reassign.char, 'Alder');
+	await scene.click('scene.edit');
+	assert.deepEqual(['Guard', 'Innkeeper'].map(name => entryOf(scene, name).reassign), [undefined, undefined]);
+	// Both wait for a choice of their own
+	await scene.click('scene.approve');
+	assert.deepEqual(waitingNotes(scene.store).toSorted(), ['Guard', 'Innkeeper']);
+});
+
+test('a split scene is approved, undone and approved again like any other', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann'] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	const first = given(scene.award()), used = usage(scene.store);
+	assert.ok(['Corin Vale', 'Brann'].every(name => first.some(([char, xp]) => char === name && xp > 0) && used.some(([char]) => char === name)));
+	await scene.click('scene.undo');
+	assert.deepEqual(usage(scene.store), []);
+	await scene.click('scene.approve');
+	assert.deepEqual([given(scene.award()), usage(scene.store), scene.debug], [first, used, []]);
+});
+
+test('Split Merged changes nothing when it is cancelled or not answered', async (t) =>
+{
+	for (const answers of [['Corin Vale', 'Split Merged', 'cancel'], ['Corin Vale', 'Split Merged'], ['Corin Vale', 'Split Merged', 'Corin', 'cancel'], ['Corin Vale', 'Split Merged', 'Corin']])
+	{
+		const { award, click } = await makeScene(t, { answers });
+		const before = award();
+		assert.match(await click('scene.edit'), /Nothing was changed/);
+		assert.deepEqual(award(), before);
+		t.mock.restoreAll();
+	}
+});
+
+// A skipped Corin Vale has the same name as the character, so the one that is picked merges with it. The post must then say what the DM picked
+test('merging into a character that was skipped gives the level that was picked', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Skip', 'Brann', 'Skip', 'Brann', 'Corin Vale'] });
+	for (let i = 0; i < 3; i++)
+		await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Corin Vale').level, 6);
 });
 
 // ── Finding the NPC of a player ─────────────────────────────────────────
@@ -1654,7 +2037,7 @@ function changeScene(t, changes)
 	});
 }
 
-// Edit asks nothing when there is no character to choose, but a merge must still be undone
+// There is no character to choose, but a merge must still be undone
 test('Reset in Edit undoes a merge for a player without characters', async (t) =>
 {
 	changeScene(t, {});

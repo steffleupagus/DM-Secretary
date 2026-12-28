@@ -34,7 +34,7 @@ const { populateDuelRewards, findLastStanding } = require('./types/duel/calc.js'
 /// The highest level a character can have: the last one in the exp table
 const MAX_LEVEL = CAP.DUEL.EXP.length - 1;
 
-/// Who may edit a duel. Everyone else who sees the approval post can still approve, reject and write the note
+/// Who may edit a duel or a scene (types/scene/edit.js). Everyone else who sees the approval post can still approve, reject and write the note
 const EDITOR_ROLES = [config.role.Staff, config.role.Moderator, config.role.Builder];
 
 ///
@@ -366,4 +366,4 @@ function placeLevelReminder(embed, award)
 	return new EmbedBuilder({ ...json, fields });
 }
 
-module.exports = { editDuel, placeEditedMark, placeLevelReminder };
+module.exports = { EDITOR_ROLES, editDuel, placeEditedMark, placeLevelReminder };

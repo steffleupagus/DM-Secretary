@@ -12,8 +12,8 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-5 (done), Scene 6, Scene 7 part 1, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
-  places Scene 7 part 2 and Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
+- **Order:** Duels 1-13 (done), Scenes 1-6 (done), Scene 7 parts 1 and 2, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+  reviews Scene 7 parts 3-6 before they are planned, and places them and Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
   touches the live bot, what was tested and what wasn't. If a part is hard to explain, simplify it.
@@ -46,12 +46,13 @@ RPP awards that DMs approve.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
     the file, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
-  - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit and Note.
+  - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit (duels and scenes) and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit. Edit's questions and Assign XP
-    for older scenes are still in `funcsScene.js`.
+    It also merges characters for closing and Edit, and keeps what was written under each name (`parts`).
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders). Edit for
+    posts without a file and Assign XP for older scenes are still in `funcsScene.js`.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
     saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
     deadline (`time.getChoiceDeadline`) nobody can choose or change anything, and a late approval gives RPP (`giveRppToWaiting` in `choices.js`, Scene 6).

@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-26 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-27 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -159,7 +159,7 @@ Every feature they tried for confirming and approving a duel, and where it is no
 | Calcs: show or hide the maths on the post | Duel 15, as a private view instead |
 | Edit → Outcome | Duel 10 |
 | Edit → Teams | Duel 21 |
-| Edit → Raw (Builder): change, add or delete a character's data | Changing: not in duels (decision 59), to be looked at again in Scene 7. A level is corrected in Duel 12. Adding and deleting: Duel 25. Deleting is Skip there, so it can be brought back |
+| Edit → Raw (Builder): change, add or delete a character's data | Changing: not in duels (decision 59), to be looked at again in Scene 7 part 5. A level is corrected in Duel 12. Adding and deleting: Duel 25. Deleting is Skip there, so it can be brought back |
 | Edit → Reset Edit (Builder): drop the amounts set by hand | Duel 11 (Clear all), for any DM |
 | Edit → Copy, Daily Exp Reset (DEV) | Copy is on hold (§16.28). The reset is in `/expcap` (Duel 6) |
 | Edit only for the DM role | Not copied: today whoever can see the approval channel can use its buttons |
@@ -329,7 +329,7 @@ type files.**
     user, char, aliases: [/* "RP as" names */], level,
     npc: false,             // no level / chose NPC
     skipped: false,         // a DM left this entry out: kept on the post, but no maths, pay or cap charge (Duel 25)
-    parts: [{ name, rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged (Scene 7)
+    parts: [{ names: [name], rp }],  // scene/table: each RP name merged into this entry, with its own RP, so it can be un-merged. Missing for one name (Scene 7)
     team /* number */, win, hp: { cur, max },    // duel only. All views show HP; Team and Defeated lists only above 1v1
     rp: { posts, length, days, dates /* distinct days posted, for merging RP on assign (§8.3) */ },
     mult, multOverride,     // earned mult (normalised earning); a DM can override it, recalculating every kind
@@ -577,7 +577,7 @@ exp, not 10**, so today's exact parity values (563, 187, …) are paid unchanged
 kind)` picks the step. `LP` may change with §16.19.
 
 - **Duels differ (decision 52):** exp set by hand counts against the cap instead of the earned mult, so `earned` is the override as a part
-  of the duel limit. Ask the owner about gold (Duel 22), and about scenes and tables before their DM edits (Scene 7).
+  of the duel limit. Ask the owner about gold (Duel 22), about scenes before exp can be set by hand there (Scene 7 part 6), and about tables before their DM edits.
 - One formula for all three types and all three kinds. It matches the existing NPC rate (`1000 × mult`), and for
   scenes the excess mult is relative to `getRPExpCap` as before (§16.2).
 - Example: a level 10 scene character (unit 1200) who has used 2.5 of their 3.0 today and earns 1.0 more gets 0.5
@@ -710,7 +710,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 | `calcs` | Ephemeral message with each character's steps: the type's own (`def.steps`, worked out on the click, §16.30), exp from mult (not duels), DM changes, daily cap in exp and overflow RPP (projected while pending); takes no lock |
 | `undo` | `payout.reverse` → `ledger.revert` → delete log post(s) → remove reactions → `status:'pending'` → re-render |
 | `inspect` | Ephemeral summary of history and closure; takes no lock. Approve and Undo show only who and when, not every value they changed. The full data is the `award.json` attachment |
-| `raw` (Builder) | **Not in duels (decision 59);** Scene 7 decides whether scenes need it. Edit one participant's JSON in a modal (4000-character limit), then re-`calculate` and `record.validate` |
+| `raw` (Builder) | **Not in duels (decision 59);** Scene 7 part 5 decides whether scenes need it. Edit one participant's JSON in a modal (4000-character limit), then re-`calculate` and `record.validate` |
 
 Every action appends `{at, user, action, diff}` to `history` (`record.diff`). Nothing is posted to
 `config.debug[type]` unless something goes wrong; then `report()` posts the error, who clicked, a link to the DM message
@@ -1295,7 +1295,7 @@ only reverse their own changes is now someone with only the Staff role.
 
 Decision 33, changed for duels by decision 56. Completes Duel 10.
 
-**Duels, as built (owner, 2026-12-19; tests to run on Replit, to try in DEV).** Where the older text below differs, this counts. The rest is for scenes and tables (Scene 7).
+**Duels, as built (owner, 2026-12-19; tests to run on Replit, to try in DEV).** Where the older text below differs, this counts. The rest is for tables, and for scenes if the owner wants it there (Scene 7 part 4).
 
 - **Reverse** takes back the latest change, whatever it was: the winner, a draw, Recalculate or an amount. Doing it again takes back the one
   before. Only the latest, because a new winner also clears amounts, so an older change can't be taken out from under it. The change's own
@@ -1756,7 +1756,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
 
 **Two parts, as in `plan_awards.md`.**
 
-- *Part 1, Approve, Reject and Undo (built 2026-12-25; still to be run on Replit):*
+- *Part 1, Approve, Reject and Undo (built 2026-12-25):*
   - `payout.js` has `payAwardRpp`, `takeBackDecidedRpp` (Undo) and `takeBackNotedRpp` (Reject after a cut-off), simplified from the shelf. It pays only if the config says `PRODUCTION` and not `DEV`. In DEV a payment is only logged,
     but it is noted as if it was made, in DEV's own cap record.
   - The note is `rppPaid` on the contribution (`saveRppPaid` and `getRppPaid` in `capTracker.js`). An NPC has no contribution, so it gets one of 0, in a record under the NPC's name.
@@ -1768,7 +1768,7 @@ added only if Duel 23 is decided that way. The payment code ("Payouts" in §7) c
     cut-off: the RPP first, because the note goes with the contribution.
   - The file gets `reward.rpp.paid`, in the same edit as the decision, and Undo removes it. It is what Undo takes back.
   - `generatePlayerXPField` doesn't pay when it gets `isRppPaid`. Only posts without a file still pay there.
-- *Part 2, Take RPP on the exp log post (built 2026-12-25; still to be run on Replit):* `payNPCRpp` in the new `types/scene/assignNPC.js`, where `countNPCAgainstCap` moved too. Both lock
+- *Part 2, Take RPP on the exp log post (built 2026-12-25):* `payNPCRpp` in the new `types/scene/assignNPC.js`, where `countNPCAgainstCap` moved too. Both lock
   the approval post and check that the scene is still approved with the same exp log post (`giveIfApproved`).
   - It pays with `payAwardRpp` under the approval post's id, then saves `reward.rpp.paid` in the file. Nothing else on the approval post changes.
   - If the payment fails, the `rewardStatus` record is deleted, so the player can click again. If saving the file fails, the record stays and later clicks are refused, as with exp.
@@ -1786,7 +1786,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
     the scene debug channel, and the next clean-up does what is left.
   - **An old day stays while something was added to it in the last `LEDGER.DAYS_KEPT` days.** Otherwise, approving a scene older than that and restarting halfway would clear the note of its RPP at start-up, and the
     next click would pay it again.
-- *Part 2, the choice in the file (built 2026-12-25; tests pass on Replit, DEV checks not confirmed).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
+- *Part 2, the choice in the file (built 2026-12-25; tests pass on Replit).* `rules/reassign.js` from the shelf, simplified, and `types/scene/assignNPC.js`.
   - **As built.** `chooseForNPC` in `assignNPC.js` does all of it for a file with marks: it asks, saves the choice (`saveChoice`), and shows (`showChoices`). `types/scene/logPost.js` makes the exp log post's
     characters from the file, so approving also saves each earner's `cap` (`prevMult`, `appliedMult`). The first exp log post is still made by `funcsScene.js`; a test checks that both look the same.
   - **Order:** take back what an earlier try left (`refundNPCCap`, `takeBackNotedRpp`), count or pay, save the file, change the exp log post, remove the waiting note. The note goes last, so that Scene 6 can always
@@ -1807,7 +1807,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
   - **A deleted approval post (decision 77).** Today a click then ends in "Something went wrong". Tell the player that the scene's approval post is gone, and to ask a DM.
   - *Done when:* an NPC waits through approval without using the cap; it can go to a character in the scene, to one who wasn't, or become RPP; a second choice by the player is refused; no answer leaves
     it waiting; an Undo cut off after any step leaves no button that gives something, and the next click finishes it; an old post works as before.
-- *Part 3, Staff (built 2026-12-26; tests pass on Replit, DEV checks not confirmed).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
+- *Part 3, Staff (built 2026-12-26; tests pass on Replit, confirmed working by the owner 2026-12-27).* The same button lets Staff and Moderators choose for anyone, change a choice, or reset the player's turn. A choice or change by Staff is final for the player (decision 80); only a reset gives the turn back.
   - A change takes back what the old choice gave (only this entry, not the whole award) before it gives the new one. A reset is only the first half: the entry waits again, on the exp log post
     too, with its waiting note (decision 81).
   - **What the file keeps, and why.** `at` puts the NPCs of one character in order, because a later one only adds the difference. `cap` (`prevMult`: how much of the character's day was used before; `appliedMult`: how much of this
@@ -1816,7 +1816,7 @@ The rules are §8.3 and decisions 13, 15, 18 and 75-80. **Agreed with the owner 
     `participants/roleplay.js`). Before, all their names were joined into one. The closest character is looked for by that one name too.
   - **Edit and the choice (owner, 2026-12-26; decision 82).** While a scene waits again after Undo, its approval post shows `Assigned:` under each NPC with a choice (`placeAssigned` in `award.js`). Picking that NPC in Edit
     forgets the choice, also when it stays an NPC. Edit has a Reset button beside Skip, for an entry that was edited or has a choice. An edited entry keeps what it was when the scene was closed (`original` in the file, a list), so
-    Reset also splits entries that Edit merged. That is only the character and level, as the rest is still in the entry. A merge also keeps each one's names and roleplay, because the entry only has them together. Names that the bot merged while closing stay together: splitting those is still Scene 7 part 2.
+    Reset also splits entries that Edit merged. That is only the character and level, as the rest is still in the entry. A merge also keeps each one's names and roleplay, because the entry only has them together. Names that the bot merged while closing stay together: splitting those is Scene 7 part 2.
   - **Answers to Edit and Assign** show the character with the level (or NPC, or Skip for Edit), then a small line `-# - [Updated](link) by @who` (owner, 2026-12-26). The older routes in `funcsScene.js` keep theirs until Scene 10.
   - **As built.** `types/scene/choices.js` gives a choice, takes it back, and gives kept choices again on approval; `assignNPC.js` only asks and shows. A change saves the file twice: first with the entry waiting again,
     then with the new choice. So a cut-off never leaves the file saying that something was given while it was taken back. RPP is taken back by the amount in the file, with the same list as Undo (`rppTaken`), so also after the
@@ -1880,33 +1880,75 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
   re-approve re-applies it, and the XP log post shows the deadline timestamp.
 - **Finding them (decision 77).** The job looks for expiring waiting notes in the cap record, and opens only those awards' files, one at a time. If one fails, its note and its day stay, and the job tries again
   the next night.
-- **A deleted approval post (decision 77).** If Discord says that the post doesn't exist, the job deletes the note, so that the day can go, and tells the debug channel whose entry it was. No RPP is paid,
+- **A deleted approval post (decision 77; replaced by decision 84, which does pay the RPP).** The older plan: if Discord says that the post doesn't exist, the job deletes the note, so that the day can go, and tells the debug channel whose entry it was. No RPP is paid,
   because the file with the amount is gone; a DM can give it by hand. Any other error, such as Discord being down, must not delete the note. *Done when:* both cases are tested.
 
 ### Scene 7 — DM edits
 
-Decisions 25 and 26. In two parts (decision 63):
+Decisions 25, 26 and 86. In six parts. Parts 1 and 2 come before Duel 14. Parts 3 to 6 are not decided: the owner reviews each before it is planned.
 
-- **Part 1, before Duel 14:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
+- **Part 1:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
   bringing back are built here for scenes, by the rules under Duel 25.
-- **Part 2, not placed yet:** un-merging, and the question about Raw. Part 1 keeps `parts` right when it merges, so that part 2 can also split
-  what was merged before it.
+- **Part 2:** splitting merged characters (un-merge). Part 1 keeps `parts` right when it merges, so that part 2 can also split what was merged before it.
+- **Part 3:** giving RPP through Edit.
+- **Part 4:** reversing single changes.
+- **Part 5:** Raw.
+- **Part 6:** loose ends.
 
-What both do:
+**Part 1, as built.** Where the older plan below differs, this counts. The steps and the DEV test are in `plan_awards.md`.
 
-- **Scene edits.** `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
-  to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 25).
-  **Un-merge:** the edit lists RP names, not entries. Each name keeps its own RP in `parts`, also when the bot merged them at
-  closing, so giving one name of a merged entry another character (or NPC) moves it out with its own RP, and both mults are
-  worked out again from what each has left. An entry whose `parts` change loses its overrides, cap waiver and assignment, since
-  they were set for a different amount of RP; the notes post says so.
-  The Assign button on xpLog posts uses Scene 5's `assign` (replaces `handleNPC`; now also offered to Level 20 entries, which stay pending until the player keeps,
-  assigns or takes RPP). *Done when:* assign and reassign round-trip
-  through undo; "Bob (Dragon form)" and "Bob (Human form)" can be merged into one entry, with the mult worked out from the
-  combined RP and one cap charge; merging and then un-merging gives back exactly the first
-  amounts, also for a merge made at closing.
-- **Look at Raw again (decision 59).** Duels don't have it. Before building this piece, ask the owner whether scenes need a way to edit a
-  character's data directly, once the edits above exist. If they do, the idea so far:
+- *Step 1, the questions (built 2026-12-27; tested by the owner):*
+  - `askSceneEditDetails` in `approvalPrompts.js` shows the two menus. `types/scene/edit.js` says what is in them (`getTargets`), and works out and saves the edit as before. The texts are `SCENE_EDIT` in `constants.js`.
+  - An option's value is its place in the list, not the name, because Discord refuses a menu with the same value twice.
+  - The role check is `EDITOR_ROLES`, the same list as for duels.
+  - An entry whose player isn't known can't become an NPC, because nobody could get its exp or RPP. Before, that was possible, and gave RPP to nobody.
+  - If the message to everyone can't be posted, the DM who clicked is told instead. The edit is saved by then.
+  - Skip and Reset stay as built in Scene 5: a skipped entry is brought back with Reset, or by picking the character again.
+- *Step 2, `parts` (built 2026-12-27; to be run on Replit and in DEV):*
+  - `mergeSceneCharacters` in `types/scene/award.js` notes what was written under each name, then merges with `consolidateData`. Closing and Edit both use it. `consolidateData` itself is unchanged, because posts without a file use it too.
+  - `parts` is `[{ names, rp }]`, with `rp` as for the entry, but without `days` (owner, 2026-12-27). The code counts the days from `dates` (`getSceneFromAward`), also for the entry itself. `rp.days` is still saved there, but nothing reads it: the
+    version before this refuses a file without it, so leaving it out now would make every new scene unusable if this is reverted. Only an entry with several names has it, to keep the file small. A name is in a scene only once, so it says which part is whose.
+  - `names` has one name. It has several for an entry that was merged before `parts` were kept and is merged again by Edit: part 2 must offer those as one.
+  - Reset gives each entry its own `parts` back, so it doesn't split what the bot merged while closing.
+  - `original` keeps its own `names` and `rp` as in Scene 5, so files that are waiting now still work.
+
+**Part 1, the older plan.** `edit:reassign` (replaces `handleEdit`), with everything today's edit can do (§16.25): move an entry
+to another of the player's characters, **merge** it into one already in the award, make it an **NPC**, or **Skip** it (Duel 25).
+The Assign button on xpLog posts uses Scene 5's `assign` (replaces `handleNPC`; now also offered to Level 20 entries, which stay pending until the player keeps,
+assigns or takes RPP). *Done when:* assign and reassign round-trip
+through undo; "Bob (Dragon form)" and "Bob (Human form)" can be merged into one entry, with the mult worked out from the
+combined RP and one cap charge.
+
+**Part 2 — Splitting merged characters** (decisions 26 and 87; built 2026-12-27, to be run on Replit and in DEV)
+
+- **What it does.** A DM takes one name out of a merged entry and gives it to another character, makes it an NPC or skips it. It moves out with its own RP (`parts`), and both mults are worked out again from what each has left. It works for
+  what the bot merged at closing and for what a DM merged with Edit.
+- **How a DM gets there.** The first menu keeps listing the entries. For a merged one, the second menu also has "Split Merged" (name by the owner), then a menu with its names, then who that should be. One name at a time.
+  The name that the entry goes by isn't offered, because both halves could then become an NPC or be skipped under the same name, and be merged again.
+- **What is forgotten.** An entry whose `parts` change loses a choice of who gets its exp, because that was made for a different amount of RP. The older plan also named overrides, cap waivers and a notes post: scenes have none of those.
+- **What can't be split.** Names that were merged before `parts` were kept. They are offered as one.
+- **Reset after a split.** Each half remembers who it was when the scene was closed (`original`), and Reset gives that back to this half only. If the other half is still that character, they are merged again.
+  When halves of one entry come together, `joinHalves` makes one `original` of them, so the entry counts as never edited.
+- **As built.** `splitEntry` in `types/scene/edit.js` makes two entries of one, from its `parts`. After that it is an ordinary edit of the second one (`applyChange`). `askSceneEditDetails` now shows as many menus as are needed.
+  When entries are merged by an edit, the level that was just picked counts, also if the other one was skipped.
+- *Done when:* merging and then splitting gives back exactly the first amounts, also for a merge made at closing.
+
+**Part 3 — RPP through Edit** (decision 76; to be reviewed by the owner)
+
+- **The idea.** A DM gives an entry's player RPP instead of exp, on the approval post, before approving.
+- **Today.** Staff can do this for an NPC or a Level 20 on the exp log post, right after approving (Scene 5). An NPC whose player has no characters gets RPP without a choice. A character below level 20 can't get RPP instead of exp.
+- **To consider:** whether it is needed next to that; whether it is only for NPCs and Level 20s, or for everyone; whether the player can still change it afterwards; and how much RPP a character's exp is worth (an NPC gets 1000 for a full mult).
+
+**Part 4 — Reversing single changes** (to be reviewed by the owner)
+
+- **The idea.** Take back only the latest edit, as duels do (Duel 11, decisions 33 and 56), instead of everything about an entry.
+- **Today.** Reset undoes all edits of one entry at once, also merges, and forgets a choice. The file keeps what an entry was at closing (`original`), not the steps in between, and a scene's edits aren't in `corrections`.
+- **To consider:** whether Reset is enough, as editing again also puts a wrong edit right; the file would grow by every edit; and who may reverse whose edit. For duels, Staff can only reverse their own.
+
+**Part 5 — Raw** (decision 59; to be reviewed by the owner)
+
+- **Look at Raw again.** Duels don't have it. Ask the owner whether scenes need a way to edit a
+  character's data directly, now that the edits above exist. If they do, the idea so far:
   - Builders only (decision 50), checked in the code when it is offered and again before saving.
   - A pop-up with one character's JSON, with only what was read about them and nothing that is calculated, and a box for the reason. The
     player's id must stay in quotes, because JavaScript rounds numbers that long.
@@ -1914,6 +1956,12 @@ What both do:
     saved, and the typed text is given back.
   - Exp set by hand stays (decision 53).
   - If it turns out that only the player is ever wrong, a "Change Player" menu is safer than JSON.
+
+**Part 6 — Loose ends** (to be reviewed by the owner)
+
+- **Setting a scene's exp by hand** (decision 85). Duels have it (Set Exp, Duel 10). For scenes, the older plan was an `override` of the mult or of an amount (§9). To settle first: whether exp set by hand counts against the daily cap, as it does for
+  duels (decision 52), and what it means for an NPC or Level 20 whose player still chooses.
+- Anything else about editing scenes that comes up and doesn't belong to another part is added here.
 
 ### Scene 8 — Warnings for DMs
 
@@ -1935,6 +1983,14 @@ What both do:
   - If the log can't be found or read, the player stays unknown, as today. It must never stop a scene from closing.
   - It would help most when a scene is closed by archiving, as there is nobody to ask then.
 
+- **To decide with the owner (2026-12-27): make a poor match an NPC.** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
+  an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge
+  someone into the wrong character. As an NPC, the player chooses with Assign XP. To settle then:
+  - Which matches count as poor: everything below 90%, or a lower limit. An abbreviated name of the right character can also score low.
+  - Players have to choose within 30 days, or it becomes RPP (Scene 6). Today the exp comes by itself when the match was right.
+  - Whether it also changes what the Default button picks, or only what happens without an answer.
+  - A match of 90% or more is never asked about, so this doesn't help there. Scene 7 part 2 does.
+
 ### Scene 9 — Auto-close with the new rules
 
 §10.
@@ -1947,8 +2003,9 @@ What both do:
 ### Scene 10 — Remove the old scene code
 
 - **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
-  tinyurl constants. Pure deletion PR, after a week `on`.
-- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Tell players beforehand by when to make those choices.
+  tinyurl constants. Pure deletion PR, after a week `on`. Also `askCharacterReassignment` with its `canReset`, the `options` of `processCharData`, and the Reset text for Edit in
+  `constructLevelQuery` (`participants/prompts.js`), which nothing uses since Scene 7 part 1.
+- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
 
 ### Scene 11 — Paired channels: one award
 
@@ -2428,7 +2485,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     again if it is still needed. How it works: Duel 12.
 59. **No Raw in duels — decided (2026-12-21).** HP, players and names can't be edited in duels. Change Outcome, Set Exp and Level Correction
     cover what goes wrong there, so Raw would add more complication than value. A duel with the wrong player or name is rejected and
-    sorted out by hand. Whether scenes need it is looked at again in Scene 7.
+    sorted out by hand. Whether scenes need it is looked at again in Scene 7 part 5.
 60. **The right player for a shared name — decided (2026-12-21).** Raw stays out of duels: a duel whose players aren't found is refused at
     closing, before there is a post to edit. Instead, the bot finds the player better when closing: from their turn, then from who wrote the
     roleplay, then by asking. Built in Duel 18, where characters without a turn and shared names are more likely.
@@ -2439,7 +2496,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     channel. Its players (with `/duel`) and staff are told why, and can end it with no winner and no exp, or leave it open.
 63. **Scenes before the rest of the duels — decided (2026-12-22).** Scenes pay RPP and use up caps while a post is being built, and Undo gives
     neither back. That matters more than what the remaining duel pieces add, and it shows early which parts of the approval code need to be
-    shared. **Order:** Scenes 1-6, Scene 7 part 1, Duel 14 with Scene 8 (warnings for both), Scenes 9-10, Duels 15-25, then tables. Not at
+    shared. **Order (Scene 7 changed by 86):** Scenes 1-6, Scene 7 part 1, Duel 14 with Scene 8 (warnings for both), Scenes 9-10, Duels 15-25, then tables. Not at
     Scene 4, as first suggested: Assign NPC XP and Edit would still be on the old code then. Scene 7 part 2 and Scenes 11-13 are placed later by
     the owner. No piece is dropped or renumbered.
 64. **A scene that can't be posted stays open — decided (2026-12-23).** If the DMs' approval post can't be sent, the scene gets no summary and no scene break,
@@ -2466,11 +2523,12 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 75. **Undo deletes a scene's exp log post first — decided (2026-12-25).** This replaces the "being undone" mark that was planned for Scene 5. Once the post is gone nobody can click Assign on it, and a choice
     that was already open checks that the post still exists. Scene 6's job must also leave a half-undone award alone; how is settled there.
 76. **No Assign button on the approval post — decided (2026-12-25).** Edit can already give an entry to another character, and Staff can choose on the exp log post right after approving. Giving RPP through
-    Edit is an idea for later (Scene 7).
+    Edit is an idea for later (Scene 7 part 3).
 77. **Undecided entries are noted in the cap record from Scene 5 on — decided (2026-12-25).** The note uses none of the cap. Scene 6's job finds expiring entries by it, instead of opening every award file. It is written
-    a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6).
+    a piece early so that every scene approved after Scene 5 gets the deadline. If the approval post was deleted, the job deletes the note and reports it (Scene 6; replaced by 84).
 78. **Old Assign NPC XP buttons work as before until Scene 10 — decided (2026-12-25).** Only how they find an NPC was corrected (2026-12-26, Scene 5 part 3). Old posts aren't converted. They only offer entries that still say "Pending". Known effect: Undo on a post without a file gives
     back neither exp nor RPP, so approving it again can give an NPC's reward twice. DMs should not undo those.
+    **No cutoff date for players (owner, 2026-12-27):** the past scenes have all been given RPP already, so nobody has to be told before Scene 10.
 79. **No answer to Assign changes nothing — decided (2026-12-25).** The entry keeps waiting, and the player's turn isn't used. The Default button stays, because the question says what it picks.
 80. **A choice by Staff is final for the player — decided (2026-12-25).** It counts as if the player had made it, so the player can't choose after it. Staff can re-assign the entry any number of times, whoever chose
     first. This replaces the older rule that a Staff choice doesn't use up the player's turn (§8.3).
@@ -2482,6 +2540,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     the job only removes the waiting note. Staff know already: they deleted it, or were told to click Undo again. The entry stays pending in the file, so if the scene is undone and approved again, it becomes RPP at once (Scene 6).
 84. **A deleted approval post: still pay the RPP — decided (2026-12-27).** The waiting note keeps the amount (`rppDue`) and the exp log post (`log`), so the job pays without the award file and changes the exp log post. The debug channel isn't
     told, as there is nothing to do. This replaces the part of 77 that paid nothing. If the exp log post is gone as well, nothing is paid and nobody is told, as in 83.
+85. **Edit on scenes asks in private, without a reason — decided (2026-12-27).** Only the DM who clicked sees the questions, as for duels. A message in the DMs' channel then says who changed what. No reason is asked for: the note is there for
+    explanations. Scene 7 part 1 has no exp set by hand, and no RPP through Edit (76). Both stay ideas for later, for the owner to decide (parts 6 and 3).
+86. **Scene 7 in six parts — decided (2026-12-27).** Part 2 is only splitting merged characters. The rest gets parts of its own, so that the owner can review and consider each properly: RPP through Edit (3), reversing single changes (4), Raw (5), and any other
+    loose ends (6). None of those is decided yet. Part 2 comes right after part 1, before Duel 14 with Scene 8, because a DM can't put a wrong merge right until then. This changes the order of 63.
+87. **Split Merged — decided (2026-12-27).** The option in Edit is called "Split Merged". After a split, Reset works on each half by itself, and halves that are the same character again are merged.
 
 ## 17. Risks
 

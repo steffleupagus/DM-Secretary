@@ -58,7 +58,8 @@ function createDuelCharacter({ user, char, level, hp, maxHp = null, rp = null })
 ///   user, char   the player's Discord id ('Unknown' if nobody knows who played them) and the character's name
 ///   names        every name they posted under
 ///   level        their level, or LEVEL.NPC or LEVEL.SKIP
-///   rp           how much was written: { posts, length, days, dates }. dates lists the days, so that two characters can be merged later
+///   rp           how much was written: { posts, length, days, dates }. dates lists the days, so that two characters can be merged later. days is how
+///                many those are. Nothing reads it any more: it is only saved so that the bot's version before Scene 7 can still read the file
 ///
 function createSceneCharacter({ user, char, names, level, rp })
 {
@@ -72,9 +73,12 @@ function createSceneCharacter({ user, char, names, level, rp })
 	//                mult, xp      what it adds for that character, and the exp that gave after the daily limit
 	//                cap           for that character's daily limit, the same as `cap` above
 	//              Undo keeps the choice, without mult, xp and cap. A reset by Staff makes it null again
+	// Someone who was merged from several names, when the scene was closed or by Edit, also has `parts`: what was written under each name, as rp has it only
+	// added up: [{ names, rp }], where rp has no days (mergeSceneCharacters in types/scene/award.js). It is missing for one name, and in files of scenes that were closed before this was kept.
 	// Edit adds `original` to an entry it changed: what it was when the scene was closed, for Reset (types/scene/edit.js). Only what can't be found elsewhere:
 	//   [{ char, level }]               for one entry, with takesRpp: true if it was an NPC that got RPP without a choice
 	//   [{ char, level, names, rp }]    several, if Edit merged them, because the entry itself only has their names and roleplay together
+	// After Split Merged, a half that became someone else has who the whole entry was. The other half has none if it is still that
 	return { user, char, names, level, rp, mult: 0, reward: { xp: { calc: 0 }, rpp: { calc: 0 } } };
 }
 
@@ -113,8 +117,10 @@ function checkAward(award)
 		if (isScene)
 		{
 			expect(Array.isArray(p.names) && p.names.length > 0, `${p.char}: names`, p.names);
-			const { posts, length, days, dates } = p.rp ?? {};
-			expect([posts, length, days].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
+			const { posts, length, dates } = p.rp ?? {};
+			expect([posts, length].every(isAmount) && Array.isArray(dates), `${p.char}: rp`, p.rp);
+			const hasParts = Array.isArray(p.parts) && p.parts.length > 1 && p.parts.every(part => part?.names?.length > 0 && isAmount(part.rp?.length) && Array.isArray(part.rp.dates));
+			expect(p.parts === undefined || hasParts, `${p.char}: parts`, p.parts);
 			const isOriginal = (part) => part?.char && Number.isFinite(part.level) && (p.original.length === 1 || (part.names && part.rp));
 			expect(p.original === undefined || (Array.isArray(p.original) && p.original.length > 0 && p.original.every(isOriginal)), `${p.char}: original`, p.original);
 			// The choice for an NPC or a Level 20: missing if there is none to make, null while waiting, or else complete. Only an approved scene has what it gave

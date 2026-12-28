@@ -8,15 +8,14 @@ const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
 ///
 /// What the buttons on an approval post with an award file do, by customId. Loaded on the click, so that a problem in it can't stop /scene
 /// from loading. popup is for one that opens with a pop-up, which Discord allows only as a click's first answer, so the action answers
-/// the click itself. isPublic is for one that everyone in the channel can see. dev is for DEV only: the live bot ignores
-/// the click. Travel and Assign XP aren't here, because they work the same with and without a file.
+/// the click itself. dev is for DEV only: the live bot ignores the click. Travel and Assign XP aren't here, because they work the same with and without a file.
 ///
 const loadSceneApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
 const sceneButtonActions = {
 	"scene.approve": { run: (interaction) => loadSceneApproval().approveScene(interaction) },
 	"scene.decline": { run: (interaction) => loadSceneApproval().rejectScene(interaction) },
 	"scene.undo":    { run: (interaction) => loadSceneApproval().undoScene(interaction) },
-	"scene.edit":    { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).editScene(interaction), isPublic: true },
+	"scene.edit":    { run: (interaction) => require(`../../utilities/awards/types/scene/edit.js`).editScene(interaction) },
 	"scene.note":    { run: (interaction) => require(`../../utilities/awards/notes.js`).editNote(interaction), popup: true },
 	"scene.backdate": { run: (interaction) => loadSceneApproval().backdateScene(interaction), dev: true },
 	"scene.break":   { run: (interaction) => loadSceneApproval().breakScene(interaction), dev: true },
@@ -64,7 +63,7 @@ async function button(interaction) {
 	if (action) {
 		if (action.dev && !config.DEV) return;
 		//Answered first, and privately, so that only the DM who clicked sees what it says
-		if (!action.popup) await interaction.deferReply(action.isPublic ? {} : {flags:MessageFlags.Ephemeral});
+		if (!action.popup) await interaction.deferReply({flags:MessageFlags.Ephemeral});
 		await action.run(interaction);
 		return;
 	}

@@ -505,8 +505,8 @@ module.exports = {
 	handleReject,
 	handleUndo,
 	sendPlayerAwardLog,			//For utilities/awards/types/scene/approval.js
-	askCharacterReassignment,	//For utilities/awards/types/scene/edit.js
-	buildSceneCharacterFields	//The same
+	askCharacterReassignment,	//For the tests
+	buildSceneCharacterFields	//For utilities/awards/types/scene/edit.js
 }
 
 
@@ -705,7 +705,7 @@ function describeRpNames({ name, char })
 /// Ask a DM which character to change, and who it should be: another of the player's characters, an NPC, or skipped. Changes nothing
 /// @interaction: The click on Edit, already answered
 /// @data: The characters, as retrieveData gives them
-/// @canReset: Optionally, whether the character at a place in the list gets a Reset button. Only for a post with an award file
+/// @canReset: Whether the character at a place in the list gets a Reset button. Nothing uses this any more, and Scene 10 removes it
 /// Returns: { data, from, to, level, index }: a copy of the characters with that one changed but not merged yet, its name before and after, its
 ///   level now, and its place in the list. { from, index, isReset } if the DM clicked Reset. null if the DM cancelled or didn't answer
 ///
