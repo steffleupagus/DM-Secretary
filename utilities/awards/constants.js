@@ -255,7 +255,7 @@ const PLAYER_PROMPT =
 	/// Below the menu while a scene is being closed. Edit only has Cancel
 	CLOSING_BUTTONS: [{ value: 'skip', label: 'Skip', emoji: '⏭️' }, { value: 'cancel', label: 'Cancel', emoji: '❌' }],
 	/// What the channel is shown after that, and for how long (ms). @answer: From askPlayer: { user, by }, { button, by } for Skip, or null for no answer
-	ANSWERED: (name, answer) => (answer?.user ? `\`${name}\` was played by <@${answer.user}>, says <@${answer.by}>.`
+	ANSWERED: (name, answer) => (answer?.user ? `${name}: <@${answer.user}>\n-# - Selected by <@${answer.by}>`
 		: `${answer ? `<@${answer.by}> skipped \`${name}\`` : `Nobody said who played \`${name}\``}, so they get nothing for now. A DM can still change that.`),
 	ANSWER_SHOWN: 60 * 1000,
 };

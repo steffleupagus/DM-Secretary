@@ -317,8 +317,8 @@ for (const { what, name, expected } of DEFAULTS)
 
 // Each answer to the question about a name whose player isn't known
 const PLAYERS = [
-	{ player: ALDER, what: 'a player', expected: { user: ALDER, level: 5 }, says: `\`Alder\` was played by <@${ALDER}>, says <@${ALDER}>.` },
-	{ player: NEWCOMER, what: 'a player without characters', expected: { user: NEWCOMER, level: NPC, rpp: 1000 }, says: `\`Alder\` was played by <@${NEWCOMER}>, says <@${ALDER}>.` },
+	{ player: ALDER, what: 'a player', expected: { user: ALDER, level: 5 }, says: `Alder: <@${ALDER}>\n-# - Selected by <@${ALDER}>` },
+	{ player: NEWCOMER, what: 'a player without characters', expected: { user: NEWCOMER, level: NPC, rpp: 1000 }, says: `Alder: <@${NEWCOMER}>\n-# - Selected by <@${ALDER}>` },
 	{ player: 'skip', what: 'skip', expected: { user: 'Unknown', level: SKIP }, says: `<@${ALDER}> skipped \`Alder\`, so they get nothing for now. A DM can still change that.` },
 	{ player: null, what: 'no answer', expected: { user: 'Unknown', level: SKIP }, says: 'Nobody said who played `Alder`, so they get nothing for now. A DM can still change that.' },
 ];
@@ -335,7 +335,7 @@ for (const { player, what, expected, says } of PLAYERS)
 			assert.deepEqual(entries, [entry({ name: 'Alder', ...expected })]);
 			assert.deepEqual(server.playerQuestions.map(({ buttons, time }) => [buttons, time]), [[['Skip', 'Cancel'], 2 * 60 * 1000]]);
 			assert.match(server.playerQuestions[0].text, /^Who played `Alder`\?/);
-			assert.deepEqual(server.told.filter(text => text.includes('Alder`')), isPrivate ? [] : [says]);
+			assert.deepEqual(server.told.filter(text => text.includes('Alder')), isPrivate ? [] : [says]);
 			t.mock.restoreAll();
 		}
 	});
