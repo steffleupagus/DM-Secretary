@@ -225,7 +225,7 @@ const SCENE_EDIT =
 	/// Above the first menu: everyone in it, in the same order, with their player. @entries: [{ name, user }]. user is null if nobody
 	/// knows who played them
 	WHICH_ENTRY: (entries) => `Who should change?\n${entries.map(({ name, user }) => ` • \`${name}\` ${user ? `<@${user}>` : '*unknown player*'}`).join('\n')}`,
-	/// Above the second menu, and the fourth of Split Merged. @names: The names they were played as, or undefined if it was only their own
+	/// Above the second menu, and the last one of Split Merged and Change Player. @names: The names they were played as, or undefined if it was only their own
 	WHAT_BECOMES: (name, names) => `Who should \`${name}\` be?${names ? `\n*${names}*` : ''}\n\n`
 		+ '*If a character is missing from the menu, they may not have been `!setup`.*',
 	/// The second menu's options below the player's characters
@@ -233,6 +233,7 @@ const SCENE_EDIT =
 	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥' }),
 	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️' },
 	SPLIT: { label: 'Split Merged', description: 'Take one name out, and give it to someone else', emoji: '✂️' },
+	PLAYER: { label: 'Change Player', description: 'Someone else played them', emoji: '👤' },
 	RESET: { label: 'Reset', description: 'Undo all edits, and forget who the exp was assigned to', emoji: '🔄' },
 	/// Under a character. @rating: How close the name is to the one that was played, from 0 to 1
 	MATCH: (rating) => `${Math.round(rating * 100)}% match`,
@@ -240,9 +241,17 @@ const SCENE_EDIT =
 	/// Split Merged: above the menu with the names, and under each name in it
 	WHICH_NAME: (name) => `Which name should be taken out of \`${name}\`? The rest stays as it is.\n\n`,
 	WROTE: (posts, length) => `${posts} ${posts === 1 ? 'post' : 'posts'}, ${length} letters`,
-	/// Discord allows 25 options in a menu. The last five for a character are NPC, Skip, Split Merged, Reset and Cancel. The names only have Cancel
-	MAX_CHARACTERS: 20,
+	/// Discord allows 25 options in a menu. The last six for a character are NPC, Skip, Split Merged, Change Player, Reset and Cancel. The names only have Cancel
+	MAX_CHARACTERS: 19,
 	MAX_NAMES: 24,
+};
+
+/// The question who played someone, with Discord's own menu of the server's members (askPlayer in participants/prompts.js)
+const PLAYER_PROMPT =
+{
+	QUESTION: (name) => `Who played \`${name}\`?\n*Type a name in the menu to search for it.*`,
+	PLACEHOLDER: 'Select Player...',
+	NO_BOTS: '**A bot can\'t be a player. Pick someone else.**',
 };
 
 /// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click
@@ -259,5 +268,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

@@ -1,12 +1,48 @@
 ///
 /// Asks who took part in a session when the names don't make it clear: which player it was, and which of their characters.
 /// Used by roleplay.js. The questions replace the text of the command's reply. closingPrompts.js in the folder above asks a duel's questions.
+/// askPlayer is for Change Player in Edit (approvalPrompts.js).
 ///
-const { ButtonStyle, EmbedBuilder } = require('discord.js');
+const { ActionRowBuilder, ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../config/${mod}_config.json`);
-const { COMMAND_CANCELED, LAYOUT, ROLEPLAY } = require('../constants.js');
+const { COMMAND_CANCELED, LAYOUT, PLAYER_PROMPT, ROLEPLAY } = require('../constants.js');
 const Prompt = require('../../promptUtils.js');
+
+///
+/// Ask who played a name, with a menu of the server's members and buttons below it. A bot can't be picked: then it asks again.
+/// @name: The name that was played, for the question
+/// @id: Makes the ids of the menu and the buttons different from those of other questions. Without a dot, so that no command takes the clicks
+/// @buttons: What else can be answered: [{ value, label, emoji }]
+/// @show: Shows the question: show({ embeds, components }) → the message it is in
+/// @filter: Whether a click counts, for who may answer
+/// @time: How long to wait (ms)
+/// → { user }: the player's id, or { button }: the value of the button that was clicked. null if nobody answered in time
+///
+async function askPlayer({ name, id, buttons, show, filter, time })
+{
+	const menuId = `player-${id}`, getButtonId = ({ value }) => `${value}-${id}`;
+	const components = [
+		new ActionRowBuilder({ components: [{ type: ComponentType.UserSelect, custom_id: menuId, placeholder: PLAYER_PROMPT.PLACEHOLDER }] }),
+		Prompt.createButtonRow(buttons.map(button => ({ style: ButtonStyle.Secondary, label: button.label, emoji: button.emoji, custom_id: getButtonId(button) })))];
+	const ids = [menuId, ...buttons.map(getButtonId)];
+
+	let warning = '';
+	while (true)
+	{
+		const message = await show({ embeds: [{ description: `${PLAYER_PROMPT.QUESTION(name)}\n${warning}\n${LAYOUT.SPACER}` }], components });
+		const choice = await message.awaitMessageComponent({ time, filter: (i) => ids.includes(i.customId) && filter(i) }).catch(() => null);
+		if (!choice)
+			return null;
+		await choice.deferUpdate();
+		if (choice.customId !== menuId)
+			return { button: buttons.find(button => getButtonId(button) === choice.customId).value };
+		const user = choice.values[0];
+		if (!choice.users.get(user)?.bot)
+			return { user };
+		warning = PLAYER_PROMPT.NO_BOTS;
+	}
+}
 
 ///
 /// Ask which player posted under a name. Rarely needed: only when Tupperbox's record of a message can't be found.
@@ -211,4 +247,4 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 	return charData[response] || null
 }
 
-module.exports = { assignUnknownUser, assignUnknownCharacter };
+module.exports = { askPlayer, assignUnknownUser, assignUnknownCharacter };
