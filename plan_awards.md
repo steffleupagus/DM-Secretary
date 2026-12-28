@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6 (scene files are `"on"`) · **Now:** Scene 7 part 1 (on `scene_edit`) · **Next:** Duel 14 with Scene 8
+**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6 (scene files are `"on"`) · **Now:** Scene 7 parts 1 and 2 (on `scene_edit`) · **Next:** Duel 14 with Scene 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -67,7 +67,7 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2) | Part 1: built on `scene_edit`. Step 1 tested by the owner (2026-12-27), step 2 not yet on Replit or in DEV. Not merged yet. Part 2 is placed later |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3-6 are ideas that the owner reviews first | Part 1: built on `scene_edit`. Step 1 tested by the owner (2026-12-27), step 2 not yet on Replit or in DEV. Part 2: built there too, not yet on Replit or in DEV. Neither is merged yet |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | Placed later |
@@ -84,13 +84,13 @@ the table above isn't in building order. This is:
 
 1. **Scenes 1 to 4.**
 2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
-3. **Scene 7, part 1:** everything today's Edit button does.
+3. **Scene 7, parts 1 and 2:** everything today's Edit button does, then splitting merged characters (decision 86).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
 6. **Duels 15 to 25.**
 7. **Tables 1 to 4,** then **Finish 1 to 6.**
 
-**Not placed yet; the owner says when:** Scene 7 part 2 (splitting merged characters, and whether scenes need Raw) and Scenes 11 to 13
+**Not placed yet; the owner says when:** Scene 7 parts 3 to 6, which the owner reviews first (see [the parts of Scene 7](#scene-7-the-parts)), and Scenes 11 to 13
 (paired channels). Nothing scenes do today depends on them. If group duels are wanted sooner, the first good place for a break is after step 3:
 by then everything on a scene's approval post has been replaced.
 
@@ -105,6 +105,7 @@ by then everything on a scene's approval post has been replaced.
 - Scenes 1 to 6 in order. They need no duel piece after 13: Scene 2 brings the Travel button for scenes itself, and Scene 4 leaves out RPP
   for exp past the cap until Duel 23 is decided.
 - Scene 7 part 1 needs no duel piece either: it builds leaving a character out, for scenes. Duel 25 later adds that to duels.
+- Scene 7 part 1 before part 2, which needs the `parts` in the file. Parts 3 to 6 don't need each other.
 - Scenes 5, 7 part 1 and 9 before 10: the old Assign NPC XP, Edit and auto-close code can only go once each has been replaced.
 
 ## Duels
@@ -298,7 +299,7 @@ A new option in Edit's menu, which works the duel's exp out again.
 - **One part,** as it is small (built 2026-12-21).
 - **Moved out (owner, 2026-12-21, decision 57):** Skip, and adding a missing character, are now Duel 25.
 - **Left out (owner, 2026-12-21, decision 59):** Raw, for editing a character's data directly. HP, players and names can't be edited in duels.
-  To be looked at again in Scene 7, in case scenes need it.
+  To be looked at again in Scene 7 part 5, in case scenes need it.
 - **Way back:** revert the pull request.
 - **Test in DEV:** correct the winner's level, then the loser's, and check both amounts and the levels on the post; type a level that doesn't
   exist; correct a level when exp was set by hand, which clears it; reverse it, and clear all; approve, and check the reminder in the exp log post; run `!xp` and check `/expcap`; undo an approved duel, correct it
@@ -662,6 +663,22 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
   5. Click Assign XP on the first, also as Staff: "This option has expired". Undo: a line with a minus. Approve: the RPP comes back at once.
   6. Undo and approve the second: its NPC gets the RPP at once.
 
+#### Scene 7: the parts
+
+Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 to 6 are **not decided**: the owner reviews each one before it is planned, and may drop it. The details are under Scene 7 in
+`plan_awards_details.md`.
+
+| Part | What it is about | Status |
+|---|---|---|
+| **1** | What the old Edit did, with new questions, and each name's roleplay in the file | Built, see below |
+| **2** | Splitting merged characters: a DM takes one name out of an entry | Built, see below |
+| **3** | Giving RPP for an entry through Edit | To be reviewed by the owner |
+| **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | To be reviewed by the owner |
+| **5** | Raw: changing a character's data directly. Or only a "Change Player" menu | To be reviewed by the owner |
+| **6** | Loose ends: setting a scene's exp by hand | To be reviewed by the owner |
+
+The commits "7.1" and "7.2" on `scene_edit` are the two steps of part 1.
+
 #### Scene 7, part 1: DM edits (started 2026-12-27)
 
 Edit could already move, merge, skip and reset an entry on posts with a file, but with the old questions. Two steps, in one pull request:
@@ -686,6 +703,23 @@ Edit could already move, merge, skip and reset an entry on posts with a file, bu
   2. Merge the two NPCs with Edit: the merged one has `parts` too. Reset it: both are back, without `parts`, and the character still has theirs.
   3. On a waiting post from before this step, Edit, Reset and Approve still work.
 
+#### Scene 7, part 2: Split Merged (built 2026-12-27; to be run on Replit and in DEV)
+
+One step. Edit's second menu has **Split Merged** for an entry that was merged from several names, by the bot at closing or by a DM. Two more menus ask which name to take out, and who that one should be.
+
+- **What DMs notice:** the new option, and "Split from Corin Vale: Corin → Brann (3)" in the DMs' channel. Entries with one name, and what was merged while closing a scene before part 1, don't have it.
+- **The name that the entry goes by stays,** so it isn't in the menu. To give that one to someone else, take the others out, or edit the entry afterwards.
+- **Reset after a split** works on each half by itself: it becomes who it was at closing, and is merged with the other half if that is still the same character. So resetting the name that was taken out undoes the split.
+- **Also changed:** if an entry is merged into a character who was skipped, the result now always has the level that the DM picked. Before, it could stay skipped, depending on the order in the list.
+- **Way back:** revert the change. It adds nothing new to the file.
+- **Test in DEV:** close a scene where one player's character was played under two names.
+  1. Edit an entry with one name: there is no Split Merged.
+  2. Split the second name off to another character: the post has both, each with its own exp. Edit the new one and pick Reset: the post is as it was.
+  3. Split it off again, as an NPC. Then make the other half someone else. Reset one, then the other: they are one again.
+  4. Merge two entries with Edit, then take one out again with Split Merged.
+  5. Split, approve, undo and approve: the exp log post gives what the approval post shows, and `/expcap` counts each character.
+  6. Cancel in the third and in the fourth menu: "Nothing was changed".
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -696,7 +730,7 @@ Edit could already move, merge, skip and reset an entry on posts with a file, bu
 | **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap only if Duel 23 says so |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can change or reset it. Also the nightly clean-up of old cap days, added to Scene 3's reset timer. See above |
 | **Scene 6: The choice deadline** | After 30 days an undecided award becomes RPP and is locked. Players are only pinged when the exp log post goes up, not at the deadline. The nightly job finds them by the waiting notes from Scene 5, so it opens only the files it has to change |
-| **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2, later: split merged characters, and decide with the owner whether scenes need Raw, which duels don't have (decision 59). An idea for later: giving RPP for an entry through Edit (decision 76) |
+| **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2: split merged characters. Parts 3 to 6, for the owner to review: RPP through Edit, reversing single changes, Raw, and loose ends. See [the parts of Scene 7](#scene-7-the-parts) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live. Except that the Assign NPC XP buttons of old posts then answer that the scene is too old. Players need no cutoff date: the past scenes have all been given RPP already (owner, 2026-12-27, decision 78) |

@@ -1844,9 +1844,182 @@ test('Edit offers Reset beside Skip, only for an entry that was edited', async (
 	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip'];
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged'];
 	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
 		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
+});
+
+// ── Splitting merged names ──────────────────────────────────────────────
+
+/// Everyone in the file, and the names on the post, without the order in which names and characters were merged
+const readSorted = ({ award, post }) => [namesOf(post).toSorted(), award().participants.map(({ names, parts, original, rp, ...p }) => ({ ...p,
+	names: names.toSorted(), parts: parts?.toSorted((a, b) => (a.names[0] < b.names[0] ? -1 : 1)), rp: { ...rp, dates: rp.dates.toSorted() },
+	original: original?.map(({ names, rp, ...one }) => ({ ...one, names: names?.toSorted(), rp: rp && { ...rp, dates: rp.dates.toSorted() } })).toSorted((a, b) => (a.char < b.char ? -1 : 1)) }))
+	.toSorted((a, b) => (a.char < b.char ? -1 : 1))];
+
+/// One entry of the file, by its character
+const entryOf = ({ award }, name) => award().participants.find(p => p.char === name);
+
+/// Brann takes part under his own name, so Edit can merge him into Corin Vale, who was merged from two names when the scene was closed
+const addBrannToScene = (t) => changeScene(t, { Brann: { user: CORIN, match: { name: 'Brann', level: 3, rating: 1 } } });
+
+// Corin Vale posted as Corin on one day and as Corin Vale on the next, and the bot merged them. Each half must earn what it would have earned alone
+test('Split Merged gives one name of an entry to another character, with its own roleplay', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann'] });
+	const { award, post, menus, click } = scene, whole = entryOf(scene, 'Corin Vale');
+	const [corin, corinVale] = whole.parts;
+	assert.equal(await click('scene.edit'), `**Edit Complete**\nSplit from Corin Vale: Corin → Brann (3)\n-# - [Updated](${post.url}) by <@${DM}>`);
+
+	const kept = entryOf(scene, 'Corin Vale'), taken = entryOf(scene, 'Brann');
+	assert.deepEqual([kept.names, kept.level, kept.rp], [['Corin Vale'], 6, { ...corinVale.rp, days: 1 }]);
+	assert.deepEqual([taken.names, taken.level, taken.rp], [['Corin'], 3, { ...corin.rp, days: 1 }]);
+	assert.deepEqual([kept.parts, taken.parts, kept.original, taken.original], [undefined, undefined, undefined, [{ char: 'Corin Vale', level: 6 }]]);
+	// Guard wrote as much as each half, on one day
+	assert.deepEqual([kept.mult, taken.mult], [entryOf(scene, 'Guard').mult, entryOf(scene, 'Guard').mult]);
+	assert.ok(kept.reward.xp.calc > 0 && kept.reward.xp.calc < whole.reward.xp.calc && taken.reward.xp.calc > 0);
+	assert.equal(post.embeds[0].fields.filter(({ name }) => /Corin Vale|Brann/.test(name)).length, 2);
+
+	// The name that the entry goes by stays, so it isn't in the menu. Who it was taken from isn't either
+	assert.deepEqual(menus[2].options.map(({ label, description }) => [label, description]), [['Corin', '10 posts, 10000 letters'], ['Cancel', menus[2].options[1].description]]);
+	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Brann (3)', 'NPC', 'Skip', 'Cancel']);
+	assert.equal(award().participants.length, 5);
+});
+
+test('Split Merged is only offered for an entry with several names that are kept apart', async (t) =>
+{
+	const { menus, removeParts, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Corin Vale', 'cancel', 'Corin Vale', 'cancel'] });
+	const isOffered = (menu) => menu.options.some(({ label }) => label === 'Split Merged');
+	await click('scene.edit');
+	await click('scene.edit');
+	removeParts();
+	await click('scene.edit');
+	assert.deepEqual([menus[1], menus[3], menus[5]].map(isOffered), [false, true, false]);
+});
+
+// Each way of splitting is what the name becomes. The other half stays Corin Vale, so resetting the name merges them again
+for (const [to, picked] of [['Brann', 'Brann'], ['NPC', 'Corin (NPC)'], ['Skip', 'Corin (Skip)']])
+{
+	test(`Reset puts a name that was split off as ${to} back`, async (t) =>
+	{
+		const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', to, picked, 'Reset'] });
+		const before = readSorted(scene);
+		await scene.click('scene.edit');
+		assert.notDeepEqual(readSorted(scene), before);
+		assert.match(await scene.click('scene.edit'), /\nReset: .*Corin Vale \(6\)\n/);
+		assert.deepEqual(readSorted(scene), before);
+	});
+}
+
+// Both halves are someone else now. Each is reset on its own, in either order, and they only merge once both are Corin Vale again
+for (const order of [['Corin (Skip)', 'Corin Vale (Skip)'], ['Corin Vale (Skip)', 'Corin (Skip)']])
+{
+	test(`each half of a split can be reset on its own: first ${order[0]}`, async (t) =>
+	{
+		const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Skip', 'Corin Vale', 'Skip', ...order.flatMap(name => [name, 'Reset'])] });
+		const before = readSorted(scene);
+		for (let i = 0; i < 4; i++)
+			await scene.click('scene.edit');
+		assert.deepEqual(readSorted(scene), before);
+	});
+}
+
+test('picking the character by hand merges a split again, as before', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann', 'Brann', 'Corin Vale'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+test('Split Merged takes out again what Edit merged', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Split Merged', 'Brann', 'Brann'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// The entry then has two merges in it: the bot's (Corin and Corin Vale), and Edit's (Brann). Taking Corin out goes through the bot's
+test('a split of an entry that was merged twice can be reset, in both halves', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Brann', 'Corin Vale', 'Corin Vale', 'Split Merged', 'Corin', 'NPC', 'Corin Vale', 'Reset', 'Corin (NPC)', 'Reset'] });
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Corin Vale').names.toSorted(), entryOf(scene, 'Corin').original], [['Brann', 'Corin Vale'], [{ char: 'Corin Vale', level: 6 }]]);
+	checkParts(scene.award());
+	await scene.click('scene.edit');
+	assert.deepEqual([entryOf(scene, 'Corin Vale').names, entryOf(scene, 'Brann').names], [['Corin Vale'], ['Brann']]);
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// Merged by hand from a file without parts, Corin and Corin Vale can't be told apart any more
+test('names that were merged before the file kept them apart are split off as one', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Brann', 'Brann', 'Split Merged', 'Corin, Corin Vale', 'Corin Vale'] });
+	scene.removeParts();
+	const before = readSorted(scene);
+	await scene.click('scene.edit');
+	await scene.click('scene.edit');
+	assert.deepEqual(readSorted(scene), before);
+});
+
+// The choice was for the exp of both names together
+test('Split Merged forgets who the exp of the entry was assigned to', async (t) =>
+{
+	const scene = await makeScene(t, { paysRpp: false, answers: ['Guard', 'Innkeeper', ['Alder'], 'Innkeeper', 'Split Merged', 'Guard', 'NPC'] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	await scene.assign();
+	await scene.click('scene.undo');
+	assert.equal(entryOf(scene, 'Innkeeper').reassign.char, 'Alder');
+	await scene.click('scene.edit');
+	assert.deepEqual(['Guard', 'Innkeeper'].map(name => entryOf(scene, name).reassign), [undefined, undefined]);
+	// Both wait for a choice of their own
+	await scene.click('scene.approve');
+	assert.deepEqual(waitingNotes(scene.store).toSorted(), ['Guard', 'Innkeeper']);
+});
+
+test('a split scene is approved, undone and approved again like any other', async (t) =>
+{
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Split Merged', 'Corin', 'Brann'] });
+	await scene.click('scene.edit');
+	await scene.click('scene.approve');
+	const first = given(scene.award()), used = usage(scene.store);
+	assert.ok(['Corin Vale', 'Brann'].every(name => first.some(([char, xp]) => char === name && xp > 0) && used.some(([char]) => char === name)));
+	await scene.click('scene.undo');
+	assert.deepEqual(usage(scene.store), []);
+	await scene.click('scene.approve');
+	assert.deepEqual([given(scene.award()), usage(scene.store), scene.debug], [first, used, []]);
+});
+
+test('Split Merged changes nothing when it is cancelled or not answered', async (t) =>
+{
+	for (const answers of [['Corin Vale', 'Split Merged', 'cancel'], ['Corin Vale', 'Split Merged'], ['Corin Vale', 'Split Merged', 'Corin', 'cancel'], ['Corin Vale', 'Split Merged', 'Corin']])
+	{
+		const { award, click } = await makeScene(t, { answers });
+		const before = award();
+		assert.match(await click('scene.edit'), /Nothing was changed/);
+		assert.deepEqual(award(), before);
+		t.mock.restoreAll();
+	}
+});
+
+// A skipped Corin Vale has the same name as the character, so the one that is picked merges with it. The post must then say what the DM picked
+test('merging into a character that was skipped gives the level that was picked', async (t) =>
+{
+	addBrannToScene(t);
+	const scene = await makeScene(t, { answers: ['Corin Vale', 'Skip', 'Brann', 'Skip', 'Brann', 'Corin Vale'] });
+	for (let i = 0; i < 3; i++)
+		await scene.click('scene.edit');
+	assert.equal(entryOf(scene, 'Corin Vale').level, 6);
 });
 
 // ── Finding the NPC of a player ─────────────────────────────────────────

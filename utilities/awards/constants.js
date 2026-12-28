@@ -225,19 +225,24 @@ const SCENE_EDIT =
 	/// Above the first menu: everyone in it, in the same order, with their player. @entries: [{ name, user }]. user is null if nobody
 	/// knows who played them
 	WHICH_ENTRY: (entries) => `Who should change?\n${entries.map(({ name, user }) => ` • \`${name}\` ${user ? `<@${user}>` : '*unknown player*'}`).join('\n')}`,
-	/// Above the second menu. @names: The names they were played as, or undefined if it was only their own
+	/// Above the second menu, and the fourth of Split Merged. @names: The names they were played as, or undefined if it was only their own
 	WHAT_BECOMES: (name, names) => `Who should \`${name}\` be?${names ? `\n*${names}*` : ''}\n\n`
 		+ '*If a character is missing from the menu, they may not have been `!setup`.*',
 	/// The second menu's options below the player's characters
 	/// @hasCharacters: Whether the player has a character who could get the exp
 	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥' }),
 	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️' },
+	SPLIT: { label: 'Split Merged', description: 'Take one name out, and give it to someone else', emoji: '✂️' },
 	RESET: { label: 'Reset', description: 'Undo all edits, and forget who the exp was assigned to', emoji: '🔄' },
 	/// Under a character. @rating: How close the name is to the one that was played, from 0 to 1
 	MATCH: (rating) => `${Math.round(rating * 100)}% match`,
 	MERGES: 'Already in this scene, so both are merged',
-	/// Discord allows 25 options in a menu, and the last four are NPC, Skip, Reset and Cancel
-	MAX_CHARACTERS: 21,
+	/// Split Merged: above the menu with the names, and under each name in it
+	WHICH_NAME: (name) => `Which name should be taken out of \`${name}\`? The rest stays as it is.\n\n`,
+	WROTE: (posts, length) => `${posts} ${posts === 1 ? 'post' : 'posts'}, ${length} letters`,
+	/// Discord allows 25 options in a menu. The last five for a character are NPC, Skip, Split Merged, Reset and Cancel. The names only have Cancel
+	MAX_CHARACTERS: 20,
+	MAX_NAMES: 24,
 };
 
 /// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click

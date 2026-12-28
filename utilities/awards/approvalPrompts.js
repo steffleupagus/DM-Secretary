@@ -4,7 +4,7 @@
 /// (cancelled, closed, or no answer in time).
 ///   askRejectionReason   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
 ///   askDuelEditDetails   what to change on a duel (edit.js), for which character, and why
-///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes
+///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes, in as many menus as that needs
 ///   askText              a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
 /// The first three show their menu with showMenu, and every pop-up is shown with showPopUp.
 ///
@@ -101,24 +101,23 @@ async function askDuelEditTarget(interaction, { value: what, question, placehold
 }
 
 ///
-/// Ask whoever clicked Edit on a scene what to change, in the click's private reply: a menu with the entries, then one with what the picked one can become.
+/// Ask whoever clicked Edit on a scene what to change, in the click's private reply: one menu after another, starting with the entries.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @entries: The first menu: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]
-/// @getTargets: Makes the second menu, in the same shape, once the first is answered: getTargets(index), the number of the picked entry
-/// → { who, to }: the values picked in the first and the second menu. null if they cancelled or didn't answer
+/// @menu: The menu to show: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]. A value is a number
+/// @getNext: Makes the next menu, in the same shape, once one is answered: getNext(answers), all the numbers picked so far. null if nothing more is asked
+/// @answers: What was picked in the menus before this one. Only this function itself gives it, when it calls itself for the next menu
+/// → the numbers that were picked, one for each menu. null if they cancelled or didn't answer
 ///
-async function askSceneEditDetails(interaction, entries, getTargets)
+async function askSceneEditDetails(interaction, menu, getNext, answers = [])
 {
-	return await showEditMenu(interaction, 'editWho', entries.question, entries.options, async (choice, who) =>
+	// Every menu needs its own id, so that a second pick in one doesn't answer the next
+	return await showEditMenu(interaction, `editScene${answers.length}`, menu.question, menu.options, async (choice, value) =>
 	{
 		await choice.deferUpdate();
-		const targets = await getTargets(Number(who));
-		// The second menu takes the first one's place in the reply
-		return await showEditMenu(interaction, 'editTo', targets.question, targets.options, async (answer, to) =>
-		{
-			await answer.deferUpdate();
-			return { who, to };
-		});
+		const picked = [...answers, Number(value)];
+		const next = await getNext(picked);
+		// The next menu takes this one's place in the reply
+		return next ? await askSceneEditDetails(interaction, next, getNext, picked) : picked;
 	});
 }
 

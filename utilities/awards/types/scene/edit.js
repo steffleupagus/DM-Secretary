@@ -1,6 +1,8 @@
 ///
 /// The Edit button on a scene's approval post that has an award file: a DM gives an entry to another of the player's characters, makes it
-/// an NPC, or skips it. Two entries that become the same character are merged. Reset undoes all that was edited about an entry.
+/// an NPC, or skips it. Two entries that become the same character are merged. Split Merged takes one name out of an entry that was merged from several,
+/// when the scene was closed or by Edit, and gives it to someone else. Reset undoes all that was edited about an entry. After a split, each half can be
+/// reset: it becomes who it was when the scene was closed, and is merged with the other half again if that is still the same character.
 /// cmd_EndScene.js sends the clicks here.
 ///
 /// If a player chose who gets the exp of an NPC or a Level 20 before the scene was undone, any edit of that entry forgets the choice, also picking the
@@ -101,10 +103,11 @@ async function tellEveryone(interaction, text)
 }
 
 ///
-/// Ask the DM which entry to change, and what it should become.
+/// Ask the DM which entry to change, and what it should become. For Split Merged, two more menus ask which name to take out, and who that becomes.
 /// @participants: The award's characters. They aren't changed
-/// → { index, char, level, takesRpp }: the entry's place in the list, and who it becomes. takesRpp is as in getOriginal. { index, isReset: true } for
-///   Reset. null if the DM cancelled or didn't answer
+/// → { index, char, level, takesRpp, splitName }: the entry's place in the list, and who it becomes. takesRpp is as in getOriginal. splitName is only for
+///   Split Merged: the name that is taken out of the entry, and then only that name becomes someone else. { index, isReset: true } for Reset. null if the
+///   DM cancelled or didn't answer
 ///
 async function askSceneEdit(interaction, participants)
 {
@@ -113,19 +116,35 @@ async function askSceneEdit(interaction, participants)
 	const entries = participants.map(p => ({ label: describeCharacter(p), description: describeNames(p) }));
 	const who = { question: SCENE_EDIT.WHICH_ENTRY(participants.map(p => ({ name: describeCharacter(p), user: p.user === UNKNOWN_PLAYER ? null : p.user }))), options: toOptions(entries) };
 
-	let targets = [];
-	const answer = await askSceneEditDetails(interaction, who, async (index) =>
+	// What the latest menu offered, and the name that is taken out, if any
+	let targets = [], splitName;
+	const answers = await askSceneEditDetails(interaction, who, async (picked) =>
 	{
-		targets = await getTargets(participants, index);
-		return { question: SCENE_EDIT.WHAT_BECOMES(describeCharacter(participants[index]), describeNames(participants[index])), options: toOptions(targets) };
+		const [index, to, name] = picked, entry = participants[index];
+		if (picked.length === 1)
+		{
+			targets = await getTargets(participants, index);
+			return { question: SCENE_EDIT.WHAT_BECOMES(describeCharacter(entry), describeNames(entry)), options: toOptions(targets) };
+		}
+		// Only Split Merged asks more than two questions, and it asks four
+		if (picked.length === 4 || (picked.length === 2 && !targets[to].isSplit))
+			return null;
+		const parts = getSplitParts(entry);
+		if (picked.length === 2)
+			return { question: SCENE_EDIT.WHICH_NAME(describeCharacter(entry)), options: toOptions(parts.map(describePart)) };
+
+		splitName = parts[name].names[0];
+		targets = await getSplitTargets(participants, index, splitName);
+		return { question: SCENE_EDIT.WHAT_BECOMES(splitName, describeNames({ char: splitName, names: parts[name].names })), options: toOptions(targets) };
 	});
-	return answer && { index: Number(answer.who), ...targets[Number(answer.to)].change };
+	return answers && { index: answers[0], ...(splitName === undefined ? {} : { splitName }), ...targets[answers.at(-1)].change };
 }
 
 ///
-/// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Reset, if there is something
-/// to undo.
-/// → [{ label, description, emoji, change }]: a menu option, and the change it makes, as askSceneEdit gives it back
+/// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
+/// from several names, and Reset, if there is something to undo.
+/// → [{ label, description, emoji, change }]: a menu option, and the change it makes, as askSceneEdit gives it back. Split Merged has isSplit: true
+///   instead of a change, because more has to be asked first
 ///
 async function getTargets(participants, index)
 {
@@ -146,8 +165,53 @@ async function getTargets(participants, index)
 	// As when a scene is closed, a player without characters gets RPP for an NPC. If nobody knows who the player is, nobody can get anything
 	const npc = user === UNKNOWN_PLAYER ? [] : [{ ...SCENE_EDIT.NPC(registered.length > 0), change: { char: ownName, level: LEVEL.NPC, takesRpp: !registered.length } }];
 	const skip = { ...SCENE_EDIT.SKIP, change: { char: ownName, level: LEVEL.SKIP } };
+	const split = entry.parts ? [{ ...SCENE_EDIT.SPLIT, isSplit: true }] : [];
 	const reset = canReset(entry) ? [{ ...SCENE_EDIT.RESET, change: { isReset: true } }] : [];
-	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...npc, skip, ...reset];
+	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...npc, skip, ...split, ...reset];
+}
+
+///
+/// The names that can be taken out of a merged entry: all but the one that the entry goes by. That name stays, so that the two halves can't have the same
+/// name as NPCs or when skipped, which would merge them again. To give that one to someone else, the DM takes the others out, or edits the entry afterwards.
+/// → some of the entry's parts (record.js)
+///
+const getSplitParts = ({ char, parts }) => parts.filter(({ names }) => !names.includes(char)).slice(0, SCENE_EDIT.MAX_NAMES);
+
+/// What a name that is taken out of an entry can become: the same as any entry, but not who it was just taken from
+async function getSplitTargets(participants, index, name)
+{
+	const targets = await getTargets(splitEntry(participants, index, name), index + 1);
+	return targets.filter(({ change }) => change && !change.isReset && change.char !== participants[index].char);
+}
+
+///
+/// Split a merged entry in two, both still as the same character. Each half gets the roleplay of its own names, and what those were when the scene was
+/// closed, for Reset.
+/// @participants: The award's characters. They aren't changed
+/// @name: The name that is taken out
+/// → a new list, with what is left of the entry in its place, and the name that was taken out right after it
+///
+function splitEntry(participants, index, name)
+{
+	const entry = participants[index];
+	const isTaken = (part) => part.names.includes(name);
+	const makeHalf = (parts) =>
+	{
+		// If Edit merged several, each half only keeps those it has a name of, with just those names. One without names is about the whole entry, so both
+		// halves get it
+		const original = entry.original?.map(one => (one.names ? { ...one, ...addUpParts(parts.filter(part => one.names.includes(part.names[0]))) } : one))
+			.filter(({ names }) => !names || names.length > 0);
+		return { ...entry, ...addUpParts(parts), parts: parts.length > 1 ? parts : undefined, original };
+	};
+	return participants.toSpliced(index, 1, makeHalf(entry.parts.filter(part => !isTaken(part))), makeHalf(entry.parts.filter(isTaken)));
+}
+
+/// Several names and their roleplay together. @parts: [{ names, rp }] → { names, rp }, with the roleplay as an entry has it. A day counts once
+function addUpParts(parts)
+{
+	const sum = (key) => parts.reduce((total, { rp }) => total + rp[key], 0);
+	const dates = [...new Set(parts.flatMap(({ rp }) => rp.dates))];
+	return { names: parts.flatMap(({ names }) => names), rp: { posts: sum('posts'), length: sum('length'), days: dates.length, dates } };
 }
 
 /// Whether Reset would do something for an entry: it was edited, or a player chose who gets its exp
@@ -178,18 +242,41 @@ function restoreEntry({ takesRpp, ...part }, parts = [])
 }
 
 ///
+/// Put halves of one entry together again in what a merged entry was when the scene was closed. The bot had merged them itself by then, so they were one.
+/// @original: A list from getOriginal, of entries that are the same character now. → the same, with one for each character of back then
+///
+function joinHalves(original)
+{
+	const joined = [];
+	for (const one of original)
+	{
+		const i = joined.findIndex(({ char, level }) => char === one.char && level === one.level);
+		if (i < 0)
+			joined.push(one);
+		else
+			joined[i] = { ...joined[i], ...addUpParts([joined[i], one]) };
+	}
+	return joined;
+}
+
+///
 /// The characters after an edit: what is the same character now is merged, and everyone's exp and RPP is worked out again. An entry that isn't what it
 /// was when the scene was closed remembers that (original), for Reset.
 /// @before: The award's characters. They aren't changed
 /// @change: The answers, from askSceneEdit
 ///
-function applyChange(before, { index, char, level, takesRpp, isReset })
+function applyChange(before, { index, char, level, takesRpp, splitName, isReset })
 {
-	// Reset puts what the entry was in its place. Otherwise the entry stays, as someone else
-	const entries = isReset ? before.toSpliced(index, 1, ...getOriginal(before[index]).map(part => restoreEntry(part, before[index].parts))) : before;
+	// Reset puts what the entry was in its place. Otherwise the entry stays, as someone else. After a split, only the name that was taken out does
+	const restored = isReset ? getOriginal(before[index]).map(part => restoreEntry(part, before[index].parts)) : [];
+	const entries = isReset ? before.toSpliced(index, 1, ...restored) : splitName !== undefined ? splitEntry(before, index, splitName) : before;
 	const changed = getSceneFromAward({ participants: entries }).map((character, i) => ({ ...character, parts: entries[i].parts }));
+	const edited = isReset ? changed.slice(index, index + restored.length) : [changed[splitName !== undefined ? index + 1 : index]];
 	if (!isReset)
-		Object.assign(changed[index], { char, level }, takesRpp ? { rpp: 1 } : {});
+		Object.assign(edited[0], { char, level }, takesRpp ? { rpp: 1 } : {});
+	// Whoever they are merged with gets the level that the DM just picked, for example if that one was skipped before
+	for (const one of edited)
+		changed.filter(({ user, char }) => user === one.user && char === one.char).forEach(same => { same.level = one.level; });
 	// Noted first, because merging changes the list
 	const sources = changed.map(({ user, char }, i) => ({ user, char, original: getOriginal(entries[i]) }));
 
@@ -197,7 +284,7 @@ function applyChange(before, { index, char, level, takesRpp, isReset })
 	const after = buildSceneCharacters(characters, calcSceneRewards(characters));
 	for (const p of after)
 	{
-		const original = sources.filter(({ user, char }) => user === p.user && char === p.char).flatMap(source => source.original);
+		const original = joinHalves(sources.filter(({ user, char }) => user === p.user && char === p.char).flatMap(source => source.original));
 		// The player is always the same. Names and roleplay are only kept apart if they were added up in a merge
 		if (original.length > 1)
 			p.original = original.map(({ user, ...part }) => part);
@@ -206,6 +293,9 @@ function applyChange(before, { index, char, level, takesRpp, isReset })
 	}
 	return keepChoices(before.toSpliced(index, 1), after);
 }
+
+/// A name of a merged entry for the menu, with how much was written under it. It is several names if they can't be told apart (parts in record.js)
+const describePart = ({ names, rp }) => ({ label: names.join(', '), description: SCENE_EDIT.WROTE(rp.posts, rp.length) });
 
 /// A character's name with the level, NPC or Skip, as on the approval post
 const describeCharacter = ({ char, level }) => `${char} (${{ [LEVEL.NPC]: 'NPC', [LEVEL.SKIP]: 'Skip' }[level] ?? level})`;
@@ -220,13 +310,14 @@ function describeNames({ char, names })
 }
 
 /// What was changed, for the message to everyone: the name before, if it is another one now, then who it is now. A reset can give several, if they were
-/// merged. @before, @change: As for applyChange
-function describeChange(before, { index, char, level, isReset })
+/// merged. After a split, it is about the name that was taken out. @before, @change: As for applyChange
+function describeChange(before, { index, char, level, splitName, isReset })
 {
-	const from = before[index].char;
+	const from = splitName ?? before[index].char;
 	const now = isReset ? getOriginal(before[index]) : [{ char, level }];
 	const isSameName = now.length === 1 && now[0].char === from;
-	return `${isReset ? 'Reset: ' : ''}${isSameName ? '' : `${from} → `}${now.map(describeCharacter).join(', ')}`;
+	const kind = isReset ? 'Reset: ' : splitName !== undefined ? `Split from ${before[index].char}: ` : '';
+	return `${kind}${isSameName ? '' : `${from} → `}${now.map(describeCharacter).join(', ')}`;
 }
 
 ///
