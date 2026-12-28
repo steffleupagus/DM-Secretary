@@ -3,7 +3,7 @@
 /// Works like approval.js and undo.js do for duels: one click at a time, the file read fresh, and the decision saved in it.
 ///
 /// Approving first gives everything: it counts the scene against the daily cap (capTracker.js), on the day the scene was closed, and pays the RPP
-/// (payout.js). Only then does the live bot's code (sendPlayerAwardLog in funcsScene.js) make the exp log post, which gives nothing itself.
+/// (payout.js), also for exp that doesn't fit under the cap. Only then does the live bot's code (sendPlayerAwardLog in funcsScene.js) make the exp log post, which gives nothing itself.
 /// An approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click on Approve carries on, because nothing is
 /// counted or paid twice. Undo takes back the RPP and gives the cap back, and so does rejecting a scene whose approval was cut off.
 /// A rejection gives nothing, so it can simply be clicked again.
@@ -28,7 +28,7 @@ const StatusRecordDB = require('../../statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
 const { DEV_ROWS, SCENE_NOTE_BUTTON, getSceneFromAward, placeAssigned } = require('./award.js');
-const { calcCappedExp } = require('./calc.js');
+const { calcCappedExp, calcOverCapRpp } = require('./calc.js');
 const { getWaitingNote, giveKeptChoices, giveRppToWaiting, isAutomatic, isPastDeadline, isWaiting, needsChoice } = require('./choices.js');
 const { buildSceneLogPost } = require('./logPost.js');
 
@@ -112,8 +112,12 @@ async function approveScene(interaction)
 	}, CLICK_REPLY.SCENE_DECISION.CLICK_APPROVE_AGAIN);
 }
 
+/// The RPP that someone gets as soon as a scene is approved: for exp over the daily cap, or an NPC's that needs no choice. @p: A character with what
+/// was counted for them (countSceneAgainstCap). Only those who earned exp have a cap
+const getRppOnApproval = ({ mult, cap, reward }) => (cap ? calcOverCapRpp(mult, cap) : reward.rpp.calc);
+
 ///
-/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP. An NPC or Level 20 whose player still has to choose
+/// Give everyone in a scene what they earned: count the exp against the daily caps, then pay the RPP, also for exp over the cap. An NPC or Level 20 whose player still has to choose
 /// is only marked as waiting, or gets RPP if the deadline has passed. One with a choice from before an Undo gets that. Doing it again changes nothing and
 /// gives the same result, so an approval that was cut off can carry on. Throws if a payment fails.
 /// @message: The approval post. Everything is kept under its id
@@ -124,7 +128,7 @@ async function giveSceneRewards(message, award)
 {
 	const { paid, live } = await countSceneAgainstCap(message, award);
 	const id = { awardId: message.id, type: 'scene', closedAt: award.loggedAt };
-	const entries = award.participants.map(({ user, char, reward }) => ({ user, char, amount: reward.rpp.calc })).filter(({ amount }) => amount > 0);
+	const entries = paid.participants.map(p => ({ user: p.user, char: p.char, amount: getRppOnApproval(p) })).filter(({ amount }) => amount > 0);
 	await payAwardRpp({ ...id, entries });
 
 	// A copy all the way down, so that the award itself stays as it is on the post
@@ -133,8 +137,8 @@ async function giveSceneRewards(message, award)
 	{
 		if (needsChoice(p))
 			p.reassign ??= null;
-		else if (p.reward.rpp.calc > 0)
-			p.reward.rpp.paid = p.reward.rpp.calc;
+		else if (getRppOnApproval(p) > 0)
+			p.reward.rpp.paid = getRppOnApproval(p);
 	}
 	await giveKeptChoices(message, given);
 	if (isPastDeadline(given))

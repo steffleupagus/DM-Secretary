@@ -293,10 +293,10 @@ const DEADLINE_LINE = /-# - \*Automatically awards RPP on <t:\d+:f>\*\n/;
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
-/// Everything that uses some of a cap in the cap record: [character, day, how much of the limit it used]. RPP and waiting notes use none, so they
+/// Everything that uses some of a cap in the cap record: [character, day, how much of the limit it used]. RPP on its own and waiting notes use none, so they
 /// are left out
 const usage = (store) => [...store.records.values()].flatMap(({ char, days }) =>
-	Object.entries(days).flatMap(([day, { awards }]) => awards.filter(c => c.rppPaid === undefined && !c.waiting).map(({ appliedMult }) => [char, day, appliedMult])));
+	Object.entries(days).flatMap(([day, { awards }]) => awards.filter(c => (c.rppPaid === undefined || c.appliedMult > 0) && !c.waiting).map(({ appliedMult }) => [char, day, appliedMult])));
 
 /// The NPCs with a waiting note in the cap record
 const waitingNotes = (store) => [...store.records.values()].flatMap(({ char, days }) =>
@@ -585,6 +585,70 @@ test('a scene gives no exp once the cap is reached', async (t) =>
 	await click('scene.approve');
 	assert.equal(given(award())[0][1], 0);
 	assert.match(corinsLine(logs), /Gain: `0`xp/);
+});
+
+/// What the players were paid while the scene was approved, without the Innkeeper's RPP: [player, amount]
+const paidOverCap = () => paid.filter(([user]) => user !== ALDER);
+
+// How much of the day's 3 was used, and the RPP for what doesn't fit. The scene earns Corin Vale `mult`, and 1 is worth 1000 RPP
+for (const [what, getUsed] of [['part of it', (mult) => 3 - mult / 2], ['all of it', () => 3]])
+{
+	test(`exp over the daily cap is paid as RPP, once, and Undo takes it back: ${what}`, async (t) =>
+	{
+		const { mult } = (await makeScene(t)).award().participants[0], used = getUsed(mult);
+		const rpp = 10 * Math.round(100 * (mult - (3 - used)));
+		t.mock.restoreAll();
+		// The first click breaks after everything was given, so the second carries on
+		const { award, logs, store, click } = await makeOverCapScene(t, used, { log: 1 });
+		await click('scene.approve');
+		assert.equal(award().status, 'pending');
+		await click('scene.approve');
+		assert.equal(award().status, 'approved');
+		assert.equal(award().participants[0].reward.rpp.paid, rpp);
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp]]));
+		assert.ok(corinsLine(logs).endsWith(`\n${config.emoji.rpp} \`${rpp}\` *for exp over the daily cap*`), corinsLine(logs));
+		assert.match(corinsLine(logs), /Gain: `\d+`xp/);
+
+		await click('scene.undo');
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp], [CORIN, -rpp]]));
+		assert.equal(award().participants[0].reward.rpp.paid, undefined);
+		// Only what the other scene used is left
+		assert.deepEqual(usage(store).map(([, , used]) => used), [used]);
+		await click('scene.approve');
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp], [CORIN, -rpp], [CORIN, rpp]]));
+	});
+}
+
+/// A scene that is closed after Corin Vale used some of the day's cap. @used: How much of the 3
+const makeOverCapScene = async (t, used, breaks = {}) => await makeScene(t, { store: await usedToday(used), breaks });
+
+test('a scene that fits under the cap pays no RPP for it', async (t) =>
+{
+	const { award, logs, click } = await makeScene(t);
+	await click('scene.approve');
+	assert.deepEqual([award().participants[0].reward.rpp.paid, paidOverCap()], [undefined, []]);
+	assert.ok(!corinsLine(logs).includes('over the daily cap'));
+});
+
+test('rejecting a scene whose approval was cut off takes back the RPP for exp over the cap', async (t) =>
+{
+	const { award, click } = await makeOverCapScene(t, 3, { log: 1 });
+	await click('scene.approve');
+	const [[, amount] = []] = paidOverCap();
+	answerWith({ reason: null, silent: true });
+	await click('scene.decline');
+	assert.equal(award().status, 'rejected');
+	assert.deepEqual(paidOverCap(), onLive([[CORIN, amount], [CORIN, -amount]]));
+});
+
+// The exp log post is made again after a choice. The capped character still has their own RPP on it, next to the NPC's exp
+test('a choice for an NPC leaves the RPP for a character\'s own exp over the cap alone', async (t) =>
+{
+	const { award, logs, click, assign } = await makeScene(t, { store: await usedToday(3), answers: [['Alder']] });
+	await click('scene.approve');
+	const before = [corinsLine(logs), award().participants[0]];
+	await assign();
+	assert.deepEqual([corinsLine(logs), award().participants[0]], before);
 });
 
 test('duels use none of the cap for scenes', async (t) =>

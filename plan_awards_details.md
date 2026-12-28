@@ -1546,7 +1546,7 @@ The rules are §8.4: the gold limits per level, the 75% / 25% split and how the 
 On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 **Not decided** (decision 35). Settled together with gold. Until then nothing is paid for exp past the cap, and it is lost as today.
-**Scenes are reviewed sooner, in Scene 7 part 6** (owner, 2026-12-27). What is decided there may fit duels and tables too.
+**Scenes pay it, without a limit** (Scene 7 part 6, decision 92). The same may fit duels and tables.
 Duel 6 still records how much didn't fit (`overflowMult`), but pays nothing and tells nobody it becomes RPP.
 
 If it is paid as RPP, the maths is §8.2 and the payments are "Payouts" in §7:
@@ -1886,7 +1886,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 ### Scene 7 — DM edits
 
-Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Part 5 is planned (decision 90). Part 6 is not decided: the owner reviews it before it is planned.
+Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Part 5 is live (decision 90), and part 6 is being built (92).
 
 - **Part 1:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
   bringing back are built here for scenes, by the rules under Duel 25.
@@ -1894,7 +1894,7 @@ Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order
 - **Part 3:** giving RPP through Edit. Dropped.
 - **Part 4:** reversing single changes. Dropped.
 - **Part 5:** Change Player, instead of Raw.
-- **Part 6:** loose ends.
+- **Part 6:** RPP for exp over the daily cap.
 
 **Part 1, as built.** Where the older plan below differs, this counts. The steps and the DEV test are in `plan_awards.md`.
 
@@ -1969,18 +1969,19 @@ combined RP and one cap charge.
 - *Done when:* an unknown entry can be given to a player, approved, undone and reset; a wrong player can be put right, also after a merge or a split; `/scene` gives the same scene as with a typed ping.
 - **No Raw.** Everything else it could change is read from the messages or from the registered characters, or covered by Edit and Split Merged, and a typing mistake in an ID could pay the wrong person.
 
-**Part 6 — Loose ends** (to be reviewed by the owner)
+**Part 6 — RPP over the daily cap** (decisions 91 and 92; was "Loose ends")
 
-- **Setting a scene's exp by hand** (decision 85). Duels have it (Set Exp, Duel 10). For scenes, the older plan was an `override` of the mult or of an amount (§9). To settle first: whether exp set by hand counts against the daily cap, as it does for
+- **Setting a scene's exp by hand: dropped by the owner (2026-12-27, decision 91).** Kept here for the reasons (decision 85). Duels have it (Set Exp, Duel 10). For scenes, the older plan was an `override` of the mult or of an amount (§9). To settle first: whether exp set by hand counts against the daily cap, as it does for
   duels (decision 52), and what it means for an NPC or Level 20 whose player still chooses.
   - **If this is built, look at part 4 again** (owner, 2026-12-27): reversing a single change, so that exp set by hand can be taken back without undoing the entry's other edits. Part 4 was dropped because a wrong pick from a menu is easily picked again. A typed
     amount isn't: nobody may remember what it was.
-- **RPP for a scene's exp over the daily cap** (decision 35; added by the owner on 2026-12-27). Taken out of Duel 23 for scenes, because they pay no gold, and the code that pays RPP and takes it back is there since Scene 4. Duels and tables stay
-  under Duel 23. Not decided: today that exp is lost.
-  - **The idea.** What doesn't fit under the cap is paid as RPP on approval, 1000 for a full multiplier, the same as for an NPC. The maths is §8.2. Example: a level 10 who used 2.5 of 3.0 today and earns 1.0 more gets 600 exp and 500 RPP.
-  - **Settle first: can it be exploited?** That is why it was put on hold. Without a limit, someone who has reached the cap keeps earning RPP with every scene that day. Possible answers: a daily limit on this RPP, a DM who has to allow each payment, or not
-    paying it at all.
-  - **Also to settle:** whether it counts for an NPC's or a Level 20's exp that is given to a character who has reached the cap; and what happens to it when Staff change such a choice, or reset someone's cap with `/expcap`.
+- **RPP for a scene's exp over the daily cap** (decisions 35 and 92). Taken out of Duel 23 for scenes, because they pay no gold, and the code that pays RPP and takes it back is there since Scene 4. Duels and tables stay under Duel 23.
+  - **The rule.** What doesn't fit under the cap is paid as RPP on approval, 1000 for a full multiplier, the same as for an NPC, rounded to 10. Example: a level 10 who used 2.5 of 3.0 today and earns 1.0 more gets 600 exp and 500 RPP. There is no limit (owner).
+  - *Step 1, a character's own exp (built 2026-12-27; to be run on Replit and in DEV):* `calcOverCapRpp` in `types/scene/calc.js`. The amount is `reward.rpp.paid` in the file, next to the exp, so Undo and Reject take it back like any other RPP, and the note in the cap record is on
+    the character's own contribution. Levels 0 to 2 earn no exp, so they get none.
+  - *Step 2, exp that is given or kept:* for an NPC's or Level 20's exp, only what it adds next to the character's own roleplay counts (`calcAddedMult`), and of that, what doesn't fit becomes RPP. If Staff change or reset the choice, exactly that RPP goes back. Others that are worked out again
+    then may fit under the cap after all, so their RPP has to be corrected too.
+  - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.
 - Anything else about editing scenes that comes up and doesn't belong to another part is added here.
 
 ### Scene 8 — Warnings for DMs
@@ -2412,7 +2413,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     without a winner, an award, a transcript or an approval post.
 35. **Exp past the daily cap as RPP — OPEN again (2026-12-14).** The owner is reconsidering R3 and the RPP part of 2, 12 and 27, because
     it may be exploitable. To be settled together with gold, before Duel 22 is built. Until then exp past the cap is lost, as today.
-    **For scenes, it is reviewed in Scene 7 part 6 (owner, 2026-12-27).** Duels and tables still wait for gold.
+    **For scenes, it is paid (92).** Duels and tables still wait for gold.
 36. **Closing works from the interaction — decided (2026-12-14).** The code that closes a session gets the interaction, not a channel, and
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
@@ -2572,6 +2573,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     that back is planned there.
 90. **Change Player instead of Raw — decided (2026-12-27).** Scene 7 part 5 gives Edit a "Change Player" option, and `/scene` then asks for an unknown player with the same member menu. Two steps, Edit first. Scenes get no Raw, so nobody has it (50, 59).
     Anyone in the channel may answer in `/scene`, as today (confirmed by the owner). The 2 minutes are as proposed.
+91. **No exp set by hand on scenes — decided (2026-12-27).** Edit already puts the player, the character, the level and merged names right. An amount set by hand would also need rules for the cap, for choices, and for taking it back (89).
+92. **RPP for scene exp over the daily cap — decided (2026-12-27).** All of it is paid, without a daily limit, also for exp that a player gives to a capped character. It is what is left of Scene 7 part 6, and comes before Duel 14 with Scene 8. This answers 35 for scenes. Duels and tables still wait (Duel 23).
 
 ## 17. Risks
 
