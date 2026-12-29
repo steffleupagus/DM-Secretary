@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1, 2 and 5 (done; 3 and 4 were dropped), Scene 7 parts 6 and 7, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1, 2, 5 and 6 (done; 3 and 4 were dropped), Scene 7 part 7, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
   places Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -47,7 +47,7 @@ RPP awards that DMs approve.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
     those notes, or from the file once they are cleared, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
     Scene exp over the daily cap is paid as RPP (`calcOverCapRpp` in `types/scene/calc.js`), also when it was given to a character (`setEntryRpp`).
-  - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit (duels and scenes) and Note.
+  - `approvalPrompts.js` asks the DM who clicked a button for more: the menus, buttons and pop-ups of Reject, Edit (duels and scenes) and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).

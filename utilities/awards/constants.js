@@ -225,24 +225,28 @@ const SCENE_EDIT =
 	/// Above the first menu: everyone in it, in the same order, with their player. @entries: [{ name, user }]. user is null if nobody
 	/// knows who played them
 	WHICH_ENTRY: (entries) => `Who should change?\n${entries.map(({ name, user }) => ` • \`${name}\` ${user ? `<@${user}>` : '*unknown player*'}`).join('\n')}`,
-	/// Above the second menu, and the last one of Split Merged and Change Player. @names: The names they were played as, or undefined if it was only their own
-	WHAT_BECOMES: (name, names) => `Who should \`${name}\` be?${names ? `\n*${names}*` : ''}\n\n`
-		+ '*If a character is missing from the menu, they may not have been `!setup`.*',
-	/// The second menu's options below the player's characters
+	/// Above the menu with the player's characters: the second one, and the last one of Split Merged and Change Player
+	/// @names: The names they were played as, or undefined if it was only their own
+	/// @buttons: The buttons below the menu. Those with a description are explained here, because Discord shows none on a button
+	WHAT_BECOMES: (name, names, buttons) => `Who should \`${name}\` be?${names ? `\n*${names}*` : ''}\n\n`
+		+ buttons.filter(({ description }) => description).map(({ label, description }) => ` • \`${label}\` ${description}\n`).join('')
+		+ '\n*If a character is missing, they may not have been `!setup`.*',
+	/// The buttons below that menu. row is the row they are in: first what the entry can become, then what else can be done. Cancel is always the last one.
+	/// Split Merged and Change Player have no description, because each asks something next, which says what it is for
 	/// @hasCharacters: Whether the player has a character who could get the exp
-	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥' }),
-	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️' },
-	SPLIT: { label: 'Split Merged', description: 'Take one name out, and give it to someone else', emoji: '✂️' },
-	PLAYER: { label: 'Change Player', description: 'Someone else played them', emoji: '👤' },
-	RESET: { label: 'Reset', description: 'Undo all edits, and forget who the exp was assigned to', emoji: '🔄' },
+	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥', row: 1 }),
+	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️', row: 1 },
+	SPLIT: { label: 'Split Merged', emoji: '✂️', row: 2 },
+	PLAYER: { label: 'Change Player', emoji: '👤', row: 2 },
+	RESET: { label: 'Reset', description: 'Undo all edits, and forget who the exp was assigned to', emoji: '🔄', row: 2 },
 	/// Under a character. @rating: How close the name is to the one that was played, from 0 to 1
 	MATCH: (rating) => `${Math.round(rating * 100)}% match`,
 	MERGES: 'Already in this scene, so both are merged',
 	/// Split Merged: above the menu with the names, and under each name in it
 	WHICH_NAME: (name) => `Which name should be taken out of \`${name}\`? The rest stays as it is.\n\n`,
 	WROTE: (posts, length) => `${posts} ${posts === 1 ? 'post' : 'posts'}, ${length} letters`,
-	/// Discord allows 25 options in a menu. The last six for a character are NPC, Skip, Split Merged, Change Player, Reset and Cancel. The names only have Cancel
-	MAX_CHARACTERS: 19,
+	/// Discord allows 25 options in a menu. The one with the names also has Cancel in it
+	MAX_CHARACTERS: 25,
 	MAX_NAMES: 24,
 };
 

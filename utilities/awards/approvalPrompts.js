@@ -1,15 +1,15 @@
 ///
-/// What a DM is asked before an award button does anything: a menu only they can see, and a pop-up for typing. askDuelEditDetails is
+/// What a DM is asked before an award button does anything: a menu only they can see, sometimes with buttons below it, and a pop-up for typing. askDuelEditDetails is
 /// just for duels, and askSceneEditDetails for scenes. Nothing is locked, saved or posted here: each question only gives back the answer, or null when there is none
 /// (cancelled, closed, or no answer in time).
 ///   askRejectionReason   how to explain a rejection: Explain (opens askText), None, Silent or Cancel
 ///   askDuelEditDetails   what to change on a duel (edit.js), for which character, and why
-///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes, in as many menus as that needs
+///   askSceneEditDetails  which entry to change on a scene (types/scene/edit.js), and what it becomes, in as many menus and buttons as that needs
 ///   askText              a pop-up with one text box: the note (notes.js), a rejection's reason, or a change's
 /// The first three show their menu with showMenu, and every pop-up is shown with showPopUp. Who played someone is asked with askPlayer
 /// (participants/prompts.js).
 ///
-const { ModalBuilder, TextInputStyle } = require('discord.js');
+const { ButtonStyle, ModalBuilder, TextInputStyle } = require('discord.js');
 const { ANSWER_TIME, EDIT, LAYOUT, REJECT_PROMPT, TEXT_LIMIT } = require('./constants.js');
 const { askPlayer } = require('./participants/prompts.js');
 const Prompt = require('../promptUtils.js');
@@ -105,7 +105,8 @@ async function askDuelEditTarget(interaction, { value: what, question, placehold
 ///
 /// Ask whoever clicked Edit on a scene what to change, in the click's private reply: one menu after another, starting with the entries.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @menu: The menu to show: { question, options }. question is the words above it, options its [{ value, label, description, emoji }]. A value is a number.
+/// @menu: The menu to show: { question, options, buttons }. question is the words above it, options its [{ value, label, description, emoji }]. buttons is only
+///   for a menu with buttons below it: a list of rows, each like options, which can be picked instead. A value is a number.
 ///   Or { player }, to ask who played that name instead
 /// @getNext: Makes the next menu, in the same shape, once one is answered: getNext(answers), all that was picked so far. null if nothing more is asked
 /// @answers: What was picked in the menus before this one. Only this function itself gives it, when it calls itself for the next menu
@@ -134,16 +135,19 @@ async function askSceneEditDetails(interaction, menu, getNext, answers = [])
 	{
 		await choice.deferUpdate();
 		return await goOn(Number(value));
-	});
+	}, EDIT.PLACEHOLDER, menu.buttons);
 }
 
 ///
-/// One of Edit's menus: showMenu, with Cancel below the options. Cancel gives null, and `next` gets every other choice
+/// One of Edit's menus: showMenu, with Cancel as the last option, or as the last button if there are any. Cancel gives null, and `next` gets every
+/// other choice
 /// @placeholder: What the menu says before anything is picked
+/// @buttons: The rows of buttons below the menu, if it has them. At least one row
 ///
-async function showEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER)
+async function showEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER, buttons = null)
 {
-	const question = { id, text, options: [...options, EDIT.CANCEL], placeholder };
+	const answers = buttons ? { options, buttons: buttons.with(-1, [...buttons.at(-1), EDIT.CANCEL]) } : { options: [...options, EDIT.CANCEL] };
+	const question = { id, text, placeholder, ...answers };
 	return await showMenu(interaction, question, async (choice, value) =>
 	{
 		if (value !== EDIT.CANCEL.value)
@@ -154,27 +158,31 @@ async function showEditMenu(interaction, id, text, options, next, placeholder = 
 }
 
 ///
-/// Show a menu in a click's private reply, wait for the DM to pick an option, and hand the choice to `next`.
+/// Show a menu in a click's private reply, wait for the DM to pick an option or click a button below it, and hand the choice to `next`.
 /// The menu is taken off the reply once `next` is done, whatever the answer, so it can't be clicked again.
 /// @interaction: The click, already answered privately (deferReply)
-/// @question: { id, text, options, placeholder }: a name for the menu, the words above it, its options, and what it says before
-///   one is picked
-/// @next: Gets the choice, not yet answered, and the value of the picked option: next(choice, value)
+/// @question: { id, text, options, placeholder, buttons }: a name for the menu, the words above it, its options, and what it says before
+///   one is picked. buttons are the rows of buttons below it, each a list of { value, label, emoji }. With no options, there are only the buttons
+/// @next: Gets the choice, not yet answered, and the value of the picked option or button: next(choice, value)
 /// → what next gives back, or null if the DM didn't answer in time
 ///
-async function showMenu(interaction, { id, text, options, placeholder }, next)
+async function showMenu(interaction, { id, text, options, placeholder, buttons = [] }, next)
 {
-	// The reply is seen only by this DM. The menu's id has no dot, so no command takes its clicks
-	const customId = `${id}-${interaction.id}`;
-	const menu = Prompt.createSelectRow(customId, options, 1, 1, placeholder);
-	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [menu] });
+	// The reply is seen only by this DM. The ids of the menu and the buttons have no dot, so no command takes their clicks
+	const customId = `${id}-${interaction.id}`, getButtonId = ({ value }) => `${customId}-${value}`;
+	const buttonRows = buttons.map(row => Prompt.createButtonRow(row.map(button =>
+		({ style: ButtonStyle.Secondary, label: button.label, emoji: button.emoji, custom_id: getButtonId(button) }))));
+	// Discord refuses an empty menu
+	const menuRow = options.length ? [Prompt.createSelectRow(customId, options, 1, 1, placeholder)] : [];
+	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [...menuRow, ...buttonRows] });
 	try
 	{
-		// The reply is private, but the filter makes sure anyway that only this DM answers. The id keeps a second pick in a menu
+		// The reply is private, but the filter makes sure anyway that only this DM answers. The ids keep a second pick in a menu
 		// that is just being replaced from answering the next one
-		const filter = (i) => i.user.id === interaction.user.id && i.customId === customId;
+		const findButton = (i) => buttons.flat().find(button => getButtonId(button) === i.customId);
+		const filter = (i) => i.user.id === interaction.user.id && (i.customId === customId || Boolean(findButton(i)));
 		const choice = await reply.awaitMessageComponent({ time: ANSWER_TIME.MENU, filter }).catch(() => null);
-		return choice ? await next(choice, choice.values[0]) : null;
+		return choice ? await next(choice, findButton(choice)?.value ?? choice.values[0]) : null;
 	}
 	finally
 	{

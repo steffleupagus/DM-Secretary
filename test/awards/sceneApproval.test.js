@@ -101,7 +101,7 @@ function makeRoleplay(apart)
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
 ///              { logEdit: 1 } the exp log post's
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
-///              run first, and gives the answer. Edit on a post with a file has only menus: there the answer is the start of an option's label, in any case. For who
+///              run first, and gives the answer. In Edit on a post with a file, the answer is the start of the label of an option or a button, in any case. For who
 ///              played someone, it is the player's id, or 'cancel'
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
 /// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
@@ -158,23 +158,32 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		return typeof answer === 'function' ? await answer() : answer;
 	};
 	t.mock.method(Prompt, 'collectAllInteractions', nextAnswer);
-	/// The DM picks from Edit's menu in a private reply. No answer ends it, as Discord does when the time is up
+	/// The DM picks from Edit's menu, or clicks a button below it, in a private reply. No answer ends it, as Discord does when the time is up.
+	/// Each menu is kept in `menus`: options are its options and then its buttons, and rows the names of the buttons in each row
 	const pickFrom = async (view, user) =>
 	{
-		const [{ type, custom_id: customId, options }] = view.components[0].toJSON().components;
-		menus.push({ text: view.embeds[0].description, options });
+		const shown = view.components.map(row => row.toJSON().components);
+		const [{ type, custom_id: customId }] = shown[0];
+		const list = shown[0][0].options, buttonRows = shown.filter(([{ type }]) => type === ComponentType.Button), buttons = buttonRows.flat();
+		const options = type === ComponentType.UserSelect ? undefined : [...(list ?? []), ...buttons];
+		menus.push({ text: view.embeds[0].description, options, rows: buttonRows.map(row => row.map(({ label }) => label)) });
+		// What Discord refuses: an empty or too long menu, too many buttons in a row, too many rows, and an id that is there twice
+		assert.ok(!list || (list.length >= 1 && list.length <= 25));
+		assert.ok(shown.length <= 5 && buttonRows.every(row => row.length >= 1 && row.length <= 5));
+		assert.equal(new Set(shown.flat().map(one => one.custom_id)).size, shown.flat().length);
 		const answer = await nextAnswer();
 		if (answer === undefined)
 			throw new Error('time');
 		// Discord's menu of members has no options of its own. Its buttons are in the row below
 		if (type === ComponentType.UserSelect)
 		{
-			const button = view.components[1].toJSON().components.find(({ label }) => label.toLowerCase() === answer);
+			const button = buttons.find(({ label }) => label.toLowerCase() === answer);
 			return { customId: button?.custom_id ?? customId, user: { id: user }, values: [answer], users: new Map([[answer, { bot: answer === BOT }]]), deferUpdate: async () => {} };
 		}
 		const picked = options.find(({ label }) => label.toLowerCase().startsWith(String(answer).toLowerCase()));
 		assert.ok(picked, `${answer} isn't in the menu: ${options.map(({ label }) => label)}`);
-		return { customId, user: { id: user }, values: [picked.value], deferUpdate: async () => {} };
+		// A click on a button has no values
+		return { customId: picked.custom_id ?? customId, user: { id: user }, values: picked.custom_id ? undefined : [picked.value], deferUpdate: async () => {} };
 	};
 	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => { capped.push([data.char, data.xp.xp]); return { ...data, xp: { ...data.xp, total: data.xp.xp } }; });
 	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
@@ -1040,18 +1049,39 @@ test('two players\' NPCs with the same name can each be edited', async (t) =>
 	assert.equal(guards().length, 2);
 });
 
-test('the second menu says what each choice does, and never has more than Discord allows', async (t) =>
+// The menu only has characters. The other choices are buttons, and the text above says what they do
+test('the second menu has the characters, and buttons for everything else', async (t) =>
 {
-	const { menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel'] });
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel', 'Guard', 'Hero 24'] });
 	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
 	await click('scene.edit');
 	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Change Player', 'Cancel']);
+	assert.deepEqual(menus[1].rows, [['NPC', 'Skip'], ['Change Player', 'Cancel']]);
 	assert.match(menus[1].options[1].description, /both are merged/);
+	assert.match(menus[1].text, / • `NPC` No level\. The player chooses who gets the exp\n • `Skip` Leave them out/);
+	assert.doesNotMatch(menus[1].text, /`Change Player`|`Reset`/);
+	// The first menu has no buttons
+	assert.deepEqual(menus[0].rows, []);
 	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
 	await click('scene.edit');
-	assert.ok(menus[3].options.length <= 25);
+	// 25 characters, and the four buttons
+	assert.equal(menus[3].options.length, 25 + 4);
 	assert.equal(menus[3].options[0].description, '50% match');
-	assert.deepEqual(menus[3].options.slice(-4).map(({ label }) => label), ['NPC', 'Skip', 'Change Player', 'Cancel']);
+	assert.deepEqual(menus[3].rows, menus[1].rows);
+	// The last character that fits can be picked
+	await click('scene.edit');
+	assert.ok(award().participants.some(({ char }) => char === 'Hero 24'));
+});
+
+// Discord refuses an empty menu. Only the Guard is Alder's here, so nobody else in the scene is offered either
+test('a player without characters only gets buttons', async (t) =>
+{
+	changeScene(t, { Innkeeper: { user: CORIN }, Zyx: { user: CORIN } });
+	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'Skip'] });
+	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
+	await click('scene.edit');
+	assert.deepEqual(menus[1].options.map(({ label }) => label), menus[1].rows.flat());
+	assert.equal(award().participants.find(p => p.char === 'Guard').level, SKIP);
 });
 
 // As when a scene is closed: with no character to give the exp to, the NPC gets RPP at once
@@ -1063,7 +1093,7 @@ test('an entry of a player without characters gets RPP once it is an NPC', async
 	t.mock.method(CharUtils, 'findClosestMatch', async () => null);
 	await click('scene.edit');
 	assert.equal(rppOf('Guard'), INNKEEPER_RPP);
-	assert.match(menus[1].options.find(({ label }) => label === 'NPC').description, /gets RPP/);
+	assert.match(menus[1].text, /`NPC` No level\. The player gets RPP/);
 });
 
 // The menus stay open for a while, and another DM can click meanwhile
@@ -1922,6 +1952,8 @@ test('Edit offers Reset beside Skip, only for an entry that was edited', async (
 	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged', 'Change Player'];
 	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
 		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
+	assert.deepEqual(menus[3].rows, [['NPC', 'Skip'], ['Split Merged', 'Change Player', 'Reset', 'Cancel']]);
+	assert.deepEqual([1, 3, 5].map(i => menus[i].text.includes('`Reset` Undo all edits')), [false, true, false]);
 });
 
 // ── Splitting merged names ──────────────────────────────────────────────
@@ -1958,6 +1990,8 @@ test('Split Merged gives one name of an entry to another character, with its own
 	// The name that the entry goes by stays, so it isn't in the menu. Who it was taken from isn't either
 	assert.deepEqual(menus[2].options.map(({ label, description }) => [label, description]), [['Corin', '10 posts, 10000 letters'], ['Cancel', menus[2].options[1].description]]);
 	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Brann (3)', 'NPC', 'Skip', 'Cancel']);
+	// Which name is a menu with Cancel in it, and the last question has the buttons that fit there
+	assert.deepEqual([menus[2].rows, menus[3].rows], [[], [['NPC', 'Skip', 'Cancel']]]);
 	assert.equal(award().participants.length, 5);
 });
 
@@ -2112,6 +2146,7 @@ test('Change Player gives an entry with an unknown player to someone, who then g
 
 	// An unknown player has no characters, and can't have an NPC
 	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Skip', 'Change Player', 'Cancel']);
+	assert.deepEqual([menus[1].rows, menus[3].rows], [[['Skip'], ['Change Player', 'Cancel']], [['NPC', 'Skip', 'Cancel']]]);
 	assert.match(menus[2].text, /^Who played `Stranger`\?/);
 	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Cancel']);
 

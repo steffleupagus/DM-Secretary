@@ -143,7 +143,7 @@ async function askSceneEdit(interaction, participants)
 		{
 			case 1:
 				targets = await getTargets(participants, index);
-				return { question: SCENE_EDIT.WHAT_BECOMES(describeCharacter(entry), describeNames(entry)), options: toOptions(targets) };
+				return getTargetMenu(describeCharacter(entry), describeNames(entry), targets);
 			case 2:
 				option = targets[to];
 				if (option.isSplit)
@@ -154,7 +154,7 @@ async function askSceneEdit(interaction, participants)
 				const { names } = option.isSplit ? getSplitParts(entry)[third] : entry;
 				details = option.isSplit ? { splitName: names[0] } : { user: third };
 				targets = option.isSplit ? await getSplitTargets(participants, index, names[0]) : await getPlayerTargets(participants, index, third);
-				return { question: SCENE_EDIT.WHAT_BECOMES(names[0], describeNames({ char: names[0], names })), options: toOptions(targets) };
+				return getTargetMenu(names[0], describeNames({ char: names[0], names }), targets);
 			}
 			default:
 				return null;
@@ -163,7 +163,7 @@ async function askSceneEdit(interaction, participants)
 	return answers && { index: answers[0], ...details, ...targets[answers.at(-1)].change };
 }
 
-/// The options of a menu. An option's value is its place in the list, because two players can have an NPC with the same name
+/// The options of a menu, or its buttons. An option's value is its place in the list, because two players can have an NPC with the same name
 const toOptions = (list) => list.map(({ label, description, emoji }, i) => ({ label: label.slice(0, 100), description, emoji, value: String(i) }));
 
 /// The first menu: which entry to change. → { question, options }, as askSceneEditDetails takes it
@@ -174,14 +174,28 @@ function getEntryMenu(participants)
 	return { question: SCENE_EDIT.WHICH_ENTRY(players), options: toOptions(entries) };
 }
 
+///
+/// The menu that asks who someone becomes: the player's characters, with the other choices in rows of buttons below it. Skip can always be chosen, so there
+/// is at least one row. A button's value is its place in `targets` too, so whatever is picked is found there.
+/// @name, @names: Who it is about, and the names they were played as (describeNames)
+/// @targets: From getTargets. Those with a row are buttons
+/// → { question, options, buttons }, as askSceneEditDetails takes it
+///
+function getTargetMenu(name, names, targets)
+{
+	const all = toOptions(targets), inRow = (row) => all.filter((_, i) => targets[i].row === row);
+	const buttons = [inRow(1), inRow(2)].filter(row => row.length);
+	return { question: SCENE_EDIT.WHAT_BECOMES(name, names, buttons.flat()), options: inRow(undefined), buttons };
+}
+
 /// The one name an entry goes by as an NPC or when it is skipped (pickName in participants/roleplay.js)
 const getOwnName = ({ names, char }) => pickName({ name: names.join(ROLEPLAY.NAME_SEPARATOR), char });
 
 ///
 /// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
 /// from several names, Change Player, and Reset, if there is something to undo.
-/// → [{ label, description, emoji, change }]: a menu option, and the change it makes, as askSceneEdit gives it back. Split Merged has isSplit: true
-///   instead of a change, and Change Player isPlayer: true, because more has to be asked first
+/// → [{ label, description, emoji, row, change }]: a menu option, or a button if it has a row, and the change it makes, as askSceneEdit gives it back.
+///   Split Merged has isSplit: true instead of a change, and Change Player isPlayer: true, because more has to be asked first
 ///
 async function getTargets(participants, index)
 {
