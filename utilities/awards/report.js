@@ -1,6 +1,7 @@
 ///
 /// Posts to the debug channel when something breaks, with what is needed to find out why.
-/// Only for faults. A refusal is not one: types/duel/award.js posts those itself (see errors.js).
+/// Only for faults. A refusal is not one: types/duel/award.js posts those itself (see errors.js). BUILDER_PING is for every post there that someone has
+/// to look at.
 ///
 const util = require('util');
 const mod = process.env.mod || "";
@@ -10,6 +11,16 @@ const { DEBUG_FILE_NAME, createJsonAttachment } = require('./awardFile.js');
 /// Most of an error to show. Discord allows 4096 characters in an embed's description.
 /// The rest is left spare for the code block around it, and the log is not cut to this length.
 const MAX_ERROR_LENGTH = 3500;
+
+///
+/// Added to a post in a debug channel to ping the Builders. The ping is above the embed, because one inside it never notifies anyone. Nobody else is
+/// pinged, whatever the post says. In DEV the role is shown, but not notified: faults are caused on purpose there, and DEV uses the same channels.
+///
+const BUILDER_PING =
+{
+	content: `<@&${config.role.Builder}>`,
+	allowedMentions: config.DEV ? { parse: [] } : { roles: [config.role.Builder] },
+};
 
 ///
 /// Report a fault. Never throws, because a failed report must not cause more trouble.
@@ -36,6 +47,7 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 		// Each kind of session has its own debug channel
 		const debugChannel = await client.channels.fetch(config.debug[type]);
 		await debugChannel.send({
+			...BUILDER_PING,
 			embeds: [{
 				title: `${config.emoji.no} Award error: ${type}`,
 				// Colored as JavaScript, so the call stack is easier to read. ``` inside the details would end the code block early
@@ -49,7 +61,6 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 				],
 			}],
 			files,
-			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 		});
 	}
 	catch (failure)
@@ -59,4 +70,4 @@ async function reportFault(error, { client, type, channel, post = null, step, aw
 	}
 }
 
-module.exports = { reportFault };
+module.exports = { BUILDER_PING, reportFault };

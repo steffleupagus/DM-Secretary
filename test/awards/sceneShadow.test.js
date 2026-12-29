@@ -14,6 +14,7 @@ const { MULT } = require('../../utilities/awards/constants.js');
 const { assignExperience, consolidateData } = require('../../utilities/awards/participants/roleplay.js');
 const { calcSceneExp } = require('../../utilities/awards/rules/exp.js');
 const { calcRoleplayMult } = require('../../utilities/awards/rules/mult.js');
+const { BUILDER_PING } = require('../../utilities/awards/report.js');
 const { shadowScene } = require('../../utilities/awards/types/scene/shadow.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
@@ -89,8 +90,8 @@ async function compareScene(scene)
 	const channels = { fetch: async (id) => { assert.equal(id, config.debug.scene); return { send: async (post) => { sent.push(post); } }; } };
 	await shadowScene({ channels }, scene);
 	const [{ embeds: [{ title, description }], files, allowedMentions }] = sent;
-	// Nobody is ever pinged
-	assert.deepEqual(allowedMentions, { parse: [] });
+	// A comparison pings nobody. Only a fault pings the Builders
+	assert.deepEqual(allowedMentions, title.includes('Award error') ? BUILDER_PING.allowedMentions : { parse: [] });
 	const [header, , ...lines] = description.split('\n');
 	return { title, header, lines, description, posts: sent.length,
 			 files: files.map(({ name, attachment }) => ({ name, data: JSON.parse(attachment.toString()) })) };

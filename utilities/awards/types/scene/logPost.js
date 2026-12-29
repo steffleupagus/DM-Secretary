@@ -44,7 +44,8 @@ function buildSceneLogPost(log, award)
 /// RPP, stays apart under its own name, also if it is a Level 20 who was given other exp.
 /// → [{ user, char, level, names, xp, rpp, isPending, isAuto, day }], in the order of the award
 ///     names       the names they were played as, those of who gave them exp included
-///     rpp         the RPP that was paid, or undefined
+///     rpp         the RPP that was paid. 0 or undefined for none. With exp, it is for what didn't fit under the daily cap, also
+///                 of exp that was given to them
 ///     isPending   whether the player still has to choose
 ///     isAuto      whether the RPP was given because nobody chose in time
 ///     day         { total, cap }: the character's exp for the day and the most it can be, as it was when the last of their exp was counted
@@ -68,6 +69,7 @@ function mergeByCharacter({ participants })
 		}
 		known.names.push(...p.names);
 		known.xp += xp;
+		known.rpp = (known.rpp ?? 0) + (p.reward.rpp.paid ?? 0);
 		// The exp that was counted last has the day's latest total, and the character's latest level
 		if (at >= known.at)
 			Object.assign(known, { level, day, at });
@@ -85,7 +87,7 @@ function getReceiver(p)
 	return { user, char, level, xp: reward.xp.applied ?? 0, counted: cap ? { mult, cap } : null, at: 0, isApart: level === LEVEL.NPC || reassign !== undefined };
 }
 
-/// One character's field: the RPP, that the player still has to choose, or else the exp
+/// One character's field: the RPP, that the player still has to choose, or else the exp, with the RPP for what was over the daily cap
 /// @deadline: Until when the player can choose, in seconds
 function buildCharacterField({ user, char, level, names, xp, rpp, isPending, isAuto, day }, deadline)
 {
@@ -93,7 +95,8 @@ function buildCharacterField({ user, char, level, names, xp, rpp, isPending, isA
 	const playedAs = names.length > 1 || names[0] !== char ? `*RP as \`${names.join('`,`')}\`*\n` : '';
 	const total = xp > 0 ? `[Cap: ||\`${day.total}\` / \`${day.cap}\`||]` : '';
 	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\n-# - *${AUTOMATIC_LINE} <t:${deadline}:f>*\n`;
-	const gain = rpp > 0 ? describeRpp(rpp, isAuto) : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
+	const overCap = rpp > 0 ? `\n${config.emoji.rpp} \`${rpp}\` *for RP over the daily cap*` : '';
+	const gain = day ? `\nGain: \`${xp}\`xp ${total}${overCap}` : rpp > 0 ? describeRpp(rpp, isAuto) : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
 	return { name: `${char} (${isNPC ? 'NPC' : level})`, value: `${playedAs}<@${user}> - ${gain}` };
 }
 

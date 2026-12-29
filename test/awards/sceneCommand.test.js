@@ -73,9 +73,9 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 		id: '500', guild, channel, user: { id: ALDER, toString: () => `<@${ALDER}>` }, options: { getBoolean: () => isPrivate },
 		client: { commands: new Map(), channels: { fetch: async () => ({ send: async (post) => { debug.push(post); } }) } },
 		isContextMenuCommand: () => fromMenu,
-		deferReply: async ({ ephemeral }) => { interaction.ephemeral = ephemeral; },
+		deferReply: async ({ flags }) => { interaction.ephemeral = Boolean(flags); },
 		editReply: async (view) => { reply = { ...reply, ...view }; return reply; },
-		followUp: async (view) => { if (view.ephemeral) seen.push(view.content); return { delete: async () => {} }; },
+		followUp: async (view) => { if (view.flags) seen.push(view.content); return { delete: async () => {} }; },
 	};
 
 	config.FEATURES.AWARDS.SCENE = 'on';

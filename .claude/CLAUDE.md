@@ -12,8 +12,8 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1 and 2 (done), Scene 7 parts 5-6 (3 and 4 were dropped), Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
-  reviews Scene 7 part 6 before it is planned, and may drop it, but it isn't skipped. The owner also places Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
+- **Order:** Duels 1-13 (done), Scenes 1-6 and Scene 7 parts 1, 2 and 5 (done; 3 and 4 were dropped), Scene 7 parts 6 and 7, Duel 14 with Scene 8, Scenes 9-10, Duels 15-25, then tables. The owner
+  places Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
   touches the live bot, what was tested and what wasn't. If a part is hard to explain, simplify it.
@@ -45,7 +45,8 @@ RPP awards that DMs approve.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
-    the file, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
+    those notes, or from the file once they are cleared, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
+    Scene exp over the daily cap is paid as RPP (`calcOverCapRpp` in `types/scene/calc.js`), also when it was given to a character (`setEntryRpp`).
   - `approvalPrompts.js` asks the DM who clicked a button for more: the menus and pop-ups of Reject, Edit (duels and scenes) and Note.
   - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
     channel. It pays nothing.
@@ -62,7 +63,8 @@ RPP awards that DMs approve.
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
     `funcsScene.js`).
   - `replies.js` has the texts that tell a DM why a click did nothing, or what happened instead: `CLICK_REPLY`, grouped by button.
-  - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
+  - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults. What is posted in a debug channel for someone to
+    look at pings the Builders (`BUILDER_PING`). In DEV it notifies nobody.
 - **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`
   (`/expcap`), `menuConclude.js` (message menu).
 - **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),
@@ -75,7 +77,7 @@ RPP awards that DMs approve.
 
 - **Style:** tabs, Allman braces and `///` doc comments in new code. In existing files, match what is there.
 - **Structured constants:** `CAP.DUEL.EXP`, `SHARE.VICTOR`, not flat `SNAKE_CASE`.
-- **File size:** keep files in `utilities/awards/` under about 400 lines.
+- **File size:** keep files in `utilities/awards/` under about 400 lines. `types/scene/edit.js` may be longer, so that Edit's menu stays in one file.
 - **Comments are required and must stay current,** because the owner reads the code through them.
   - Every function, constant group and test gets a comment in plain words: what it does, and why if that isn't plain.
   - Each main step inside a function gets a short `//` line.

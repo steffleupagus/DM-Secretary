@@ -25,7 +25,7 @@ const sceneButtonActions = {
 async function execute(interaction, message=null) {
 	//Private when staff conclude a scene from the message menu, or when a tester in DEV asks for it with the "private" option
 	const isPrivate = Boolean(message || (config.DEV && interaction.options.getBoolean("private")))
-	let reply = await interaction.deferReply({fetchReply:true, ephemeral: isPrivate})
+	await interaction.deferReply(isPrivate ? {flags:MessageFlags.Ephemeral} : {})
 	try {
 		const response = await SceneUtils.processScene(interaction, message);
 		//A whole reply: the scene is still open, so it doesn't count as activity
@@ -33,6 +33,7 @@ async function execute(interaction, message=null) {
 			await interaction.editReply(response);
 			return;
 		}
+		let reply;
 		if (response !== true)
 			reply = await interaction.editReply({content:`${response}`, embeds:[], components:[]});
 		else

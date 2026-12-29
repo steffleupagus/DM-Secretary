@@ -63,7 +63,8 @@ function createDuelCharacter({ user, char, level, hp, maxHp = null, rp = null })
 ///
 function createSceneCharacter({ user, char, names, level, rp })
 {
-	// Approving adds what was given: `applied` to xp, after the daily limit, and `paid` to rpp, for those who got some. It also adds:
+	// Approving adds what was given: `applied` to xp, after the daily limit, and `paid` to rpp, for those who got some: an NPC, or a character
+	// whose exp didn't fit under that limit. It also adds:
 	//   cap        for those who earned exp without a choice: { prevMult, appliedMult }, from countAwardAgainstCap in capTracker.js
 	//   reassign   for an NPC or a Level 20, whose player chooses who gets the exp. null while waiting, then what was chosen (types/scene/choices.js):
 	//              { char, level, at, by, mult, xp, cap }

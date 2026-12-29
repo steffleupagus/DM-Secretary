@@ -214,8 +214,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		let embed = constructLevelQuery(charRPData, showPctMatch, npcAssign, options)
 		//Discord refuses an empty menu. Without characters, there are only the buttons
 		let prompt = await interaction.editReply({	content:`${interaction.user}${userping}`,				//.followUp(
-													embeds:[embed], components:charList.length ? [charSelect,buttonRow] : [buttonRow],
-													ephemeral: interaction.ephemeral });
+													embeds:[embed], components:charList.length ? [charSelect,buttonRow] : [buttonRow] });
 
 		//In DEV, a question from the message menu ends at once and takes the default
 		const time = (config.DEV && interaction.isContextMenuCommand()) ? Prompt.Time.Debug : Prompt.Time.Std

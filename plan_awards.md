@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1 and 2 (scene files are `"on"`) · **Now:** Scene 7 part 5 (on `scene_player`) · **Next:** Scene 7 part 6, to be reviewed by the owner
+**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1, 2 and 5 (scene files are `"on"`) · **Now:** Scene 7 part 6 (on `scene_cap_rpp`) · **Next:** Scene 7 part 7, then Duel 14 with Scene 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -67,7 +67,7 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5, changing the player, is planned. Part 6 is reviewed by the owner first | Parts 1 and 2: **live on `main`** (PR 287, 2026-12-27). All tests pass (owner) |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap | Parts 1, 2 and 5: **live on `main`** (PRs 287 and 288, 2026-12-27). All tests pass (owner). Part 6: built on `scene_cap_rpp` |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | Placed later |
@@ -84,8 +84,8 @@ the table above isn't in building order. This is:
 
 1. **Scenes 1 to 4.**
 2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
-3. **Scene 7, all six parts in order:** everything today's Edit button does, then splitting merged characters (both live), then part 5 (Change Player) and part 6. The owner
-   reviews part 6 first, and builds or drops it (decision 86). Neither is skipped. Parts 3 and 4 were dropped (decisions 88 and 89).
+3. **Scene 7, all seven parts in order:** everything today's Edit button does, then splitting merged characters and Change Player (all live), then
+   part 6, RPP for exp over the daily cap (decision 92), then part 7, buttons in Edit (decision 93). Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
 6. **Duels 15 to 25.**
@@ -404,7 +404,7 @@ is already on `main` (`rules/gold.js`), and shadow mode showed it in the debug c
 **Not decided.** The plan was to pay exp that doesn't fit under the daily cap as RPP, 1,000 for a full multiplier (a scene's day is three of those). The owner is
 reconsidering, because players might exploit it. It is settled together with gold (Duel 22), and nothing is built before that.
 
-- **Scenes are reviewed sooner,** in Scene 7 part 6 (owner, 2026-12-27), because they pay no gold. Duels and tables stay here.
+- **Scenes pay it already,** without a limit (Scene 7 part 6, decision 92, 2026-12-27). Duels and tables stay here.
 - **Until then:** exp over the cap is lost, as today.
 - **Nothing else waits for it.** The cap record (Duel 6) notes how much didn't fit, so any answer can be built on it.
 - **If it is paid out:** it would be the first piece that moves real currency. Every payment is recorded, so it is paid once and Undo takes it
@@ -667,7 +667,7 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 #### Scene 7: the parts
 
-Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 and 6 come before Duel 14 with Scene 8, one after the other. Part 5 is planned. Part 6 is **not decided**: the owner reviews it before it is planned, and may drop it. The details are under Scene 7 in
+Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 to 7 come before Duel 14 with Scene 8, one after the other. Part 5 is live, part 6 is being built, and part 7 is planned. The details are under Scene 7 in
 `plan_awards_details.md`.
 
 | Part | What it is about | Status |
@@ -676,8 +676,9 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **2** | Splitting merged characters: a DM takes one name out of an entry | Live, see below |
 | **3** | Giving RPP for an entry through Edit | Dropped by the owner (2026-12-27, decision 88) |
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
-| **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Built on `scene_player`, see below (decision 90) |
-| **6** | Loose ends: setting a scene's exp by hand, and RPP for a scene's exp over the daily cap | To be reviewed by the owner |
+| **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Live (PR 288, 2026-12-27), see below (decision 90) |
+| **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Both steps built on `scene_cap_rpp`, see below (decisions 91 and 92) |
+| **7** | Edit's menu only has characters, and the other options are buttons below it | Planned, after part 6 is merged (decision 93) |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
 
@@ -744,6 +745,45 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
   3. With two such names, both are asked for, one after the other.
   4. With `private`, the question works and the channel sees nothing.
 
+#### Scene 7, part 6: RPP for exp over the daily cap (started 2026-12-27)
+
+1. **A character's own exp (built 2026-12-27; to be run on Replit and in DEV).** Whatever doesn't fit under the scene cap when a DM approves is paid as RPP, 1000 for a full multiplier. No limit (owner). The exp log post shows it under the exp.
+2. **Exp that a player gives to a character,** from an NPC or a Level 20, and what a Level 20 keeps (built 2026-12-27; to be run on Replit and in DEV). The same rule. If Staff change or reset the choice, the RPP is put right.
+
+- **What players notice:** a line "500 for RP over the daily cap" on the exp log post, and the RPP on their balance. After Assign XP, the answer says it too: "Guard → Brann (3) · 80 exp · 500 RPP".
+- **A change can also correct others:** if Staff take exp away from a character, there may be room under the cap for other exp that was given to that character in the same scene. That then becomes exp, and its RPP goes back.
+- **Not for scenes approved before choices were saved in the file (Scene 5), or posts without a file:** Assign XP there still loses what is over the cap, until Scene 10 removes that code.
+- **What DMs notice:** nothing on the approval post. It doesn't say beforehand that the cap is reached, because the cap is only counted on approval.
+- **Undo takes the RPP back,** and approving again pays what is over the cap then.
+- **A reset with `/expcap`** frees the cap for later scenes. RPP that was paid stays paid.
+- **Way back:** revert the pull request. The older version's Undo takes back this RPP too, because the amount is in the file. Until then, an exp log post that it makes again shows only the RPP for such a character.
+- **Test step 1 in DEV** (DEV writes payments to the console and pays nobody):
+  1. Approve scenes for one character until the cap is passed. The scene that passes it shows both the exp and the RPP, and the next one `0` exp and all of it as RPP. `/expcap` shows the full cap.
+  2. Undo the last one: the console has the same amount with a minus. Approve again: the same amount as before.
+  3. A scene under the cap shows no such line.
+  4. In a capped scene with an NPC, let the player give the NPC's exp to another character: the capped character's RPP line stays.
+- **Test step 2 in DEV,** with an NPC in the scene and a character of the same player who has reached the cap (level 3 to 19):
+  1. Give the NPC's exp to that character. The answer, the exp log post and the console show the RPP.
+  2. As Staff, change it to RPP. The console only shows the difference. Then reset it: all of it goes back.
+  3. Choose the capped character again, then Undo the scene: the same amount with a minus. Approve again: the choice and its RPP are back.
+  4. A Level 20 who has reached the cap and keeps the exp gets RPP in the same way.
+
+- **Also on this branch (owner, 2026-12-28): the Builders are pinged in the debug channels** when something needs a look, for duels and scenes: an error, a refused duel, and RPP that must be given by hand. In DEV the role is shown, but nobody is notified,
+  because DEV uses the same channels and has a button that causes errors. Shadow comparisons ping nobody.
+  - **Test in DEV:** click Break on an approval post. The error in the debug channel has the Builder role above it, and nobody is notified.
+
+#### Scene 7, part 7: buttons in Edit (planned 2026-12-27)
+
+The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They become buttons, as `/scene` and Assign XP already have.
+
+- **Menu:** only the player's characters, up to 25 instead of 19.
+- **First row, what they become:** NPC, Skip.
+- **Second row, other actions:** Split Merged, Change Player, Reset, Cancel. Split Merged and Reset only if they apply, as now.
+- **Descriptions:** buttons have none, so the ones that matter go in the text above the menu, such as what NPC means for this player.
+- **No characters:** only the buttons, because Discord refuses an empty menu.
+- **The last question of Split Merged and Change Player** gets the same layout, with the buttons that fit there. "Who should change?" and "Which name should be taken out?" stay menus.
+- It only changes how Edit looks. What each option does stays the same.
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -751,10 +791,10 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 | **Scene 1: Shadow mode** | As Duel 1. Also moves the code that reads roleplay to where tables can share it |
 | **Scene 2: The award file** | As Duel 5, including scenes closed by archiving. The Travel button stays, and always works. Assign NPC XP and Edit must keep working on the new posts until Scenes 5 and 7 replace them. Expect several parts |
 | **Scene 3: Cap record and Undo** | As Duels 6 and 7, with the scene cap. Duels and scenes then both reset at midnight UTC, and `/expcap` shows that reset once. A message is posted at each reset |
-| **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap is reviewed in Scene 7 part 6 |
+| **Scene 4: RPP paid on approval** | NPC awards' RPP is paid when a DM approves, not while a message is being built, which happens today. RPP past the cap comes with Scene 7 part 6 |
 | **Scene 5: NPC and Level 20 choices** | NPC awards go to a character or become RPP. Level 20s can also keep theirs. One choice each, and Staff can change or reset it. Also the nightly clean-up of old cap days, added to Scene 3's reset timer. See above |
 | **Scene 6: The choice deadline** | After 30 days an undecided award becomes RPP and is locked. Players are only pinged when the exp log post goes up, not at the deadline. The nightly job finds them by the waiting notes from Scene 5, so it opens only the files it has to change |
-| **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2: split merged characters. Parts 3 and 4, RPP through Edit and reversing single changes, were dropped. Part 5: change whose entry it is. Part 6, for the owner to review: loose ends. See [the parts of Scene 7](#scene-7-the-parts) |
+| **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2: split merged characters. Parts 3 and 4, RPP through Edit and reversing single changes, were dropped. Part 5: change whose entry it is. Part 6: RPP for exp over the daily cap. Part 7: buttons in Edit. See [the parts of Scene 7](#scene-7-the-parts) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live. Except that the Assign NPC XP buttons of old posts then answer that the scene is too old. Players need no cutoff date: the past scenes have all been given RPP already (owner, 2026-12-27, decision 78) |

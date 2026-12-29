@@ -43,4 +43,15 @@ function calcCappedExp(level, xp, mult, { prevMult, appliedMult })
 	return { xp: mult > 0 ? roundToStep(xp * appliedMult / mult, ROUND_TO) : 0, total: roundToStep((prevMult + appliedMult) * limit, ROUND_TO), cap: limit * DAY_MULT };
 }
 
-module.exports = { calcSceneRewards, calcCappedExp };
+///
+/// The RPP for exp that doesn't fit under the daily cap: as much as an NPC gets for the same multiplier. There is no limit to it.
+/// Example: 2.5 of the day's 3 were used, and the scene earns 1. Half of that fits, so the other half gives 500 RPP.
+/// @mult: The multiplier they earned
+/// @counted: What countAwardAgainstCap gave back for it, with appliedMult: how much of it fitted
+///
+function calcOverCapRpp(mult, { appliedMult })
+{
+	return roundToStep((mult - appliedMult) * ROLEPLAY.RPP_MULT, CAP.SCENE.ROUND_TO);
+}
+
+module.exports = { calcSceneRewards, calcCappedExp, calcOverCapRpp };

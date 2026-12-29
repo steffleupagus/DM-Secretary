@@ -293,10 +293,10 @@ const DEADLINE_LINE = /-# - \*Automatically awards RPP on <t:\d+:f>\*\n/;
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
 
-/// Everything that uses some of a cap in the cap record: [character, day, how much of the limit it used]. RPP and waiting notes use none, so they
+/// Everything that uses some of a cap in the cap record: [character, day, how much of the limit it used]. RPP on its own and waiting notes use none, so they
 /// are left out
 const usage = (store) => [...store.records.values()].flatMap(({ char, days }) =>
-	Object.entries(days).flatMap(([day, { awards }]) => awards.filter(c => c.rppPaid === undefined && !c.waiting).map(({ appliedMult }) => [char, day, appliedMult])));
+	Object.entries(days).flatMap(([day, { awards }]) => awards.filter(c => (c.rppPaid === undefined || c.appliedMult > 0) && !c.waiting).map(({ appliedMult }) => [char, day, appliedMult])));
 
 /// The NPCs with a waiting note in the cap record
 const waitingNotes = (store) => [...store.records.values()].flatMap(({ char, days }) =>
@@ -585,6 +585,70 @@ test('a scene gives no exp once the cap is reached', async (t) =>
 	await click('scene.approve');
 	assert.equal(given(award())[0][1], 0);
 	assert.match(corinsLine(logs), /Gain: `0`xp/);
+});
+
+/// What the players were paid while the scene was approved, without the Innkeeper's RPP: [player, amount]
+const paidOverCap = () => paid.filter(([user]) => user !== ALDER);
+
+// How much of the day's 3 was used, and the RPP for what doesn't fit. The scene earns Corin Vale `mult`, and 1 is worth 1000 RPP
+for (const [what, getUsed] of [['part of it', (mult) => 3 - mult / 2], ['all of it', () => 3]])
+{
+	test(`exp over the daily cap is paid as RPP, once, and Undo takes it back: ${what}`, async (t) =>
+	{
+		const { mult } = (await makeScene(t)).award().participants[0], used = getUsed(mult);
+		const rpp = 10 * Math.round(100 * (mult - (3 - used)));
+		t.mock.restoreAll();
+		// The first click breaks after everything was given, so the second carries on
+		const { award, logs, store, click } = await makeOverCapScene(t, used, { log: 1 });
+		await click('scene.approve');
+		assert.equal(award().status, 'pending');
+		await click('scene.approve');
+		assert.equal(award().status, 'approved');
+		assert.equal(award().participants[0].reward.rpp.paid, rpp);
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp]]));
+		assert.ok(corinsLine(logs).endsWith(`\n${config.emoji.rpp} \`${rpp}\` *for RP over the daily cap*`), corinsLine(logs));
+		assert.match(corinsLine(logs), /Gain: `\d+`xp/);
+
+		await click('scene.undo');
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp], [CORIN, -rpp]]));
+		assert.equal(award().participants[0].reward.rpp.paid, undefined);
+		// Only what the other scene used is left
+		assert.deepEqual(usage(store).map(([, , used]) => used), [used]);
+		await click('scene.approve');
+		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp], [CORIN, -rpp], [CORIN, rpp]]));
+	});
+}
+
+/// A scene that is closed after Corin Vale used some of the day's cap. @used: How much of the 3
+const makeOverCapScene = async (t, used, breaks = {}) => await makeScene(t, { store: await usedToday(used), breaks });
+
+test('a scene that fits under the cap pays no RPP for it', async (t) =>
+{
+	const { award, logs, click } = await makeScene(t);
+	await click('scene.approve');
+	assert.deepEqual([award().participants[0].reward.rpp.paid, paidOverCap()], [undefined, []]);
+	assert.ok(!corinsLine(logs).includes('over the daily cap'));
+});
+
+test('rejecting a scene whose approval was cut off takes back the RPP for exp over the cap', async (t) =>
+{
+	const { award, click } = await makeOverCapScene(t, 3, { log: 1 });
+	await click('scene.approve');
+	const [[, amount] = []] = paidOverCap();
+	answerWith({ reason: null, silent: true });
+	await click('scene.decline');
+	assert.equal(award().status, 'rejected');
+	assert.deepEqual(paidOverCap(), onLive([[CORIN, amount], [CORIN, -amount]]));
+});
+
+// The exp log post is made again after a choice. The capped character still has their own RPP on it, next to the NPC's exp
+test('a choice for an NPC leaves the RPP for a character\'s own exp over the cap alone', async (t) =>
+{
+	const { award, logs, click, assign } = await makeScene(t, { store: await usedToday(3), answers: [['Alder']] });
+	await click('scene.approve');
+	const before = [corinsLine(logs), award().participants[0]];
+	await assign();
+	assert.deepEqual([corinsLine(logs), award().participants[0]], before);
 });
 
 test('duels use none of the cap for scenes', async (t) =>
@@ -1294,7 +1358,7 @@ test('an NPC\'s exp goes to a character who wasn\'t in the scene, and the choice
 	assert.deepEqual(alderUsed(store), [[today(), 1]]);
 });
 
-// The measure is the way it works for older scenes: the same field for Alder, and the same exp
+// The measure is the way it works for older scenes: the same field for Alder, and the same exp. Only the RPP for what is over the cap is new
 test('a choice gives the same as on an older scene', async (t) =>
 {
 	const results = [];
@@ -1307,7 +1371,8 @@ test('a choice gives the same as on an older scene', async (t) =>
 		results.push([field, alderUsed(scene.store)]);
 		t.mock.restoreAll();
 	}
-	assert.deepEqual(results[1], results[0]);
+	const [older, now] = results, overCap = `\n${config.emoji.rpp} \`500\` *for RP over the daily cap*`;
+	assert.deepEqual(now, [{ ...older[0], value: older[0].value + overCap }, older[1]]);
 	// Only 250 was left of the day
 	assert.match(results[1][0].value, /Gain: `250`xp/);
 });
@@ -2378,13 +2443,119 @@ for (const [answer, told, name, choice, counted] of ZORA_CHOICES)
 	});
 }
 
-test('a Level 20 who keeps the exp only gets what is left of the cap', async (t) =>
+test('a Level 20 who keeps the exp gets what is left of the cap, and RPP for the rest', async (t) =>
 {
 	addZora(t);
 	const scene = await makeScene(t, { store: await usedToday(2.5, 'scene', { user: ALDER, char: 'Zora' }), answers: [['0'], 'keep'] });
 	await scene.click('scene.approve');
-	assert.match(await scene.assign(), /Zora \(20\) · 2850 exp/);
+	assert.match(await scene.assign(), /Zora \(20\) · 2850 exp · 500 RPP/);
 	assert.deepEqual(gainOn(scene, 'Zora (20)'), [2850, 17100, 17100]);
+	assert.deepEqual([guardPaid(), rppFor(scene, 'Zora')], [config.DEV ? 0 : 500, 500]);
+	assert.match(textsOnLog(scene, 'Zora (20)')[0], /`500` \*for RP over the daily cap\*$/);
+
+	// Undo takes it back, and approving again gives the same for the same choice
+	await scene.click('scene.undo');
+	assert.deepEqual([balance(), rppFor(scene, 'Zora'), notedRpp(scene.store)], [0, undefined, []]);
+	await scene.click('scene.approve');
+	assert.deepEqual([guardPaid(), rppFor(scene, 'Zora')], [config.DEV ? 0 : 500, 500]);
+	assert.deepEqual(gainOn(scene, 'Zora (20)'), [2850, 17100, 17100]);
+});
+
+/// The RPP that the file says was paid for an entry
+const rppFor = ({ award }, name) => award().participants.find(p => p.char === name).reward.rpp.paid;
+
+/// All payments of this test together, the Innkeeper's too. guardPaid leaves those out
+const balance = () => paid.reduce((sum, [, amount]) => sum + amount, 0);
+
+/// A scene where Brann has only half a multiplier left of the day's cap. The Guard earns a full 1
+const makeCappedBrann = async (t, options) => await makeScene(t, { store: await usedToday(2.5, 'scene', { user: ALDER, char: 'Brann' }), ...options });
+
+// Each change of the Guard's choice: what Staff answer, and the RPP that the player has in the end
+for (const [what, answers, left] of [['RPP', ['npc'], 1000], ['a character with room under the cap', [['Alder']], 0], ['a reset', ['reset'], 0]])
+{
+	test(`RPP for given exp over the cap is put right when Staff change the choice to ${what}`, async (t) =>
+	{
+		addBrann(t);
+		const scene = await makeCappedBrann(t, { answers: [['Brann'], ...answers] });
+		await scene.click('scene.approve');
+		assert.match(await scene.assign(), /Brann \(3\) · 80 exp · 500 RPP/);
+		assert.deepEqual([rppFor(scene, 'Guard'), guardPaid()], [500, config.DEV ? 0 : 500]);
+		await scene.assign(...STAFF);
+		assert.deepEqual([rppFor(scene, 'Guard'), guardPaid()], [left || undefined, config.DEV ? 0 : left]);
+		await scene.click('scene.undo');
+		assert.deepEqual([balance(), notedRpp(scene.store), scene.debug], [0, [], []]);
+	});
+}
+
+/// Give Alder's player Brann as another character, in this test
+function addBrann(t)
+{
+	const before = CHARACTERS[ALDER];
+	CHARACTERS[ALDER] = [...before, BRANN];
+	t.after(() => { CHARACTERS[ALDER] = before; });
+}
+
+// The save breaks, so the file doesn't know of the RPP yet. The next choice has to start from what was really paid
+for (const [answer, left] of [[['Brann'], 500], ['npc', 1000], [['Alder'], 0]])
+{
+	test(`a choice over the cap that was cut off is carried on without paying twice: ${answer}`, async (t) =>
+	{
+		addBrann(t);
+		const breaks = {}, scene = await makeCappedBrann(t, { breaks, answers: [['Brann'], answer] });
+		await scene.click('scene.approve');
+		breaks.edit = 1;
+		await scene.assign();
+		assert.deepEqual([choiceFor(scene.award(), 'Guard'), guardPaid()], [null, config.DEV ? 0 : 500]);
+		await scene.assign();
+		assert.deepEqual([rppFor(scene, 'Guard'), guardPaid()], [left || undefined, config.DEV ? 0 : left]);
+	});
+}
+
+// Zora and the Guard wrote on different days, so both add a full 1, and Zora has 1.5 left. The Guard is given last, so half of it is over the cap.
+// Without Zora's own exp there is room for all of it, so its RPP goes back
+for (const isCutOff of [false, true])
+{
+	test(`RPP for exp over the cap goes back when a change makes room for it${isCutOff ? ', also after a cut-off' : ''}`, async (t) =>
+	{
+		addZora(t, '03.01.2026');
+		const breaks = {}, store = await usedToday(1.5, 'scene', { user: ALDER, char: 'Zora' });
+		const scene = await makeScene(t, { store, breaks, answers: [['1'], ['Zora'], ['0'], 'npc', ['0'], 'npc'] });
+		await scene.click('scene.approve');
+		assert.match(await scene.assign(), /Guard → Zora \(20\) · 2850 exp · 500 RPP/);
+		assert.deepEqual([rppFor(scene, 'Guard'), guardPaid()], [500, config.DEV ? 0 : 500]);
+		if (isCutOff)
+		{
+			breaks.edit = 1;
+			await scene.assign(...STAFF);
+			// The file still says 500, but it went back already
+			assert.deepEqual([rppFor(scene, 'Guard'), guardPaid()], [500, 0]);
+		}
+		await scene.assign(...STAFF);
+		assert.deepEqual([rppFor(scene, 'Guard'), rppFor(scene, 'Zora'), guardPaid()], [undefined, 1000, config.DEV ? 0 : 1000]);
+		// Zora's own RPP is apart on the post, and the Guard's exp no longer has any with it
+		const [own, given] = textsOnLog(scene, 'Zora (20)');
+		assert.match(own, /`1000`/);
+		assert.match(given, /Gain: `5700`xp \[Cap: \|\|`14250` \/ `17100`\|\|\]$/);
+		await scene.click('scene.undo');
+		assert.equal(balance(), 0);
+	});
+}
+
+// The same cut-off, but then a DM clicks Undo, twice because that is cut off as well. Only what is really there may be taken back
+test('Undo after a cut-off change takes back what the notes say, not what the file still says', async (t) =>
+{
+	addZora(t, '03.01.2026');
+	const breaks = {}, store = await usedToday(1.5, 'scene', { user: ALDER, char: 'Zora' });
+	const scene = await makeScene(t, { store, breaks, answers: [['1'], ['Zora'], ['0'], 'npc'] });
+	await scene.click('scene.approve');
+	await scene.assign();
+	breaks.edit = 1;
+	await scene.assign(...STAFF);
+	breaks.edit = 1;
+	await scene.click('scene.undo');
+	assert.equal(scene.award().status, 'approved');
+	await scene.click('scene.undo');
+	assert.deepEqual([scene.award().status, balance(), notedRpp(store)], ['pending', 0, []]);
 });
 
 // The same as for a character without a choice: the roleplay is put together. So on the same day the Guard adds nothing, and on another day a full 1
@@ -2657,13 +2828,16 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 	addZora(t);
 	// Who had the exp in the end, so that a test that never gets to a case can't pass
 	const seen = new Set();
-	for (let seed = 1; seed <= 150; seed++)
+	for (let seed = 1; seed <= 600; seed++)
 	{
 		const random = makeRandom(seed * 7919), answers = [];
-		const scene = await makeScene(t, { paysRpp: false, apart: seed % 2 === 0, answers });
+		// In two of three scenes, one of the characters has only half a multiplier left of the day's cap, or nothing
+		const cappedName = ['', 'Zora', 'Brann'][seed % 3], room = cappedName ? [0.5, 0][seed % 4 >> 1] : 3;
+		const capStore = cappedName ? await usedToday(3 - room, 'scene', { user: ALDER, char: cappedName }) : memoryStore(), usedBefore = usage(capStore);
+		const scene = await makeScene(t, { paysRpp: false, apart: seed % 2 === 0, answers, store: capStore });
 		const { award, store, status, post, click, assign } = scene;
 		// The save at which this click fails, counting down. Below 0, none does
-		let failAt = -1, payments = 0;
+		let failAt = -1, payments = 0, wasCutOff = false;
 		const failing = (object, name) =>
 		{
 			const original = object[name];
@@ -2672,7 +2846,10 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 				const isRightAfterPayment = paid.length !== payments;
 				payments = paid.length;
 				if (failAt >= 0 && failAt-- === 0 && !isRightAfterPayment)
+				{
+					wasCutOff = true;
 					throw new Error('Restarted');
+				}
 				return await original(...args);
 			};
 		};
@@ -2715,22 +2892,27 @@ test('whatever is clicked and wherever it is cut off, what was given is what the
 			const chosen = award().participants.filter(p => p.reassign);
 			chosen.forEach(p => seen.add(`${p.char} ${p.reassign.char}`));
 			const inFile = chosen.filter(p => p.reassign.level > 0)
-				.map(p => [`${ALDER}:${p.char}`, p.reassign.char === 'keep' ? p.char : p.reassign.char, p.reassign.mult]).toSorted();
+				.map(p => [`${ALDER}:${p.char}`, p.reassign.char === 'keep' ? p.char : p.reassign.char, p.reassign.cap.appliedMult]).toSorted();
 			const counted = [...store.records.values()].flatMap(({ char, days }) => Object.values(days).flatMap(day => day.awards)
-				.filter(c => c.rppPaid === undefined && !c.waiting && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
+				.filter(c => c.rppPaid === undefined && !c.waiting && c.awardId !== 'other' && char !== 'Corin Vale').map(c => [c.pid, char, c.appliedMult])).toSorted();
 			assert.deepEqual(counted, inFile, `seed ${seed}: ${history}`);
 			// Whoever has the exp of several gets exactly what their roleplay together is worth: 1 for each day. Only the Innkeeper can have another day
 			for (const name of ['Alder', 'Brann', 'Zora'])
 			{
 				const its = inFile.filter(([, to]) => to === name), days = new Set(its.map(([pid]) => seed % 2 === 0 && pid.endsWith('Innkeeper')));
-				assert.equal(its.reduce((sum, [, , mult]) => sum + mult, 0), days.size, `seed ${seed}: ${history}`);
+				// A choice that was cut off keeps its room under the cap until it is made again, so others can get RPP for that instead
+				const fits = Math.min(days.size, name === cappedName ? room : 3), exp = its.reduce((sum, [, , mult]) => sum + mult, 0);
+				assert.ok(exp === fits || (wasCutOff && name === cappedName && exp < fits), `seed ${seed}: ${history}`);
+				// And RPP for the rest
+				const rpp = chosen.filter(p => its.some(([pid]) => pid === `${ALDER}:${p.char}`)).reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
+				assert.equal(rpp, 1000 * (days.size - exp), `seed ${seed}: ${history}`);
 			}
 			const rppInFile = chosen.reduce((sum, p) => sum + (p.reward.rpp.paid ?? 0), 0);
 			assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), notedRpp(store).reduce((sum, [, rpp]) => sum + rpp, 0), waitingNotes(store)], [rppInFile, rppInFile, []],
 				`seed ${seed}: ${history}`);
 		}
 		await click('scene.undo');
-		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, [], [], []], `seed ${seed}: ${history}`);
+		assert.deepEqual([paid.reduce((sum, [, amount]) => sum + amount, 0), usage(store), notedRpp(store), waitingNotes(store)], [0, usedBefore, [], []], `seed ${seed}: ${history}`);
 		t.mock.restoreAll();
 	}
 	assert.equal(seen.size, 12, [...seen].join(', '));

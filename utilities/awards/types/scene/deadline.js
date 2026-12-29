@@ -19,7 +19,7 @@ const { createLedger } = require('../../capTracker.js');
 const { STATUS } = require('../../constants.js');
 const { payAwardRpp } = require('../../payout.js');
 const { fetchMessage } = require('../../posts.js');
-const { reportFault } = require('../../report.js');
+const { BUILDER_PING, reportFault } = require('../../report.js');
 const time = require('../../time.js');
 const { showChoices } = require('./assignExp.js');
 const { giveRppToWaiting, isPastDeadline, isWaiting } = require('./choices.js');
@@ -134,11 +134,11 @@ async function removeNotes(notes)
 /// Whose entries the notes are for and how much RPP, a line for each. Older notes don't have the amount
 const listNotes = (notes) => notes.map(({ user, char, rppDue }) => ` • \`${char}\` <@${user}> · ${rppDue === undefined ? 'amount unknown' : `${rppDue} RPP`}`).join('\n');
 
-/// Post in the scenes' debug channel, without pinging anyone
+/// Post in the scenes' debug channel, with a ping for the Builders
 async function tellStaff(client, text)
 {
 	const channel = await client.channels.fetch(config.debug.scene);
-	await channel.send({ embeds: [{ title: '⏰ Choice deadline', description: text }], allowedMentions: { parse: [] } });
+	await channel.send({ ...BUILDER_PING, embeds: [{ title: '⏰ Choice deadline', description: text }] });
 }
 
 module.exports = { convertExpiredScenes };

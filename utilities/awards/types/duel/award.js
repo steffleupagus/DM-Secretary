@@ -9,7 +9,7 @@ const LevelUtils = require('../../../levelUtils.js');
 const { THUMB } = require('../../constants.js');
 const { Refusal } = require('../../errors.js');
 const { checkAward, createAward, createDuelCharacter } = require('../../record.js');
-const { reportFault } = require('../../report.js');
+const { BUILDER_PING, reportFault } = require('../../report.js');
 const { DEBUG_FILE_NAME, createJsonAttachment } = require('../../awardFile.js');
 const time = require('../../time.js');
 const { populateDuelRewards } = require('./calc.js');
@@ -164,13 +164,13 @@ async function postDuelRefusal(client, duel, { code, message, award })
 	{
 		const channel = await client.channels.fetch(config.debug.duel);
 		await channel.send({
+			...BUILDER_PING,
 			embeds: [{
 				title: `${config.emoji.no} Duel refused: ${code}`,
 				thumbnail: { url: THUMB.DUEL },
 				description: `<#${duel.channel}> · Not closed: the duel stays open\n\n${message}`,
 			}],
 			files: [...(award ? [createJsonAttachment(award)] : []), createJsonAttachment(duel, DEBUG_FILE_NAME)],
-			allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 		});
 	}
 	catch (error) { await reportFault(error, { client, type: 'duel', channel: duel.channel, step: 'post', data: duel }); }
