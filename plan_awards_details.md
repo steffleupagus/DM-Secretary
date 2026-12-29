@@ -746,7 +746,7 @@ Issues about one character (`perChar`, data has `{user, char}`) are shown inside
 embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
 
 **As built (Duel 14 part 1):** `isWarning` (true or false) and `isPersonal` take the place of `severity` and `perChar`. There is no `block` yet, because every duel has a winner when it is closed; Duel 17 needs it. `audience` isn't there
-either, because so far nothing shows the catalog to players. It comes with the first post that does. The texts are as short as possible, because embeds have limited room (owner, 2026-12-28): one line each, all warnings in one field and all notes in another. There is no `name` or `help`.
+either, because so far nothing shows the catalog to players. It comes with the first post that does. The texts are as short as possible, because embeds have limited room (owner, 2026-12-28): all warnings as a list at the top of the description, under a heading with the icon, and all notes as a list in the field "ℹ️ Info". The icon is only in the title, except for a line in a character's field. There is no `name` or `help`.
 
 ### 11.1 Closure attribution (every type)
 
@@ -762,8 +762,8 @@ participants, or is the table DM for tables.
 | CLOSE.FORCED | all | info | Closed by `<@user>` from a context-menu message range (RP checks relaxed) |
 | SOURCE.PAIR_MISSING | scene/table | warn | A paired channel couldn't be resolved or read |
 | SOURCE.SPLIT | scene/table | info | Combined from N paired channels; rewards posted per player |
-| SOURCE.TRUNCATED | all | warn | Hit the message fetch limit; RP may be incomplete |
-| SOURCE.ACTIVE_INIT | duel | warn | Initiative still pinned / active |
+| SOURCE.TRUNCATED | all | warn | Hit the message fetch limit. data: `{ parts }`, 'RP', 'duel' or both |
+| SOURCE.ACTIVE_INIT | duel | warn | An initiative still pinned in the mechanics channel. Only from the message menu |
 | PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
@@ -1442,9 +1442,17 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 
 - `issues.js` puts the warnings and notes on the approval post, and `ISSUE` in `constants.js` says what each code means. Only the codes that are used are there. Scenes will use the same in parts 4 and 5.
 - `findDuelIssues` in `types/duel/award.js` works out which ones a duel has, once, when it is closed. They describe the closing, so Edit doesn't change them.
-- Edit writes the characters' fields again. `buildEditedDuelEmbed` takes the warnings' fields out first, and then puts all of them back.
+- Edit writes the characters' fields again. `buildEditedDuelEmbed` takes the notes' field out first, and then puts it back, with the lines in the characters' fields. The warnings in the description stay as they are.
 - The players still see who was left out in the question they confirm (Duel 4), in its own words.
 - Each character's HP was on the post already (Duel 4).
+
+**Part 2 is built (2026-12-28; to be run on Replit and in DEV):**
+
+- From the message menu, a pinned initiative and missing roleplay no longer stop the closing (`processDuel` in `funcsDuel.js`). They become `SOURCE.ACTIVE_INIT`, and `RP.INSUFFICIENT` for both characters. The file's `roleplay` is then null.
+- A duel whose combat hasn't ended is still refused, because it can't be read.
+- `SOURCE.TRUNCATED` says what was only partly read. The search in `messageUtils.js` now tells whether it stopped at its limit (`truncated`). Scenes get it from the same place in part 4. For a duel, only messages up to the end of its combat count.
+- A player who wrote nothing has `RP.INSUFFICIENT` in DEV too.
+- Another duel that is still going on is found by its pinned initiative (`isActiveInitiative` in `parse.js`), and only by that: it is how Avrae tracks one (owner, 2026-12-28). `/duel` is refused for any pinned initiative post, ended or not, and no longer for other pins (owner, 2026-12-28). From the message menu, Close Officially is greyed out and there is no Abort (decision 101). The pin gives no warning then, because it isn't about this duel.
 
 The warning list is §11. The ones for duels: closed by someone who didn't take part, closed from the message menu, initiative still active,
 too little RP, characters left out, a winner picked by hand, and too many messages to read.
@@ -2450,7 +2458,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     asks and answers through it. So a private command stays private all the way. Only what has to stay in the channels is posted there (Duel 2).
 37. **Officially or as a test — decided (2026-12-14).** When staff conclude a duel from the message menu, the last question is whether to close it
     for real or only as a test, which posts nothing and leaves the duel open. On live and in DEV (Duel 4). Scenes: yes, decision 65.
-    **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5).
+    **Added the same day:** in DEV a third choice, Test with Approval, also sends the DMs' post (Duel 5). Became Send Approval for duels, on live too (decision 101).
 38. **Levelling up mid-day — decided (2026-12-14).** The daily cap counts the share of a day used (mult), not exp. What a character has already used
     stays the same share, and what is left is worth exp at the level of the next award. Example: level 5 (cap 500) earns 375, so 75% of the day is
     used; at level 6 (cap 600) the rest is worth 150. Each award uses the level from when it was closed. Unlike today's `dailyExp`, the order of
@@ -2616,6 +2624,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     and without Tupperbox. An NPC whose player has none of `npcRoles` and `legacyRoles` gets a warning. Part 5 of the warnings (Scene 8).
 99. **An unknown player only gets a warning — decided (2026-12-28).** They are rare, and Edit can set the player afterwards. No automatic Tupper lookup when a scene is closed.
 100. **Name matching goes in a reusable utility, not in the award code — decided (2026-12-28).** More robust matching for the whole bot may get its own plan after the award pieces. The existing `utilities/charMatchUtils.js` is the place for it (Claude's proposal).
+101. **Send Approval and Cancel — decided (2026-12-28).** `/duel` can't close an older duel while a newer one is going on. Staff can send one for approval again from the message menu, on live too, without closing or interrupting anything. The DEV button
+    Test with Approval became Send Approval for this, and the question got a Cancel button. For scenes only Cancel is new, because closing one from the message menu already posts nothing in its channel (decision 66; Claude's proposal).
 
 ## 17. Risks
 

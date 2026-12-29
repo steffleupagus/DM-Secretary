@@ -2,19 +2,17 @@
 /// Shows an award's issues on the DMs' approval post: the warnings and notes about how the session was closed and who was in it.
 /// An issue in the award file is only { code, data }. What each code says is in ISSUE in constants.js.
 ///   placeIssues          puts them on a post, and turns it orange if one is a warning. Used by funcsDuel.js and edit.js
-///   removeIssueFields    takes their two fields out again, for a post that is written again (edit.js)
+///   removeNotesField     takes the notes' field out again, for a post that is written again (edit.js)
 /// Which issues a duel has is worked out when it is closed (findDuelIssues in types/duel/award.js). Nothing here stops a DM from approving.
 ///
 const { EmbedBuilder } = require('discord.js');
 const { ISSUE, ISSUE_STYLE } = require('./constants.js');
 
-/// An issue as one line, such as "⚠️ Low RP"
-const getLine = ({ type, data }) => `${type.isWarning ? ISSUE_STYLE.WARNING : ISSUE_STYLE.NOTE} ${type.text(data)}`;
-
 ///
-/// Put an award's issues on a duel's approval post: one field with the warnings above the characters, one with the notes right
-/// below them, and what is about one character inside that character's field.
-/// @embed: The post, without any issues on it yet. Its first fields are the characters, the winner first. It isn't changed
+/// Put an award's issues on a duel's approval post: the warnings at the top of the description, the notes in a field right below the
+/// characters, and what is about one character inside that character's field.
+/// @embed: The post. Its first fields are the characters, the winner first, and none has an issue on it yet. The description may have the
+///   warnings already, as after Edit: they are about the closing, so they never change. The embed itself isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
 function placeIssues(embed, award)
@@ -26,22 +24,26 @@ function placeIssues(embed, award)
 	const characters = award.participants.toSorted((a, b) => Number(b.win) - Number(a.win));
 
 	// What is about one character goes under what their field says already
+	const { ITEM, PERSONAL } = ISSUE_STYLE;
+	const getPersonalLine = ({ type, data }) => `${type.isWarning ? PERSONAL.WARNING : PERSONAL.NOTE}${type.text(data)}`;
 	const characterFields = json.fields.slice(0, characters.length).map((field, i) =>
 	{
 		const own = issues.filter(({ type, data }) => type.isPersonal && data.user === characters[i].user && data.char === characters[i].char);
-		return { ...field, value: [field.value, ...own.map(getLine)].join('\n') };
+		return { ...field, value: [field.value, ...own.map(getPersonalLine)].join('\n') };
 	});
-	// Everything else is a line in one of the two fields. Without any lines there is no field
-	const buildField = (name, isWarning) =>
-	{
-		const lines = issues.filter(({ type }) => !type.isPersonal && type.isWarning === isWarning).map(getLine);
-		return lines.length > 0 ? [{ name, value: lines.join('\n') }] : [];
-	};
+	// Everything else is in one of two lists. The notes have no field if there are none
+	const getList = (isWarning) => issues.filter(({ type }) => !type.isPersonal && type.isWarning === isWarning)
+		.map(({ type, data }) => `${ITEM}${type.text(data)}`);
+	const warnings = getList(true), notes = getList(false);
 
-	const fields = [...buildField(ISSUE_STYLE.WARNING_FIELD, true), ...characterFields, ...buildField(ISSUE_STYLE.NOTE_FIELD, false),
+	const fields = [...characterFields, ...(notes.length > 0 ? [{ name: ISSUE_STYLE.NOTE_FIELD, value: notes.join('\n') }] : []),
 		...json.fields.slice(characters.length)];
+	// The warnings come first in the description, so that the "Manually updated" line and the spacer stay below them
+	const text = json.description ?? '';
+	const isMissing = warnings.length > 0 && !text.includes(ISSUE_STYLE.WARNING_TITLE);
+	const description = isMissing ? [ISSUE_STYLE.WARNING_TITLE, ...warnings, text].join('\n') : text;
 	const color = issues.some(({ type }) => type.isWarning) ? { color: ISSUE_STYLE.WARNING_COLOR } : {};
-	return new EmbedBuilder({ ...json, ...color, fields });
+	return new EmbedBuilder({ ...json, ...color, description, fields });
 }
 
 /// The entry in ISSUE for a code such as 'CLOSE.UNINVOLVED', or undefined
@@ -51,10 +53,10 @@ function findType(code)
 	return ISSUE[group]?.[name];
 }
 
-/// A post's fields without those that placeIssues added. Lines inside a character's field stay, so that field has to be written again
-function removeIssueFields(fields)
+/// A post's fields without the one that placeIssues added. Lines inside a character's field stay, so that field has to be written again
+function removeNotesField(fields)
 {
-	return fields.filter(field => field.name !== ISSUE_STYLE.WARNING_FIELD && field.name !== ISSUE_STYLE.NOTE_FIELD);
+	return fields.filter(field => field.name !== ISSUE_STYLE.NOTE_FIELD);
 }
 
-module.exports = { placeIssues, removeIssueFields };
+module.exports = { placeIssues, removeNotesField };

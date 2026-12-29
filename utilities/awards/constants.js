@@ -268,7 +268,8 @@ const PLAYER_PROMPT =
 /// The warnings and notes that DMs can see on an approval post (issues.js). The award file only has a code, such as 'CLOSE.UNINVOLVED', and data.
 ///   isWarning    true for a warning, which turns the post orange. false for a note, which is only worth knowing
 ///   isPersonal   true if it is about one character: data then has their user and char, and it is shown in their field
-///   text         one line, from the data. As short as possible, because an embed has limited room
+///   text         what it says, from the data. As short as possible, because an embed has limited room. It goes in a list, so a line below it
+///                starts with ISSUE_STYLE.SUB_ITEM
 /// Don't rename a code, because files that were saved before have the old one
 ///
 const ISSUE =
@@ -280,6 +281,14 @@ const ISSUE =
 		UNINVOLVED: { isWarning: true, isPersonal: false, text: ({ user }) => `Closed by non-participant <@${user}>` },
 		FORCED: { isWarning: false, isPersonal: false, text: ({ user }) => `Force-close <@${user}>` },
 	},
+	/// What was read
+	SOURCE:
+	{
+		/// Only from the message menu: /duel refuses it
+		ACTIVE_INIT: { isWarning: true, isPersonal: false, text: () => 'Initiative still pinned' },
+		/// Too many messages to read them all. @parts: What wasn't read to the end: 'RP', 'duel' or both
+		TRUNCATED: { isWarning: true, isPersonal: false, text: ({ parts }) => `Only partly read: ${parts.join(', ')}` },
+	},
 	/// How much was written
 	RP:
 	{
@@ -289,15 +298,24 @@ const ISSUE =
 	{
 		/// @user: Whoever picked the winner
 		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner user-selected <@${user}>` },
-		/// @names: Everyone in the initiative without a level. Only the first 5 are listed
+		/// @names: Everyone in the initiative without a level, each on a line of their own. Only the first 5 are listed
 		LEFT_OUT: { isWarning: false, isPersonal: false, text: ({ names }) =>
-			`Omitted ${names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``).join(', ')}${names.length > 5 ? ` +${names.length - 5}` : ''}` },
+			['Omitted', ...names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``), ...(names.length > 5 ? [`+${names.length - 5}`] : [])].join(`\n${ISSUE_STYLE.SUB_ITEM}`) },
 	},
 };
 
-/// How issues look: the field for all warnings and the one for all notes, the emoji in front of each line, and the orange of a post with a
-/// warning. Edit finds the fields by their names. "Info", because "Note" is the DMs' own (NOTE.FIELD)
-const ISSUE_STYLE = { WARNING_FIELD: 'Warnings', NOTE_FIELD: 'Info', WARNING: '⚠️', NOTE: 'ℹ️', WARNING_COLOR: 0xE67E22 };
+/// How issues look on a post
+const ISSUE_STYLE =
+{
+	/// The heading above the warnings, in the description. Edit goes by it to see that they are there
+	WARNING_TITLE: '### ⚠️ Warnings',
+	/// The name of the field with the notes. Edit finds the field by it. "Info", because "Note" is the DMs' own (NOTE.FIELD)
+	NOTE_FIELD: 'ℹ️ Info',
+	/// What a line starts with: in either list, below another line of it, and in a character's field, where nothing else says it is a warning
+	ITEM: '- ', SUB_ITEM: '  - ', PERSONAL: { WARNING: '⚠️ ', NOTE: 'ℹ️ ' },
+	/// The orange of a post with a warning
+	WARNING_COLOR: 0xE67E22,
+};
 
 /// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click
 const PREFIX = { DUEL: 'duel.', SCENE: 'scene.' };

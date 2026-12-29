@@ -241,7 +241,7 @@ async function processLockedScene(interaction, message, known)
 	//A test posts nothing in the channel, so the same scene can be closed again. In DEV, /scene with the "private" option is always one.
 	//From the message menu, the staff member is asked at the end
 	let isTest = Debug && interaction.ephemeral === true && !message;
-	//A test with approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
+	//Test with Approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
 	let withApproval = false;
 
 	//Fetch the roleplay data from the specified channel / scene.
@@ -277,7 +277,7 @@ async function processLockedScene(interaction, message, known)
 		if (!choice)
 			return { reply:buildSceneReply("Scene Canceled", "Nobody chose whether to close it for real.", "Nothing was posted. Run the command again to close this scene.") };
 		isTest = choice != "official";
-		withApproval = choice == "testApproval";
+		withApproval = choice == "approval";
 	}
 	if (isTest && !withApproval) return { reply:showSceneTestResult(pcData) };
 

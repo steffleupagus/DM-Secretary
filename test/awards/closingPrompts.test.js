@@ -8,7 +8,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { postQuestion, askWinner, askAbort } = require('../../utilities/awards/closingPrompts.js');
+const { postQuestion, askWinner, askCloseType, askAbort } = require('../../utilities/awards/closingPrompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
 /// Someone who isn't in the duel
@@ -37,6 +37,18 @@ function makeInteraction({ isPrivate, deleteFails = null })
 		},
 	};
 }
+
+// ── How to close it ─────────────────────────────────────────────────────
+
+/// A scene has no Send Approval, because closing one officially from the message menu already posts nothing in its channel. Only DEV has a
+/// third way, for testing. No answer comes here, so nothing is chosen
+test('the last question for a scene has Cancel, and only DEV can test with approval', async () => {
+	const interaction = makeInteraction({ isPrivate: true });
+	assert.equal(await askCloseType(interaction, 'scene'), null);
+	const { components: [row] } = interaction.calls.find(([kind]) => kind === 'ask')[1];
+	assert.deepEqual(row.components.map(({ data }) => data.label),
+		['Close Officially', ...(config.DEV ? ['Test with Approval'] : []), 'Close as Test', 'Cancel']);
+});
 
 // ── Asking ──────────────────────────────────────────────────────────────
 

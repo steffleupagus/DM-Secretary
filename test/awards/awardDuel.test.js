@@ -29,7 +29,7 @@ function makeDuel()
 
 /// What the award can't read itself: how much each wrote, where the roleplay starts, and how the duel was closed: here with /duel by Alder's player
 const DETAILS = { rp: { [ALDER]: { posts: 10, length: 5000 } }, roleplay: { channel: RP, start: '9' },
-				  closing: { by: ALDER, fromMenu: false, pickedBy: null, minRp: { posts: 0, length: 0 } } };
+				  closing: { by: ALDER, fromMenu: false, pickedBy: null, minRp: { posts: 0, length: 0 }, isPinned: false, partlyRead: [] } };
 
 ///
 /// Make the award for a duel, with stand-ins for Discord and the level database.
@@ -86,6 +86,9 @@ test('the award says what was unusual about closing the duel', async (t) => {
 		// From the message menu it is only a note, also for someone who wasn't in the duel
 		[{ fromMenu: true, by: outsider }, [{ code: 'CLOSE.FORCED', data: { user: outsider } }]],
 		[{ pickedBy: CORIN }, [{ code: 'DUEL.PICKED_WINNER', data: { user: CORIN } }]],
+		[{ partlyRead: ['RP', 'duel'] }, [{ code: 'SOURCE.TRUNCATED', data: { parts: ['RP', 'duel'] } }]],
+		// Only possible from the message menu, which also gives the note
+		[{ isPinned: true, fromMenu: true }, [{ code: 'SOURCE.ACTIVE_INIT', data: {} }, { code: 'CLOSE.FORCED', data: { user: ALDER } }]],
 		[{ minRp }, [{ code: 'RP.INSUFFICIENT', data: { user: CORIN, char: 'Corin Vale' } }]],
 	];
 	for (const [closing, expected] of cases)

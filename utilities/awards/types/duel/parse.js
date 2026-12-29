@@ -25,6 +25,9 @@ const INIT_MATCH = /\-*COMBAT ENDED\-*/i;
 //second of two such lines in a row can end up in the transcript. Fixed in Duel 18
 const GROUP_REGEX = /.* (?:was )?added to (?:combat with initiative [0-9]+ as part of )?group .*\./gim;
 
+//What Avrae says when the combat ends. The last event of a duel
+const COMBAT_END = "Combat ended.";
+
 /// How many messages to search for a duel, from its end or from its initiative post
 const SEARCH_LIMIT = 1000;
 
@@ -32,7 +35,8 @@ const SEARCH_LIMIT = 1000;
 /// Find a duel in its mechanics channel and read it
 /// @mechChan: The mechanics channel
 /// @message: Optionally, any message of the duel. Without it, the most recent duel is used, unless it is already closed
-/// → what parseDuel gives, with the id and the link of the initiative post (startId and start). null if there is no duel
+/// → what parseDuel gives, with the id and the link of the initiative post (startId and start), and truncated: whether there were too
+///   many messages to read up to the end of the combat. null if there is no duel
 ///
 async function getDuelData(mechChan, message=null)
 {
@@ -58,9 +62,16 @@ async function getDuelData(mechChan, message=null)
 		const start = duel.messages[0];
 		duelData.startId = start.id;
 		duelData.start = start.url;
+		//Messages after the end of the combat don't matter. parseDuel stops there
+		duelData.truncated = Boolean(duel.truncated) && duelData.events.at(-1)?.event != COMBAT_END;
 	}
 	return duelData;
 }
+
+/// Whether a pinned message is an initiative post, and whether it is one of a combat that hasn't ended. Only for pins: Avrae pins the real one,
+/// but can post copies of it
+const isInitiative = (message) => message.author?.id == config.bots.avrae && (message.content ?? "").includes("Current initiative:");
+const isActiveInitiative = (message) => isInitiative(message) && !INIT_MATCH.test(message.content);
 
 ///
 /// Start the duel data from the initiative post: the rounds, and everyone in it with their HP. It doesn't say who plays them, so
@@ -165,7 +176,7 @@ function parseDuel(messages)
 		event.event = event.event.replace(AddInitRegex, "...");
 
 		duelData.events.push(event);
-		if (event.event == "Combat ended.") break;
+		if (event.event == COMBAT_END) break;
 	};
 	return duelData;
 }
@@ -207,6 +218,8 @@ function generateTranscriptFromData(duelData)
 
 module.exports = {
 	getDuelData,
+	isInitiative,
+	isActiveInitiative,
 	parseInitiative,		// For the tests
 	parseDuel,				// For the tests
 	generateTranscriptFromData

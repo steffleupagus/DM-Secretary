@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 1 (on `award_warnings`) · **Next:** its other parts
+**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 2 (on `award_warnings`) · **Next:** its other parts
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -48,7 +48,7 @@ publish → watch it live → next piece.
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
 | **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
-| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | With Scene 8, in [parts](#duel-14-with-scene-8-the-parts). Part 1 built on `award_warnings` |
+| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | With Scene 8, in [parts](#duel-14-with-scene-8-the-parts). Parts 1 and 2 built on `award_warnings` |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
 | **Duel 16** | Duel approval posts get the Travel button | |
 | **Duel 17** | Duels are closed when their thread is archived | |
@@ -377,34 +377,60 @@ Their own steps and tests are written here just before each is built.
 
 #### Duel 14 with Scene 8: the parts
 
-Proposed on 2026-12-28; **the owner still has to agree to parts 2 to 5.** Too much for one review, so each part can go live by itself. Duels come first, because they are simpler, and scenes then use the same code.
+Proposed on 2026-12-28, with the owner's changes. Too much for one review, so each part can go live by itself. Duels come first, because they are simpler, and scenes then use the same code.
 
 | Part | What it is about | Status |
 |---|---|---|
-| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28, to be run on Replit and in DEV |
-| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | |
+| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit; to be tried in DEV |
+| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28, to be run on Replit and in DEV |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | |
 | **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read | |
 | **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100) | |
 
-#### Duel 14, part 1: warnings on duels (built 2026-12-28; to be run on Replit and in DEV)
+#### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
-- **What DMs notice:** above the two characters, a field with the warnings, and an orange post. Below them, a field "Info" with what is only worth knowing. Too little roleplay is said in the character's own field.
-  - ⚠️ Closed by non-participant @name · ⚠️ Winner user-selected @name · ⚠️ Low RP
-  - ℹ️ Force-close @name · ℹ️ Omitted `Wolf`
+- **What DMs notice:** at the top of the post, in its description, a heading "⚠️ Warnings" with a list, and an orange post. Below the characters, a field "ℹ️ Info" with what is only worth knowing. Too little roleplay is said in the character's own field.
+  - Warnings: Closed by non-participant @name · Winner user-selected @name. In the character's field: ⚠️ Low RP
+  - Info: Force-close @name · Omitted, with each name on its own line
+  - The warnings were a field above the characters at first, but weren't visible enough (owner, 2026-12-28).
   - Short on purpose (owner, 2026-12-28).
 - **Nothing is blocked,** and no exp changes. Approve works as before. The exp log post for players says nothing about it.
 - **Closing from the message menu is only a note,** with who did it (owner, 2026-12-28, decision 94). "Closed by non-participant" is only for `/duel`.
 - **The warnings stay** through Edit, Note, Approve and Undo.
 - **In the file:** `closure` (who closed it, and from where) and `issues` (codes, not texts). Posts from before this have neither, and show nothing.
-- **Way back:** revert the pull request. The older version ignores both. But its Edit would write over the warnings instead of the characters, so approve or reject the waiting duels that have warnings before reverting.
+- **Way back:** revert the pull request. The older version ignores both.
 - **Test in DEV:**
   1. Close a duel with `/duel` as one of its players, with a clear winner: no warning, and no orange. With a companion or summon in the initiative, there is a note with its name.
   2. Close one with `/duel` as someone who wasn't in it: "Closed by non-participant", in orange.
   3. Close one with both characters standing and pick the winner: "Winner user-selected", with who picked.
-  4. Close one from the message menu, with a clear winner: "Force-close" and who did it, below the characters. The post isn't orange.
+  4. Close one from the message menu, with a clear winner: "Force-close" and who did it, under "Info" below the characters. The post isn't orange.
   5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
-  6. "Low RP" can't be seen in DEV, where any amount is enough. Only the tests cover it.
+  6. "Low RP" only shows in DEV for a player who wrote nothing (part 2), because any other amount is enough there.
+
+#### Duel 14, part 2: closing a duel that /duel refuses (built 2026-12-28; to be run on Replit and in DEV)
+
+- **What staff notice:** from the message menu they can now close a duel while an initiative is still pinned in the mechanics channel, and one where nobody wrote anything. `/duel` still refuses both.
+- **Only initiative posts count as pinned** (owner, 2026-12-28), whether their combat has ended or not. Before, any pinned message stopped `/duel`.
+- **The last question** from the message menu now has four buttons, on live too (owner, 2026-12-28, decision 101): Close Officially, **Send Approval**, Close as Test and **Cancel**.
+  - Send Approval only sends the DMs their post, marked "Approval only, nothing was closed". Nothing is posted in the duel's channels, so an older duel can be sent again. The transcript is only shown to the staff member.
+  - **It can give exp twice:** the bot doesn't know that a duel was approved before. The question says so.
+  - Scenes get Cancel too, but not Send Approval, because Close Officially from the message menu already posts nothing in the scene's channel. DEV keeps Test with Approval for them.
+- **While another duel's initiative is pinned,** `/duel` is refused, as it always was. From the message menu, Close Officially is greyed out and nothing can be aborted. Send Approval and Close as Test work. Only the pin counts, because that is how Avrae tracks an active initiative (owner, 2026-12-28).
+- **What DMs notice:** more warnings, all in orange.
+  - Initiative still pinned
+  - Low RP for both characters if nobody wrote anything. "Start Links" then says "No roleplay".
+  - Only partly read: RP (or duel, or both). Also with `/duel`. The bot reads up to 500 roleplay messages in each direction, and 1000 of a duel from its initiative post.
+- **The combat must have ended.** Until then Avrae's post doesn't have the final HP, and the bot can't read the duel. Staff are told to end it with `!i end`.
+- **Aborting** a duel without roleplay is only offered with `/duel`, because from the message menu it can now be closed.
+- **Way back:** revert the pull request. The older version passes over the new warnings.
+- **Test in DEV:**
+  1. Finish a duel, then pin its initiative post again. `/duel` refuses it. From the message menu it closes, with "Initiative still pinned". With another message pinned instead, `/duel` closes it as usual.
+  2. Start a duel and don't end it. From the message menu it is refused, with "No finished duel found".
+  3. Finish a duel without writing any roleplay since the last scene break. `/duel` refuses it. From the message menu it closes, with "Low RP" for both and "No roleplay".
+  4. A normal duel with `/duel`: none of these.
+  5. Close and approve a duel. Start a new one in the same channel and don't end it. From the message menu on the older duel: Close Officially is greyed out. Send Approval gives the DMs a post, and nothing appears in the duel's channels. `/duel` is refused. Then end the new duel and close it with `/duel`, as usual.
+  6. Cancel, on a duel and on a scene: nothing is posted.
+  7. "Only partly read" needs more than 500 messages, so only the tests cover it.
 
 ### Group duels
 

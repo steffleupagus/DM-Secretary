@@ -42,7 +42,7 @@ function makeRoleplay()
 ///
 /// Close the scene with the command.
 ///   fromMenu   whether it is run from the message menu, on a message in the scene
-///   choice     the answer to "Close this scene for real?": 'official', 'test', 'testApproval' or null
+///   choice     the answer to "Close this scene for real?": 'official', 'test', 'approval' or null
 ///   isPrivate  the "private" option, which only DEV has
 ///   confirmed  whether the players confirm
 ///   breaks     what fails: 'dm' the DMs' channel, 'break' the scene break, or 'read' reading the roleplay
@@ -144,7 +144,7 @@ test('a test shows what the scene would earn, and posts nothing', async (t) =>
 
 test('a test with approval sends the DMs a post that says so, and links to it', async (t) =>
 {
-	const closed = await close(t, { fromMenu: true, choice: 'testApproval' });
+	const closed = await close(t, { fromMenu: true, choice: 'approval' });
 	assert.equal(titleOf(closed), 'Scene Test');
 	assert.equal(closed.dm.length, 1);
 	assert.match(closed.dm[0].content, /Test close, the scene is still open/);
