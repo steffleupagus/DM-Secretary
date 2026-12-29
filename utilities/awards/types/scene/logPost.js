@@ -95,7 +95,7 @@ function buildCharacterField({ user, char, level, names, xp, rpp, isPending, isA
 	const playedAs = names.length > 1 || names[0] !== char ? `*RP as \`${names.join('`,`')}\`*\n` : '';
 	const total = xp > 0 ? `[Cap: ||\`${day.total}\` / \`${day.cap}\`||]` : '';
 	const pending = `\`${isNPC ? 'NPC' : `Level ${level}`} (Pending)\`\n-# - *${AUTOMATIC_LINE} <t:${deadline}:f>*\n`;
-	const overCap = rpp > 0 ? `\n${config.emoji.rpp} \`${rpp}\` *for exp over the daily cap*` : '';
+	const overCap = rpp > 0 ? `\n${config.emoji.rpp} \`${rpp}\` *for RP over the daily cap*` : '';
 	const gain = day ? `\nGain: \`${xp}\`xp ${total}${overCap}` : rpp > 0 ? describeRpp(rpp, isAuto) : isPending ? pending : `\nGain: \`${xp}\`xp ${total}`;
 	return { name: `${char} (${isNPC ? 'NPC' : level})`, value: `${playedAs}<@${user}> - ${gain}` };
 }

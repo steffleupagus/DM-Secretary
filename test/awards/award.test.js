@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const { checkAward, createAward, createDuelCharacter, createSceneCharacter } = require('../../utilities/awards/record.js');
 const { Refusal } = require('../../utilities/awards/errors.js');
-const { reportFault } = require('../../utilities/awards/report.js');
+const { BUILDER_PING, reportFault } = require('../../utilities/awards/report.js');
 const { createJsonAttachment } = require('../../utilities/awards/awardFile.js');
 const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
 
@@ -112,7 +112,7 @@ test('a refusal has a code and a reason', () => {
 });
 
 /// When something breaks, one post must reach the debug channel. Checks that it says what broke, where and at which
-/// step, that the award is attached, and that nobody is pinged.
+/// step, that the award is attached, and that only the Builders are pinged, and nobody in DEV.
 test('a fault is posted once to the debug channel, with the award', async (t) => {
 	// The log is not under test: keep it out of the output
 	t.mock.method(console, 'error', () => {});
@@ -127,8 +127,10 @@ test('a fault is posted once to the debug channel, with the award', async (t) =>
 	assert.ok(post.embeds[0].description.startsWith('```js\n'));
 	assert.deepEqual(post.embeds[0].fields.map(f => f.value), ['<#20>', 'gather']);
 	assert.deepEqual(post.files.map(f => f.name), ['award.json']);
-	// Nobody is pinged
-	assert.deepEqual(post.allowedMentions, { parse: [] });
+	// The ping is outside the embed, where it notifies. Nothing in the error can ping anyone else
+	assert.equal(post.content, `<@&${config.role.Builder}>`);
+	assert.deepEqual(post.allowedMentions, config.DEV ? { parse: [] } : { roles: [config.role.Builder] });
+	assert.deepEqual({ content: post.content, allowedMentions: post.allowedMentions }, BUILDER_PING);
 });
 
 /// Discord rejects a description over 4096 characters, and a code block inside the error would break the post's own.

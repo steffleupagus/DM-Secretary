@@ -750,7 +750,7 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 1. **A character's own exp (built 2026-12-27; to be run on Replit and in DEV).** Whatever doesn't fit under the scene cap when a DM approves is paid as RPP, 1000 for a full multiplier. No limit (owner). The exp log post shows it under the exp.
 2. **Exp that a player gives to a character,** from an NPC or a Level 20, and what a Level 20 keeps (built 2026-12-27; to be run on Replit and in DEV). The same rule. If Staff change or reset the choice, the RPP is put right.
 
-- **What players notice:** a line "500 for exp over the daily cap" on the exp log post, and the RPP on their balance. After Assign XP, the answer says it too: "Guard → Brann (3) · 80 exp · 500 RPP".
+- **What players notice:** a line "500 for RP over the daily cap" on the exp log post, and the RPP on their balance. After Assign XP, the answer says it too: "Guard → Brann (3) · 80 exp · 500 RPP".
 - **A change can also correct others:** if Staff take exp away from a character, there may be room under the cap for other exp that was given to that character in the same scene. That then becomes exp, and its RPP goes back.
 - **Not for scenes approved before choices were saved in the file (Scene 5), or posts without a file:** Assign XP there still loses what is over the cap, until Scene 10 removes that code.
 - **What DMs notice:** nothing on the approval post. It doesn't say beforehand that the cap is reached, because the cap is only counted on approval.
@@ -767,6 +767,10 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
   2. As Staff, change it to RPP. The console only shows the difference. Then reset it: all of it goes back.
   3. Choose the capped character again, then Undo the scene: the same amount with a minus. Approve again: the choice and its RPP are back.
   4. A Level 20 who has reached the cap and keeps the exp gets RPP in the same way.
+
+- **Also on this branch (owner, 2026-12-28): the Builders are pinged in the debug channels** when something needs a look, for duels and scenes: an error, a refused duel, and RPP that must be given by hand. In DEV the role is shown, but nobody is notified,
+  because DEV uses the same channels and has a button that causes errors. Shadow comparisons ping nobody.
+  - **Test in DEV:** click Break on an approval post. The error in the debug channel has the Builder role above it, and nobody is notified.
 
 #### Scene 7, part 7: buttons in Edit (planned 2026-12-27)
 

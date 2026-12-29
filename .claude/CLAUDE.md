@@ -63,7 +63,8 @@ RPP awards that DMs approve.
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
     `funcsScene.js`).
   - `replies.js` has the texts that tell a DM why a click did nothing, or what happened instead: `CLICK_REPLY`, grouped by button.
-  - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults.
+  - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults. What is posted in a debug channel for someone to
+    look at pings the Builders (`BUILDER_PING`). In DEV it notifies nobody.
 - **Live commands:** `cmd_EndDuel.js` (`/duel`), `cmd_EndScene.js` (`/scene`), `cmd_Table.js`, `cmd_ExpCap.js`
   (`/expcap`), `menuConclude.js` (message menu).
 - **Live logic:** `utilities/funcsDuel.js`, `funcsScene.js`, `funcsTable.js`, `expUtils.js` (caps and `updateDailyExp`),

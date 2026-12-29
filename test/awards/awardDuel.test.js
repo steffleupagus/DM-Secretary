@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const LevelUtils = require('../../utilities/levelUtils.js');
+const { BUILDER_PING } = require('../../utilities/awards/report.js');
 const { createDuelAward } = require('../../utilities/awards/types/duel/award.js');
 const time = require('../../utilities/awards/time.js');
 
@@ -108,7 +109,9 @@ test('a duel that isn\'t the confirmed 1v1 any more is refused', async (t) => {
 /// Corin Vale has no level on record. The post says why the duel is refused, with the award as far as it got, which has Alder and says
 /// who was left out, and the duel as it was confirmed
 test('a refused duel is posted with the reason and the data so far', async (t) => {
-	const { problem, sent: [{ embeds: [embed], files }] } = await makeAward(t, { levels: { 'Alder': 5 } });
+	const { problem, sent: [{ embeds: [embed], files, content, allowedMentions }] } = await makeAward(t, { levels: { 'Alder': 5 } });
+	// Someone has to look at it
+	assert.deepEqual({ content, allowedMentions }, BUILDER_PING);
 	assert.ok(problem.includes('No level on record: Corin Vale'), problem);
 	assert.ok(embed.title.endsWith('Duel refused: DUEL_PARTICIPANTS'), embed.title);
 	assert.ok(embed.description.includes(problem), embed.description);

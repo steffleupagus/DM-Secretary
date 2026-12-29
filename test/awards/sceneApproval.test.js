@@ -606,7 +606,7 @@ for (const [what, getUsed] of [['part of it', (mult) => 3 - mult / 2], ['all of 
 		assert.equal(award().status, 'approved');
 		assert.equal(award().participants[0].reward.rpp.paid, rpp);
 		assert.deepEqual(paidOverCap(), onLive([[CORIN, rpp]]));
-		assert.ok(corinsLine(logs).endsWith(`\n${config.emoji.rpp} \`${rpp}\` *for exp over the daily cap*`), corinsLine(logs));
+		assert.ok(corinsLine(logs).endsWith(`\n${config.emoji.rpp} \`${rpp}\` *for RP over the daily cap*`), corinsLine(logs));
 		assert.match(corinsLine(logs), /Gain: `\d+`xp/);
 
 		await click('scene.undo');
@@ -1371,7 +1371,7 @@ test('a choice gives the same as on an older scene', async (t) =>
 		results.push([field, alderUsed(scene.store)]);
 		t.mock.restoreAll();
 	}
-	const [older, now] = results, overCap = `\n${config.emoji.rpp} \`500\` *for exp over the daily cap*`;
+	const [older, now] = results, overCap = `\n${config.emoji.rpp} \`500\` *for RP over the daily cap*`;
 	assert.deepEqual(now, [{ ...older[0], value: older[0].value + overCap }, older[1]]);
 	// Only 250 was left of the day
 	assert.match(results[1][0].value, /Gain: `250`xp/);
@@ -2451,7 +2451,7 @@ test('a Level 20 who keeps the exp gets what is left of the cap, and RPP for the
 	assert.match(await scene.assign(), /Zora \(20\) · 2850 exp · 500 RPP/);
 	assert.deepEqual(gainOn(scene, 'Zora (20)'), [2850, 17100, 17100]);
 	assert.deepEqual([guardPaid(), rppFor(scene, 'Zora')], [config.DEV ? 0 : 500, 500]);
-	assert.match(textsOnLog(scene, 'Zora (20)')[0], /`500` \*for exp over the daily cap\*$/);
+	assert.match(textsOnLog(scene, 'Zora (20)')[0], /`500` \*for RP over the daily cap\*$/);
 
 	// Undo takes it back, and approving again gives the same for the same choice
 	await scene.click('scene.undo');
