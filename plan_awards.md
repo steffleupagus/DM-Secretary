@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1, 2, 5 and 6 (scene files are `"on"`) · **Now:** Scene 7 part 7 (on `scene_edit_buttons`) · **Next:** Duel 14 with Scene 8
+**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 1 (on `award_warnings`) · **Next:** its other parts
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -48,7 +48,7 @@ publish → watch it live → next piece.
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
 | **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
-| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
+| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | With Scene 8, in [parts](#duel-14-with-scene-8-the-parts). Part 1 built on `award_warnings` |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
 | **Duel 16** | Duel approval posts get the Travel button | |
 | **Duel 17** | Duels are closed when their thread is archived | |
@@ -67,7 +67,7 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap | Parts 1, 2 and 5: **live on `main`** (PRs 287 and 288, 2026-12-27). All tests pass (owner). Part 6: built on `scene_cap_rpp` |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | Placed later |
@@ -85,7 +85,7 @@ the table above isn't in building order. This is:
 1. **Scenes 1 to 4.**
 2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
 3. **Scene 7, all seven parts in order:** everything today's Edit button does, then splitting merged characters, Change Player, and
-   RPP for exp over the daily cap (all live), then part 7, buttons in Edit (decision 93). Parts 3 and 4 were dropped (decisions 88 and 89).
+   RPP for exp over the daily cap, then buttons in Edit (decision 93). All on `main`. Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
 6. **Duels 15 to 25.**
@@ -374,6 +374,37 @@ Their own steps and tests are written here just before each is built.
 | **Duel 15: Calcs and Inspect** | Two private views: how each amount was worked out, and who did what, with the reason for each correction |
 | **Duel 16: Travel button** | The button scenes already have, on duel approval posts too |
 | **Duel 17: Archived threads** | Archiving a duel's thread closes it and posts it for approval, marked "auto-closed". If the winner isn't clear, a DM must pick one first |
+
+#### Duel 14 with Scene 8: the parts
+
+Proposed on 2026-12-28; **the owner still has to agree to parts 2 to 5.** Too much for one review, so each part can go live by itself. Duels come first, because they are simpler, and scenes then use the same code.
+
+| Part | What it is about | Status |
+|---|---|---|
+| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28, to be run on Replit and in DEV |
+| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | |
+| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | |
+| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read | |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100) | |
+
+#### Duel 14, part 1: warnings on duels (built 2026-12-28; to be run on Replit and in DEV)
+
+- **What DMs notice:** above the two characters, a field with the warnings, and an orange post. Below them, a field "Info" with what is only worth knowing. Too little roleplay is said in the character's own field.
+  - ⚠️ Closed by non-participant @name · ⚠️ Winner user-selected @name · ⚠️ Low RP
+  - ℹ️ Force-close @name · ℹ️ Omitted `Wolf`
+  - Short on purpose (owner, 2026-12-28).
+- **Nothing is blocked,** and no exp changes. Approve works as before. The exp log post for players says nothing about it.
+- **Closing from the message menu is only a note,** with who did it (owner, 2026-12-28, decision 94). "Closed by non-participant" is only for `/duel`.
+- **The warnings stay** through Edit, Note, Approve and Undo.
+- **In the file:** `closure` (who closed it, and from where) and `issues` (codes, not texts). Posts from before this have neither, and show nothing.
+- **Way back:** revert the pull request. The older version ignores both. But its Edit would write over the warnings instead of the characters, so approve or reject the waiting duels that have warnings before reverting.
+- **Test in DEV:**
+  1. Close a duel with `/duel` as one of its players, with a clear winner: no warning, and no orange. With a companion or summon in the initiative, there is a note with its name.
+  2. Close one with `/duel` as someone who wasn't in it: "Closed by non-participant", in orange.
+  3. Close one with both characters standing and pick the winner: "Winner user-selected", with who picked.
+  4. Close one from the message menu, with a clear winner: "Force-close" and who did it, below the characters. The post isn't orange.
+  5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
+  6. "Low RP" can't be seen in DEV, where any amount is enough. Only the tests cover it.
 
 ### Group duels
 
@@ -667,7 +698,7 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 #### Scene 7: the parts
 
-Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 to 7 come before Duel 14 with Scene 8, one after the other. Parts 5 and 6 are live, and part 7 is being built. The details are under Scene 7 in
+Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. All others are on `main`. The details are under Scene 7 in
 `plan_awards_details.md`.
 
 | Part | What it is about | Status |
@@ -678,7 +709,7 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
 | **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Live (PR 288, 2026-12-27), see below (decision 90) |
 | **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Live (PR 289, 2026-12-28), see below (decisions 91 and 92) |
-| **7** | Edit's menu only has characters, and the other options are buttons below it | Built on `scene_edit_buttons`, see below (decision 93) |
+| **7** | Edit's menu only has characters, and the other options are buttons below it | On `main` (PR 290, 2026-12-28), see below (decision 93) |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
 
@@ -805,7 +836,7 @@ The menu "Who should ... be?" has up to six options that aren't characters, more
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live. Except that the Assign NPC XP buttons of old posts then answer that the scene is too old. Players need no cutoff date: the past scenes have all been given RPP already (owner, 2026-12-27, decision 78) |
-| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel` |
+| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel`. From then on, a scene with only one player is refused automatically (decision 96) |
 | **Scene 12: Closing paired channels** | Every paired channel gets the summary and the scene break |
 | **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
 
@@ -896,11 +927,7 @@ the old code goes.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
-- **Looking up a Tupper post's player automatically** (owner, 2026-12-22). A post the bot has no record of can now be recorded by hand, with
-  "Process message" on the post. One post per character is enough for a scene. Should closing a scene do that by itself? Revisit with Scene 8,
-  once it is known how often live scenes have such posts (see Scene 8 in `plan_awards_details.md`).
-- **Make a poor name match an NPC** (owner's idea, 2026-12-27; not decided). If nobody says who a name is, the bot takes the closest character, even a poor match. As an NPC instead, the
-  player could give the exp to the right character. Decide with Scenes 8 and 9 (see Scene 8 in `plan_awards_details.md`).
+- **More robust name matching for the whole bot** (owner, 2026-12-28). Outside the award pieces, and maybe a plan of its own once they are done. Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100).
 - **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
   isn't needed any more, at the latest with Finish 6.
 
@@ -922,7 +949,7 @@ the old code goes.
 | Duel 7 | `approval.js` | 342 |
 | Duel 9 | `notes.js` | 155 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
-| Duel 14 | `issues.js` | 115 |
+| Duel 14 with Scene 8 | `issues.js` (part 1 has taken what it needs) | 115 |
 | Duel 15 | `details.js` | 133 |
 | Duel 22 | `render.js` | 332 |
 | Duel 23 | `payout.js` | 128 |

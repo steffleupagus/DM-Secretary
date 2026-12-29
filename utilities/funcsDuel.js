@@ -12,6 +12,7 @@ const Mutex = require(`./mutexUtils.js`);
 const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
 const { addReaction, buildDailyCapField } = require(`./awards/posts.js`);
+const { placeIssues } = require(`./awards/issues.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
 const { createDuelAward } = require(`./awards/types/duel/award.js`);
 const { getDuelData, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
@@ -174,7 +175,9 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 	const {winner, loser} = cleanedData;
 	const {award, changed, problem} = await createDuelAward(guild.client, cleanedData, {
 		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
-		roleplay:{channel:rpChan.id, start:rpData.startId}
+		roleplay:{channel:rpChan.id, start:rpData.startId},
+		//How it was closed, for the warnings on the DMs' post
+		closing:{by:interaction.user.id, fromMenu:Boolean(message), pickedBy:outcome.pickedBy ?? null, minRp:{posts:MIN_POSTS, length:MIN_CHARS}}
 	});
 	//A level was updated since the players confirmed: they only have to run the command again and confirm the new one
 	if (changed) return buildDuelCanceledReply(changed);
@@ -517,7 +520,7 @@ async function determineWinner(duelData, interaction)
 ///
 /// If we couldn't find the winner automatically, ask with a menu
 /// @duelData, @interaction: as for determineWinner
-/// → { winner, loser }, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
+/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
 ///
 async function promptWinner(duelData, interaction)
 {
@@ -528,7 +531,7 @@ async function promptWinner(duelData, interaction)
 	//Whoever ran the command may answer too
 	const users = [...players, interaction.user.id];
 	const options = chars.map(char => ({...duelData.characters[char], char}));
-	const {index, aborted, canceled} = await askWinner(interaction, users, options);
+	const {index, by, aborted, canceled} = await askWinner(interaction, users, options);
 	if (canceled)
 		return canceled;
 	if (aborted)
@@ -538,7 +541,8 @@ async function promptWinner(duelData, interaction)
 	const lossName = chars[1-index];
 	let outcome = {
 		winner:{uid: duelData.characters[winName].user, char:winName },
-		loser:{uid: duelData.characters[lossName].user, char:lossName }
+		loser:{uid: duelData.characters[lossName].user, char:lossName },
+		pickedBy:by
 	};
 
 	return outcome;
@@ -662,7 +666,7 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 }
 
 ///
-/// Send the finished duel to the DM channel for approval, with its buttons and the award file
+/// Send the finished duel to the DM channel for approval, with its buttons, the award file, and the warnings in it (awards/issues.js)
 /// @duelData: The finished duel, with a winner and a loser
 /// @characters: The duel's characters by name, for their HP
 /// @award: The award, from createDuelAward (awards/types/duel/award.js)
@@ -691,7 +695,7 @@ async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed],
+	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[placeIssues(dmEmbed, award)],
 				  components:getApprovalButtons()}
 	//Loaded here, because approval.js loads this file
 	const { sendDuelApprovalPost } = require(`./awards/approval.js`);

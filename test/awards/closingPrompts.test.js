@@ -217,11 +217,11 @@ test('only the players and staff can abort a duel', async () => {
 	assert.equal((await abort([{ id: OUTSIDER, value: 'abort' }])).result, null);
 });
 
-/// Each character is listed with their level and HP, then Cancel and Abort Duel. Picking one gives their place in the list, and the question
-/// is removed.
+/// Each character is listed with their level and HP, then Cancel and Abort Duel. Picking one gives their place in the list and who
+/// picked it, and the question is removed.
 test('the winner is picked from a menu', async () => {
 	const { result, post, calls } = await pickWinner({ choices: [{ id: ALDER, value: '1' }] });
-	assert.deepEqual(result, { index: 1 });
+	assert.deepEqual(result, { index: 1, by: ALDER });
 	assert.deepEqual(calls.at(-1), ['delete', QUESTION]);
 
 	const { options } = JSON.parse(JSON.stringify(post.components[0])).components[0];
@@ -261,10 +261,10 @@ test('aborting says who did it', async () => {
 /// Someone who isn't in the duel is told so, and their choice doesn't count. Staff may answer for the players.
 test('only the players and staff can pick the winner', async () => {
 	const { result, told } = await pickWinner({ choices: [{ id: OUTSIDER, value: '0' }, { id: CORIN, value: '1' }] });
-	assert.deepEqual([result, told], [{ index: 1 }, [OUTSIDER]]);
+	assert.deepEqual([result, told], [{ index: 1, by: CORIN }, [OUTSIDER]]);
 
 	const byStaff = await pickWinner({ choices: [{ id: OUTSIDER, value: '0', isStaff: true }] });
-	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0 }, []]);
+	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0, by: OUTSIDER }, []]);
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

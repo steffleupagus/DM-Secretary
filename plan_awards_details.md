@@ -321,7 +321,7 @@ type files.**
   type: 'duel'|'scene'|'table',
   status: 'pending'|'approved'|'rejected'|'void',   // an action in progress is in rewardStatus, not here (§7.1)
   loggedAt /* ms */, dayKey /* host-local day of loggedAt (session close) = the cap day */,
-  closure: { mode: 'command'|'context'|'archive'|'tableClose', by /* uid|null */, at, involved /* bool */ },
+  closure: { mode: 'command'|'menu'|'archive'|'tableClose', by /* uid|null */ },   // as built (Duel 14 part 1): the time is loggedAt, and whether they took part is an issue
   sources: [ { channel, start /* msg id */, end /* msg id */,
                roleplay /* duel: RP channel id */, rpStart /* duel: msg id in it */, transcript /* msg id, if posted */, truncated } ],  // >1 = paired (§12)
   meta: { /* rounds, tableId… */ },      // who won is each participant's `win`; a duel's matchup ("2 v 1") is worked out from the teams
@@ -594,7 +594,7 @@ kind)` picks the step. `LP` may change with §16.19.
   `appliedMult`, so `sumDayCapUsed` never counts it and the player's other sessions that day come out the same as without the
   waiver. Example: a level 10 scene worth 2 mult with 0.5 left gives 600 xp + 1500 RPP normally, 2400 xp and no RPP with
   `'all'`, and 1800 xp + 500 RPP with a waiver of 1.
-- Issue `AWARD.CAPPED` (info) whenever `overflowMult > 0`.
+- No issue on the approval post for it: `AWARD.CAPPED` was dropped (decision 95).
 
 ### 8.3 NPC and Level 20 reassignment (R4)
 
@@ -727,7 +727,7 @@ and the award as it was at that moment (§16.10).
 | Decision | Interactive | Auto default |
 |---|---|---|
 | Unknown proxy user | @ping prompt | skip + `PART.UNKNOWN_USER` |
-| Character match < `LIMIT.MATCH.OK` (0.9) | select menu | best match if ≥ `LIMIT.MATCH.MIN` + `PART.LOW_MATCH`; else NPC if Tupper, else skip |
+| Character match < `LIMIT.MATCH.OK` (0.9) | select menu | by the table of Scene 8 (decision 98) + `PART.LOW_MATCH` |
 | Duel outcome | winner prompt | auto-detect by HP. If unclear: every `win` stays null + `DUEL.OUTCOME_UNRESOLVED` (**block**: the DM sets it with `edit:outcome`) |
 | Duel teams (Duels 18-21) | team editor | group by user + `DUEL.USER_GROUP` |
 | Insufficient RP | blocks the command | warning only; the DM decides |
@@ -745,6 +745,9 @@ audience: 'dm'|'all', render(data), help, perChar }`. General issues are grouped
 Issues about one character (`perChar`, data has `{user, char}`) are shown inside that character's field instead. The
 embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
 
+**As built (Duel 14 part 1):** `isWarning` (true or false) and `isPersonal` take the place of `severity` and `perChar`. There is no `block` yet, because every duel has a winner when it is closed; Duel 17 needs it. `audience` isn't there
+either, because so far nothing shows the catalog to players. It comes with the first post that does. The texts are as short as possible, because embeds have limited room (owner, 2026-12-28): one line each, all warnings in one field and all notes in another. There is no `name` or `help`.
+
 ### 11.1 Closure attribution (every type)
 
 `closure.by` is the invoking user (null for archive). `closure.involved` is true when `by` is among the
@@ -755,27 +758,26 @@ participants, or is the table DM for tables.
 | Code | Types | Sev | Meaning |
 |---|---|---|---|
 | CLOSE.AUTO | all | warn | Closed because the thread was archived; no player confirmation |
-| CLOSE.UNINVOLVED | all | warn | Closed by `<@user>`, who did not take part |
-| CLOSE.FORCED | all | info | Closed from a context-menu message range (RP checks relaxed) |
+| CLOSE.UNINVOLVED | all | warn | Closed by `<@user>`, who did not take part. Not from the message menu, which has CLOSE.FORCED (decision 94) |
+| CLOSE.FORCED | all | info | Closed by `<@user>` from a context-menu message range (RP checks relaxed) |
 | SOURCE.PAIR_MISSING | scene/table | warn | A paired channel couldn't be resolved or read |
 | SOURCE.SPLIT | scene/table | info | Combined from N paired channels; rewards posted per player |
 | SOURCE.TRUNCATED | all | warn | Hit the message fetch limit; RP may be incomplete |
-| SOURCE.LONG_SPAN | scene/table | info | Spans more than `LIMIT.SPAN_DAYS` days |
 | SOURCE.ACTIVE_INIT | duel | warn | Initiative still pinned / active |
 | PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
-| PART.LOW_MATCH | scene/table | warn | Auto-matched below the match threshold |
-| PART.SOLO | scene/table | info | Only one player took part |
+| PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
+| PART.LOW_MATCH | scene/table | info | Not a sure match: posted as another name than the character, or made an NPC because of it (decision 98) |
+| PART.SOLO | scene/table | warn | Only one player took part. From Scene 11 on, such a scene is refused instead (decision 96) |
 | PART.MULTI_CHAR | table | warn | Player RP'd as more than one PC (only one earns) |
 | PART.NO_VSHEET | table | warn | Player never ran `!vsheet` in the OOC thread |
 | RP.INSUFFICIENT | all | warn | Below the minimum posts or length (blocks the command when interactive, warning on auto/force) |
-| AWARD.CAPPED | all | info | Daily mult cap reached; exp, gold and loot scaled down, overflow converted to RPP |
 | AWARD.PENDING_NPC | scene/table | info | NPC award awaiting assignment |
 | AWARD.PENDING_L20 | scene/table | info | Level 20 award awaiting the player's choice: keep, assign or take RPP |
 | AWARD.AUTO_RPP | scene/table | info | No choice was made by the deadline; the NPC / Level 20 entry was converted to RPP and is locked |
 | AWARD.PLAYER_ASSIGNED | scene/table | info | A player reassigned an entry after approval (applied; staff can reset to allow another try) |
 | AWARD.NO_REWARD_TABLE | duel/table | warn | No gold/loot value defined for a character's level |
-| DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME`, `INVALID_CHARS` (the rest weren't needed) |
+| DUEL.* | duel | mixed | Ported from the false start: `USER_GROUP`, `MANUAL_GROUP`, `INVALID_OUTCOME` (built as `PICKED_WINNER`), `INVALID_CHARS` (built as `LEFT_OUT`) (the rest weren't needed) |
 | DUEL.OUTCOME_UNRESOLVED | duel | block | No winner could be determined; the DM must set the outcome |
 | CHAN.OWNED | scene | info | Personal channel (auto-close skipped; manual close allowed) |
 | LEDGER.WINDOW | all | warn | Close day is older than `TIME.LEDGER_DAYS`: its cap usage was pruned, so the cap couldn't be checked or undone exactly; RPP is still paid and taken back (decision 73) |
@@ -813,7 +815,7 @@ const LEVEL = { MAX: 20, MIN_TARGET: 3, MAX_TARGET: 20, NPC: 0, SKIP: -1 };
 const ASSIGN = { KEEP: 'keep', RPP: 'rpp' };                                   // special reassign.char values (§8.3)
 const LEDGER = { PENDING: -1, MAX_SAVE_ATTEMPTS: 5 };                         // pending appliedMult; tries to save (§7)
 const RP    = { MIN: { CHARS: 750, POSTS: 3, SCENE_CHARS: 100 } };
-const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, SPAN_DAYS: 14, NOTE: 850 };   // NOTE: reject reasons and notes (Duel 8)
+const LIMIT = { FIELD: 1024, EMBED: 6000, CUSTOM_ID: 100, MATCH: { OK: 0.9, MIN: 0.15 }, NOTE: 850 };   // NOTE: reject reasons and notes (Duel 8)
 const TIME  = { ZONE: 'local', LEDGER_DAYS: 30, PROMPT: 30_000 };           // reset at midnight on the server clock (§16.7)
 const STAGE = { RESOLVE: 'Verifying channels…', SOURCES: 'Finding paired channels…', /* … */ };
 const TEXT  = { ERROR: {…}, INSTRUCT: { CONFIRM, REFRESH, PENDING: (url) => …, AUTO_CLOSED, LOG_FOOTER: {…},
@@ -1436,8 +1438,16 @@ Three parts, each its own pull request.
 
 On the shelf: 1e and D1b (see "Finished on the shelf").
 
+Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 is built (2026-12-28; to be run on Replit and in DEV):**
+
+- `issues.js` puts the warnings and notes on the approval post, and `ISSUE` in `constants.js` says what each code means. Only the codes that are used are there. Scenes will use the same in parts 4 and 5.
+- `findDuelIssues` in `types/duel/award.js` works out which ones a duel has, once, when it is closed. They describe the closing, so Edit doesn't change them.
+- Edit writes the characters' fields again. `buildEditedDuelEmbed` takes the warnings' fields out first, and then puts all of them back.
+- The players still see who was left out in the question they confirm (Duel 4), in its own words.
+- Each character's HP was on the post already (Duel 4).
+
 The warning list is §11. The ones for duels: closed by someone who didn't take part, closed from the message menu, initiative still active,
-too little RP, characters left out, a winner picked by hand, the daily cap reached, and too many messages to read.
+too little RP, characters left out, a winner picked by hand, and too many messages to read.
 
 - Problems players can fix (active initiative, no or too little RP) stop a normal close. On a forced or automatic one they
   become warnings.
@@ -1886,7 +1896,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 ### Scene 7 — DM edits
 
-Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Parts 5 and 6 are live (decisions 90 and 92), and part 7 is being built (93).
+Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Parts 5 to 7 are on `main` (decisions 90, 92 and 93).
 
 - **Part 1:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
   bringing back are built here for scenes, by the rules under Duel 25.
@@ -1989,7 +1999,7 @@ combined RP and one cap charge.
     - The note of a payment is its own line in the cap record, next to the one for exp. In step 1 it was on that line, but then the exp couldn't be taken back and counted again.
     - Undo goes by the notes, and by the file only if a note is gone, because the file is behind after a cut-off.
   - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.
-**Part 7 — Buttons in Edit** (decision 93; built 2026-12-28)
+**Part 7 — Buttons in Edit** (decision 93; on `main` since 2026-12-28)
 
 - The layout is in `plan_awards.md`. In `constants.js`, a choice with a `row` is a button. `getTargetMenu` in `types/scene/edit.js` sorts the targets into the menu and the rows, and `showMenu` in `approvalPrompts.js` shows both. A button gives back its place in the same list of targets, so nothing after the question changed.
 - `SCENE_EDIT.MAX_CHARACTERS` is 25. `WHAT_BECOMES` explains every button that has a description above the menu.
@@ -2003,26 +2013,34 @@ combined RP and one cap charge.
 - **Scene closure attribution (manual closes).** After Scene 1. The same as Duel 14, for scenes. If this comes before Duel 14,
   the shared part is built here. *Done when:* a DEV `/scene` run by a non-participant shows the warning.
 - **Scene validation issues.** Implement the scene `validate` checks from the §11.2 catalog
-  (`PART.UNKNOWN_USER` / `NO_LEVEL` / `LOW_MATCH` / `SOLO`, `SOURCE.TRUNCATED`, `SOURCE.LONG_SPAN`,
+  (`PART.UNKNOWN_USER` / `NO_LEVEL` / `LOW_MATCH` / `NO_NPC_ROLE` / `SOLO`, `SOURCE.TRUNCATED`,
   `RP.INSUFFICIENT`, `AWARD.*`) in shared `participants/roleplay.js` where Table can reuse them. Table-only issues
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
 
-- **To revisit with the owner (2026-12-22): look up Tupper posts without a record automatically.** "Process message" on such a post finds its
-  message in the Tupper log channel and records it (`handleMenu` in `tupperMsg.js`, `findTupperLogMessage` in `tupperUtils.js`). If live scenes turn
-  out to need this without a click:
-  - Look up after the whole scene is read, once for each name that still has no player, not for each post. Not in `getTupperData`, which
-    edited posts also use to change the players' counts.
-  - If the log can't be found or read, the player stays unknown, as today. It must never stop a scene from closing.
-  - It would help most when a scene is closed by archiving, as there is nobody to ask then.
-
-- **To decide with the owner (2026-12-27): make a poor match an NPC.** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
+- **Unknown players: only a warning (decision 99).** Edit's Change Player can set the player afterwards. Closing a scene doesn't look up Tupper posts by itself.
+- **How sure a name match is decides who gets the exp (decision 98).** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
   an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge
-  someone into the wrong character. As an NPC, the player chooses with Assign XP. To settle then:
-  - Which matches count as poor: everything below 90%, or a lower limit. An abbreviated name of the right character can also score low.
-  - Players have to choose within 30 days, or it becomes RPP (Scene 6). Today the exp comes by itself when the match was right.
-  - Whether it also changes what the Default button picks, or only what happens without an answer.
-  - A match of 90% or more is never asked about, so this doesn't help there. Scene 7 part 2 does.
+  someone into the wrong character. The new rules, the same with and without Tupperbox:
+
+  | Match | Result |
+  |---|---|
+  | 90% or more | That character |
+  | 75% to 90%, or whole words match | That character, with a note |
+  | Less, and the player has only one character | That character, with a note |
+  | Less, and the player has several | An NPC, with a note. The player chooses with Assign XP, within 30 days (Scene 6) |
+
+  - **`/scene` still asks about anything below 90%** (owner, 2026-12-28). The table is for no answer, the Default button, and closing by archiving. The question's text about Default changes with it.
+  - **Whole words match:** all words of one name are in the other, such as "Corin" and "Corin Vale". Only if that is so for just one of the player's characters. By letters alone, "Corin" is 67% like "Corin Vale", and so is "Marian Holt" like "Marius Holt",
+    so a lower limit can't tell them apart.
+  - **Upper and lower case don't count.** Today "corin vale" is only 63% like "Corin Vale".
+  - **Where the code goes (decision 100):** name matching is not award code. `utilities/charMatchUtils.js` is a general name matcher already, used only by `testcmd_TestNames.js`. Its `normalizeName` ignores case, accents, punctuation and titles such as
+    "Sir". Add one small function there that gives the closest name, its score, and whether whole words match. Its `findPartialMatch` won't do, because one shared word is enough for it, such as a family name ("Elena Vale" and "Corin Vale").
+    The limits (75% and 90%) and the choice between character and NPC stay in `participants/`.
+  - **`findClosestMatch` in `charUtils.js` stays as it is,** because profiles, tables and Edit use it too. Replacing it belongs to the later plan for name matching.
+  - **Check before it goes live:** `testcmd_TestNames.js` can compare all Tupper names on record with the characters. Use it to see what the limits do with real names.
+- **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
+  player's roles from the server. If they can't be fetched, there is no warning.
 
 ### Scene 9 — Auto-close with the new rules
 
@@ -2049,6 +2067,8 @@ On the shelf: 0a (see "Finished on the shelf").
 - **Multi-source gather.** `SOURCES` stage, sorted multi-lock, gather and merge across sources (one award),
   `SOURCE.PAIR_MISSING`. Single-channel behaviour unchanged. *Done when:* a test with a fake `getPairedRPChannel`
   merges one character's RP from two sources into one participant.
+- **Refuse scenes with only one player (owner, 2026-12-28, decision 96).** Counted over all paired channels together, because in a split scene each channel can have just one player. Until this piece, a scene with one player only gets the
+  `PART.SOLO` warning. To settle then: whether staff can still force-close one from the message menu, and what happens to one that is closed by archiving. *Done when:* a scene with one player is refused, and one with two players in two paired channels isn't.
 - **Real `getPairedRPChannel`.** Swap the stub for the real implementation (owner-supplied). *Files:*
   `channelUtils.js` only.
 
@@ -2588,6 +2608,14 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 91. **No exp set by hand on scenes — decided (2026-12-27).** Edit already puts the player, the character, the level and merged names right. An amount set by hand would also need rules for the cap, for choices, and for taking it back (89).
 92. **RPP for scene exp over the daily cap — decided (2026-12-27).** All of it is paid, without a daily limit, also for exp that a player gives to a capped character. It is what is left of Scene 7 part 6, and comes before Duel 14 with Scene 8. This answers 35 for scenes. Duels and tables still wait (Duel 23).
 93. **Buttons in Edit on scenes — decided (2026-12-27).** The options that aren't characters leave the menu and become buttons. A piece of its own, Scene 7 part 7, because it only changes how Edit looks. `types/scene/edit.js` may go over 400 lines for it.
+94. **Closing from the message menu isn't a warning — decided (2026-12-28).** Staff close sessions that way as part of their work, so the approval post only has a note with who did it, and doesn't turn orange for it. For duels and scenes. "Closed by someone who didn't take part" is only a warning for the commands.
+95. **No notes about the daily cap or about long scenes — decided (2026-12-28).** `AWARD.CAPPED` and `SOURCE.LONG_SPAN` are dropped from the approval posts of every type: they are irrelevant to the DMs.
+96. **Scenes with only one player are refused — decided (2026-12-28), to be built with split-channel scenes (Scene 11).** Not before, because a player who is alone in one channel may be playing with someone in its paired channel.
+97. **"Only one player" is a warning, not a note — decided (2026-12-28).** Until 96 is built.
+98. **What a name match gives — decided (2026-12-28).** 90% or more: that character. 75% to 90%, or whole words that match just one character: that character, with a note. Less: the player's only character, with a note, or an NPC with a note if they have several. The same with
+    and without Tupperbox. An NPC whose player has none of `npcRoles` and `legacyRoles` gets a warning. Part 5 of the warnings (Scene 8).
+99. **An unknown player only gets a warning — decided (2026-12-28).** They are rare, and Edit can set the player afterwards. No automatic Tupper lookup when a scene is closed.
+100. **Name matching goes in a reusable utility, not in the award code — decided (2026-12-28).** More robust matching for the whole bot may get its own plan after the award pieces. The existing `utilities/charMatchUtils.js` is the place for it (Claude's proposal).
 
 ## 17. Risks
 

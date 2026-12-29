@@ -21,6 +21,7 @@ const DuelUtils = require('../funcsDuel.js');
 const Utils = require('../utilFuncs.js');
 const { CAP, EDIT, LAYOUT, STATUS } = require('./constants.js');
 const { askDuelEditDetails } = require('./approvalPrompts.js');
+const { placeIssues, removeIssueFields } = require('./issues.js');
 const { sendClickReply } = require('./posts.js');
 const { getRewardBeforeCap } = require('./record.js');
 const { CLICK_REPLY } = require('./replies.js');
@@ -309,8 +310,8 @@ function addCorrection(award, correction)
 }
 
 ///
-/// The approval post after a change: the winner's and the loser's fields written again, which are its first two, and the
-/// "Manually updated" line. The rest stays.
+/// The approval post after a change: the winner's and the loser's fields written again, which are its first two below the warnings, the
+/// warnings and notes put back (issues.js), and the "Manually updated" line. The rest stays.
 /// @embed: The post's embed as it is
 ///
 function buildEditedDuelEmbed(embed, award)
@@ -323,8 +324,8 @@ function buildEditedDuelEmbed(embed, award)
 				 xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
 	};
 	const json = embed.toJSON();
-	const fields = [...DuelUtils.buildDuelResultFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
-	return placeEditedMark(new EmbedBuilder({ ...json, fields }), award);
+	const fields = [...DuelUtils.buildDuelResultFields(side(true), side(false), award.meta.draw), ...removeIssueFields(json.fields).slice(2)];
+	return placeEditedMark(placeIssues(new EmbedBuilder({ ...json, fields }), award), award);
 }
 
 ///

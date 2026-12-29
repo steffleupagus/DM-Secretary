@@ -1,7 +1,7 @@
 ///
 /// Fixed values: the numbers the duel and scene reward maths is based on, the daily cap record's settings and clock, an award's statuses,
 /// how the players in a session's roleplay are recognized, the progress texts, what DMs are asked when deciding or changing an award,
-/// the Note and Edit buttons, and the picture and spacer on every duel post.
+/// the Note and Edit buttons, the warnings on an approval post, and the picture and spacer on every duel post.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
@@ -264,6 +264,41 @@ const PLAYER_PROMPT =
 	ANSWER_SHOWN: 60 * 1000,
 };
 
+///
+/// The warnings and notes that DMs can see on an approval post (issues.js). The award file only has a code, such as 'CLOSE.UNINVOLVED', and data.
+///   isWarning    true for a warning, which turns the post orange. false for a note, which is only worth knowing
+///   isPersonal   true if it is about one character: data then has their user and char, and it is shown in their field
+///   text         one line, from the data. As short as possible, because an embed has limited room
+/// Don't rename a code, because files that were saved before have the old one
+///
+const ISSUE =
+{
+	/// How the session was closed. @user: Whoever closed it
+	CLOSE:
+	{
+		/// Only for the command: from the message menu it is staff, who usually weren't in it
+		UNINVOLVED: { isWarning: true, isPersonal: false, text: ({ user }) => `Closed by non-participant <@${user}>` },
+		FORCED: { isWarning: false, isPersonal: false, text: ({ user }) => `Force-close <@${user}>` },
+	},
+	/// How much was written
+	RP:
+	{
+		INSUFFICIENT: { isWarning: true, isPersonal: true, text: () => 'Low RP' },
+	},
+	DUEL:
+	{
+		/// @user: Whoever picked the winner
+		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner user-selected <@${user}>` },
+		/// @names: Everyone in the initiative without a level. Only the first 5 are listed
+		LEFT_OUT: { isWarning: false, isPersonal: false, text: ({ names }) =>
+			`Omitted ${names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``).join(', ')}${names.length > 5 ? ` +${names.length - 5}` : ''}` },
+	},
+};
+
+/// How issues look: the field for all warnings and the one for all notes, the emoji in front of each line, and the orange of a post with a
+/// warning. Edit finds the fields by their names. "Info", because "Note" is the DMs' own (NOTE.FIELD)
+const ISSUE_STYLE = { WARNING_FIELD: 'Warnings', NOTE_FIELD: 'Info', WARNING: '⚠️', NOTE: 'ℹ️', WARNING_COLOR: 0xE67E22 };
+
 /// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click
 const PREFIX = { DUEL: 'duel.', SCENE: 'scene.' };
 
@@ -278,5 +313,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

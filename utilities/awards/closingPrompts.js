@@ -91,7 +91,7 @@ function buildAnswerFilter(users)
 /// @players: Ids of the people who may answer. Staff and Moderators always may
 /// @characters: [{ char, user, level, hp, maxHp }], in the order to list them. `user` is the player's id
 /// → one of three:
-///   { index }      the winner's place in @characters
+///   { index, by }  the winner's place in @characters, and the id of whoever picked it
 ///   { aborted }    the id of whoever chose to end the duel without a winner
 ///   { canceled }   why nobody was picked, in plain words. The duel stays as it was
 ///
@@ -126,7 +126,7 @@ async function askWinner(interaction, players, characters)
 			return { canceled: 'Winner selection was canceled.' };
 		if (value === 'abort')
 			return { aborted: choice.user.id };
-		return { index: Number(value) };
+		return { index: Number(value), by: choice.user.id };
 	}
 	catch (error)
 	{

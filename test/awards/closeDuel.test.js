@@ -26,6 +26,10 @@ const log = require('../../data/tests/duelMessages.json');
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
 const LOADED_IN_DEV = config.DEV;
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
+/// Someone who isn't in the duel
+const OUTSIDER = '100000000000000009';
+/// The field about the sample duel's wolf, which has no level. Every approval post of that duel has it, below the characters
+const INFO = 'Info';
 const RP = '200000000000000001', MECH = '200000000000000002';
 const DM_PING = LOADED_IN_DEV ? config.debug.dmPing : config.chan.dmPing;
 /// A message for the message menu to be run on
@@ -35,6 +39,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 /// Close the sample duel, and collect what was posted in each channel.
 ///   dev         whether the bot runs in DEV
 ///   isPrivate   whether the command's reply is private
+///   by          who runs the command. Alder's player if not given
 ///   message     the message it was run on, if it came from the message menu
 ///   answer      how the 👍 / 👎 question is answered
 ///   corinHp     the HP Corin Vale has left. Above 0, both are standing and the winner is asked for
@@ -54,7 +59,7 @@ const MESSAGE = { id: log.messages[0].id, content: '', channel: { id: MECH, guil
 /// → { reply, rp, mech, dm, debug, followUps, progress, isClosed }: the command's reply, the posts in each channel, what was sent
 ///   through the command, what the reply said meanwhile, and whether it went through to the DMs
 ///
-async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
+async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
 	rp = { posts: 10, length: 5000 }, unknown = null, newLevel = 5, wolfPlayer = null, noFiles = false,
 	noBreak = false, deleted = [], pins = [], whileAsking = null, instead = 'leave' })
 {
@@ -119,7 +124,7 @@ async function closeDuel(t, { dev, isPrivate = false, message = null, answer = '
 
 	const followUps = [], progress = [];
 	const interaction = {
-		guild, channel: channels[MECH], user: { id: ALDER }, ephemeral: isPrivate,
+		guild, channel: channels[MECH], user: { id: by }, ephemeral: isPrivate,
 		editReply: async ({ content }) => { progress.push(content); }, deleteReply: async () => {},
 		followUp: async (post) => { followUps.push(post); return { id: '1', url: 'https://example.com/private',
 			// Answers the question it belongs to. Only the winner question has a menu instead of buttons
@@ -303,7 +308,7 @@ test('the DMs\' post has the award file', async (t) => {
 	assert.deepEqual(award.sources, [{ channel: MECH, start: log.messages[0].id,
 		roleplay: { channel: RP, start: '9' }, transcript: `${MECH}-1` }]);
 
-	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), ['Start Links', 'Transcript']);
+	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), [INFO, 'Start Links', 'Transcript']);
 	// The post shows the same amounts as its file
 	assert.ok(post.embeds[0].data.fields[0].value.includes('`450`xp [of `500` cap]'), post.embeds[0].data.fields[0].value);
 	assert.ok(post.embeds[0].data.fields[1].value.includes('`150`xp [of `600` cap]'), post.embeds[0].data.fields[1].value);
@@ -317,6 +322,69 @@ test('the DMs\' post has the award file', async (t) => {
 test('the DMs\' post has its buttons from the start', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: false });
 	assert.deepEqual(buttonIds(post), buttonIds({ components: DuelUtils.getApprovalButtons() }));
+});
+
+// ── Warnings on the DMs' post ───────────────────────────────────────────
+
+/// An unusual duel: staff who weren't in it closed it from the message menu, both were still standing, and neither wrote enough.
+/// In DEV any amount is enough
+const UNUSUAL = { isPrivate: true, message: MESSAGE, by: OUTSIDER, corinHp: 30, rp: { posts: 2, length: 500 } };
+
+/// What its post shows, from top to bottom, with the given names for the two characters' fields
+const unusualFields = (...characters) => ['Warnings', ...characters, INFO, 'Start Links', 'Transcript'];
+
+/// How often a field says that not enough was written
+const countRpWarnings = (field) => field.value.split('⚠️ Low RP').length - 1;
+
+/// Warnings are above the characters, and notes below them. Too little roleplay is said in the character's own field. The post is orange.
+test('the DMs see what was unusual about a duel', async (t) => {
+	const { dm: [post] } = await closeDuel(t, { dev: false, ...UNUSUAL });
+	const { fields, color } = post.embeds[0].toJSON();
+	assert.deepEqual(fields.map(field => field.name), unusualFields('👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)'));
+	assert.equal(fields[0].value, `⚠️ Winner user-selected <@${ALDER}>`);
+	assert.equal(fields[3].value, `ℹ️ Force-close <@${OUTSIDER}>\nℹ️ Omitted \`Wolf\``);
+	assert.deepEqual(fields.slice(1, 3).map(countRpWarnings), LOADED_IN_DEV ? [0, 0] : [1, 1]);
+	assert.equal(color, 0xE67E22);
+});
+
+/// A normal duel only has the note about the wolf, and one that staff close from the message menu has a note about that. Neither makes the
+/// post orange
+test('a note doesn\'t turn the DMs\' post orange', async (t) => {
+	for (const how of [{}, { isPrivate: true, message: MESSAGE, by: OUTSIDER }])
+	{
+		const { dm: [post] } = await closeDuel(t, { dev: false, ...how });
+		assert.equal(post.embeds[0].toJSON().color, undefined);
+	}
+});
+
+/// /duel by someone who wasn't in the duel is a warning, and says who it was
+test('a /duel by someone else is a warning', async (t) => {
+	const { dm: [post] } = await closeDuel(t, { dev: false, by: OUTSIDER });
+	const { fields: [first], color } = post.embeds[0].toJSON();
+	assert.deepEqual([first.name, first.value], ['Warnings', `⚠️ Closed by non-participant <@${OUTSIDER}>`]);
+	assert.equal(color, 0xE67E22);
+});
+
+/// Edit writes the characters' fields again, twice here. The warnings stay where they are, each once, and the post stays orange. The same after
+/// approving and Undo, with a note from a DM. A code from a newer version of the bot is passed over
+test('the warnings stay when the DMs\' post changes', async (t) => {
+	const change = (award) => { award.issues.push({ code: 'NEWER.CODE', data: {} }); };
+	const { embed, file } = await approve(t, { closing: UNUSUAL, change, first: ['duel.edit', 'duel.edit', 'duel.note', 'duel.approve'],
+		editAs: ['outcome-1', 'xp-0'], button: 'duel.undo' });
+	const names = unusualFields('👑 Win: Corin Vale (Level 6)', '💀 Loss: Alder (Level 5)');
+	assert.deepEqual(embed.fields.map(field => field.name), [...names, NOTE.FIELD]);
+	assert.deepEqual(embed.fields.slice(1, 3).map(countRpWarnings), LOADED_IN_DEV ? [0, 0] : [1, 1]);
+	assert.equal(embed.color, 0xE67E22);
+	assert.equal(file.status, 'pending');
+	assert.equal(file.issues.at(-1).code, 'NEWER.CODE');
+});
+
+/// The players' exp log post says nothing about any of it
+test('players don\'t see the warnings in the exp log', async (t) => {
+	const { log } = await approve(t, { closing: UNUSUAL });
+	const { fields, color } = log[0].embeds[0].toJSON();
+	assert.ok(!fields.some(field => /[⚠ℹ]/u.test(field.value)));
+	assert.equal(color, undefined);
 });
 
 // ── A duel that can't be awarded stays open ─────────────────────────────
@@ -440,6 +508,7 @@ test('a test doesn\'t offer to abort', async (t) => {
 /// Close the sample duel, then click a button on the DMs' post, the way Discord would send it to /duel.
 /// The cap record is kept in memory here.
 ///   button    the button's id
+///   closing   how the duel is closed first, if not with a normal /duel: any of closeDuel's options
 ///   change    if given, changes the award file before the click, for example its status
 ///   clicks    how many clicks arrive at once
 ///   then      a button clicked once more after those
@@ -474,7 +543,7 @@ test('a test doesn\'t offer to abort', async (t) => {
 ///   posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the edits to the exp log post, and the text
 ///   each pop-up, Note's, Explain's or Edit's, started with (null for an empty box)
 ///
-async function approve(t, { button = 'duel.approve', change = null, clicks = 1, then = null, fails = null,
+async function approve(t, { button = 'duel.approve', closing = {}, change = null, clicks = 1, then = null, fails = null,
 	rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
 	dev = LOADED_IN_DEV, undoCutOff = false, noReactions = false, archived = false, finishCutOff = false,
 	status = memoryStatus(), noteAs = 'Good fight', as = ALDER,
@@ -485,7 +554,7 @@ async function approve(t, { button = 'duel.approve', change = null, clicks = 1, 
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	if (fails)
 		t.mock.method(DuelUtils, 'approveDuel', async () => { throw fails; });
-	const { dm: [approval], debug } = await closeDuel(t, { dev: LOADED_IN_DEV });
+	const { dm: [approval], debug } = await closeDuel(t, { dev: LOADED_IN_DEV, ...closing });
 
 	// The DMs' post. Its file is kept as text, the way Discord keeps it, and each edit can replace it
 	let file = approval.files[0].attachment.toString();
@@ -1415,7 +1484,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.equal(win.value, `<@${CORIN}>- \`375\`xp [of \`600\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`0\`/\`47\`>`);
 	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
 	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
-	assert.deepEqual(rest.map(field => field.name), ['Start Links', 'Transcript']);
+	assert.deepEqual(rest.map(field => field.name), [INFO, 'Start Links', 'Transcript']);
 	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
@@ -1446,7 +1515,7 @@ test('changing the winner twice gives the first amounts back', async (t) => {
 	assert.deepEqual(results(file), AS_CLOSED);
 	assert.deepEqual(file.corrections.map(c => c.to), ['Corin Vale', 'Alder']);
 	assert.equal(embed.description.split(EDIT.EDITED_MARK).length - 1, 1);
-	assert.equal(embed.fields.length, 4);
+	assert.equal(embed.fields.length, 5);
 });
 
 /// Undo and Reopen put the post back as it was before the decision, so with the change
@@ -1781,7 +1850,7 @@ test('Reverse takes back one change at a time', async (t) => {
 	assert.equal(twice.file.corrections, undefined);
 	assert.ok(twice.embed.fields[0].value.includes('`450`xp'));
 	assert.equal(twice.embed.description, LAYOUT.SPACER);
-	assert.equal(twice.embed.fields.length, 4);
+	assert.equal(twice.embed.fields.length, 5);
 	assert.deepEqual(twice.replies, []);
 });
 
@@ -2026,7 +2095,8 @@ test('the picked character wins', async (t) => {
 	for (const [pick, titles, wins] of cases)
 	{
 		const { dm: [post] } = await closeDuel(t, { dev: false, corinHp: 30, pick });
-		assert.deepEqual(post.embeds[0].data.fields.slice(0, 2).map(field => field.name), titles);
+		// Below the warning that someone picked the winner
+		assert.deepEqual(post.embeds[0].data.fields.slice(1, 3).map(field => field.name), titles);
 		// Alder is always first in the file
 		assert.deepEqual(awardOf(post).participants.map(p => p.win), wins);
 	}

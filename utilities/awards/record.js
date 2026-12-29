@@ -29,6 +29,9 @@ function createAward({ type, sources = [] })
 		sources,
 		meta: {},					// Extras that only some types have (duels: the number of rounds, who was left out, and draw: true for a draw)
 		participants: [],			// From createDuelCharacter, or createSceneCharacter for a scene
+		// types/duel/award.js adds:
+		//   closure   who closed it, and from where: { mode: 'command' or 'menu', by }
+		//   issues    the warnings and notes for DMs, if there are any: [{ code, data }], see ISSUE in constants.js
 	};
 }
 
@@ -156,6 +159,12 @@ function checkAward(award)
 			expect(c?.user && typeof c.text === 'string' && isAmount(c.at), 'a comment', c);
 		// Only one note
 		expect(comments.length <= 1, 'notes', award.comments);
+	}
+	// The warnings and notes for DMs (issues.js): { code, data }. Missing while there are none
+	if (award.issues !== undefined)
+	{
+		const isIssue = (issue) => typeof issue?.code === 'string' && issue.data !== null && typeof issue.data === 'object';
+		expect(Array.isArray(award.issues) && award.issues.every(isIssue), 'issues', award.issues);
 	}
 	// What was changed by hand, oldest first (edit.js): { user, at, field, from, to, reason }. Missing while nothing was
 	if (award.corrections !== undefined)

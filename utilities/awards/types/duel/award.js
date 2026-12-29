@@ -23,7 +23,7 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
 ///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]
-/// @details: The roleplay: { rp, roleplay }, see addDuelDetails
+/// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
 ///     { award }
 ///     { changed }   a level changed since the players confirmed. Nothing is wrong: the duel only has to be closed again
@@ -141,16 +141,51 @@ function findNewLevels(award, { winner, loser })
 ///                        clock, and the award keeps it as the real time
 ///   details.rp           how much each player wrote, by player id: { posts, length }
 ///   details.roleplay     where the roleplay starts: { channel, start }, both ids
+///   details.closing      how the duel was closed, see findDuelIssues. Who did it and from where is kept as `closure`
 /// The transcript isn't posted yet. funcsDuel.js fills in the id of its first post afterwards. It stays null for a test
 /// → the same award
 ///
-function addDuelDetails(award, duel, { rp, roleplay })
+function addDuelDetails(award, duel, { rp, roleplay, closing })
 {
 	award.loggedAt = time.fromServerClock(duel.logDate);
 	Object.assign(award.sources[0], { roleplay, transcript: null });
 	for (const p of award.participants)
 		p.rp = rp[p.user] ?? null;
+	award.closure = { mode: closing.fromMenu ? 'menu' : 'command', by: closing.by };
+	// A duel without any has no list
+	const issues = findDuelIssues(award, closing);
+	if (issues.length > 0)
+		award.issues = issues;
 	return award;
+}
+
+///
+/// What the DMs should know about how a duel was closed. It is shown on the approval post (issues.js), and says nothing about the exp.
+/// @award: The award, with its characters, how much each wrote, and who was left out
+/// @closing: { by, fromMenu, pickedBy, minRp }
+///   by          the id of whoever closed the duel
+///   fromMenu    true if it was closed from the message menu, which doesn't enforce the amount of roleplay
+///   pickedBy    the id of whoever picked the winner, or null if the HP showed it
+///   minRp       how much each player has to write: { posts, length }
+/// → a list of { code, data }. The codes are in ISSUE in constants.js
+///
+function findDuelIssues({ participants, meta }, { by, fromMenu, pickedBy, minRp })
+{
+	const issues = [];
+	// Staff closing it from the message menu is nothing unusual, so that is only a note, further down
+	if (!fromMenu && !participants.some(p => p.user === by))
+		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
+	if (pickedBy)
+		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy } });
+	// Only possible from the message menu, as /duel refuses it
+	for (const { user, char, rp } of participants)
+		if ((rp?.posts ?? 0) < minRp.posts || (rp?.length ?? 0) < minRp.length)
+			issues.push({ code: 'RP.INSUFFICIENT', data: { user, char } });
+	if (fromMenu)
+		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
+	if (meta.leftOut.length > 0)
+		issues.push({ code: 'DUEL.LEFT_OUT', data: { names: meta.leftOut } });
+	return issues;
 }
 
 ///
