@@ -1,4 +1,4 @@
-const { EmbedBuilder, ButtonStyle, MessageMentions, RESTJSONErrorCodes, TextInputStyle } = require('discord.js')
+const { EmbedBuilder, ButtonStyle, MessageFlags, MessageMentions, RESTJSONErrorCodes, TextInputStyle } = require('discord.js')
 const { SortOrder } = require(`../utilities/enums.js`)
 const ChannelMeta = require(`../database/chanMetaSchema.js`)
 const ChanUtils = require(`../utilities/channelUtils.js`)
@@ -292,7 +292,7 @@ async function processLockedScene(interaction, message, known)
 
 	//From the message menu, only the staff member sees the break. They may be closing an earlier scene while another one is going on
 	if (message)
-		await interaction.followUp({content:SCENE_BREAK_CLOSER, ephemeral:true}).catch(console.error);
+		await interaction.followUp({content:SCENE_BREAK_CLOSER, flags:MessageFlags.Ephemeral}).catch(console.error);
 	else
 		await sendSceneBreak(interaction.client, channel, posts);
 
@@ -410,7 +410,7 @@ async function generatePlayerXPField(interaction, data, idx)
 		const modification = `${data.char} (${data.level}) XP: +${data.xpData.xp} (${data.xpData.total} total)`
 		console.log(modification)
 		if (Debug)
-			await interaction.followUp({content:modification, ephemeral:true});
+			await interaction.followUp({content:modification, flags:MessageFlags.Ephemeral});
 	}
 	else if (data.rpp > 0)
 	{
@@ -423,7 +423,7 @@ async function generatePlayerXPField(interaction, data, idx)
 		const modification = `${data.char} (${data.level}) RPP: +${data.rpp}`
 		console.log(modification)
 		if (Debug)			
-			await interaction.followUp({content:modification, ephemeral:true});
+			await interaction.followUp({content:modification, flags:MessageFlags.Ephemeral});
 	}
 	else
 		console.log(`== No modification for: ${data.char} (${data.level})`)
@@ -892,8 +892,8 @@ function getLogFieldPlaces(data)
 async function handleNPC(interaction)
 {
 	const { message } = interaction;
-	const ephemeral = interaction.channel.id == xpLogChannel;
-	await interaction.deferReply({ephemeral:ephemeral});
+	const ephemeral = interaction.channel.id == xpLogChannel ? {flags:MessageFlags.Ephemeral} : {};
+	await interaction.deferReply(ephemeral);
 	Mutex.lock(message.id, ERROR_SCENE_LOCKED);
 	try { await assignNPC(interaction); }
 	catch (error)
@@ -1316,7 +1316,7 @@ async function awaitConfirmation(interaction, expData)
 	
 	await interaction.editReply({content:pings, embeds:[embed], components:[]})
 	Utils.asyncArrayForEach(embeds, async embed => {
-		await interaction.followUp({embeds:[embed], ephemeral: interaction.ephemeral})
+		await interaction.followUp({embeds:[embed], ...(interaction.ephemeral && {flags:MessageFlags.Ephemeral})})
 	})
 
 	//Only whoever ran the command can see a private reply, so there is nobody to confirm it
@@ -1329,7 +1329,7 @@ async function awaitConfirmation(interaction, expData)
 	embed = new EmbedBuilder();
 	embed.setDescription(desc);
 	embed.setFooter({text:footer});	
-	embed = await interaction.followUp({content:pings, embeds:[embed], ephemeral: false});
+	embed = await interaction.followUp({content:pings, embeds:[embed]});
 	const confirm = await Prompt.confirmDialog(embed,players);	
 	embed.delete();
 

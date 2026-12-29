@@ -1,4 +1,4 @@
-const { ContextMenuCommandBuilder } = require('discord.js')
+const { ContextMenuCommandBuilder, MessageFlags } = require('discord.js')
 const { ApplicationCommandType } = require(`../../utilities/enums.js`)
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`)
@@ -10,7 +10,7 @@ const config = require(`../../config/${mod}_config.json`)
 async function execute(interaction)
 {
 	//Answer privately first: closing can take longer than Discord waits for an answer
-	await interaction.deferReply({ephemeral:true})
+	await interaction.deferReply({flags:MessageFlags.Ephemeral})
 
 	const client = interaction.client;
 	const messageId = interaction.targetId;

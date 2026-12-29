@@ -357,7 +357,7 @@ test('the DEV menu command forces a close, and answers privately', async () =>
 		targetId: message.id,
 		channel: { messages: { fetch: async (id) => (id === message.id ? message : null) } },
 		client: { commands: new Map([[`scene${config.DEV ? 'dev' : ''}`, scene]]) },
-		deferReply: async ({ ephemeral }) => { steps.push(ephemeral ? 'private' : 'public'); },
+		deferReply: async ({ flags }) => { steps.push(flags ? 'private' : 'public'); },
 		editReply: async ({ content }) => { steps.push(content); },
 	});
 	assert.deepEqual(steps, ['private', [message, true], 'Scene closed.']);
