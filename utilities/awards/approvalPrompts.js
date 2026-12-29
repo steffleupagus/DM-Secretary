@@ -139,14 +139,14 @@ async function askSceneEditDetails(interaction, menu, getNext, answers = [])
 }
 
 ///
-/// One of Edit's menus: showMenu, with Cancel as the last option, or as the last button if there are any. Cancel gives null, and `next` gets every
+/// One of Edit's menus: showMenu, with Cancel as the last option, or as the last button of the first row if there are any. Cancel gives null, and `next` gets every
 /// other choice
 /// @placeholder: What the menu says before anything is picked
 /// @buttons: The rows of buttons below the menu, if it has them. At least one row
 ///
 async function showEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER, buttons = null)
 {
-	const answers = buttons ? { options, buttons: buttons.with(-1, [...buttons.at(-1), EDIT.CANCEL]) } : { options: [...options, EDIT.CANCEL] };
+	const answers = buttons ? { options, buttons: buttons.with(0, [...buttons[0], EDIT.CANCEL]) } : { options: [...options, EDIT.CANCEL] };
 	const question = { id, text, placeholder, ...answers };
 	return await showMenu(interaction, question, async (choice, value) =>
 	{

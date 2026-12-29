@@ -777,19 +777,19 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They are buttons now, as `/scene` and Assign XP already have.
 
 - **Menu:** only the player's characters, up to 25 instead of 19.
-- **First row, what they become:** NPC, Skip.
-- **Second row, other actions:** Split Merged, Change Player, Reset, Cancel. Split Merged and Reset only if they apply, as before. NPC isn't there if nobody knows who the player is.
+- **First row, what they become:** NPC, Skip, and Cancel.
+- **Second row, other actions:** Split Merged, Change Player, Reset. Split Merged and Reset only if they apply, as before. NPC isn't there if nobody knows who the player is.
 - **Descriptions:** buttons have none, so the text above the menu says what NPC means for this player, and what Skip and Reset do. Split Merged and Change Player aren't explained there, because each asks something next.
 - **No characters:** only the buttons, because Discord refuses an empty menu.
 - **The last question of Split Merged and Change Player** has one row: NPC, Skip, Cancel. "Who should change?" and "Which name should be taken out?" stay menus.
 - It only changes how Edit looks. What each option does stays the same. Duels, and Edit on posts without a file, aren't touched.
 - **Way back:** revert the pull request. Nothing is saved differently.
 - **Test in DEV,** with Edit on a scene's approval post:
-  1. Pick someone with characters: the menu has only characters, with NPC and Skip in the first row, and Change Player and Cancel in the second. Pick a character, and the entry changes.
+  1. Pick someone with characters: the menu has only characters, with NPC, Skip and Cancel in the first row, and Change Player in the second. Pick a character, and the entry changes.
   2. Edit the same entry again: Reset is there too, and the text says what it does. Click it, and the entry is as it was.
   3. On a merged entry, click Split Merged, and pick a name: the last question has NPC, Skip and Cancel in one row. Cancel changes nothing.
   4. Click Change Player, and pick someone without characters: there are only buttons, and the text says that an NPC gets RPP. Click NPC.
-  5. Click Unknown on an entry, then Edit it: the first row only has Skip.
+  5. Click Unknown on an entry, then Edit it: the first row only has Skip and Cancel.
 
 #### All scene pieces
 

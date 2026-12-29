@@ -1055,8 +1055,8 @@ test('the second menu has the characters, and buttons for everything else', asyn
 	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel', 'Guard', 'Hero 24'] });
 	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
 	await click('scene.edit');
-	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Change Player', 'Cancel']);
-	assert.deepEqual(menus[1].rows, [['NPC', 'Skip'], ['Change Player', 'Cancel']]);
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Cancel', 'Change Player']);
+	assert.deepEqual(menus[1].rows, [['NPC', 'Skip', 'Cancel'], ['Change Player']]);
 	assert.match(menus[1].options[1].description, /both are merged/);
 	assert.match(menus[1].text, / • `NPC` No level\. The player chooses who gets the exp\n • `Skip` Leave them out/);
 	assert.doesNotMatch(menus[1].text, /`Change Player`|`Reset`/);
@@ -1949,10 +1949,10 @@ test('Edit offers Reset beside Skip, only for an entry that was edited', async (
 	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Split Merged', 'Change Player'];
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Cancel', 'Split Merged', 'Change Player'];
 	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
-		[[...characters, 'Cancel'], [...characters, 'Reset', 'Cancel'], [...characters, 'Cancel']]);
-	assert.deepEqual(menus[3].rows, [['NPC', 'Skip'], ['Split Merged', 'Change Player', 'Reset', 'Cancel']]);
+		[characters, [...characters, 'Reset'], characters]);
+	assert.deepEqual(menus[3].rows, [['NPC', 'Skip', 'Cancel'], ['Split Merged', 'Change Player', 'Reset']]);
 	assert.deepEqual([1, 3, 5].map(i => menus[i].text.includes('`Reset` Undo all edits')), [false, true, false]);
 });
 
@@ -2145,8 +2145,8 @@ test('Change Player gives an entry with an unknown player to someone, who then g
 	assert.equal(await click('scene.edit'), `**Edit Complete**\nStranger → Brann (3), played by <@${CORIN}> instead of an unknown player\n-# - [Updated](${post.url}) by <@${DM}>`);
 
 	// An unknown player has no characters, and can't have an NPC
-	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Skip', 'Change Player', 'Cancel']);
-	assert.deepEqual([menus[1].rows, menus[3].rows], [[['Skip'], ['Change Player', 'Cancel']], [['NPC', 'Skip', 'Cancel']]]);
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Skip', 'Cancel', 'Change Player']);
+	assert.deepEqual([menus[1].rows, menus[3].rows], [[['Skip', 'Cancel'], ['Change Player']], [['NPC', 'Skip', 'Cancel']]]);
 	assert.match(menus[2].text, /^Who played `Stranger`\?/);
 	assert.deepEqual(menus[3].options.map(({ label }) => label), ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Cancel']);
 

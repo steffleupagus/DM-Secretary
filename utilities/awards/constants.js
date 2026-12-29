@@ -231,7 +231,7 @@ const SCENE_EDIT =
 	WHAT_BECOMES: (name, names, buttons) => `Who should \`${name}\` be?${names ? `\n*${names}*` : ''}\n\n`
 		+ buttons.filter(({ description }) => description).map(({ label, description }) => ` • \`${label}\` ${description}\n`).join('')
 		+ '\n*If a character is missing, they may not have been `!setup`.*',
-	/// The buttons below that menu. row is the row they are in: first what the entry can become, then what else can be done. Cancel is always the last one.
+	/// The buttons below that menu. row is the row they are in: first what the entry can become, with Cancel behind it, then what else can be done.
 	/// Split Merged and Change Player have no description, because each asks something next, which says what it is for
 	/// @hasCharacters: Whether the player has a character who could get the exp
 	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥', row: 1 }),
