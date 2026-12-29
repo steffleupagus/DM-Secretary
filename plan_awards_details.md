@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-27 · **Goes with:** `plan_awards.md`
+**Updated:** 2026-12-28 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1886,7 +1886,7 @@ On the shelf: 1d and 2a-2 (see "Finished on the shelf").
 
 ### Scene 7 — DM edits
 
-Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Part 5 is live (decision 90), and part 6 is being built (92).
+Decisions 25, 26 and 86. In six parts. All of them come before Duel 14, in order. Parts 3 and 4 were dropped (decisions 88 and 89). Parts 5 and 6 are live (decisions 90 and 92), and part 7 is being built (93).
 
 - **Part 1:** moving an entry, merging, NPC and Skip, which is what today's edit can do. It doesn't wait for Duel 25: Skip and
   bringing back are built here for scenes, by the rules under Duel 25.
@@ -1989,10 +1989,10 @@ combined RP and one cap charge.
     - The note of a payment is its own line in the cap record, next to the one for exp. In step 1 it was on that line, but then the exp couldn't be taken back and counted again.
     - Undo goes by the notes, and by the file only if a note is gone, because the file is behind after a cut-off.
   - A reset with `/expcap` doesn't take back RPP. The approval post doesn't show the RPP beforehand: that needs a look at the cap before approving, as in Duel 15's preview.
-**Part 7 — Buttons in Edit** (decision 93; planned, after part 6 is merged)
+**Part 7 — Buttons in Edit** (decision 93; built 2026-12-28)
 
-- The layout is in `plan_awards.md`. The code is `getTargets`, `getSplitTargets` and `getPlayerTargets` in `types/scene/edit.js`, and `askSceneEditDetails` in `approvalPrompts.js`, which today only knows menus. A button gives back its place in the same list of targets, so nothing after the question changes.
-- `SCENE_EDIT.MAX_CHARACTERS` becomes 25, and the descriptions of the options that matter move to the text above the menu.
+- The layout is in `plan_awards.md`. In `constants.js`, a choice with a `row` is a button. `getTargetMenu` in `types/scene/edit.js` sorts the targets into the menu and the rows, and `showMenu` in `approvalPrompts.js` shows both. A button gives back its place in the same list of targets, so nothing after the question changed.
+- `SCENE_EDIT.MAX_CHARACTERS` is 25. `WHAT_BECOMES` explains every button that has a description above the menu.
 - **`edit.js` may go over 400 lines** (owner), so that everything about Edit's menu stays together. It isn't split up for this.
 - Anything else about editing scenes that comes up and doesn't belong to another part is added here.
 

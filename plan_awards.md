@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-27 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1, 2 and 5 (scene files are `"on"`) · **Now:** Scene 7 part 6 (on `scene_cap_rpp`) · **Next:** Scene 7 part 7, then Duel 14 with Scene 8
+**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1, 2, 5 and 6 (scene files are `"on"`) · **Now:** Scene 7 part 7 (on `scene_edit_buttons`) · **Next:** Duel 14 with Scene 8
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -84,8 +84,8 @@ the table above isn't in building order. This is:
 
 1. **Scenes 1 to 4.**
 2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
-3. **Scene 7, all seven parts in order:** everything today's Edit button does, then splitting merged characters and Change Player (all live), then
-   part 6, RPP for exp over the daily cap (decision 92), then part 7, buttons in Edit (decision 93). Parts 3 and 4 were dropped (decisions 88 and 89).
+3. **Scene 7, all seven parts in order:** everything today's Edit button does, then splitting merged characters, Change Player, and
+   RPP for exp over the daily cap (all live), then part 7, buttons in Edit (decision 93). Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
 6. **Duels 15 to 25.**
@@ -667,7 +667,7 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 #### Scene 7: the parts
 
-Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 to 7 come before Duel 14 with Scene 8, one after the other. Part 5 is live, part 6 is being built, and part 7 is planned. The details are under Scene 7 in
+Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 to 7 come before Duel 14 with Scene 8, one after the other. Parts 5 and 6 are live, and part 7 is being built. The details are under Scene 7 in
 `plan_awards_details.md`.
 
 | Part | What it is about | Status |
@@ -677,8 +677,8 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **3** | Giving RPP for an entry through Edit | Dropped by the owner (2026-12-27, decision 88) |
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
 | **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Live (PR 288, 2026-12-27), see below (decision 90) |
-| **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Both steps built on `scene_cap_rpp`, see below (decisions 91 and 92) |
-| **7** | Edit's menu only has characters, and the other options are buttons below it | Planned, after part 6 is merged (decision 93) |
+| **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Live (PR 289, 2026-12-28), see below (decisions 91 and 92) |
+| **7** | Edit's menu only has characters, and the other options are buttons below it | Built on `scene_edit_buttons`, see below (decision 93) |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
 
@@ -772,17 +772,24 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
   because DEV uses the same channels and has a button that causes errors. Shadow comparisons ping nobody.
   - **Test in DEV:** click Break on an approval post. The error in the debug channel has the Builder role above it, and nobody is notified.
 
-#### Scene 7, part 7: buttons in Edit (planned 2026-12-27)
+#### Scene 7, part 7: buttons in Edit (built 2026-12-28; to be run on Replit and in DEV)
 
-The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They become buttons, as `/scene` and Assign XP already have.
+The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They are buttons now, as `/scene` and Assign XP already have.
 
 - **Menu:** only the player's characters, up to 25 instead of 19.
-- **First row, what they become:** NPC, Skip.
-- **Second row, other actions:** Split Merged, Change Player, Reset, Cancel. Split Merged and Reset only if they apply, as now.
-- **Descriptions:** buttons have none, so the ones that matter go in the text above the menu, such as what NPC means for this player.
+- **First row, what they become:** NPC, Skip, and Cancel.
+- **Second row, other actions:** Split Merged, Change Player, Reset. Split Merged and Reset only if they apply, as before. NPC isn't there if nobody knows who the player is.
+- **Descriptions:** buttons have none, so the text above the menu says what NPC means for this player, and what Skip and Reset do. Split Merged and Change Player aren't explained there, because each asks something next.
 - **No characters:** only the buttons, because Discord refuses an empty menu.
-- **The last question of Split Merged and Change Player** gets the same layout, with the buttons that fit there. "Who should change?" and "Which name should be taken out?" stay menus.
-- It only changes how Edit looks. What each option does stays the same.
+- **The last question of Split Merged and Change Player** has one row: NPC, Skip, Cancel. "Who should change?" and "Which name should be taken out?" stay menus.
+- It only changes how Edit looks. What each option does stays the same. Duels, and Edit on posts without a file, aren't touched.
+- **Way back:** revert the pull request. Nothing is saved differently.
+- **Test in DEV,** with Edit on a scene's approval post:
+  1. Pick someone with characters: the menu has only characters, with NPC, Skip and Cancel in the first row, and Change Player in the second. Pick a character, and the entry changes.
+  2. Edit the same entry again: Reset is there too, and the text says what it does. Click it, and the entry is as it was.
+  3. On a merged entry, click Split Merged, and pick a name: the last question has NPC, Skip and Cancel in one row. Cancel changes nothing.
+  4. Click Change Player, and pick someone without characters: there are only buttons, and the text says that an NPC gets RPP. Click NPC.
+  5. Click Unknown on an entry, then Edit it: the first row only has Skip and Cancel.
 
 #### All scene pieces
 
