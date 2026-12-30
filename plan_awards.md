@@ -464,6 +464,8 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **Only partly read** comes from 500 messages on (in each direction, from the message menu).
 - **A long scene** has several posts, which DMs decide one by one. What is about the whole scene is on each of them.
 - **Nothing is blocked,** no exp changes, and players see none of it.
+- **What players notice: one answer is enough** (owner, 2026-12-29, decision 102). After `/scene`, one 👍 closes the scene and one 👎 cancels it, from any of its players, whoever ran the command, or Staff. Before, every player had to press 👍, and whoever ran it couldn't answer if they weren't in it. Without an answer it still goes on after 30 seconds. Duels still need both players.
+- **Anyone may close a scene** with `/scene`, whatever their role and whether or not they took part. That is intended (owner, 2026-12-29, decision 103). "Closed by non-participant" stays a warning, and bystanders can't answer someone else's `/scene`.
 - **Closed by itself** isn't a warning yet, but the title says it. That comes with Scene 9.
 - **Way back:** revert the pull request. The older version ignores the warnings.
 - **Test in DEV:**
@@ -473,6 +475,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   4. A scene with only your own characters, one of whom wrote about 300 characters: "Only one player", and "Low RP" on that character. Then use Edit to merge them into another: "Low RP" goes. Reset brings it back.
   5. Note, Approve and Undo on such a post: the warnings stay. The exp log post has none.
   6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
+  7. `/scene` with two players: one 👍 is enough. Again, run by a Helper who isn't in the scene and has no Staff or Moderator role: their 👍 counts.
 
 ### Group duels
 

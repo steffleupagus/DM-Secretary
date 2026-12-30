@@ -2642,6 +2642,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 100. **Name matching goes in a reusable utility, not in the award code — decided (2026-12-28).** More robust matching for the whole bot may get its own plan after the award pieces. The existing `utilities/charMatchUtils.js` is the place for it (Claude's proposal).
 101. **Send Approval and Cancel — decided (2026-12-28).** `/duel` can't close an older duel while a newer one is going on. Staff can send one for approval again from the message menu, on live too, without closing or interrupting anything. The DEV button
     Test with Approval became Send Approval for this, and the question got a Cancel button. For scenes only Cancel is new, because closing one from the message menu already posts nothing in its channel (decision 66; Claude's proposal).
+102. **One answer confirms a scene — decided (2026-12-29).** After `/scene`, the first 👍 or 👎 counts, from any player, whoever ran the command, Staff or a Moderator. A scene can have many players, and they don't all have to be there. Duels keep both players' 👍,
+    and whoever ran `/duel` can't answer for them. (`awaitConfirmation` in `funcsScene.js`)
+103. **Anyone may close a scene — decided (2026-12-29).** `/scene` checks neither roles nor who took part, on purpose. The DMs' post still warns with `CLOSE.UNINVOLVED`. Someone who neither took part nor ran the command can't answer the confirmation, unless
+    they are Staff or a Moderator, so that a bystander can't cancel it.
 
 ## 17. Risks
 

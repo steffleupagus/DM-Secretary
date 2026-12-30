@@ -48,7 +48,7 @@ const SCENE_EMBED_DESC   = `***Please wait** for the DM staff to confirm this sc
 const SCENE_EMBED_FOOTER = "If any of this information looks incorrect, inform a `@DM On Duty`."
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#${config.chan.xpLog}> and run \`!xp\`\n• Come back and do the \`scene\` command again.`
-const CONFIRM_FOOTER = `👍 confirm (all players) / 👎 cancel (any player).\nWill auto-confirm after 30 seconds.`
+const CONFIRM_FOOTER = `👍 confirm / 👎 cancel.\nWill auto-confirm after 30 seconds.`
 
 //const JSONURL = "https://onlinejsontools.com/url-decode-json?input=";
 const OLDJSONURL = "https://d.jsonx.repl.co?x="
@@ -1314,7 +1314,11 @@ function generatePlayerConfirmEmbed(expData)
 
 
 ///
-/// Pause and wait for confirmation from the player(s) before continuing
+/// Ask the players whether everything is right before continuing. The first answer counts, from any of them, from whoever ran the command, or
+/// from Staff and Moderators. Without an answer in 30 seconds, it goes on
+/// @interaction: The command. If its reply is private, nobody is asked
+/// @expData: The characters, with their exp worked out
+/// Returns: true to go on, false if someone cancelled
 ///
 async function awaitConfirmation(interaction, expData)
 {	
@@ -1341,7 +1345,8 @@ async function awaitConfirmation(interaction, expData)
 	embed.setDescription(desc);
 	embed.setFooter({text:footer});	
 	embed = await interaction.followUp({content:pings, embeds:[embed]});
-	const confirm = await Prompt.confirmDialog(embed,players);	
+	//Whoever ran the command isn't pinged, because they are looking at it
+	const confirm = await Prompt.confirmDialog(embed, [...new Set([...players, interaction.user.id])], true);
 	embed.delete();
 
 	
