@@ -762,6 +762,7 @@ participants, or is the table DM for tables.
 | CLOSE.FORCED | all | info | Closed by `<@user>` from a context-menu message range (RP checks relaxed) |
 | SOURCE.PAIR_MISSING | scene/table | warn | A paired channel couldn't be resolved or read |
 | SOURCE.SPLIT | scene/table | info | Combined from N paired channels; rewards posted per player |
+| SOURCE.UNMARKED_END | duel | warn | The combat ended, but Avrae never marked its post. Only from the message menu |
 | SOURCE.TRUNCATED | all | warn | Hit the message fetch limit. data: `{ parts }`, 'RP', 'duel' or both |
 | SOURCE.ACTIVE_INIT | duel | warn | An initiative still pinned in the mechanics channel. Only from the message menu |
 | PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
@@ -1452,7 +1453,9 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 - A duel whose combat hasn't ended is still refused, because it can't be read.
 - `SOURCE.TRUNCATED` says what was only partly read. The search in `messageUtils.js` now tells whether it stopped at its limit (`truncated`). Scenes get it from the same place in part 4. For a duel, only messages up to the end of its combat count.
 - A player who wrote nothing has `RP.INSUFFICIENT` in DEV too.
-- Another duel that is still going on is found by its pinned initiative (`isActiveInitiative` in `parse.js`), and only by that: it is how Avrae tracks one (owner, 2026-12-28). `/duel` is refused for any pinned initiative post, ended or not, and no longer for other pins (owner, 2026-12-28). From the message menu, Close Officially is greyed out and there is no Abort (decision 101). The pin gives no warning then, because it isn't about this duel.
+- Another duel that is still going on is found by its pinned initiative (`isActiveInitiative` in `parse.js`), and only by that: it is how Avrae tracks one (owner, 2026-12-28). `/duel` is refused for any pinned initiative post, ended or not, and no longer for other pins (owner, 2026-12-28). That pin gives no warning on a duel closed from the message menu. A combat can have another name than "Current initiative", so the post is recognized by its layout (`INIT_POST`).
+- `nextBreak` in `parse.js` is the message of the first scene break or finished duel after the one that was read. With one, Close Officially is greyed out and there is no Abort (owner, 2026-12-29), and the roleplay is read around that message instead of the one that staff clicked.
+- **Duels that were never marked as ended** (`SOURCE.UNMARKED_END`, owner, 2026-12-29). Avrae only marks the initiative post as ended, and unpins it, after sending the player who ran `!i end` a private report. If their DMs are closed, that fails, and the post stays pinned without "COMBAT ENDED". From the message menu, `findUnmarkedStart` in `parse.js` finds the post by the message that staff clicked, and Avrae's "Combat ended." shows that it is over. `/duel` stays refused by the pin.
 
 The warning list is §11. The ones for duels: closed by someone who didn't take part, closed from the message menu, initiative still active,
 too little RP, characters left out, a winner picked by hand, and too many messages to read.

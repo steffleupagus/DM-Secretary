@@ -23,13 +23,22 @@ function placeIssues(embed, award)
 	// In the order of the fields. The award has them in the order of the initiative
 	const characters = award.participants.toSorted((a, b) => Number(b.win) - Number(a.win));
 
-	// What is about one character goes under what their field says already
+	// What is about one character goes in their field: behind the line it is about, such as the RP, or else below the rest
 	const { ITEM, PERSONAL } = ISSUE_STYLE;
-	const getPersonalLine = ({ type, data }) => `${type.isWarning ? PERSONAL.WARNING : PERSONAL.NOTE}${type.text(data)}`;
+	const getPersonalText = ({ type, data }) => `${type.isWarning ? PERSONAL.WARNING : PERSONAL.NOTE}${type.text(data)}`;
 	const characterFields = json.fields.slice(0, characters.length).map((field, i) =>
 	{
 		const own = issues.filter(({ type, data }) => type.isPersonal && data.user === characters[i].user && data.char === characters[i].char);
-		return { ...field, value: [field.value, ...own.map(getPersonalLine)].join('\n') };
+		const lines = field.value.split('\n');
+		for (const issue of own)
+		{
+			const at = issue.type.line ? lines.findIndex(line => line.startsWith(issue.type.line)) : -1;
+			if (at >= 0)
+				lines[at] += ` ${getPersonalText(issue)}`;
+			else
+				lines.push(getPersonalText(issue));
+		}
+		return { ...field, value: lines.join('\n') };
 	});
 	// Everything else is in one of two lists. The notes have no field if there are none
 	const getList = (isWarning) => issues.filter(({ type }) => !type.isPersonal && type.isWarning === isWarning)
@@ -53,7 +62,7 @@ function findType(code)
 	return ISSUE[group]?.[name];
 }
 
-/// A post's fields without the one that placeIssues added. Lines inside a character's field stay, so that field has to be written again
+/// A post's fields without the one that placeIssues added. What is inside a character's field stays, so that field has to be written again
 function removeNotesField(fields)
 {
 	return fields.filter(field => field.name !== ISSUE_STYLE.NOTE_FIELD);

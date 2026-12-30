@@ -390,8 +390,8 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
 - **What DMs notice:** at the top of the post, in its description, a heading "⚠️ Warnings" with a list, and an orange post. Below the characters, a field "ℹ️ Info" with what is only worth knowing. Too little roleplay is said in the character's own field.
-  - Warnings: Closed by non-participant @name · Winner user-selected @name. In the character's field: ⚠️ Low RP
-  - Info: Force-close @name · Omitted, with each name on its own line
+  - Warnings: Closed by non-participant @name · Winner manually selected by @name. In the character's field, behind the posts and characters: ⚠️ Low RP
+  - Info: Force close by @name · Omitted (no level), with each name on its own line
   - The warnings were a field above the characters at first, but weren't visible enough (owner, 2026-12-28).
   - Short on purpose (owner, 2026-12-28).
 - **Nothing is blocked,** and no exp changes. Approve works as before. The exp log post for players says nothing about it.
@@ -402,8 +402,8 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **Test in DEV:**
   1. Close a duel with `/duel` as one of its players, with a clear winner: no warning, and no orange. With a companion or summon in the initiative, there is a note with its name.
   2. Close one with `/duel` as someone who wasn't in it: "Closed by non-participant", in orange.
-  3. Close one with both characters standing and pick the winner: "Winner user-selected", with who picked.
-  4. Close one from the message menu, with a clear winner: "Force-close" and who did it, under "Info" below the characters. The post isn't orange.
+  3. Close one with both characters standing and pick the winner: "Winner manually selected by" and who picked.
+  4. Close one from the message menu, with a clear winner: "Force close by" and who did it, under "Info" below the characters. The post isn't orange.
   5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
   6. "Low RP" only shows in DEV for a player who wrote nothing (part 2), because any other amount is enough there.
 
@@ -415,11 +415,15 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   - Send Approval only sends the DMs their post, marked "Approval only, nothing was closed". Nothing is posted in the duel's channels, so an older duel can be sent again. The transcript is only shown to the staff member.
   - **It can give exp twice:** the bot doesn't know that a duel was approved before. The question says so.
   - Scenes get Cancel too, but not Send Approval, because Close Officially from the message menu already posts nothing in the scene's channel. DEV keeps Test with Approval for them.
-- **While another duel's initiative is pinned,** `/duel` is refused, as it always was. From the message menu, Close Officially is greyed out and nothing can be aborted. Send Approval and Close as Test work. Only the pin counts, because that is how Avrae tracks an active initiative (owner, 2026-12-28).
+- **While an initiative is pinned,** `/duel` is refused. Only the pin counts, because that is how Avrae tracks an active initiative (owner, 2026-12-28).
+- **Close Officially is greyed out only if the duel has a break on both ends** (owner, 2026-12-29): its own initiative post, and a scene break or another finished duel after it. It can't be aborted then either. So the most recent duel can always be closed officially, also if a new one has started below it. That puts a scene break in the new one, so use Send Approval then.
+- **The roleplay goes by the last scene break** from the message menu too, as with `/duel` (2026-12-29). Before, it was read both ways from the clicked message, so what was written before a later `!br` still counted. For a duel that was closed before, it is what was there at the time.
 - **What DMs notice:** more warnings, all in orange.
   - Initiative still pinned
+  - Initiative not marked as ended (below)
   - Low RP for both characters if nobody wrote anything. "Start Links" then says "No roleplay".
   - Only partly read: RP (or duel, or both). Also with `/duel`. The bot reads up to 500 roleplay messages in each direction, and 1000 of a duel from its initiative post.
+- **A duel that ended without the mark** (owner, 2026-12-29). Avrae only marks its initiative post as ended, and unpins it, after sending a private report to the player who ran `!i end`. If their DMs are closed, it does neither. Staff can close such a duel from the message menu, by any of its messages, because the bot then goes by Avrae's "Combat ended." message. The bot doesn't take the pin off, so staff have to, or `/duel` stays refused in that channel.
 - **The combat must have ended.** Until then Avrae's post doesn't have the final HP, and the bot can't read the duel. Staff are told to end it with `!i end`.
 - **Aborting** a duel without roleplay is only offered with `/duel`, because from the message menu it can now be closed.
 - **Way back:** revert the pull request. The older version passes over the new warnings.
@@ -429,8 +433,9 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   3. Finish a duel without writing any roleplay since the last scene break. `/duel` refuses it. From the message menu it closes, with "Low RP" for both and "No roleplay".
   4. A normal duel with `/duel`: none of these.
   5. Close and approve a duel. Start a new one in the same channel and don't end it. From the message menu on the older duel: Close Officially is greyed out. Send Approval gives the DMs a post, and nothing appears in the duel's channels. `/duel` is refused. Then end the new duel and close it with `/duel`, as usual.
-  6. Cancel, on a duel and on a scene: nothing is posted.
-  7. "Only partly read" needs more than 500 messages, so only the tests cover it.
+  6. Close your DMs for the server (Privacy Settings), finish a duel with `!i end`, and check that its post is still pinned without "COMBAT ENDED". `/duel` refuses it. From the message menu it closes, with "Initiative not marked as ended". Then unpin the post.
+  7. Cancel, on a duel and on a scene: nothing is posted.
+  8. "Only partly read" needs more than 500 messages, so only the tests cover it.
 
 ### Group duels
 

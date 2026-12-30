@@ -73,15 +73,15 @@ async function processDuel(interaction, message)
 	//matter. From the message menu, staff can close the duel anyway, and the DMs get a warning
 	const pins = await mechChan.messages.fetchPins()
 	const isPinned = pins.items.some(({message}) => isInitiative(message));
-	//Only a duel that has ended can be closed, so a pinned initiative that hasn't ended belongs to another one
-	const isOtherRunning = pins.items.some(({message}) => isActiveInitiative(message));
+	//Only a duel that has ended can be closed, so a pinned initiative without the mark belongs to another one, or Avrae never marked this one
+	const isActivePinned = pins.items.some(({message}) => isActiveInitiative(message));
 	if (isPinned && !message) throw new Error(ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
 	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
 	try {
-		return await processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isOtherRunning});
+		return await processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isActivePinned});
 	} finally {
 		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
 		Mutex.unlock(mechChan);
@@ -93,27 +93,29 @@ async function processDuel(interaction, message)
 /// @interaction, @message: as for processDuel
 /// @rpChan, @mechChan: The duel's two channels
 /// @isPinned: Whether an initiative is pinned in the mechanics channel. Only possible from the message menu
-/// @isOtherRunning: Whether that is the initiative of another duel, which is still going on. Closing would put a scene break in the middle of it, so
-///   staff can then only send this one for approval, or test
+/// @isActivePinned: Whether one of those isn't marked as ended. It is another duel's, or this one's, which has a warning of its own
 ///
-async function processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isOtherRunning})
+async function processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isActivePinned})
 {
 	const guild = interaction.guild
 	//True if nothing may be posted in the duel's channels, so that the duel stays open: a test, or one that is only sent for approval. In DEV, /duel with the "private"
 	//option is always one. From the message menu, the moderator is asked at the end
 	let isTest = config.DEV && interaction.ephemeral === true && !message;
-	//Whether the DMs still get their post then (Send Approval). For a duel that was closed before, or while another one is going on
+	//Whether the DMs still get their post then (Send Approval). For a duel that was closed before
 	let withApproval = false;
 
 	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
-	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
-	//A duel whose combat hasn't ended can't be read, so not even staff can close it
+	//A duel whose combat hasn't ended has no result yet, so not even staff can close it
 	if (!duelData) return Mutex.unlock(mechChan, isPinned ? ERROR_NOT_ENDED : ERROR_NO_DUEL);
+	//The roleplay since the last scene break. For a duel that something else comes after, it is what was there at that time. It doesn't go by
+	//the message that staff clicked, because a break posted after that one, such as Avrae's !br, wouldn't cut off what came before
+	const rpData = await MsgUtils.getRoleplayData(rpChan, duelData.nextBreak);
+	const isClosed = Boolean(duelData.nextBreak);
 	//For a duel that can't be closed: says why, and offers to abort it instead. Gives the command's reply if it was aborted, or null
-	//if it is still open. Not offered for a test or while another duel is going on, because aborting posts in the duel's channels
-	const offerAbort = async (problem) => isTest || isOtherRunning ? null : await offerDuelAbort({interaction, rpChan, mechChan, duelData}, problem);
+	//if it is still open. Not offered for a test or if something else comes after the duel, because aborting posts in the duel's channels
+	const offerAbort = async (problem) => isTest || isClosed ? null : await offerDuelAbort({interaction, rpChan, mechChan, duelData}, problem);
 	//Nobody wrote anything. From the message menu, staff can close it anyway. rpData is then null, and the DMs see the low RP
 	if (!rpData && !message) return await offerAbort(ERROR_NO_RP) ?? Mutex.unlock(mechChan, ERROR_NO_RP); 
 	
@@ -142,7 +144,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 	const outcome = await determineWinner(duelData, interaction);
 	if (outcome.aborted)
 	{
-		const choice = message ? await askCloseType(interaction, "duel", {isOtherRunning, isAbort:true}) : null;
+		const choice = message ? await askCloseType(interaction, "duel", {isClosed, isAbort:true}) : null;
 		if (message && !choice) return buildDuelCanceledReply(NO_CLOSE_TYPE);
 		return await abortDuel({rpChan, mechChan, isTest: isTest || choice == "test", user:outcome.aborted});
 	}
@@ -164,7 +166,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 	//From the message menu, the moderator decides last whether this is for real. Nothing has been posted yet
 	if (message)
 	{
-		const choice = await askCloseType(interaction, "duel", {isOtherRunning});
+		const choice = await askCloseType(interaction, "duel", {isClosed});
 		if (!choice) return buildDuelCanceledReply(NO_CLOSE_TYPE);
 		isTest = choice != "official";
 		withApproval = choice == "approval";
@@ -189,8 +191,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 		//How it was closed, for the warnings on the DMs' post
 		closing:{
 			by:interaction.user.id, fromMenu:Boolean(message), pickedBy:outcome.pickedBy ?? null,
-			//A pinned initiative of another duel says nothing about this one
-			isPinned:isPinned && !isOtherRunning,
+			isPinned:isPinned && !isActivePinned, isUnmarked:duelData.isUnmarked,
 			//Nothing at all is always too little, also in DEV
 			minRp:{posts:Math.max(MIN_POSTS, 1), length:MIN_CHARS},
 			partlyRead:[...(rpData?.truncated ? ["RP"] : []), ...(duelData.truncated ? ["duel"] : [])]

@@ -17,6 +17,8 @@ const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(<@([0-9]+)>\).*/gim;
 const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/([0-9]+) HP(?:, [0-9]+ temp)?>.*/gim;
 //The round shown at the top of the initiative post
 const ROUND_MATCH = /.*\(round ([0-9]+)\)/i;
+//How the initiative post starts: "Current initiative: 17 (round 1)" and a line below it. A combat can have another name there
+const INIT_POST = /^```md\n.*: .* \(round [0-9]+\)\n=/i;
 //Any turn message. These are left out of the transcript
 const INIT_REGEX = /Initiative [0-9]+ \(round [0-9]+\)/i;
 //Avrae adds this to the initiative post when the combat ends
@@ -35,19 +37,28 @@ const SEARCH_LIMIT = 1000;
 /// Find a duel in its mechanics channel and read it
 /// @mechChan: The mechanics channel
 /// @message: Optionally, any message of the duel. Without it, the most recent duel is used, unless it is already closed
-/// → what parseDuel gives, with the id and the link of the initiative post (startId and start), and truncated: whether there were too
-///   many messages to read up to the end of the combat. null if there is no duel
+/// → what parseDuel gives, with the id and the link of the initiative post (startId and start). null if there is no duel. Also:
+///     truncated   whether there were too many messages to read up to the end of the combat
+///     isUnmarked  whether the combat ended, but its initiative post doesn't say so. Only found from the message menu
+///     nextBreak   the message of the first scene break or finished duel after this one, or null. Without a message there never is one
 ///
 async function getDuelData(mechChan, message=null)
 {
-	let duel = null;
+	let duel = null, isUnmarked = false;
 	if (message)
 	{
 		//The initiative post comes first, so only look ahead from it. From any other message, look both ways
 		if (parseInitiative(message))
 			duel = await MsgUtils.findNextBreak(mechChan, message, SEARCH_LIMIT)
 		else
+		{
 			duel = await MsgUtils.findFenceposts(mechChan, message, 5000)
+			//An initiative post without the mark isn't a break, so everything back to the break before it was found
+			const start = findUnmarkedStart(duel.messages, message);
+			isUnmarked = start >= 0;
+			if (isUnmarked)
+				duel = {...duel, messages:duel.messages.slice(start)};
+		}
 	}
 	else
 	{
@@ -56,29 +67,58 @@ async function getDuelData(mechChan, message=null)
 	}
 	if (!duel) return null;
 
-	var duelData = parseDuel(duel.messages);
+	//Without the mark, Avrae's message has to show that the combat ended
+	var duelData = parseDuel(duel.messages, isUnmarked && duel.messages.some(isCombatEnd));
 	if (duelData)
 	{
+		duelData.isUnmarked = isUnmarked;
 		const start = duel.messages[0];
 		duelData.startId = start.id;
 		duelData.start = start.url;
 		//Messages after the end of the combat don't matter. parseDuel stops there
 		duelData.truncated = Boolean(duel.truncated) && duelData.events.at(-1)?.event != COMBAT_END;
+		duelData.nextBreak = duel.nextBreak ?? null;
 	}
 	return duelData;
 }
 
 /// Whether a pinned message is an initiative post, and whether it is one of a combat that hasn't ended. Only for pins: Avrae pins the real one,
 /// but can post copies of it
-const isInitiative = (message) => message.author?.id == config.bots.avrae && (message.content ?? "").includes("Current initiative:");
+const isInitiative = (message) => message.author?.id == config.bots.avrae && INIT_POST.test(message.content ?? "");
 const isActiveInitiative = (message) => isInitiative(message) && !INIT_MATCH.test(message.content);
+
+/// Whether a message is the one that Avrae ends a combat with
+const isCombatEnd = (message) => message.author?.id == config.bots.avrae && message.content == COMBAT_END;
+
+///
+/// Find the initiative post of the duel that a message belongs to, if that post isn't marked as ended. Avrae only marks and unpins it after sending
+/// a private report to whoever ended the combat, so it does neither if that player's DMs are closed
+/// @messages: Oldest first, with the message in it
+/// → its place in the list, or -1 if the duel's post is marked, or there is no duel up to the message
+///
+function findUnmarkedStart(messages, message)
+{
+	let last = messages.findIndex(m => m.id == message.id);
+	while (last >= 0)
+	{
+		//The first one since the combat before, because during a duel `!i list` posts copies
+		const previousEnd = messages.slice(0, last).findLastIndex(isCombatEnd);
+		const start = messages.findIndex((m, i) => i > previousEnd && i <= last && isInitiative(m));
+		if (start >= 0)
+			return isActiveInitiative(messages[start]) ? start : -1;
+		//The message came after the end of that combat, so it belongs to it
+		last = previousEnd;
+	}
+	return -1;
+}
 
 ///
 /// Start the duel data from the initiative post: the rounds, and everyone in it with their HP. It doesn't say who plays them, so
 /// each user is 0 for now
+/// @hasEnded: True if the combat is known to have ended, although the post doesn't say so
 /// → the duel data, or null if this isn't an initiative post or its combat hasn't ended
 ///
-function parseInitiative(message)
+function parseInitiative(message, hasEnded=false)
 {
 	var duelData = {	
 						guild:message.channel.guild.id,
@@ -89,7 +129,7 @@ function parseInitiative(message)
 						events:[]
 				   };
 
-	if (!INIT_MATCH.test(message.content)) return null;
+	if (!hasEnded && !INIT_MATCH.test(message.content)) return null;
 
 	//Get the duration (in rounds)
 	if (!ROUND_MATCH.test(message.content)) return null;
@@ -110,12 +150,13 @@ function parseInitiative(message)
 ///
 /// Read a duel from its messages: who plays each character, and the events of each round
 /// @messages: Oldest first, starting with the initiative post
+/// @hasEnded: As for parseInitiative
 /// → the duel data, or null if the first message isn't the initiative post of a finished combat
 ///
-function parseDuel(messages)
+function parseDuel(messages, hasEnded=false)
 {
 	//Start with the Initiative
-	var duelData = parseInitiative(messages[0]);
+	var duelData = parseInitiative(messages[0], hasEnded);
 	if (!duelData) return null;
 
 	//Anything before the first turn counts as round 0

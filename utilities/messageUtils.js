@@ -219,11 +219,13 @@ async function findLastBreak(channel, message = null, limit = 500)
 	return data;
 }
 
-//Find the next scene break forward from a given message
+//Find the next scene break forward from a given message. nextBreak is that break's message, or null if there is none
 async function findNextBreak(channel, message, limit = 500)
 {
 	console.log(`findNextBreak (${message.id})`)
 	let data = await findRegexBreak(channel, BreakRegex, limit, message.id, true);
+
+	data.nextBreak = data.id ? data.messages.at(-1) : null;
 
 	//Include the starting point for this one
 	{
@@ -248,8 +250,9 @@ async function findFenceposts(channel, message, limit = 500)
 		before.id = before.messages[0].id
 	console.log(`findFenceposts: ${before.id}->${after.id} | ${messages.length} total messages`)
 
-	//Truncated if either side was
-	return { start: before.id, end: after.id, messages: messages, truncated: before.truncated || after.truncated };
+	//Truncated if either side was. nextBreak is the message of the break that ends it, which can be the given message, or null
+	return { nextBreak: isSceneBreak(message) ? message : after.nextBreak,
+			  start: before.id, end: after.id, messages: messages, truncated: before.truncated || after.truncated };
 }
 
 function isSceneBreak(message)

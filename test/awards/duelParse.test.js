@@ -9,7 +9,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChanUtils = require('../../utilities/channelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Utils = require('../../utilities/utilFuncs.js');
-const { getDuelData, parseInitiative, parseDuel, generateTranscriptFromData } = require('../../utilities/awards/types/duel/parse.js');
+const { getDuelData, isInitiative, isActiveInitiative, parseInitiative, parseDuel, generateTranscriptFromData } = require('../../utilities/awards/types/duel/parse.js');
 const { THUMB } = require('../../utilities/awards/constants.js');
 const log = require('../../data/tests/duelMessages.json');
 
@@ -139,6 +139,51 @@ test('a duel of more than 500 messages is found', async (t) => {
 		assert.equal(duel.events.at(-1).event, 'Combat ended.');
 		assert.equal(duel.truncated, false);
 	}
+});
+
+/// From the message menu, the break after a duel is found from its initiative post, from another of its messages, and from the break itself. The most
+/// recent duel has none, also if a new one has started below it
+test('the scene break after a duel is found', async (t) => {
+	const duel = makeMessages(), sceneBreak = { ...duel[1], content: '``` ```', embeds: [] };
+	const active = { ...duel[0], content: '```md\nThe arena: 9 (round 1)\n===\n```' };
+	assert.deepEqual([isInitiative(active), isActiveInitiative(active), isInitiative(duel[0]), isActiveInitiative(duel[0]), isInitiative(duel[5])], [true, true, true, false, false]);
+	const closed = makeChannel(t, [...duel, sceneBreak, active]), end = duel.length;
+	for (const from of [0, 5, end])
+		assert.equal((await getDuelData(closed.channel, closed.messages[from])).nextBreak, closed.messages[end]);
+	const open = makeChannel(t, [...duel, active]);
+	for (const from of [0, 5])
+		assert.equal((await getDuelData(open.channel, open.messages[from])).nextBreak, null);
+	assert.equal((await getDuelData(open.channel)).nextBreak, null);
+});
+
+/// An older duel is followed by one whose post was never marked as ended, with a copy of the initiative in it. Each is found from its own messages.
+/// Without Avrae's last message the second one is still going on, and isn't found at all: not even as the older one
+test('a duel whose post isn\'t marked as ended is found by its messages', async (t) => {
+	const older = makeMessages(), [start, ...rest] = makeMessages();
+	const unmarked = { ...start, content: start.content.replace('```-----COMBAT ENDED-----```', '') };
+	const newer = [unmarked, rest[0], unmarked, ...rest];
+	const { channel, messages } = makeChannel(t, [...older, ...newer]);
+	const find = async (from) => { const duel = await getDuelData(channel, messages[from]); return [duel?.startId, duel?.isUnmarked, duel?.events.at(-1).event]; };
+	for (const from of [0, 4, older.length - 1])
+		assert.deepEqual(await find(from), [messages[0].id, false, 'Combat ended.']);
+	for (const from of [older.length, older.length + 2, older.length + 6, messages.length - 1])
+		assert.deepEqual(await find(from), [messages[older.length].id, true, 'Combat ended.']);
+
+	const running = makeChannel(t, [...older, ...newer.slice(0, newer.findIndex(m => m.content === 'Combat ended.'))]);
+	assert.equal(await getDuelData(running.channel, running.messages.at(-1)), null);
+});
+
+/// Avrae's !br cuts off the roleplay before it: when reading the latest, and when reading what was there at the time of a message after it
+test('Avrae\'s scene break cuts off the roleplay before it', async (t) => {
+	t.mock.method(ChanUtils, 'isRoleplayChannel', ({ id }) => id !== 'mech');
+	const post = { author: { id: ALDER, username: 'Alder' }, createdAt: new Date(), content: 'Alder looks around the arena, and slowly draws the sword.', embeds: [],
+				   channel: { id: 'rp' }, url: 'https://example.com/rp' };
+	const br = { ...post, author: { id: config.bots.avrae, bot: true }, content: '```\n\u200B\n```' };
+	const { channel } = makeChannel(t, [post, post, br, post, br]);	// Numbered from 1000
+	const rpChan = { ...channel, guild: { members: { fetch: async () => {} } } };
+	assert.equal(await MsgUtils.getRoleplayData(rpChan), null);
+	const atThatTime = await MsgUtils.getRoleplayData(rpChan, { ...br, id: '1003.5', channel: { id: 'mech', isThread: () => false } });
+	assert.equal(atThatTime[ALDER].posts, 1);
 });
 
 /// Read from its initiative post, a duel with more than 1000 messages is only read in part, and says so. Chat after its end doesn't count

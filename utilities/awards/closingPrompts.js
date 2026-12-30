@@ -158,24 +158,25 @@ const CLOSE_TYPE_TEXT =
 /// right before anything is posted.
 /// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
 /// @type: 'duel' or 'scene'
-/// @isOtherRunning: Whether another duel is going on in the channel. Close Officially is then greyed out, because its scene break would cut that duel in two
+/// @isClosed: Whether a scene break or another finished duel comes after this duel. Close Officially is then greyed out, because its own scene break
+///   would end whatever is there now
 /// @isAbort: Whether the duel ends without a winner. There is nothing to approve then
 /// → 'official', 'test', 'approval' (only sent to the DMs), or null if it was canceled or there was no answer
 ///
-async function askCloseType(interaction, type = 'duel', { isOtherRunning = false, isAbort = false } = {})
+async function askCloseType(interaction, type = 'duel', { isClosed = false, isAbort = false } = {})
 {
 	const { thumb, official, test, approval } = CLOSE_TYPE_TEXT[type];
 	const canSend = approval && !isAbort;
 	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
 	const buttons = Prompt.createButtonRow([
-		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official', disabled: isOtherRunning },
+		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official', disabled: isClosed },
 		...(canSend ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: approval.label, custom_id: 'approval' }] : []),
 		{ style: ButtonStyle.Secondary, emoji: '🧪', label: 'Close as Test', custom_id: 'test' },
 		{ style: ButtonStyle.Secondary, emoji: '❌', label: 'Cancel', custom_id: 'cancel' },
 	]);
 	const choice = await askWithButtons(interaction, [], {
 		title: `Close this ${type} for real?`,
-		description: `**Close Officially:** ${isOtherRunning ? 'not possible while another duel is going on here.' : official}`
+		description: `**Close Officially:** ${isClosed ? 'not possible, because a scene break or another duel comes after this one.' : official}`
 			+ (canSend ? `\n**${approval.label}:** ${approval.text}` : '')
 			+ `\n**Close as Test:** ${test}\n${LAYOUT.SPACER}`,
 		thumbnail: { url: thumb },
