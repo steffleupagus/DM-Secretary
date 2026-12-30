@@ -147,8 +147,9 @@ const NOTE =
 	POPUP_LABEL: 'For DMs and players. Empty removes it',
 	/// The name of the field that shows the note, on the approval post and in the exp log post
 	FIELD: '📝 Note',
-	/// The fields of a duel's approval post that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
-	FIELDS_ABOVE: ['Transcript', 'Data'],
+	/// The fields of a duel's approval post that the note goes after. Posts from before Duel 14 part 4 have the transcript in a field of its own, and
+	/// those from before Duel 13 also a Data link after it
+	FIELDS_ABOVE: ['Links', 'Transcript', 'Data'],
 };
 
 /// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askDuelEditDetails in approvalPrompts.js)

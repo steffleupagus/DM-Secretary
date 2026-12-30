@@ -421,7 +421,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **What DMs notice:** more warnings, all in orange.
   - Initiative still pinned
   - Initiative not marked as ended (below)
-  - Low RP for both characters if nobody wrote anything. "Start Links" then says "No roleplay".
+  - Low RP for both characters if nobody wrote anything. "Links" then says "No roleplay".
   - Only partly read: RP (or duel, or both). Also with `/duel`. The bot reads up to 500 roleplay messages in each direction, and 1000 of a duel from its initiative post.
 - **A duel that ended without the mark** (owner, 2026-12-29). Avrae only marks its initiative post as ended, and unpins it, after sending a private report to the player who ran `!i end`. If their DMs are closed, it does neither. Staff can close such a duel from the message menu, by any of its messages, because the bot then goes by Avrae's "Combat ended." message. The bot doesn't take the pin off, so staff have to, or `/duel` stays refused in that channel.
 - **The combat must have ended.** Until then Avrae's post doesn't have the final HP, and the bot can't read the duel. Staff are told to end it with `!i end`.
@@ -441,6 +441,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 
 - **What DMs notice** on the approval post:
   - The number of rounds, behind the link to the duel.
+  - One field "Links" with the roleplay, the duel and the transcript (owner, 2026-12-29). Without a transcript, as with Send Approval, its line is left out. Posts from before this keep "Start Links" and "Transcript".
   - When the duel was closed, in the footer, in their own time zone. Before, it was the server's time.
   - Once decided, the decision's field says when, also in their own time zone, and who on the line below it (owner, 2026-12-29). The footer no longer has the DM's id.
   - Approve is greyed out while nobody would get any exp: the loser is below Level 3, or a DM set both to 0. It can be clicked again once an edit gives someone exp. Such a duel is finished with Reject.

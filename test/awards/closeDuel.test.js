@@ -264,7 +264,8 @@ for (const dev of [false, true]) test(`Send Approval only sends the DMs\' post${
 	assert.ok(post.content.startsWith('📨 Approval only'));
 	assert.deepEqual(post.files.map(file => file.name), ['award.json']);
 	assert.equal(JSON.parse(post.files[0].attachment.toString()).sources[0].transcript, null);
-	assert.ok(post.embeds[0].data.fields.some(field => field.name === 'Transcript' && field.value === 'None'));
+	// Nothing was posted in the duel's channels, so there is no transcript to link to
+	assert.ok(!post.embeds[0].data.fields.find(field => field.name === 'Links').value.includes('Transcript'));
 	assert.ok(followUps.some(post => JSON.parse(JSON.stringify(post.embeds[0])).title === 'Duel Transcript'));
 });
 
@@ -373,12 +374,12 @@ test('the DMs\' post has the award file', async (t) => {
 	assert.deepEqual(award.sources, [{ channel: MECH, start: log.messages[0].id,
 		roleplay: { channel: RP, start: '9' }, transcript: `${MECH}-1` }]);
 
-	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), [INFO, 'Start Links', 'Transcript']);
+	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), [INFO, 'Links']);
 	// The post shows the same amounts as its file
 	assert.ok(post.embeds[0].data.fields[0].value.includes('`450`xp [of `500` cap]'), post.embeds[0].data.fields[0].value);
 	assert.ok(post.embeds[0].data.fields[1].value.includes('`150`xp [of `600` cap]'), post.embeds[0].data.fields[1].value);
-	// How long the duel took is next to its link
-	assert.match(post.embeds[0].data.fields.find(field => field.name === 'Start Links').value, /\[Duel\]\(.+\) · 2 rounds$/);
+	// How long the duel took is next to its link, and the transcript is last
+	assert.match(post.embeds[0].data.fields.find(field => field.name === 'Links').value, /^\[Roleplay\]\(.+\)\n\[Duel\]\(.+\) · 2 rounds\n\[Transcript\]\(.+\)$/);
 	// The footer explains Approve and Reject, and ends with when the duel was closed, which Discord adds from the timestamp
 	assert.equal(post.embeds[0].data.footer.text, '✅ Approve | ❌ Reject (no exp)\nClosed');
 	assert.equal(Date.parse(post.embeds[0].data.timestamp), award.loggedAt);
@@ -399,7 +400,7 @@ test('the DMs\' post has its buttons from the start', async (t) => {
 const UNUSUAL = { isPrivate: true, message: MESSAGE, by: OUTSIDER, corinHp: 30, rp: { posts: 2, length: 500 } };
 
 /// What its post shows, from top to bottom, with the given names for the two characters' fields
-const unusualFields = (...characters) => [...characters, INFO, 'Start Links', 'Transcript'];
+const unusualFields = (...characters) => [...characters, INFO, 'Links'];
 
 /// How often a field says that not enough was written, behind the posts and characters
 const countRpWarnings = (field) => field.value.match(/^RP: `\d+` Posts, `\d+` Chars ⚠️ Low RP$/gm)?.length ?? 0;
@@ -472,7 +473,7 @@ test('a duel without roleplay can be closed from the message menu', async (t) =>
 	const { fields } = post.embeds[0].toJSON();
 	assert.equal(isClosed, true);
 	assert.deepEqual(fields.slice(0, 2).map(countRpWarnings), [1, 1]);
-	assert.match(fields.find(field => field.name === 'Start Links').value, /^No roleplay\n\[Duel\]/);
+	assert.match(fields.find(field => field.name === 'Links').value, /^No roleplay\n\[Duel\]/);
 	assert.equal(awardOf(post).sources[0].roleplay, null);
 	await assert.rejects(closeDuel(t, { dev: false, rp: null }), { message: /No roleplay found/ });
 });
@@ -1503,10 +1504,10 @@ test('a Reopen cut off by a restart is finished by the next click', async (t) =>
 /// The note in an embed, as its field's text: [] without one
 const noteText = (embed) => (embed.fields ?? embed.data?.fields ?? []).filter(field => field.name === '📝 Note').map(field => field.value);
 
-/// Posts from before Duel 13 also have a Data link after the transcript. The note goes after both, and before a decision's field
-test('the note goes after the Data link that older posts have', () => {
+/// Older posts have the transcript in a field of its own, and some a Data link after it. The note goes after all of them, and before a decision's field
+test('the note goes after the links, also on older posts', () => {
 	const award = { comments: [{ user: ALDER, text: 'Good fight', at: 1 }] };
-	for (const links of [['Start Links', 'Transcript', 'Data'], ['Start Links', 'Transcript']])
+	for (const links of [['Start Links', 'Transcript', 'Data'], ['Start Links', 'Transcript'], ['Links']])
 	{
 		const embed = new EmbedBuilder({ fields: [...links, '✅ Duel Approved'].map(name => ({ name, value: 'x' })) });
 		assert.deepEqual(placeNote(embed, award, NOTE.FIELDS_ABOVE).data.fields.map(field => field.name), [...links, '📝 Note', '✅ Duel Approved']);
@@ -1521,7 +1522,7 @@ test('the note is saved and shown on the DMs\' post', async (t) => {
 	assert.equal(file.status, 'pending');
 	assert.deepEqual(popups, [null]);
 	const names = embed.fields.map(field => field.name);
-	assert.equal(names.indexOf('📝 Note'), names.indexOf('Transcript') + 1);
+	assert.equal(names.indexOf('📝 Note'), names.indexOf('Links') + 1);
 	assert.match(noteText(embed)[0], new RegExp(`^<@${ALDER}> <t:\\d+:d>\nGood fight$`));
 	// One edit, with the file, and the buttons stay as they were
 	assert.equal(edits.length, 1);
@@ -1647,7 +1648,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.equal(win.value, `<@${CORIN}>- \`375\`xp [of \`600\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`0\`/\`47\`>`);
 	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
 	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
-	assert.deepEqual(rest.map(field => field.name), [INFO, 'Start Links', 'Transcript']);
+	assert.deepEqual(rest.map(field => field.name), [INFO, 'Links']);
 	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
@@ -1678,7 +1679,7 @@ test('changing the winner twice gives the first amounts back', async (t) => {
 	assert.deepEqual(results(file), AS_CLOSED);
 	assert.deepEqual(file.corrections.map(c => c.to), ['Corin Vale', 'Alder']);
 	assert.equal(embed.description.split(EDIT.EDITED_MARK).length - 1, 1);
-	assert.equal(embed.fields.length, 5);
+	assert.equal(embed.fields.length, 4);
 });
 
 /// Undo and Reopen put the post back as it was before the decision, so with the change
@@ -2013,7 +2014,7 @@ test('Reverse takes back one change at a time', async (t) => {
 	assert.equal(twice.file.corrections, undefined);
 	assert.ok(twice.embed.fields[0].value.includes('`450`xp'));
 	assert.equal(twice.embed.description, LAYOUT.SPACER);
-	assert.equal(twice.embed.fields.length, 5);
+	assert.equal(twice.embed.fields.length, 4);
 	assert.deepEqual(twice.replies, []);
 });
 

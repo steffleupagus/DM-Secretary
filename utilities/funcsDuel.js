@@ -701,15 +701,15 @@ async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 	const rpLink   = duelData.links.rp ? `[Roleplay](${duelData.links.rp})` : "No roleplay"
 	const duelLink = duelData.links.duel
 	const { rounds } = award.meta;
-	const transcript = duelData.transcript ? `[Transcript](${duelData.transcript})` : "None"
+	//Missing for a duel that was only sent for approval
+	const transcript = duelData.transcript ? `\n[Transcript](${duelData.transcript})` : ""
 	var dmEmbed = new EmbedBuilder() 
 		.setTitle(DUELTITLE)
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(LAYOUT.SPACER)
 		.addFields([
 			...sides,
-			{name: "Start Links", value:`${rpLink}\n[Duel](${duelLink}) · ${rounds} ${rounds === 1 ? "round" : "rounds"}`, inline: true},
-			{name: "Transcript", value: transcript, inline: true}
+			{name: "Links", value:`${rpLink}\n[Duel](${duelLink}) · ${rounds} ${rounds === 1 ? "round" : "rounds"}${transcript}`}
 		]);
 	setDuelApprovalFooter(dmEmbed, award.loggedAt);
 
