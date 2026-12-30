@@ -256,7 +256,7 @@ async function finishDuelDecision(client, award, record, status)
 ///
 /// DEV only (cmd_EndDuel.js checks): move a waiting duel's close time in its award file back one day, so that it counts on the
 /// day before. Approving it then works as a late approval does, without waiting for the reset. Each click goes back another day.
-/// The post's footer still shows when the duel was really closed.
+/// The post's footer still shows when the duel was really closed, until it is approved.
 /// @interaction: The click on the post's Day Back button, already answered privately (deferReply)
 ///
 async function backdateDuel(interaction)
@@ -348,8 +348,9 @@ async function countDuelAgainstCap(award, awardId, button, sides)
 
 ///
 /// The duel from its award, in the shape approveDuel in funcsDuel.js takes, with the exp set by hand where there is one
-/// → { winner, loser, draw, logDate, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM made it a
-///   draw (edit.js). logDate is on the server clock, as funcsDuel.js keeps it, so its footers show the same time
+/// → { winner, loser, draw, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM made it a
+///   draw (edit.js). closedAt is when the duel was closed, and logDate the same on the server clock,
+///   as funcsDuel.js keeps it, for the date in the exp log post's title
 ///
 function getDuelFromAward(award)
 {
@@ -360,7 +361,8 @@ function getDuelFromAward(award)
 	if (!winner || !loser)
 		throw new Error('The award has no winner and loser');
 	const [{ channel, start }] = award.sources;
-	return { winner: side(winner), loser: side(loser), draw: award.meta?.draw === true, logDate: time.toServerClock(award.loggedAt), channel, id: start };
+	return { winner: side(winner), loser: side(loser), draw: award.meta?.draw === true, logDate: time.toServerClock(award.loggedAt),
+			 closedAt: award.loggedAt, channel, id: start };
 }
 
 ///

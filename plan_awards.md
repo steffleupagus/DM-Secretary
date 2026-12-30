@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 2 (on `award_warnings`) · **Next:** its other parts
+**Updated:** 2026-12-29 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 3 (on `award_warnings`) · **Next:** its other parts
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -381,10 +381,10 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 
 | Part | What it is about | Status |
 |---|---|---|
-| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit; to be tried in DEV |
-| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28, to be run on Replit and in DEV |
-| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | |
-| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read | |
+| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit and in DEV |
+| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
+| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29, to be run on Replit and in DEV |
+| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | |
 | **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100) | |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
@@ -407,7 +407,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
   6. "Low RP" only shows in DEV for a player who wrote nothing (part 2), because any other amount is enough there.
 
-#### Duel 14, part 2: closing a duel that /duel refuses (built 2026-12-28; to be run on Replit and in DEV)
+#### Duel 14, part 2: closing a duel that /duel refuses (built 2026-12-28; works in DEV, owner, 2026-12-29)
 
 - **What staff notice:** from the message menu they can now close a duel while an initiative is still pinned in the mechanics channel, and one where nobody wrote anything. `/duel` still refuses both.
 - **Only initiative posts count as pinned** (owner, 2026-12-28), whether their combat has ended or not. Before, any pinned message stopped `/duel`.
@@ -436,6 +436,22 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   6. Close your DMs for the server (Privacy Settings), finish a duel with `!i end`, and check that its post is still pinned without "COMBAT ENDED". `/duel` refuses it. From the message menu it closes, with "Initiative not marked as ended". Then unpin the post.
   7. Cancel, on a duel and on a scene: nothing is posted.
   8. "Only partly read" needs more than 500 messages, so only the tests cover it.
+
+#### Duel 14, part 3: more on the duel's post (built 2026-12-29; to be run on Replit and in DEV)
+
+- **What DMs notice** on the approval post:
+  - The number of rounds, behind the link to the duel.
+  - When the duel was closed, in the footer, in their own time zone. Before, it was the server's time.
+  - Once decided, the decision's field says who and when, also in their own time zone. The footer no longer has the DM's id.
+  - Approve is greyed out while nobody would get any exp: the loser is below Level 3, or a DM set both to 0. It can be clicked again once an edit gives someone exp. Such a duel is finished with Reject.
+- **Only duels.** Scenes get the closing time in part 4 (owner, 2026-12-29). Approve isn't greyed out for them, because a scene without exp can still have NPCs or Level 20s whose players choose.
+- **Exp and closing stay the same.** Players notice nothing: the Duel Complete summary still shows the server's time.
+- **Way back:** revert the pull request. Posts made meanwhile keep working.
+- **Test in DEV:**
+  1. Close a duel. The post shows the rounds, and "Closed" with your own time.
+  2. Set both characters' exp to 0 with Edit: Approve is greyed out. Set one to 100: it can be clicked again.
+  3. Approve. The footer only says when it was closed, and "Duel Approved" says who, when, and has the link. Undo: the footer explains the buttons again.
+  4. Approve a duel whose post was made before this part. It works, and gets the new footer.
 
 ### Group duels
 

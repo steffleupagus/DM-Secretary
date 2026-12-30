@@ -4,7 +4,7 @@
 ///
 /// The award code keeps real times, in milliseconds. funcsDuel.js keeps times moved onto its own server clock instead (logDate, from
 /// Utils.getDate), so fromServerClock and toServerClock turn one into the other where the two meet. On Replit that clock is
-/// 6 hours behind UTC, so the time in a duel post's footer can be on another date than its cap day.
+/// 6 hours behind UTC, so the date in an exp log post's title can be another one than its cap day.
 ///
 const { LEDGER, TIME } = require('./constants.js');
 const Utils = require('../utilFuncs.js');

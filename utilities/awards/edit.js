@@ -97,8 +97,9 @@ async function editDuel(interaction)
 
 			if (!applyDuelEdit(award, answer, amount, user.id))
 				return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.ALREADY_SET);
-			// The file and the post's text in one edit. The buttons stay as they are
-			await saveAwardToPost(message, award, { embeds: [buildEditedDuelEmbed(message.embeds[0], award)] });
+			// The file, the post's text and its buttons in one edit. Approve is greyed out if nobody gets anything now
+			await saveAwardToPost(message, award, { embeds: [buildEditedDuelEmbed(message.embeds[0], award)],
+				components: DuelUtils.getApprovalButtons(award) });
 		}
 		finally
 		{

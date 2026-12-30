@@ -13,6 +13,7 @@ const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
 const { addReaction, buildDailyCapField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
+const { hasDuelRewards } = require(`./awards/record.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
 const { createDuelAward } = require(`./awards/types/duel/award.js`);
 const { getDuelData, isInitiative, isActiveInitiative, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
@@ -699,6 +700,7 @@ async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 	//Missing if nobody wrote anything
 	const rpLink   = duelData.links.rp ? `[Roleplay](${duelData.links.rp})` : "No roleplay"
 	const duelLink = duelData.links.duel
+	const { rounds } = award.meta;
 	const transcript = duelData.transcript ? `[Transcript](${duelData.transcript})` : "None"
 	var dmEmbed = new EmbedBuilder() 
 		.setTitle(DUELTITLE)
@@ -706,16 +708,16 @@ async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 		.setDescription(LAYOUT.SPACER)
 		.addFields([
 			...sides,
-			{name: "Start Links", value:`${rpLink}\n[Duel](${duelLink})`, inline: true},
+			{name: "Start Links", value:`${rpLink}\n[Duel](${duelLink}) · ${rounds} ${rounds === 1 ? "round" : "rounds"}`, inline: true},
 			{name: "Transcript", value: transcript, inline: true}
-		])
-		.setFooter({text:buildDuelApprovalFooter(duelData.logDate)});
+		]);
+	setDuelApprovalFooter(dmEmbed, award.loggedAt);
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
 	const post = {content:`${isTest ? "📨 Approval only, nothing was closed · " : ""}<${ping}&${config.role.Helper}>`,embeds:[placeIssues(dmEmbed, award)],
-				  components:getApprovalButtons()}
+				  components:getApprovalButtons(award)}
 	//Loaded here, because approval.js loads this file
 	const { sendDuelApprovalPost } = require(`./awards/approval.js`);
 	return await sendDuelApprovalPost(dmChan, post, {client:guild.client, channel:duelData.channel, award});
@@ -746,14 +748,17 @@ function getDuelResultTitles(winner, loser, draw = false)
 }
 
 ///
-/// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
+/// Set the footer of an approval post: what the buttons do, while it waits for a DM, and when the duel was closed. That is the embed's
+/// timestamp, which Discord puts behind the footer's text, in each reader's own time zone.
 /// Also used by Undo and Reopen, which put a post back as it was (awards/undo.js)
-/// @logDate: When the duel was closed, on the server clock
+/// @embed: The post's embed. It is changed
+/// @closedAt: When the duel was closed (ms, the real time)
+/// @isDecided: Whether a DM has decided. The buttons are then no longer explained
 ///
-function buildDuelApprovalFooter(logDate)
+function setDuelApprovalFooter(embed, closedAt, isDecided = false)
 {
-	const fullDate = Utils.formatDate(new Date(logDate), "DD MMMM YYYY [ hh:mmpm ]")
-	return `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)`
+	const help = isDecided ? "" : "✅ Approve | ❌ Reject (no exp)\n";
+	embed.setFooter({text:`${help}Closed`}).setTimestamp(closedAt);
 }
 
 ///
@@ -817,13 +822,15 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 
 ///
 /// The buttons of an approval post that is waiting for a DM: Approve, Reject (awards/approval.js), Edit (awards/edit.js) and Note
-/// (awards/notes.js). Also used by Undo and Reopen (awards/undo.js)
+/// (awards/notes.js). Also used by Undo and Reopen (awards/undo.js), and after an edit (awards/edit.js).
+/// Approve is greyed out if nobody would get anything, for example because the loser is below Level 3 or a DM set both to 0. Reject still works
+/// @award: The award, for what its characters would get
 /// → the rows. DEV has a second one, for testing, which the live bot never has
 ///
-function getApprovalButtons()
+function getApprovalButtons(award)
 {
 	const rows = [Prompt.createButtonRow([
-		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
+		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve", disabled:!hasDuelRewards(award)},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 		EDIT.BUTTON,
 		NOTE.BUTTON
@@ -847,7 +854,7 @@ function getApprovalButtons()
 /// @duelLogMessage: The DM approval post
 /// @user: The DM whose decision it is. Only the id is used
 /// @subCommand: The button: duel.approve or duel.decline
-/// @duelData: The duel, from the award file: { winner, loser, draw, logDate, channel, id }
+/// @duelData: The duel, from the award file: { winner, loser, draw, logDate, closedAt, channel, id }
 /// @countDuelAgainstCap: The function in awards/approval.js. It gets the winner and the loser, and gives back both after the daily cap: [winner, loser]
 /// @saveDecision: Makes the approval post's last edit, with the decision saved in its file. It gets (view, duelData, logPost): view is
 ///             the post's new text, { embeds, components }, and logPost is null if none was sent
@@ -895,9 +902,7 @@ function getDuelDecisionLabel(subCommand)
 async function postApprovedExp(message, duelData, user, saveDecision, progress)
 {
 	const date      = new Date(duelData.logDate);
-	const veriDate  = Utils.formatDate(Utils.getDate(), "DD MMMM YYYY [ hh:mmpm ]")
 	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
-	const fullDate  = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
 	const rejected  = duelData.subCommand == "duel.decline";
 	const win       = getExpField(duelData.winner, true, false, true)
 	const loss      = getExpField(duelData.loser, true, false, true)
@@ -950,11 +955,11 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-	//Without an exp log post, the field only says who decided
-	let link = msg ? `<@${user.id}> [Link](${msg.url})` : `<@${user.id}>`
-	
+	//Who decided and when, in each reader's own time zone, and a link to the exp log post if there is one
+	const decided = `<@${user.id}> <t:${Math.floor(Date.now() / 1000)}:f>`
+	const link = msg ? `${decided} [Link](${msg.url})` : decided
 	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
-	embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
+	setDuelApprovalFooter(embed, duelData.closedAt, true);
 	//The decision is saved in this same edit, and the post gets its new buttons (saveDuelDecisionToPost in awards/approval.js)
 	await saveDecision({embeds:[embed], components:[]}, duelData, msg);
 
@@ -965,9 +970,9 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 module.exports = {
 	processDuel,
 	approveDuel,			// For awards/approval.js
-	buildDuelApprovalFooter,	// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
-	getApprovalButtons,		// The same
-	getDuelDecisionLabel,	// The same
+	setDuelApprovalFooter,	// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
+	getApprovalButtons,		// The same, and for awards/edit.js
+	getDuelDecisionLabel,	// For Undo and Reopen
 	buildDuelResultFields,	// For awards/edit.js, which writes the winner and the loser again
 	resetDuelButton
 }

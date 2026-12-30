@@ -1447,7 +1447,7 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 - The players still see who was left out in the question they confirm (Duel 4), in its own words.
 - Each character's HP was on the post already (Duel 4).
 
-**Part 2 is built (2026-12-28; to be run on Replit and in DEV):**
+**Part 2 is built (2026-12-28; works in DEV, owner, 2026-12-29):**
 
 - From the message menu, a pinned initiative and missing roleplay no longer stop the closing (`processDuel` in `funcsDuel.js`). They become `SOURCE.ACTIVE_INIT`, and `RP.INSUFFICIENT` for both characters. The file's `roleplay` is then null.
 - A duel whose combat hasn't ended is still refused, because it can't be read.
@@ -1457,6 +1457,12 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 - `nextBreak` in `parse.js` is the message of the first scene break or finished duel after the one that was read. With one, Close Officially is greyed out and there is no Abort (owner, 2026-12-29), and the roleplay is read around that message instead of the one that staff clicked.
 - **Duels that were never marked as ended** (`SOURCE.UNMARKED_END`, owner, 2026-12-29). Avrae only marks the initiative post as ended, and unpins it, after sending the player who ran `!i end` a private report. If their DMs are closed, that fails, and the post stays pinned without "COMBAT ENDED". From the message menu, `findUnmarkedStart` in `parse.js` finds the post by the message that staff clicked, and Avrae's "Combat ended." shows that it is over. `/duel` stays refused by the pin.
 
+**Part 3 is built (2026-12-29; to be run on Replit and in DEV):**
+
+- The closing time is the embed's timestamp, which Discord puts at the end of the footer in each reader's own time zone (`setDuelApprovalFooter` in `funcsDuel.js`). An embed has only one, so the time of the decision is in the decision's field, as `<t:…:f>`.
+- `getApprovalButtons` gets the award, and greys out Approve if `hasDuelRewards` in `record.js` says that nobody gets exp. Edit writes the buttons again too. Only exp counts, because gold is in the file but not paid yet. Duel 22 has to add it.
+- The date in the exp log post's title stays on the server's clock, because Discord shows no timestamps in titles.
+
 The warning list is §11. The ones for duels: closed by someone who didn't take part, closed from the message menu, initiative still active,
 too little RP, characters left out, a winner picked by hand, and too many messages to read.
 
@@ -1465,7 +1471,7 @@ too little RP, characters left out, a winner picked by hand, and too many messag
 - **Duel closure attribution (manual closes).** After Duel 1. Record `closure` in `RESOLVE`; add `CLOSE.UNINVOLVED` and
   `CLOSE.FORCED`. No archive changes. *Done when:* a DEV `/duel` run by a non-participant shows the warning.
 
-- **Also on the approval post:** each character's HP left, and the number of rounds (the award already has it in `meta.rounds`, but the
+- **Also on the approval post (part 3):** each character's HP left, and the number of rounds (the award already has it in `meta.rounds`, but the
   shelf never shows it). The closing time shows in each reader's own time zone. The amount of RP stays for duels, as today; the shelf leaves it out.
 
 ### Duel 15 — Calcs and Inspect
@@ -1557,6 +1563,7 @@ On the shelf: 1c and D1b (see "Finished on the shelf").
 
 The rules are §8.4: the gold limits per level, the 75% / 25% split and how the daily cap scales it.
 
+- Approve is greyed out by exp alone until now (`hasDuelRewards` in `record.js`, Duel 14 part 3). Gold has to count too.
 - The exp log's footer tells players to record it with `!coins`, and exp with `!xp`.
 - The exp log also gets links to the roleplay, the duel and the transcript, and pings only players who got something. Today it pings both.
 - `AWARD.NO_REWARD_TABLE` warns if a level has no gold value (§11.2).
@@ -2029,6 +2036,8 @@ combined RP and one cap charge.
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
 
+- **The closing time in each reader's own time zone (owner, 2026-12-29).** Part 4. The DMs' post gets the embed's timestamp, as duels have since Duel 14 part 3, instead of the server's time in the footer (`generateDMEmbed` in `funcsScene.js`). A long scene has several
+  embeds, so it goes on the last one, where the footer is. The footer keeps `ProcTime`. The title looks for "auto-close" in the footer's text, so that has to stay in it.
 - **Unknown players: only a warning (decision 99).** Edit's Change Player can set the player afterwards. Closing a scene doesn't look up Tupper posts by itself.
 - **How sure a name match is decides who gets the exp (decision 98).** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
   an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge

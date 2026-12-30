@@ -94,6 +94,12 @@ function getRewardBeforeCap(p, kind)
 	return override ?? calc;
 }
 
+/// Whether anyone in a duel's award would get something, before the daily limit. Only exp counts: gold is worked out too, but not paid yet
+function hasDuelRewards(award)
+{
+	return award.participants.some(p => getRewardBeforeCap(p, 'xp') > 0);
+}
+
 ///
 /// Check an award before it is saved, and after it is read. A file can be damaged, or come from another version of the bot,
 /// and a wrong value would otherwise only show as a wrong payment.
@@ -179,4 +185,4 @@ function checkAward(award)
 	return award;
 }
 
-module.exports = { createAward, createDuelCharacter, createSceneCharacter, getRewardBeforeCap, checkAward };
+module.exports = { createAward, createDuelCharacter, createSceneCharacter, getRewardBeforeCap, hasDuelRewards, checkAward };

@@ -20,7 +20,6 @@ const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('./statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('./awardFile.js');
-const time = require('./time.js');
 
 /// What each button undoes, and what the DM is told when it can't, or is cut off
 const UNDO_TYPE =
@@ -125,8 +124,9 @@ function buildDuelApprovalPost(message, award)
 	const isDecision = (field) => (log ? field.value.includes(log.id) : field.name === `${emoji} ${reply}`);
 	const embed = EmbedBuilder.from(message.embeds[0]);
 	const fields = (embed.data.fields ?? []).filter(field => !isDecision(field));
-	embed.setFields(fields).setFooter({ text: DuelUtils.buildDuelApprovalFooter(time.toServerClock(award.loggedAt)) });
-	return { embeds: [embed], components: DuelUtils.getApprovalButtons() };
+	embed.setFields(fields);
+	DuelUtils.setDuelApprovalFooter(embed, award.loggedAt);
+	return { embeds: [embed], components: DuelUtils.getApprovalButtons(award) };
 }
 
 module.exports = { undoDuel, reopenDuel };

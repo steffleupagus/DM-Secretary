@@ -377,16 +377,19 @@ test('the DMs\' post has the award file', async (t) => {
 	// The post shows the same amounts as its file
 	assert.ok(post.embeds[0].data.fields[0].value.includes('`450`xp [of `500` cap]'), post.embeds[0].data.fields[0].value);
 	assert.ok(post.embeds[0].data.fields[1].value.includes('`150`xp [of `600` cap]'), post.embeds[0].data.fields[1].value);
-	// The footer only explains Approve and Reject
-	const { text } = post.embeds[0].data.footer;
-	assert.ok(text.endsWith('✅ Approve | ❌ Reject (no exp)'), text);
+	// How long the duel took is next to its link
+	assert.match(post.embeds[0].data.fields.find(field => field.name === 'Start Links').value, /\[Duel\]\(.+\) · 2 rounds$/);
+	// The footer explains Approve and Reject, and ends with when the duel was closed, which Discord adds from the timestamp
+	assert.equal(post.embeds[0].data.footer.text, '✅ Approve | ❌ Reject (no exp)\nClosed');
+	assert.equal(Date.parse(post.embeds[0].data.timestamp), award.loggedAt);
 	assert.deepEqual([debug.length, isClosed], [0, true]);
 });
 
 /// The approval post is sent with its buttons on it, so it can never be left without any
 test('the DMs\' post has its buttons from the start', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: false });
-	assert.deepEqual(buttonIds(post), buttonIds({ components: DuelUtils.getApprovalButtons() }));
+	assert.equal(buttonIds(post)[0].length, 4);
+	assert.equal(canApprove(post), true);
 });
 
 // ── Warnings on the DMs' post ───────────────────────────────────────────
@@ -988,9 +991,37 @@ test('Break does nothing on the live bot', async (t) => {
 });
 
 /// A waiting post has one row of buttons, and in DEV a second one for testing, which live doesn't have
-test('a waiting post has one row of buttons, and DEV has a second', () => {
-	assert.deepEqual(buttonIds({ components: DuelUtils.getApprovalButtons() }),
-		[['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])]);
+test('a waiting post has one row of buttons, and DEV has a second', async (t) => {
+	const { dm: [post] } = await closeDuel(t, { dev: LOADED_IN_DEV });
+	assert.deepEqual(buttonIds(post), WAITING_BUTTONS);
+});
+
+/// Approve is greyed out while nobody would get any exp, here because a DM set both to 0. It can be clicked again once someone gets some
+test('Approve is greyed out when there is nothing to award', async (t) => {
+	const toZero = ['xp-0', 'xp-1'];
+	const one = await approve(t, { button: 'duel.edit', editAs: 'xp-0', amountAs: '0' });
+	assert.equal(canApprove(one.edits.at(-1)), true);
+	const both = await approve(t, { first: ['duel.edit'], button: 'duel.edit', editAs: toZero, amountAs: '0' });
+	assert.equal(canApprove(both.edits.at(-1)), false);
+	// The other buttons stay as they were
+	assert.deepEqual(buttonIds(both.edits.at(-1)), WAITING_BUTTONS);
+	const again = await approve(t, { first: ['duel.edit', 'duel.edit'], button: 'duel.edit', editAs: [...toZero, 'xp-0'], amountAs: ['0', '0', '100'] });
+	assert.equal(canApprove(again.edits.at(-1)), true);
+	// It stays so after the duel was rejected and reopened
+	const reopened = await approve(t, { first: ['duel.edit', 'duel.edit', 'duel.decline'], button: 'duel.reopen', editAs: toZero, amountAs: '0' });
+	assert.equal(canApprove(reopened.edits.at(-1)), false);
+});
+
+/// Once decided, the post says who did it and when in the decision's field, and its footer only when the duel was closed
+test('a decided post shows when it was closed and when it was decided', async (t) => {
+	for (const button of ['duel.approve', 'duel.decline'])
+	{
+		const { embed, file } = await approve(t, { button });
+		assert.equal(embed.footer.text, 'Closed');
+		assert.equal(Date.parse(embed.timestamp), file.loggedAt);
+		const [, seconds] = embed.fields.at(-1).value.match(new RegExp(`^<@${ALDER}> <t:(\\d+):f>`));
+		assert.ok(Math.abs(Date.now() / 1000 - seconds) < 60, seconds);
+	}
 });
 
 /// A rejected duel uses none of the cap
@@ -1013,14 +1044,13 @@ test('an approval cut off by a restart is finished by the next click', async (t)
 	assert.equal(status.records.size, 0);
 });
 
-/// If another DM's click finishes a decision, it is still the first DM's. The file and both places on the post name them
+/// If another DM's click finishes a decision, it is still the first DM's. The file and the post name them
 test('a decision finished by another DM names the first one', async (t) => {
 	for (const button of ['duel.approve', 'duel.decline'])
 	{
 		const { file, embed } = await approve(t, { logCutOff: true, first: [{ button, by: CORIN }], button: 'duel.approve', as: ALDER });
 		assert.equal(file.decision.by, CORIN, button);
 		assert.ok(embed.fields.at(-1).value.startsWith(`<@${CORIN}>`), embed.fields.at(-1).value);
-		assert.ok(embed.footer.text.endsWith(`by ${CORIN}`), embed.footer.text);
 	}
 });
 
@@ -1207,13 +1237,15 @@ test('None rejects without a reason', async (t) => {
 	assert.equal(file.comments, undefined);
 });
 
-/// Silent sends nothing to the exp log. The DMs' post still says who rejected it, without a link, and the record is gone
+/// Silent sends nothing to the exp log. The DMs' post still says who rejected it and when, without a link, and the record is gone
 test('Silent rejects without an exp log post', async (t) => {
 	const { log, file, embed, reactions, status } = await approve(t, { button: 'duel.decline', rejectAs: 'silent' });
 	assert.equal(log.length, 0);
 	assert.equal(file.status, 'rejected');
 	assert.equal(file.decision.log, null);
-	assert.deepEqual(embed.fields.at(-1), { name: '❌ Duel Rejected', value: `<@${ALDER}>` });
+	const { name, value } = embed.fields.at(-1);
+	assert.equal(name, '❌ Duel Rejected');
+	assert.match(value, new RegExp(`^<@${ALDER}> <t:\\d+:f>$`));
 	assert.deepEqual([...reactions], ['❌']);
 	assert.equal(status.records.size, 0);
 });
@@ -1304,6 +1336,12 @@ test('a rejection cut off after its exp log post keeps its reason', async (t) =>
 /// The buttons on the DMs' post, by id, row by row. Builders turn into plain data as JSON
 const buttonIds = (edit) => JSON.parse(JSON.stringify(edit.components)).map(row => row.components.map(button => button.custom_id));
 
+/// A waiting post's buttons, as buttonIds gives them
+const WAITING_BUTTONS = [['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])];
+
+/// Whether Approve can be clicked on a waiting post
+const canApprove = (post) => !JSON.parse(JSON.stringify(post.components))[0].components.find(button => button.custom_id === 'duel.approve').disabled;
+
 /// Undo takes back everything the approval did: the cap, the exp log post and the ✅ on the initiative post. The DMs' post is
 /// as it was before approval, with its buttons, and its file is waiting again
 test('undo takes back an approval and puts the post back', async (t) => {
@@ -1322,8 +1360,10 @@ test('undo takes back an approval and puts the post back', async (t) => {
 	assert.deepEqual(names(undone.embed), names(approved.embed).slice(0, -1));
 	assert.ok(approved.embed.fields.at(-1).value.includes(LOG_ID));
 	// The footer and buttons of a waiting post
-	assert.ok(undone.embed.footer.text.includes('✅ Approve | ❌ Reject'), undone.embed.footer.text);
-	assert.deepEqual(buttonIds(undone.edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons() }));
+	assert.equal(undone.embed.footer.text, '✅ Approve | ❌ Reject (no exp)\nClosed');
+	assert.equal(Date.parse(undone.embed.timestamp), undone.file.loggedAt);
+	assert.deepEqual(buttonIds(undone.edits.at(-1)), WAITING_BUTTONS);
+	assert.equal(canApprove(undone.edits.at(-1)), true);
 });
 
 /// Approving again after Undo gives the same amounts, the same cap and the same exp log post as the first time
@@ -1417,7 +1457,7 @@ test('Reopen puts a rejected duel back up for approval', async (t) => {
 	// The rejection's field is gone, and the footer and buttons are a waiting post's
 	assert.ok(!embed.fields.some(field => field.name === '❌ Duel Rejected'));
 	assert.ok(embed.footer.text.includes('✅ Approve | ❌ Reject'), embed.footer.text);
-	assert.deepEqual(buttonIds(edits.at(-1)), buttonIds({ components: DuelUtils.getApprovalButtons() }));
+	assert.deepEqual(buttonIds(edits.at(-1)), WAITING_BUTTONS);
 });
 
 /// A reopened duel is approved with the full amounts and its own button. The rejection's reason is still the note
@@ -1612,7 +1652,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
 	assert.equal(edits.length, 1);
-	assert.equal(edits[0].components, undefined);
+	assert.deepEqual(buttonIds(edits[0]), WAITING_BUTTONS);
 	assert.deepEqual(replies, []);
 });
 
