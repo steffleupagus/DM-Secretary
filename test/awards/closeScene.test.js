@@ -31,11 +31,12 @@ const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
 ///
 /// Make the roleplay of a scene, in the shape that getRoleplayData gives it: a list of names, and each player's posts by name.
-///   names   who posted: [{ name, user, length, date }]
+///   names      who posted: [{ name, user, length, date }]
+///   truncated  whether there were too many messages to read them all
 ///
-function makeRoleplay(names)
+function makeRoleplay(names, truncated)
 {
-	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start' };
+	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start', truncated };
 	names.forEach(({ name, user, length = 5000, date = '2026-01-01' }) =>
 	{
 		roleplay[0].char[name] = { uId: user, t: true };
@@ -49,6 +50,7 @@ function makeRoleplay(names)
 /// Close a scene automatically, and collect what was posted.
 ///   names       who posted, as for makeRoleplay, or null if there is no roleplay to read
 ///   characters  the characters that have a level on record
+///   truncated   whether there were too many messages to read them all
 ///   owners      the players the channel belongs to
 ///   force       whether to close it even if the channel belongs to a player
 ///   noSummary   whether the thread refuses the summary
@@ -59,7 +61,7 @@ function makeRoleplay(names)
 /// → { dm, thread, debug, error, around }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they
 ///   arrived, the error it ended with, and the link to the message whose scene was read, or null for the channel's latest scene
 ///
-async function closeScene(t, { names, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, shadow = false })
+async function closeScene(t, { names, truncated = false, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, shadow = false })
 {
 	const dm = [], thread = [], debug = [];
 	let around = null;
@@ -91,7 +93,7 @@ async function closeScene(t, { names, characters = CHARACTERS, owners = [], forc
 
 	t.mock.method(console, 'log', () => {});	// The live code logs every character
 	t.mock.method(ChannelMeta, 'findOne', async () => ({ userOwner: owners }));
-	t.mock.method(MsgUtils, 'getRoleplayData', async (_, message) => { around = message?.url ?? null; return names && makeRoleplay(names); });
+	t.mock.method(MsgUtils, 'getRoleplayData', async (_, message) => { around = message?.url ?? null; return names && makeRoleplay(names, truncated); });
 	CharUtils.charCache = characters;
 	config.FEATURES.AWARDS.SCENE = award ? 'on' : shadow ? 'shadow' : 'off';
 	const channels = { fetch: async () =>
@@ -283,6 +285,75 @@ test('each post of a long scene has a file with its own characters', async (t) =
 	});
 	assert.equal(new Set(everyone.map(p => p.char)).size, 30);
 	assert.equal(dm.filter(post => post.content).length, 1);
+});
+
+// --- The warnings and the closing time ---
+
+/// The color of a post with a warning
+const ORANGE = 0xE67E22;
+
+// Nothing was unusual, so the post looks as always
+test('an ordinary scene has no warnings', async (t) =>
+{
+	const { dm: [post] } = await closeScene(t, { names: TWO_NAMES, award: true });
+	const { color, description, fields } = post.embeds[0].data;
+	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
+	assert.deepEqual(fields.map(field => field.name), ['Corin Vale (6)', 'Alder (5)', 'Scene', 'Approval']);
+	const award = awardOf(post);
+	assert.deepEqual([award.closure, award.issues], [{ mode: 'archive', by: null }, undefined]);
+});
+
+// The scene's warnings are a list at the top, and who wrote too little is marked on the line that says how much they wrote
+test('the DMs are warned about an unusual scene', async (t) =>
+{
+	const names = [{ name: 'Alder', user: ALDER }, { name: 'Brann', user: ALDER, length: 300 }];
+	const characters = [...CHARACTERS, { name: 'Brann', user: ALDER, level: 3 }];
+	const { dm: [post] } = await closeScene(t, { names, characters, truncated: true, award: true });
+	const { color, description, fields } = post.embeds[0].data;
+	assert.equal(color, ORANGE);
+	assert.equal(description, `### ⚠️ Warnings\n- Only partly read: RP\n- Only one player\n${LAYOUT.SPACER}`);
+	assert.deepEqual(fields.map(field => field.name), ['Alder (5)', 'Brann (Skip)', 'Scene', 'Approval']);
+	assert.ok(!fields[0].value.includes('Low RP'));
+	assert.ok(fields[1].value.endsWith('**Length:** `300` ⚠️ Low RP'), fields[1].value);
+	assert.deepEqual(awardOf(post).issues.map(({ code }) => code), ['SOURCE.TRUNCATED', 'PART.SOLO', 'RP.INSUFFICIENT']);
+});
+
+// DMs decide each post on its own, so what is about the whole scene is on all of them, and what is about one character only on theirs
+test('every post of a long scene has the warnings that are about it', async (t) =>
+{
+	const characters = Array.from({ length: 30 }, (_, i) => ({ name: `Guest ${i + 1}`, user: ALDER, level: 5 }));
+	const names = characters.map((one, i) => ({ ...one, length: i === 29 ? 300 : 5000 }));
+	const { dm } = await closeScene(t, { names, characters, award: true });
+	assert.ok(dm.length > 1, 'The scene should take more than one post');
+	for (const post of dm)
+	{
+		const { color, description, fields } = post.embeds[0].data;
+		assert.equal(color, ORANGE);
+		assert.ok(description.includes('- Only one player'));
+		const isLowHere = awardOf(post).participants.some(p => p.char === 'Guest 30');
+		assert.equal(fields.some(field => field.value.includes('Low RP')), isLowHere);
+		assert.equal(awardOf(post).issues.some(({ code }) => code === 'RP.INSUFFICIENT'), isLowHere);
+	}
+});
+
+// Discord puts the time behind the footer. Every post of a long scene has one. The time is there without a file too
+test('the approval post says when the scene was closed', async (t) =>
+{
+	const characters = Array.from({ length: 30 }, (_, i) => ({ name: `Guest ${i + 1}`, user: ALDER, level: 5 }));
+	for (const award of [true, false])
+	{
+		const { dm } = await closeScene(t, award ? { names: characters, characters, award } : { names: TWO_NAMES });
+		for (const post of dm)
+		{
+			const { footer, timestamp, title } = post.embeds[0].data;
+			assert.match(footer.text, /^ProcTime: .* seconds\.\nScene auto-closed$/);
+			assert.ok(title.endsWith('Scene Auto-Closed'));
+			if (award)
+				assert.equal(Date.parse(timestamp), awardOf(post).loggedAt);
+			else
+				assert.ok(Math.abs(Date.now() - Date.parse(timestamp)) < 60 * 1000);
+		}
+	}
 });
 
 // The post is sent as before, without the file, and the debug channel gets the reason and the award

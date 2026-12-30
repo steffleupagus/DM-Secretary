@@ -268,7 +268,7 @@ const PLAYER_PROMPT =
 /// The warnings and notes that DMs can see on an approval post (issues.js). The award file only has a code, such as 'CLOSE.UNINVOLVED', and data.
 ///   isWarning    true for a warning, which turns the post orange. false for a note, which is only worth knowing
 ///   isPersonal   true if it is about one character: data then has their user and char, and it is shown in their field
-///   line         only if it is about one character: what the line in their field starts with that it goes behind. Without one, it gets its own line
+///   lines        only if it is about one character: what the line in their field can start with that it goes behind. Without that line, it gets its own
 ///   text         what it says, from the data. As short as possible, because an embed has limited room. It goes in a list, so a line below it
 ///                starts with ISSUE_STYLE.SUB_ITEM
 /// Don't rename a code, because files that were saved before have the old one
@@ -278,7 +278,7 @@ const ISSUE =
 	/// How the session was closed. @user: Whoever closed it
 	CLOSE:
 	{
-		/// Only for the command: from the message menu it is staff, who usually weren't in it
+		/// Only for the commands: from the message menu it is staff, who usually weren't in it
 		UNINVOLVED: { isWarning: true, isPersonal: false, text: ({ user }) => `Closed by non-participant <@${user}>` },
 		FORCED: { isWarning: false, isPersonal: false, text: ({ user }) => `Force close by <@${user}>` },
 	},
@@ -295,7 +295,14 @@ const ISSUE =
 	/// How much was written
 	RP:
 	{
-		INSUFFICIENT: { isWarning: true, isPersonal: true, line: 'RP: ', text: () => 'Low RP' },
+		/// The line with the posts and characters starts with the first on a duel's post, and with the second on a scene's
+		INSUFFICIENT: { isWarning: true, isPersonal: true, lines: ['RP: ', '**Days:** '], text: () => 'Low RP' },
+	},
+	/// Who took part
+	PART:
+	{
+		/// Only for scenes
+		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
 	},
 	DUEL:
 	{

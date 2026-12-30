@@ -21,6 +21,7 @@ const Utils = require('../../../utilFuncs.js');
 const { askSceneEditDetails } = require('../../approvalPrompts.js');
 const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
 const { EDITOR_ROLES } = require('../../edit.js');
+const { placeIssues } = require('../../issues.js');
 const { placeNote } = require('../../notes.js');
 const { pickName } = require('../../participants/roleplay.js');
 const { createSceneCharacter } = require('../../record.js');
@@ -30,7 +31,7 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
 const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned } = require('./award.js');
+const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateLowRp } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
@@ -82,7 +83,7 @@ async function editScene(interaction, ask = askSceneEdit, apply = applyChange)
 		if (JSON.stringify(award.participants) !== JSON.stringify(before))
 			return CLICK_REPLY.SCENE_EDIT.CHANGED_MEANWHILE;
 
-		const edited = { ...award, participants: apply(before, change) };
+		const edited = updateLowRp({ ...award, participants: apply(before, change) });
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
 		return await tellEveryone(interaction, `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`);
 	});
@@ -407,13 +408,14 @@ async function getSceneEditRefusal(message, award)
 	return await StatusRecordDB.awardStatusDB().loadStatus(message.id) ? CLICK_REPLY.SCENE_EDIT.APPROVAL_CUT_OFF : null;
 }
 
-/// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay
+/// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay. The issues are put on
+/// again (issues.js). So is the orange, which goes if the edit took away the last warning
 function buildEditedSceneEmbed(message, award)
 {
-	const embed = message.embeds[0].toJSON();
+	const { color, ...embed } = message.embeds[0].toJSON();
 	const scene = embed.fields.find(field => field.name === 'Scene');
 	const fields = [...removeDataLinks(SceneUtils.buildSceneCharacterFields(getSceneFromAward(award))), scene, embed.fields.at(-1)];
-	return placeNote(placeAssigned(new EmbedBuilder({ ...embed, fields }), award), award);
+	return placeNote(placeAssigned(placeIssues(new EmbedBuilder({ ...embed, fields }), award), award), award);
 }
 
 module.exports = { editScene, forgetPlayer };

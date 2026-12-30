@@ -1459,7 +1459,7 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 
 **Part 3 is built (2026-12-29; to be run on Replit and in DEV):**
 
-- The closing time is the embed's timestamp, which Discord puts at the end of the footer in each reader's own time zone (`setDuelApprovalFooter` in `funcsDuel.js`). An embed has only one, so the time of the decision is in the decision's field, as `<t:…:f>`.
+- The closing time is the embed's timestamp, which Discord puts at the end of the footer in each reader's own time zone (`setDuelApprovalFooter` in `funcsDuel.js`). An embed has only one, so the time of the decision is in the decision's field, as `<t:…:f>`, on its own line above who decided (owner, 2026-12-29).
 - `getApprovalButtons` gets the award, and greys out Approve if `hasDuelRewards` in `record.js` says that nobody gets exp. Edit writes the buttons again too. Only exp counts, because gold is in the file but not paid yet. Duel 22 has to add it.
 - The date in the exp log post's title stays on the server's clock, because Discord shows no timestamps in titles.
 
@@ -2036,8 +2036,12 @@ combined RP and one cap charge.
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
 
+- **Part 4 is built (2026-12-29; to be run on Replit and in DEV).** `findSceneIssues` in `types/scene/award.js` works out the issues when a scene is closed, and `issues.js` shows them, as for duels. Only a post with an award file has them.
+  - `attachAwardFiles` puts what is about the whole scene on every post, and what is about one character only on theirs.
+  - After an edit, `updateLowRp` works out `RP.INSUFFICIENT` again. The other issues are about the closing and stay. A scene without `closure` in its file, from before this, gets none.
+  - `closure.mode` is 'archive' for a scene that closed by itself. `CLOSE.AUTO` comes with Scene 9, and the issues about who is who with part 5.
 - **The closing time in each reader's own time zone (owner, 2026-12-29).** Part 4. The DMs' post gets the embed's timestamp, as duels have since Duel 14 part 3, instead of the server's time in the footer (`generateDMEmbed` in `funcsScene.js`). A long scene has several
-  embeds, so it goes on the last one, where the footer is. The footer keeps `ProcTime`. The title looks for "auto-close" in the footer's text, so that has to stay in it.
+  posts, each with the footer, so each has the time. The footer keeps `ProcTime`. The title looks for "auto-close" in the footer's text, so that has to stay in it.
 - **Unknown players: only a warning (decision 99).** Edit's Change Player can set the player afterwards. Closing a scene doesn't look up Tupper posts by itself.
 - **How sure a name match is decides who gets the exp (decision 98).** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
   an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge

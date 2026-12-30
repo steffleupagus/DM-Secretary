@@ -955,8 +955,8 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-	//Who decided and when, in each reader's own time zone, and a link to the exp log post if there is one
-	const decided = `<@${user.id}> <t:${Math.floor(Date.now() / 1000)}:f>`
+	//When it was decided, in each reader's own time zone. Below it who did, and a link to the exp log post if there is one
+	const decided = `<t:${Math.floor(Date.now() / 1000)}:f>\n<@${user.id}>`
 	const link = msg ? `${decided} [Link](${msg.url})` : decided
 	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
 	setDuelApprovalFooter(embed, duelData.closedAt, true);

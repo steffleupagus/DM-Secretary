@@ -103,12 +103,13 @@ function makeRoleplay(apart)
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
 ///              run first, and gives the answer. In Edit on a post with a file, the answer is the start of the label of an option or a button, in any case. For who
 ///              played someone, it is the player's id, or 'cancel'
+///   isUnwarned whether the scene was closed before the file kept how, and the warnings
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
 /// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
 ///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isOlder = false } = {})
+async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isUnwarned = false, isOlder = false } = {})
 {
 	const logs = new Map(), debug = [], told = [], menus = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
@@ -208,6 +209,8 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		}
 	};
 	show(sent);
+	if (isUnwarned)
+		file = JSON.stringify({ ...JSON.parse(file), closure: undefined, issues: undefined });
 	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
@@ -920,6 +923,49 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	await click('scene.approve');
 	const [log] = logs.values();
 	assert.deepEqual([namesOf(log)[0], noteIn(log)], ['Brann (3)', 'Kept']);
+});
+
+// Alder wrote too little to earn anything. Merged into Guard, there is nothing to warn about any more, and the orange goes. Reset brings it back
+test('Edit works out again who wrote too little', async (t) =>
+{
+	changeScene(t, { Alder: { user: ALDER, length: 300, match: { name: 'Alder', level: 5, rating: 1 } } });
+	const { post, award, click } = await makeScene(t, { answers: ['Alder', 'Guard', 'Guard', 'Reset'] });
+	const view = () => [post.embeds[0].data.color, post.embeds[0].fields.filter(field => field.value.includes('⚠️ Low RP')).map(field => field.name)];
+	const low = [0xE67E22, ['Alder (Skip)']];
+	assert.deepEqual(view(), low);
+	await click('scene.edit');
+	assert.deepEqual([view(), award().issues], [[undefined, []], undefined]);
+	await click('scene.edit');
+	assert.ok(post.embeds[0].fields.some(field => field.value.includes('⚠️ Low RP')), 'The warning should be back');
+	assert.equal(post.embeds[0].data.color, 0xE67E22);
+});
+
+// The warnings are about the closing, so they stay whatever is decided. The players don't see them
+test('the warnings stay through Note, Edit, Approve and Undo', async (t) =>
+{
+	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: CORIN }])));
+	const { post, award, logs, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann'] });
+	const hasWarning = () => post.embeds[0].data.description.split('Only one player').length === 2 && post.embeds[0].data.color === 0xE67E22;
+	assert.ok(hasWarning());
+	writeNote('Kept');
+	for (const button of ['scene.note', 'scene.edit', 'scene.approve'])
+	{
+		await click(button);
+		assert.ok(hasWarning(), button);
+	}
+	const [log] = logs.values();
+	assert.ok(!JSON.stringify(log.embeds).includes('Only one player'));
+	await click('scene.undo');
+	assert.ok(hasWarning(), 'scene.undo');
+	assert.deepEqual([award().status, award().issues.map(({ code }) => code)], ['pending', ['PART.SOLO']]);
+});
+
+// A scene from before the warnings has nothing about its closing in the file. An edit adds nothing to it
+test('Edit adds no warnings to a scene that was closed before there were any', async (t) =>
+{
+	const { post, award, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann'], isUnwarned: true });
+	await click('scene.edit');
+	assert.deepEqual([post.embeds[0].data.color, award().issues], [undefined, undefined]);
 });
 
 test('Edit can skip an entry', async (t) =>

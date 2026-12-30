@@ -102,6 +102,7 @@ async function processAutoClose(message, force)
 	//Nothing is posted, so the channel stays as it is
 	if (!data?.start) throw new Error(ERROR_NO_ROLEPLAY);
 	const start = data.start
+	const closing = { mode:"archive", by:null, isTruncated:data.truncated };
 	data = await processData(null, data)
 
 	//The players' summary gets its own copy, with each character's names merged. It is made before the DMs' post, because making
@@ -118,7 +119,7 @@ async function processAutoClose(message, force)
 
 	let endTime = performance.now()
 	//If this fails, nothing is posted in the thread, so the scene stays open
-	const posts = await sendDMApprovalMessage(message, start, data, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");
+	const posts = await sendDMApprovalMessage(message, start, data, closing, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");
 
 	try
 	{
@@ -168,9 +169,10 @@ async function runShadowIfEnabled(client, scene)
 /// @interaction: The command that is closing the scene, or a message in its channel
 /// @start: The link to the scene's first message
 /// @rpData: The characters, not merged yet. Only copies of it are used, so it stays as it is
+/// @closing: How the scene was closed, as for findSceneIssues in types/scene/award.js: { mode, by, isTruncated }
 /// Returns: the award, or null if there is none. The approval post then goes out without a file
 ///
-async function createAwardIfEnabled(interaction, start, rpData)
+async function createAwardIfEnabled(interaction, start, rpData, closing)
 {
 	try
 	{
@@ -179,7 +181,7 @@ async function createAwardIfEnabled(interaction, start, rpData)
 		const { createSceneAward } = require(`../utilities/awards/types/scene/award.js`);
 		const copy = () => JSON.parse(JSON.stringify(rpData));
 		const live = assignExperience(consolidateData(copy()));
-		return await createSceneAward(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() });
+		return await createSceneAward(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() }, closing);
 	}
 	catch (error)
 	{
@@ -252,6 +254,8 @@ async function processLockedScene(interaction, message, known)
 	const start = rpData?.start;
 	if (!start) return { reply:SCENE_BREAK_CLOSER };
 	known.end = rpData.end ?? known.end;
+	//For the warnings on the DMs' post. Noted here, because reading the characters uses up the roleplay
+	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated };
 
 	//Take gathered stats & put them into a list of individual characters
 	await updateStatus(interaction, STEP_COLLECT_DATA)
@@ -286,7 +290,7 @@ async function processLockedScene(interaction, message, known)
 	const characters = JSON.parse(JSON.stringify(rpData));
 	const keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
 	rpData.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
-	const posts = await sendDMApprovalMessage(interaction, start, rpData, SCENE_COMMAND_TIME(startTime, endTime), isTest);
+	const posts = await sendDMApprovalMessage(interaction, start, rpData, closing, SCENE_COMMAND_TIME(startTime, endTime), isTest);
 	if (isTest)
 		return { reply:buildSceneReply("Scene Test", `The DMs got the approval post: ${buildApprovalPostLinks(posts)}`, "Nothing was posted in the channel. The scene can still be closed officially.") };
 
@@ -1081,20 +1085,24 @@ async function assignNPC(interaction)
 
 
 ///
-///
+/// Build the DMs' approval post: a field for each character, then where the scene is and that it is waiting
+/// @interaction: The command that is closing the scene, or a message in its channel. null for only the characters' fields
+/// @start: The link to the scene's first message
+/// @rpData: The characters. The list is changed
+/// @footer: More text for the bottom: how long closing took, and that the scene closed by itself, if it did. When it was closed comes behind
+///   it, from the embed's timestamp (sendDMApprovalMessage)
+/// Returns: the embeds, as an EmbedPaginator. A long scene has more than one, each with the last two fields and the footer
 ///
 function generateDMEmbed(interaction, start, rpData, footer)
 {
-	const date 		= Utils.getDate();
-	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
-	const fullDate  = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
-	
 	rpData = consolidateData(rpData);
 	rpData = assignExperience(rpData);
  	start  = `${interaction?.channel.name}\n${interaction?.channel} [Start](${start})`;
-	footer = `Logged at (Server Time): ${fullDate}\nProcTime: ${footer}`;
 
-	const title = footer.includes("auto-close") ? SCENE_EMBED_TITLE_AUTO : SCENE_EMBED_TITLE;
+	//The last line is what the time goes behind. "Scene auto-closed" is one already
+	const isAuto = footer.includes("auto-close");
+	footer = `ProcTime: ${footer}${isAuto ? "" : "\nClosed"}`;
+	const title = isAuto ? SCENE_EMBED_TITLE_AUTO : SCENE_EMBED_TITLE;
 	
 	const embed = new Embed();
 	const openEmbed = (embed) => 
@@ -1182,14 +1190,15 @@ function generateDMEmbed(interaction, start, rpData, footer)
 /// @interaction: The command that is closing the scene, or a message in its channel
 /// @start: The link to the scene's first message
 /// @rpData: The characters. The list is changed
+/// @closing: How the scene was closed, as for createAwardIfEnabled
 /// @footer: More text for the bottom
 /// @isTest: True if the scene stays open (a test with approval). The post then says so
 /// Returns: the sent posts. Throws if one can't be sent. None of them is left then
 ///
-async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTest=false)
+async function sendDMApprovalMessage(interaction, start, rpData, closing, footer="", isTest=false)
 {	
 	//Made first, because generating the embed changes the list
-	const award = await createAwardIfEnabled(interaction, start, rpData);
+	const award = await createAwardIfEnabled(interaction, start, rpData, closing);
 	const embed = generateDMEmbed(interaction, start, rpData, footer)
 	const dmPingChan = await interaction.guild.channels.resolve(dmPingChannel);
 	if (!dmPingChan) throw new Error("The DMs' channel wasn't found");
@@ -1204,7 +1213,9 @@ async function sendDMApprovalMessage(interaction, start, rpData, footer="", isTe
 
 	//Only the first post pings
 	const pings = `${isTest ? "🧪 Test close, the scene is still open · " : ""}<@&699439189447671889><${PING_PREFIX}&${config.role.Helper}>`
-	const posts = embed.embeds().map((page, i) => ({ ...(i === 0 ? { content:pings } : {}), embeds:[page], components:[buttonRow] }));
+	//When the scene was closed. Discord shows it behind the footer, in each reader's own time zone
+	const closedAt = award?.loggedAt ?? Date.now();
+	const posts = embed.embeds().map((page, i) => ({ ...(i === 0 ? { content:pings } : {}), embeds:[page.setTimestamp(closedAt)], components:[buttonRow] }));
 	return await sendSceneApprovalPosts(dmPingChan, posts, award, { client:interaction.client, channel:interaction.channel.id });
 }
 

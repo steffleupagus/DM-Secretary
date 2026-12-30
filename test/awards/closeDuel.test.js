@@ -1019,7 +1019,7 @@ test('a decided post shows when it was closed and when it was decided', async (t
 		const { embed, file } = await approve(t, { button });
 		assert.equal(embed.footer.text, 'Closed');
 		assert.equal(Date.parse(embed.timestamp), file.loggedAt);
-		const [, seconds] = embed.fields.at(-1).value.match(new RegExp(`^<@${ALDER}> <t:(\\d+):f>`));
+		const [, seconds] = embed.fields.at(-1).value.match(new RegExp(`^<t:(\\d+):f>\n<@${ALDER}> \\[Link\\]`));
 		assert.ok(Math.abs(Date.now() / 1000 - seconds) < 60, seconds);
 	}
 });
@@ -1050,7 +1050,7 @@ test('a decision finished by another DM names the first one', async (t) => {
 	{
 		const { file, embed } = await approve(t, { logCutOff: true, first: [{ button, by: CORIN }], button: 'duel.approve', as: ALDER });
 		assert.equal(file.decision.by, CORIN, button);
-		assert.ok(embed.fields.at(-1).value.startsWith(`<@${CORIN}>`), embed.fields.at(-1).value);
+		assert.ok(embed.fields.at(-1).value.split('\n')[1].startsWith(`<@${CORIN}>`), embed.fields.at(-1).value);
 	}
 });
 
@@ -1245,7 +1245,7 @@ test('Silent rejects without an exp log post', async (t) => {
 	assert.equal(file.decision.log, null);
 	const { name, value } = embed.fields.at(-1);
 	assert.equal(name, '❌ Duel Rejected');
-	assert.match(value, new RegExp(`^<@${ALDER}> <t:\\d+:f>$`));
+	assert.match(value, new RegExp(`^<t:\\d+:f>\n<@${ALDER}>$`));
 	assert.deepEqual([...reactions], ['❌']);
 	assert.equal(status.records.size, 0);
 });

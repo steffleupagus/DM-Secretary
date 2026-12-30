@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const ALDER = '100000000000000001', NEWCOMER = '100000000000000003';
+const ALDER = '100000000000000001', NEWCOMER = '100000000000000003', STAFF = '100000000000000009';
 const CHANNEL = '200000000000000001';
 /// The link to the scene's last message
 const END = 'https://example.com/end';
@@ -25,6 +25,7 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
+const { LAYOUT } = require('../../utilities/awards/constants.js');
 const Questions = require('../../utilities/awards/closingPrompts.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 
@@ -44,6 +45,7 @@ function makeRoleplay()
 ///   fromMenu   whether it is run from the message menu, on a message in the scene
 ///   choice     the answer to "Close this scene for real?": 'official', 'test', 'approval' or null
 ///   isPrivate  the "private" option, which only DEV has
+///   by         who runs it
 ///   confirmed  whether the players confirm
 ///   breaks     what fails: 'dm' the DMs' channel, 'break' the scene break, or 'read' reading the roleplay
 ///   wrong      whether it is run in a channel that isn't for roleplay
@@ -51,7 +53,7 @@ function makeRoleplay()
 ///   debug channel, the command's last reply, what only the person who ran it was sent, what was asked, whether the reply is private, the
 ///   error, and whether the channel's activity was updated
 ///
-async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, confirmed = true, breaks = null, wrong = false } = {})
+async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, by = ALDER, confirmed = true, breaks = null, wrong = false } = {})
 {
 	const dm = [], posts = [], debug = [], seen = [], asked = [];
 	let reply = {}, active = false;
@@ -70,7 +72,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 		posts.push(post);
 	} };
 	const interaction = {
-		id: '500', guild, channel, user: { id: ALDER, toString: () => `<@${ALDER}>` }, options: { getBoolean: () => isPrivate },
+		id: '500', guild, channel, user: { id: by, toString: () => `<@${by}>` }, options: { getBoolean: () => isPrivate },
 		client: { commands: new Map(), channels: { fetch: async () => ({ send: async (post) => { debug.push(post); } }) } },
 		isContextMenuCommand: () => fromMenu,
 		deferReply: async ({ flags }) => { interaction.ephemeral = Boolean(flags); },
@@ -107,6 +109,31 @@ test('/scene sends the scene to the DMs, and posts the scene break', async (t) =
 	assert.deepEqual([closed.error, closed.debug, closed.asked], [null, [], ['players']]);
 	assert.deepEqual([closed.dm.length, closed.channel, closed.isPrivate, closed.active], [1, [SCENE_BREAK], false, true]);
 	assert.doesNotMatch(closed.dm[0].content, /Test close/);
+});
+
+/// The DMs' post: its description, and the names of its fields
+const viewOf = ({ dm: [post] }) => [post.embeds[0].data.description, post.embeds[0].data.fields.map(field => field.name)];
+
+// Whoever took part may close it, and when is behind the footer's last word
+test('/scene by a player has no warnings, and says when it was closed', async (t) =>
+{
+	const closed = await close(t);
+	assert.deepEqual(viewOf(closed), [LAYOUT.SPACER, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+	const { footer, timestamp } = closed.dm[0].embeds[0].data;
+	assert.match(footer.text, /^ProcTime: .* seconds\.\nClosed$/);
+	assert.ok(Math.abs(Date.now() - Date.parse(timestamp)) < 60 * 1000);
+});
+
+// From the message menu it is staff, who usually didn't take part, so that is only a note
+test('the DMs see if someone else closed the scene', async (t) =>
+{
+	const command = await close(t, { by: STAFF });
+	assert.deepEqual(viewOf(command), [`### ⚠️ Warnings\n- Closed by non-participant <@${STAFF}>\n${LAYOUT.SPACER}`, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+
+	const menu = await close(t, { by: STAFF, fromMenu: true });
+	assert.deepEqual(viewOf(menu), [LAYOUT.SPACER, ['Alder (5)', 'Innkeeper (NPC)', 'ℹ️ Info', 'Scene', 'Approval']]);
+	const { color, fields } = menu.dm[0].embeds[0].data;
+	assert.deepEqual([color, fields[2].value], [undefined, `- Force close by <@${STAFF}>`]);
 });
 
 test('/scene that the players don\'t confirm is canceled, without a report', async (t) =>

@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; parts 1 to 3 are built), Scenes 9-10, Duels 15-25, then tables. The owner
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; parts 1 to 4 are built), Scenes 9-10, Duels 15-25, then tables. The owner
   places Scenes 11-13. Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -44,7 +44,7 @@ RPP awards that DMs approve.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
-  - `issues.js` shows the warnings and notes about a duel's closing on the approval post. Their texts are `ISSUE` in `constants.js`, and `findDuelIssues` in `types/duel/award.js` works out which a duel has.
+  - `issues.js` shows the warnings and notes about a duel's closing on the approval post. Their texts are `ISSUE` in `constants.js`, and `findDuelIssues` in `types/duel/award.js` works out which a duel has, and `findSceneIssues` in `types/scene/award.js` which a scene has.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from
     those notes, or from the file once they are cleared, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
     Scene exp over the daily cap is paid as RPP (`calcOverCapRpp` in `types/scene/calc.js`), also when it was given to a character (`setEntryRpp`).

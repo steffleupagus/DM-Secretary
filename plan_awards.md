@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-29 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 3 (on `award_warnings`) · **Next:** its other parts
+**Updated:** 2026-12-29 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 4 (on `award_warnings`) · **Next:** its other parts
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -383,8 +383,8 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 |---|---|---|
 | **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit and in DEV |
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
-| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29, to be run on Replit and in DEV |
-| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | |
+| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
+| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
 | **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100) | |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
@@ -442,7 +442,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **What DMs notice** on the approval post:
   - The number of rounds, behind the link to the duel.
   - When the duel was closed, in the footer, in their own time zone. Before, it was the server's time.
-  - Once decided, the decision's field says who and when, also in their own time zone. The footer no longer has the DM's id.
+  - Once decided, the decision's field says when, also in their own time zone, and who on the line below it (owner, 2026-12-29). The footer no longer has the DM's id.
   - Approve is greyed out while nobody would get any exp: the loser is below Level 3, or a DM set both to 0. It can be clicked again once an edit gives someone exp. Such a duel is finished with Reject.
 - **Only duels.** Scenes get the closing time in part 4 (owner, 2026-12-29). Approve isn't greyed out for them, because a scene without exp can still have NPCs or Level 20s whose players choose.
 - **Exp and closing stay the same.** Players notice nothing: the Duel Complete summary still shows the server's time.
@@ -452,6 +452,27 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   2. Set both characters' exp to 0 with Edit: Approve is greyed out. Set one to 100: it can be clicked again.
   3. Approve. The footer only says when it was closed, and "Duel Approved" says who, when, and has the link. Undo: the footer explains the buttons again.
   4. Approve a duel whose post was made before this part. It works, and gets the new footer.
+
+#### Scene 8, part 4: warnings on how a scene was closed (built 2026-12-29; to be run on Replit and in DEV)
+
+- **What DMs notice** on a scene's approval post, shown as on duels: the warnings at the top, an orange post, and an "ℹ️ Info" field below the characters.
+  - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one player. In a character's field, behind the length: ⚠️ Low RP
+  - Info: Force close by @name (from the message menu)
+  - The footer ends with when the scene was closed, in their own time zone, instead of the server's time.
+- **Low RP** is for a character who wrote too little to earn anything. They already showed as "Skip", the same as someone who was left out on purpose. Edit works it out again, because merging or splitting changes it.
+- **Only one player** counts everyone on the post, also who is skipped. An unknown player counts as another one.
+- **Only partly read** comes from 500 messages on (in each direction, from the message menu).
+- **A long scene** has several posts, which DMs decide one by one. What is about the whole scene is on each of them.
+- **Nothing is blocked,** no exp changes, and players see none of it.
+- **Closed by itself** isn't a warning yet, but the title says it. That comes with Scene 9.
+- **Way back:** revert the pull request. The older version ignores the warnings.
+- **Test in DEV:**
+  1. A normal `/scene` that you took part in, with a second player: no warnings, and "Closed" with your own time.
+  2. `/scene` by someone who wrote nothing: "Closed by non-participant".
+  3. Close a scene from the message menu: only "Force close" in Info, and the post isn't orange for it.
+  4. A scene with only your own characters, one of whom wrote about 300 characters: "Only one player", and "Low RP" on that character. Then use Edit to merge them into another: "Low RP" goes. Reset brings it back.
+  5. Note, Approve and Undo on such a post: the warnings stay. The exp log post has none.
+  6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
 
 ### Group duels
 
