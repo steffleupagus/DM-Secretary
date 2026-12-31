@@ -2240,6 +2240,8 @@ Not an award piece, and not placed yet (decision 105). Don't build any of it wit
 
 - **Worked out step by step (owner, 2026-12-30).** It starts as a plain list of what each method gives for each name. The owner looks at it, the methods are adjusted, and it is run again. So the output has to be easy to compare from one run to the next, and nothing about the methods
   is fixed beforehand.
+- **Put `findBestMatch` back in the file** (owner, 2026-12-30). `names.json` had it as `newBest`, and it was taken out, because it looked like the new rules. It is wanted again when methods are compared, under a name that says which method it is. The function
+  stays in `charMatchUtils.js`, and the embed of `/testnames` still shows it.
 - **Nicknames and shortened names may need rules of their own** (owner, 2026-12-30). By letters, "Des" is only 40% like "Desdemona", and a nickname can have nothing in common with the name. The real names will show how often that happens and what would help.
 - **The posts:** `t` (the name) and `aId` (the player) from `tupperSchema`, each pair once. **The characters:** `name` and `user` from `levelSchema`. Each name is matched with its own player's characters.
 - **The command already reads both,** but it compares only one method with today's, logs everything only for two user ids written in the code, and saves to `data/test/`, which isn't in the repository.

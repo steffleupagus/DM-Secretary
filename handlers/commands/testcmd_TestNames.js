@@ -100,7 +100,7 @@ function GenerateEmbed(tupperData)
 			value = "**No match** (*NPC*) | Candidates:\n" +
 					t.candidates.map( c => `-# - ${c.target} (${Math.round(c.rating * 100).toFixed(2)}%)`).join("\n")
 
-		value += `\n-# **Old method**: ${t.oldBest.name} (${Math.round(t.oldBest.rating * 100).toFixed(2)}%)`
+		value += `\n-# **Closest match**: ${t.closest.name} (${Math.round(t.closest.rating * 100).toFixed(2)}%)`
 		value = `**Closing a scene**: ${t.closing.text}\n${value}`.slice(0, EMBED_MAX.FIELD_LENGTH)
 		return {name, value}
 	})
@@ -147,15 +147,15 @@ async function nameMatchTest(targetUser = null) {
 		const match = matches.bestMatch;
 		const candidates = matches.rawRatings.map(m => ({target: m.target, rating: m.rating, partial: m.partial}))
 
-		const oldMatch = charUtils.findClosestMatch(tupper, userId);
-		const oldBest = oldMatch.match ?? oldMatch.matches?.[0]
+		const closestMatch = charUtils.findClosestMatch(tupper, userId);
+		const closest = closestMatch.match ?? closestMatch.matches?.[0]
 
 		return {
 			tupper,
 			userId,
 			match,
 			candidates,
-			oldBest,
+			closest,
 			closing: getClosingResult(tupper, charUtils.getCharacters(userId))
 		};
 	})
@@ -164,44 +164,18 @@ async function nameMatchTest(targetUser = null) {
 	return tupperData;
 }
 
-/// The names for the file, with one line for each way of matching. → a list, in the order of CLOSING
+/// The names for the file, in the order of CLOSING. → [{ tupper, userId, closing, closestMatch }]
+///   closing        who the name becomes when a scene is closed and nobody answers
+///   closestMatch   the closest character by findClosestMatch in charUtils.js, which everything else uses. That one goes by 15%
 function ListTupperData(tupperData)
 {
-	tupperData = [...tupperData].sort(compareResults);
-	//tupperData.map( t => {if (t.match?.rating == 1) delete t.candidates} )
-	//tupperData.forEach( t => delete t.candidates )
-	//tupperData = tupperData.filter( t => t.match != null && (t.match.rating < 1) )
-	//tupperData = tupperData.filter( t => t.match != null )
-
-	tupperData = tupperData
-	// .filter( t => {
-	// 	if (t.match)
-	// 		return t.oldBest.name != t.match.target
-	// 	else if (t.candidates.length > 0)
-	// 		return t.oldBest.name != t.candidates[0].target
-	// 	return true
-	// })
-	.map(t => {
-		if (t.match)
-		{
-			m = t.match?.rating >= charMatch.THRESHOLD.BESTMATCH ? "Match" : "No Match"
-			t.newBest = `[${m}] ${t.match.target}\t(${Math.round(t.match.rating * 100).toFixed(2)}%)`;
-		}
-		else if (t.candidates.length > 0)
-		{
-			t.match = t.candidates[0]
-			m = t.match?.rating >= charMatch.THRESHOLD.BESTMATCH ? "Match" : "No Match"
-			t.newBest = `[${m}] ${t.match.target}\t(${Math.round(t.match.rating * 100).toFixed(2)}%)`;
-		}
-		delete t.match;
-		delete t.candidates;
-		t.closing = t.closing.text;
-		m = t.oldBest?.rating >= 0.15 ? "Match" : "No Match"
-		t.oldBest = `[${m}] ${t.oldBest.name}\t(${Math.round(t.oldBest.rating * 100).toFixed(2)}%)`;
-		return t
-	})
-
-	return tupperData;
+	const describeClosest = ({ name, rating }) =>
+	{
+		const percent = `${Math.round(rating * 100)}%`;
+		return rating >= 0.15 ? `\`${name}\` (${percent})` : `No match (closest: \`${name}\`, ${percent})`;
+	};
+	return [...tupperData].sort(compareResults).map(({ tupper, userId, closing, closest }) =>
+		({ tupper, userId, closing: closing.text, closestMatch: describeClosest(closest) }));
 }
 
 const data = new SlashCommandBuilder()

@@ -50,7 +50,7 @@ test('a player sees who each name becomes when a scene is closed', async (t) =>
 		['Corin Vale', '**Closing a scene**: `Corin Vale` (100%)'],
 	]);
 	// The two methods it already compared are still there
-	assert.match(embed.fields[2].value, /- Corin Vale \(Match: 100\.00%\)\n-# \*\*Old method\*\*: Corin Vale \(100\.00%\)/);
+	assert.match(embed.fields[2].value, /- Corin Vale \(Match: 100\.00%\)\n-# \*\*Closest match\*\*: Corin Vale \(100\.00%\)/);
 });
 
 test('a player\'s only character is marked, because any name becomes them', async (t) =>
@@ -86,8 +86,9 @@ test('the file has the names of every player', async (t) =>
 	assert.equal(file.name, 'names.json');
 	const names = JSON.parse(file.attachment);
 	assert.deepEqual(names.map(({ tupper }) => tupper), ['Corin', 'Innkeeper', 'Zyx', 'Corin Vale']);
-	assert.deepEqual(names[0], { tupper: 'Corin', userId: CORIN, closing: '`Corin Vale` (67%), with a note',
-		oldBest: names[0].oldBest, newBest: names[0].newBest });
+	assert.deepEqual(names[0], { tupper: 'Corin', userId: CORIN, closing: '`Corin Vale` (67%), with a note', closestMatch: '`Corin Vale` (67%)' });
+	// Too different for findClosestMatch, which goes by 15%
+	assert.equal(names[2].closestMatch, 'No match (closest: `Corin Vale`, 0%)');
 });
 
 test('the file has one player if a user is picked', async (t) =>
