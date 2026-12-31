@@ -1135,8 +1135,8 @@ test('the second menu has the characters, and buttons for everything else', asyn
 	const { award, menus, click } = await makeScene(t, { answers: ['Guard', 'cancel', 'Guard', 'cancel', 'Guard', 'Hero 24'] });
 	const many = Array.from({ length: 30 }, (_, i) => ({ name: `Hero ${i}`, level: 5, rating: 0.5 }));
 	await click('scene.edit');
-	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'NPC', 'Skip', 'Cancel', 'Change Player']);
-	assert.deepEqual(menus[1].rows, [['NPC', 'Skip', 'Cancel'], ['Change Player']]);
+	assert.deepEqual(menus[1].options.map(({ label }) => label), ['Alder (5)', 'Innkeeper (NPC)', 'Zyx (Skip)', 'Default', 'NPC', 'Skip', 'Cancel', 'Change Player']);
+	assert.deepEqual(menus[1].rows, [['Default', 'NPC', 'Skip', 'Cancel'], ['Change Player']]);
 	assert.match(menus[1].options[1].description, /both are merged/);
 	assert.match(menus[1].text, / • `NPC` No level\. The player chooses who gets the exp\n • `Skip` Leave them out/);
 	assert.doesNotMatch(menus[1].text, /`Change Player`|`Reset`/);
@@ -1144,13 +1144,28 @@ test('the second menu has the characters, and buttons for everything else', asyn
 	assert.deepEqual(menus[0].rows, []);
 	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
 	await click('scene.edit');
-	// 25 characters, and the four buttons
+	// 25 characters, and the four buttons: no name is close enough for a Default
 	assert.equal(menus[3].options.length, 25 + 4);
 	assert.equal(menus[3].options[0].description, '50% match');
-	assert.deepEqual(menus[3].rows, menus[1].rows);
+	assert.deepEqual(menus[3].rows, [['NPC', 'Skip', 'Cancel'], ['Change Player']]);
 	// The last character that fits can be picked
 	await click('scene.edit');
 	assert.ok(award().participants.some(({ char }) => char === 'Hero 24'));
+});
+
+// The text above the menu says who Default is, because Discord shows no description on a button
+test('Default gives an entry to the closest character', async (t) =>
+{
+	const { award, menus, click } = await makeScene(t, { answers: ['Corin Vale', 'Default', 'Guard', 'Default'] });
+	t.mock.method(CharUtils, 'findClosestMatch', async (_, user) => user === ALDER ? { match: null, matches: CHARACTERS[ALDER] }
+		: { match: { name: 'Brann', level: 3, rating: 0.4 }, matches: [{ name: 'Brann', level: 3, rating: 0.4 }, { name: 'Corin Vale', level: 6, rating: 0.2 }] });
+	await click('scene.edit');
+	assert.match(menus[1].text, / • `Default` `Brann \(3\)`, the closest match\n/);
+	assert.ok(award().participants.some(({ char, level }) => char === 'Brann' && level === 3));
+	// Nobody is close to the Guard's name, but that player only has one character
+	await click('scene.edit');
+	assert.ok(!award().participants.some(({ char }) => char === 'Guard'));
+	assert.ok(award().participants.find(({ char }) => char === 'Alder').names.includes('Guard'));
 });
 
 // Discord refuses an empty menu. Only the Guard is Alder's here, so nobody else in the scene is offered either
@@ -2029,10 +2044,10 @@ test('Edit offers Reset beside Skip, only for an entry that was edited', async (
 	const { menus, click } = await makeScene(t, { answers: [['Corin Vale'], ['Brann'], ['Brann'], ['Corin Vale'], ['Corin Vale'], 'cancel'] });
 	for (let i = 0; i < 3; i++)
 		await click('scene.edit');
-	const characters = ['Corin Vale (6)', 'Brann (3)', 'NPC', 'Skip', 'Cancel', 'Split Merged', 'Change Player'];
+	const characters = ['Corin Vale (6)', 'Brann (3)', 'Default', 'NPC', 'Skip', 'Cancel', 'Split Merged', 'Change Player'];
 	assert.deepEqual([1, 3, 5].map(i => menus[i].options.map(({ label }) => label)),
 		[characters, [...characters, 'Reset'], characters]);
-	assert.deepEqual(menus[3].rows, [['NPC', 'Skip', 'Cancel'], ['Split Merged', 'Change Player', 'Reset']]);
+	assert.deepEqual(menus[3].rows, [['Default', 'NPC', 'Skip', 'Cancel'], ['Split Merged', 'Change Player', 'Reset']]);
 	assert.deepEqual([1, 3, 5].map(i => menus[i].text.includes('`Reset` Undo all edits')), [false, true, false]);
 });
 

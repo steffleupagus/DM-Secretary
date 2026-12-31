@@ -385,7 +385,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
 | **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
-| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30, to be run on Replit and in DEV |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
@@ -480,7 +480,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 
 #### Scene 8, part 5, step 1: an unknown player, and an NPC without a role (built 2026-12-30; to be run on Replit and in DEV)
 
-- **What DMs notice** on a scene's approval post, behind the line with the player, in an orange post:
+- **What DMs notice** on a scene's approval post, on a line of its own below what the character wrote (owner, 2026-12-30). A warning turns the post orange:
   - ⚠️ Unknown player: nobody knows who played them, so they get nothing. Edit's Change Player sets the player.
   - ⚠️ No NPC role: the NPC's player has none of the NPC or legacy roles (`npcRoles` and `legacyRoles` in the config). A character that was never `!setup` is an NPC too, so they get it as well.
   - ℹ️ Not in server: the player left, or their account was deleted (owner, 2026-12-30). Only worth knowing, so it doesn't turn the post orange. It is about any player, not only of NPCs. Nothing is said about their roles then.
@@ -493,7 +493,10 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   2. On the first post, use Edit to make the NPC one of the player's characters: the warning goes. Reset brings it back.
   3. The button "Unknown (DEV)" on an entry: "Unknown player". Change Player takes it away.
   4. If you have a scene with someone who left the server: "Not in server" on them, and the post isn't orange for it.
-  5. Approve a post with such warnings: it works, and the exp log post has none of them.
+  5. In Edit, pick an entry: the text above the menu says who Default is. Click it, and the entry becomes that character.
+  6. Approve a post with such warnings: it works, and the exp log post has none of them.
+
+**Step 2, the name matching, is next.** Closing a scene goes by the limits in decision 98, and so does the Default button in Edit (owner, 2026-12-30, decision 106).
 
 ### Group duels
 
@@ -897,7 +900,7 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They are buttons now, as `/scene` and Assign XP already have.
 
 - **Menu:** only the player's characters, up to 25 instead of 19.
-- **First row, what they become:** NPC, Skip, and Cancel.
+- **First row, what they become:** Default, NPC, Skip, and Cancel. Default is the character whose name is closest, or the player's only one. The text above says who that is. It is missing if no name is close enough. It got lost when Edit got its own menu, and came back on 2026-12-30 (owner).
 - **Second row, other actions:** Split Merged, Change Player, Reset. Split Merged and Reset only if they apply, as before. NPC isn't there if nobody knows who the player is.
 - **Descriptions:** buttons have none, so the text above the menu says what NPC means for this player, and what Skip and Reset do. Split Merged and Change Player aren't explained there, because each asks something next.
 - **No characters:** only the buttons, because Discord refuses an empty menu.

@@ -2021,6 +2021,7 @@ combined RP and one cap charge.
 **Part 7 — Buttons in Edit** (decision 93; on `main` since 2026-12-28)
 
 - The layout is in `plan_awards.md`. In `constants.js`, a choice with a `row` is a button. `getTargetMenu` in `types/scene/edit.js` sorts the targets into the menu and the rows, and `showMenu` in `approvalPrompts.js` shows both. A button gives back its place in the same list of targets, so nothing after the question changed.
+- **Default (owner, 2026-12-30).** `getTargets` makes it from the `match` that `findClosestMatch` gives, or the player's only character. The other defaults of the old question, NPC and Skip, have buttons of their own.
 - `SCENE_EDIT.MAX_CHARACTERS` is 25. `WHAT_BECOMES` explains every button that has a description above the menu.
 - **`edit.js` may go over 400 lines** (owner), so that everything about Edit's menu stays together. It isn't split up for this.
 - Anything else about editing scenes that comes up and doesn't belong to another part is added here.
@@ -2064,7 +2065,9 @@ combined RP and one cap charge.
     The limits (75% and 90%) and the choice between character and NPC stay in `participants/`.
   - **Score with `string-similarity` on the normalized names,** not with `computeSimilarity` there. That one scores higher, so 75% and 90% would let more through: "Marian Holt" is 81% like "Marius Holt" by it, instead of 67%. Two traps in `normalizeName`:
     a name of only titles or non-Latin letters becomes empty, and two empty names are 100% alike. And "Lord Vale" and "Lady Vale" become the same name.
-  - **`findClosestMatch` in `charUtils.js` stays as it is,** because profiles, tables and Edit use it too. Replacing it belongs to the later plan for name matching.
+  - **Default in Edit follows the same rules (owner, 2026-12-30, decision 106).** 75% or more, or whole words that match, or the player's only character. Otherwise there is no Default button. It uses the same function and the same limits as closing, so that a change of the
+    limits changes both. The menu with the characters keeps its order and percentages from `findClosestMatch`, so a DM can still pick anyone.
+  - **`findClosestMatch` in `charUtils.js` stays as it is,** because profiles, tables and Edit's menu use it too. Replacing it belongs to the later plan for name matching.
   - **Check before it goes live:** `testcmd_TestNames.js` can compare all Tupper names on record with the characters. Use it to see what the limits do with real names.
 - **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
   player's roles from the server. If they can't be fetched, there is no warning.
@@ -2691,6 +2694,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 104. **Paired channels come right after Scene 10 — decided (2026-12-29).** Scenes 11-13 are built before Duels 15-25. This completes the order in decision 63. Scene 11 needs the owner's `getPairedRPChannel`.
 105. **The whole bot's name matching waits — decided (2026-12-30).** It was built early, also in `findClosestMatch`, and taken out again the same day, so as not to hold up Scene 8 part 5. Decision 100 stands. When it is built, the matching is a black box: the methods
     inside can be swapped with little change to the code that calls it. `/testnames` gets a thorough test that compares methods. See [Later: name matching for the whole bot](#later-name-matching-for-the-whole-bot) in §14.
+106. **Edit's Default goes by the new name matching — decided (2026-12-30).** From Scene 8 part 5 step 2 on, by the rules of decision 98. A name that is less alike gets no Default if the player has several characters. Until then it is the closest name from 15% on.
 
 ## 17. Risks
 

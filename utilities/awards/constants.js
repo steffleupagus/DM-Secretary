@@ -236,6 +236,8 @@ const SCENE_EDIT =
 		+ '\n*If a character is missing, they may not have been `!setup`.*',
 	/// The buttons below that menu. row is the row they are in: first what the entry can become, with Cancel behind it, then what else can be done.
 	/// Split Merged and Change Player have no description, because each asks something next, which says what it is for
+	/// @character: The closest one, as in the menu
+	DEFAULT: (character) => ({ label: 'Default', description: `\`${character}\`, the closest match`, emoji: '☑️', row: 1 }),
 	/// @hasCharacters: Whether the player has a character who could get the exp
 	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥', row: 1 }),
 	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️', row: 1 },
@@ -306,12 +308,12 @@ const ISSUE =
 	{
 		/// Only for scenes
 		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
-		/// Nobody knows who played them, so they get nothing. Edit can set the player. This and the next two go behind the line with the player
-		UNKNOWN_USER: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'Unknown player' },
+		/// Nobody knows who played them, so they get nothing. Edit can set the player
+		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },
 		/// The player left the server, or their account was deleted
-		NOT_IN_SERVER: { isWarning: false, isPersonal: true, lines: ['<@'], text: () => 'Not in server' },
+		NOT_IN_SERVER: { isWarning: false, isPersonal: true, text: () => 'Not in server' },
 		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
-		NO_NPC_ROLE: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'No NPC role' },
+		NO_NPC_ROLE: { isWarning: true, isPersonal: true, text: () => 'No NPC role' },
 	},
 	DUEL:
 	{

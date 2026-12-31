@@ -329,7 +329,7 @@ test('the DMs are warned about an unusual scene', async (t) =>
 	assert.deepEqual(awardOf(post).issues.map(({ code }) => code), ['SOURCE.TRUNCATED', 'PART.SOLO', 'RP.INSUFFICIENT']);
 });
 
-// The warning goes behind the line with the player. If nobody can be looked up, there is no warning, and the scene closes all the same
+// The warning is below what they wrote. If nobody can be looked up, there is no warning, and the scene closes all the same
 test('an NPC gets a warning if their player has no role for it', async (t) =>
 {
 	t.mock.method(console, 'error', () => {});	// Who can't be looked up is logged
@@ -343,7 +343,7 @@ test('an NPC gets a warning if their player has no role for it', async (t) =>
 		assert.deepEqual([color, description, debug], [isWarned ? ORANGE : undefined, LAYOUT.SPACER, []]);
 		const warned = fields.filter(field => field.value.includes('⚠️ No NPC role'));
 		assert.deepEqual(warned.map(field => field.name), isWarned ? ['Innkeeper (NPC)'] : []);
-		assert.ok(warned.every(field => /^<@\d+>: .* ⚠️ No NPC role$/m.test(field.value)));
+		assert.ok(warned.every(field => /\*\*Length:\*\* `\d+`\n⚠️ No NPC role$/.test(field.value)));
 		assert.deepEqual(awardOf(post).issues, isWarned ? [{ code: 'PART.NO_NPC_ROLE', data: { user: DORAN, char: 'Innkeeper' } }] : undefined);
 	}
 });
@@ -355,7 +355,7 @@ test('the DMs see which players aren\'t on the server', async (t) =>
 	const { dm: [post] } = await closeScene(t, { names, award: true, roles: { [ALDER]: [] } });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
-	assert.deepEqual(fields.filter(field => /^<@\d+>: .* ℹ️ Not in server$/m.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
+	assert.deepEqual(fields.filter(field => /\*\*Length:\*\* `\d+`\nℹ️ Not in server$/.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
 	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['PART.NOT_IN_SERVER', CORIN], ['PART.NOT_IN_SERVER', DORAN]]);
 });
 
@@ -366,7 +366,7 @@ test('the DMs are warned about an unknown player', async (t) =>
 	const { color, fields } = post.embeds[0].data;
 	assert.equal(color, ORANGE);
 	const stranger = fields.find(field => field.name === 'Stranger (Skip)');
-	assert.match(stranger.value, /^<@Unknown>: .* ⚠️ Unknown player$/m);
+	assert.match(stranger.value, /\*\*Length:\*\* `\d+`\n⚠️ Unknown player$/);
 	assert.deepEqual(awardOf(post).issues, [{ code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
 });
 

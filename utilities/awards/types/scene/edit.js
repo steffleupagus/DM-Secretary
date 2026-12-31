@@ -193,7 +193,7 @@ function getTargetMenu(name, names, targets)
 const getOwnName = ({ names, char }) => pickName({ name: names.join(ROLEPLAY.NAME_SEPARATOR), char });
 
 ///
-/// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
+/// What an entry can become: one of the player's characters (Default is the closest one), someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
 /// from several names, Change Player, and Reset, if there is something to undo.
 /// → [{ label, description, emoji, row, change }]: a menu option, or a button if it has a row, and the change it makes, as askSceneEdit gives it back.
 ///   Split Merged has isSplit: true instead of a change, and Change Player isPlayer: true, because more has to be asked first
@@ -201,7 +201,7 @@ const getOwnName = ({ names, char }) => pickName({ name: names.join(ROLEPLAY.NAM
 async function getTargets(participants, index)
 {
 	const entry = participants[index], { user } = entry, ownName = getOwnName(entry);
-	const { matches } = await CharUtils.findClosestMatch(ownName, user, true) ?? {};
+	const { match, matches } = await CharUtils.findClosestMatch(ownName, user, true) ?? {};
 	const registered = matches ?? [];
 
 	// Someone in the scene who is also registered is listed once, with their registered level
@@ -213,12 +213,15 @@ async function getTargets(participants, index)
 		change: { char: name, level, takesRpp },
 	}));
 
+	// Default is the character whose name is closest, or the player's only one. If no name is close enough, there is no Default
+	const closest = registered.find(({ name }) => name === match?.name) ?? (registered.length === 1 ? registered[0] : null);
+	const standard = closest ? [{ ...SCENE_EDIT.DEFAULT(describeCharacter({ char: closest.name, level: closest.level })), change: { char: closest.name, level: closest.level } }] : [];
 	// As when a scene is closed, a player without characters gets RPP for an NPC. If nobody knows who the player is, nobody can get anything
 	const npc = user === UNKNOWN_PLAYER ? [] : [{ ...SCENE_EDIT.NPC(registered.length > 0), change: { char: ownName, level: LEVEL.NPC, takesRpp: !registered.length } }];
 	const skip = { ...SCENE_EDIT.SKIP, change: { char: ownName, level: LEVEL.SKIP } };
 	const split = entry.parts ? [{ ...SCENE_EDIT.SPLIT, isSplit: true }] : [];
 	const reset = canReset(entry) ? [{ ...SCENE_EDIT.RESET, change: { isReset: true } }] : [];
-	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...npc, skip, ...split, { ...SCENE_EDIT.PLAYER, isPlayer: true }, ...reset];
+	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...standard, ...npc, skip, ...split, { ...SCENE_EDIT.PLAYER, isPlayer: true }, ...reset];
 }
 
 /// What an entry can become once someone else played it: the same as any entry of that player. @user: The new player's id
