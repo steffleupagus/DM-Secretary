@@ -11,11 +11,15 @@ const Embed = require(`../../utilities/EmbedPaginator.js`);
 const charUtils = require(`../../utilities/charUtils.js`);
 const charMatch = require(`../../utilities/charMatchUtils.js`);
 const { matchCharacter } = require(`../../utilities/awards/participants/nameMatch.js`);
+const { ISSUE, ISSUE_STYLE } = require(`../../utilities/awards/constants.js`);
 const Utils = require(`../../utilities/utilFuncs.js`);
 const tupperSchema = require(`../../database/tupperSchema.js`);
 
-/// What can become of a name when a scene is closed and nobody answers, in the order they are listed: what has to be looked at comes first
-const CLOSING = { NOTE: 'with a note', NPC: 'NPC', SURE: 'sure' };
+/// The note about an unclear name on a scene's approval post. Its texts are used here too, so that both always say the same
+const NAME_NOTE = ISSUE.PART.LOW_MATCH;
+/// Which note a name gets when a scene is closed and nobody answers, in the order they are listed: what has to be looked at comes first.
+/// UNSURE is without the name that follows it on the post. An NPC always has a note, and SURE has none
+const CLOSING = { UNSURE: 'Unsure match', ONLY: NAME_NOTE.text({ isOnly: true }), NPC: NAME_NOTE.text({}), SURE: 'Without a note' };
 /// The most that Discord allows in an embed, with some room to spare
 const EMBED_MAX = { FIELDS: 25, FIELD_LENGTH: 1024, NAME_LENGTH: 256, TOTAL_LENGTH: 5900 };
 
@@ -50,27 +54,34 @@ async function execute(interaction) {
 }
 
 ///
-/// Who a name becomes when a scene is closed and nobody answers, by the same rules as closing itself (participants/nameMatch.js).
+/// Who a name becomes when a scene is closed and nobody answers, by the same rules as closing itself (participants/nameMatch.js), and which note
+/// the approval post then has about it, as findCharacterIssues in types/scene/award.js gives it.
 /// @characters: The player's characters: [{ name, level }]. There is at least one
-/// → { result, text }: one of CLOSING, and the same with who it is and how alike the names are. A player's only character is marked, because any name becomes them
+/// → { result, text, note }
+///     result   one of CLOSING
+///     text     who it is, and how alike the names are
+///     note     the note as on the post, or null if there is none
 ///
 function getClosingResult(name, characters)
 {
 	const { match, isSure, ranked } = matchCharacter(name, characters);
 	const percent = ({ rating }) => `${Math.round(rating * 100)}%`;
 	if (!match)
-		return { result: CLOSING.NPC, text: `NPC (closest: \`${ranked[0].name}\`, ${percent(ranked[0])})` };
+		return { result: CLOSING.NPC, text: `NPC (closest: \`${ranked[0].name}\`, ${percent(ranked[0])})`, note: NAME_NOTE.text({}) };
 
-	const result = isSure ? CLOSING.SURE : CLOSING.NOTE;
-	const only = !isSure && characters.length === 1 ? ', only character' : '';
-	return { result, text: `\`${match.name}\` (${percent(match)}${only})${isSure ? '' : `, ${CLOSING.NOTE}`}` };
+	const text = `\`${match.name}\` (${percent(match)})`;
+	if (isSure)
+		return { result: CLOSING.SURE, text, note: null };
+	// Any name becomes a player's only character, so the note says that instead of the name
+	const isOnly = characters.length === 1;
+	return { result: isOnly ? CLOSING.ONLY : CLOSING.UNSURE, text, note: NAME_NOTE.text({ isOnly, names: [name] }) };
 }
 
-/// One line with how many names there are of each result
+/// A title, and a line with how many names there are of each result
 function countResults(tupperData)
 {
-	const counts = Object.values(CLOSING).map(result => `${tupperData.filter(t => t.closing.result === result).length} ${result}`);
-	return `When a scene is closed and nobody answers: ${counts.join(', ')}`;
+	const counts = Object.values(CLOSING).map(result => `- ${result}: ${tupperData.filter(t => t.closing.result === result).length}`);
+	return ['When a scene is closed and nobody answers:', ...counts].join('\n');
 }
 
 /// Sorts names by what becomes of them, in the order of CLOSING
@@ -101,7 +112,9 @@ function GenerateEmbed(tupperData)
 					t.candidates.map( c => `-# - ${c.target} (${Math.round(c.rating * 100).toFixed(2)}%)`).join("\n")
 
 		value += `\n-# **Closest match**: ${t.closest.name} (${Math.round(t.closest.rating * 100).toFixed(2)}%)`
-		value = `**Closing a scene**: ${t.closing.text}\n${value}`.slice(0, EMBED_MAX.FIELD_LENGTH)
+		// The note looks as it does on the approval post
+		const note = t.closing.note ? `${ISSUE_STYLE.PERSONAL.NOTE}${t.closing.note}\n` : '';
+		value = `**Closing a scene**: ${t.closing.text}\n${note}${value}`.slice(0, EMBED_MAX.FIELD_LENGTH)
 		return {name, value}
 	})
 
@@ -164,8 +177,9 @@ async function nameMatchTest(targetUser = null) {
 	return tupperData;
 }
 
-/// The names for the file, in the order of CLOSING. → [{ tupper, userId, closing, closestMatch }]
+/// The names for the file, in the order of CLOSING. → [{ tupper, userId, closing, note, closestMatch }]
 ///   closing        who the name becomes when a scene is closed and nobody answers
+///   note           the note about it on the approval post, or null if there is none
 ///   closestMatch   the closest character by findClosestMatch in charUtils.js, which everything else uses. That one goes by 15%
 function ListTupperData(tupperData)
 {
@@ -175,7 +189,7 @@ function ListTupperData(tupperData)
 		return rating >= 0.15 ? `\`${name}\` (${percent})` : `No match (closest: \`${name}\`, ${percent})`;
 	};
 	return [...tupperData].sort(compareResults).map(({ tupper, userId, closing, closest }) =>
-		({ tupper, userId, closing: closing.text, closestMatch: describeClosest(closest) }));
+		({ tupper, userId, closing: closing.text, note: closing.note, closestMatch: describeClosest(closest) }));
 }
 
 const data = new SlashCommandBuilder()

@@ -9,6 +9,9 @@ LevelUtils.findLevelData = async () => [];
 const { role } = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/testcmd_TestNames.js');
 const CharUtils = require('../../utilities/charUtils.js');
+const { ISSUE } = require('../../utilities/awards/constants.js');
+const { processCharData } = require('../../utilities/awards/participants/roleplay.js');
+const { findCharacterIssues } = require('../../utilities/awards/types/scene/award.js');
 const tupperSchema = require('../../database/tupperSchema.js');
 
 /// A player with two characters, one with a single character, and one without any
@@ -19,6 +22,10 @@ const RUNNER = '100000000000000009';
 const CHARACTERS = [{ name: 'Corin Vale', user: CORIN, level: 6 }, { name: 'Brann', user: CORIN, level: 3 }, { name: 'Alder', user: ALDER, level: 5 }];
 /// The names posted, one of them twice
 const POSTED = [['Corin Vale', CORIN], ['Corin', CORIN], ['Corin', CORIN], ['Zyx', CORIN], ['Innkeeper', ALDER], ['Stranger', DORAN]];
+
+/// The top of the reply: how many names there are of each result
+const countText = (unsure, only, npc, sure) => ['When a scene is closed and nobody answers:', `- Unsure match: ${unsure}`,
+	`- Matched user's only character: ${only}`, `- No close match: ${npc}`, `- Without a note: ${sure}`].join('\n');
 
 /// Run the command. @user: The player picked, or null. @isRunBy: Who runs it. @file: The file option. @roles: The roles of who runs it. @posted: [name, player] of each post
 /// → { embed, reply }: the embed, or the message with the file
@@ -39,24 +46,38 @@ async function runCommand(t, { user = null, isRunBy = RUNNER, file = null, roles
 	return sent;
 }
 
-// What has to be looked at comes first: the notes, then the NPCs, and last who is clear
-test('a player sees who each name becomes when a scene is closed', async (t) =>
+// What has to be looked at comes first: the unsure ones, then the NPCs, and last who is clear and has no note
+test('a player sees who each name becomes when a scene is closed, and with which note', async (t) =>
 {
 	const { embed } = await runCommand(t, { isRunBy: CORIN });
-	assert.equal(embed.description, 'When a scene is closed and nobody answers: 1 with a note, 1 NPC, 1 sure');
-	assert.deepEqual(embed.fields.map(({ name, value }) => [name, value.split('\n')[0]]), [
-		['Corin', '**Closing a scene**: `Corin Vale` (67%), with a note'],
-		['Zyx', '**Closing a scene**: NPC (closest: `Corin Vale`, 0%)'],
-		['Corin Vale', '**Closing a scene**: `Corin Vale` (100%)'],
-	]);
+	assert.equal(embed.description, countText(1, 0, 1, 1));
+	const starts = [
+		['Corin', '**Closing a scene**: `Corin Vale` (67%)\nℹ️ Unsure match: `Corin`\n'],
+		['Zyx', '**Closing a scene**: NPC (closest: `Corin Vale`, 0%)\nℹ️ No close match\n'],
+		['Corin Vale', '**Closing a scene**: `Corin Vale` (100%)\n- Corin Vale (Match'],
+	];
+	assert.deepEqual(embed.fields.map(({ name, value }, i) => [name, value.slice(0, starts[i][1].length)]), starts);
 	// The two methods it already compared are still there
 	assert.match(embed.fields[2].value, /- Corin Vale \(Match: 100\.00%\)\n-# \*\*Closest match\*\*: Corin Vale \(100\.00%\)/);
 });
 
-test('a player\'s only character is marked, because any name becomes them', async (t) =>
+test('a player\'s only character has a note of its own, because any name becomes them', async (t) =>
 {
 	const { embed } = await runCommand(t, { user: ALDER });
-	assert.match(embed.fields[0].value, /^\*\*Closing a scene\*\*: `Alder` \(\d+%, only character\), with a note\n/);
+	assert.match(embed.fields[0].value, /^\*\*Closing a scene\*\*: `Alder` \(\d+%\)\nℹ️ Matched user's only character\n/);
+});
+
+// The command works the note out by itself, so this closes each name for real, without anyone to ask, and compares the two
+test('each note is the one that closing a scene gives', async (t) =>
+{
+	const { reply } = await runCommand(t, { file: true, roles: [role.Builder] });
+	for (const { tupper, userId, note } of JSON.parse(reply.files[0].attachment))
+	{
+		const { isGuess, isOnly, char, level } = await processCharData(null, { name: tupper, user: userId, rp: {} });
+		const [issue] = findCharacterIssues({ participants: [{ user: userId, char, level, names: [tupper], mult: 1 }],
+			closure: { guesses: isGuess ? [{ user: userId, name: tupper, char, isOnly }] : [] } });
+		assert.equal(note, issue ? ISSUE.PART.LOW_MATCH.text(issue.data) : null, tupper);
+	}
 });
 
 // Discord refuses an embed of more than 6000 characters, or with more than 25 fields
@@ -73,7 +94,7 @@ test('many long names still fit in the embed', async (t) =>
 test('a player without names on record gets an empty list', async (t) =>
 {
 	const { embed } = await runCommand(t, { user: DORAN });
-	assert.deepEqual([embed.description, embed.fields ?? []], ['When a scene is closed and nobody answers: 0 with a note, 0 NPC, 0 sure', []]);
+	assert.deepEqual([embed.description, embed.fields ?? []], [countText(0, 0, 0, 0), []]);
 });
 
 // Real names must not end up in the project's folder, so the list is only attached to the reply
@@ -81,12 +102,13 @@ test('the file has the names of every player', async (t) =>
 {
 	const { reply, embed } = await runCommand(t, { file: true, roles: [role.Builder] });
 	assert.equal(embed, undefined);
-	assert.equal(reply.content, 'When a scene is closed and nobody answers: 2 with a note, 1 NPC, 1 sure');
+	assert.equal(reply.content, countText(1, 1, 1, 1));
 	const [file] = reply.files;
 	assert.equal(file.name, 'names.json');
 	const names = JSON.parse(file.attachment);
 	assert.deepEqual(names.map(({ tupper }) => tupper), ['Corin', 'Innkeeper', 'Zyx', 'Corin Vale']);
-	assert.deepEqual(names[0], { tupper: 'Corin', userId: CORIN, closing: '`Corin Vale` (67%), with a note', closestMatch: '`Corin Vale` (67%)' });
+	assert.deepEqual(names[0], { tupper: 'Corin', userId: CORIN, closing: '`Corin Vale` (67%)', note: 'Unsure match: `Corin`', closestMatch: '`Corin Vale` (67%)' });
+	assert.equal(names[3].note, null);
 	// Too different for findClosestMatch, which goes by 15%
 	assert.equal(names[2].closestMatch, 'No match (closest: `Corin Vale`, 0%)');
 });

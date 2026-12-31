@@ -320,4 +320,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };

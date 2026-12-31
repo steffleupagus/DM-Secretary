@@ -528,10 +528,10 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 
 #### Scene 8, part 5, step 3: the new rules in `/testnames` (built 2026-12-30; to be run on Replit and in DEV)
 
-- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2: that character, that character with a note, or an NPC.
+- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2, and which note the approval post would have about it (owner, 2026-12-31): "Unsure match", "Matched user's only character", "No close match" for an NPC, or none.
 - **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
-- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the top counts the results. Names with a note come first, then NPCs, then the clear ones. At most 25 names are shown.
-- **With `file: True`** (owner, 2026-12-30; only for Staff, Moderators and Builders, which is Claude's proposal): the reply has the counts and a file `names.json`, of every player, or of one if a user is picked. It has every name, also the ones that are 90% or more alike, with `closing` (the new rules) and `closestMatch` (`findClosestMatch`, which everything else still uses). It is attached to the reply and not saved in the project. The file has real names, so it must not be committed.
+- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the note below it. The top counts each note. They are in this order: unsure, only character, NPC, no note. Warnings that need the server, such as "No NPC role", aren't shown. At most 25 names are shown.
+- **With `file: True`** (owner, 2026-12-30; only for Staff, Moderators and Builders, which is Claude's proposal): the reply has the counts and a file `names.json`, of every player, or of one if a user is picked. It has every name, also the ones that are 90% or more alike, with `closing` (the new rules), `note` (empty if there is none) and `closestMatch` (`findClosestMatch`, which everything else still uses). It is attached to the reply and not saved in the project. The file has real names, so it must not be committed.
 - **Players without characters aren't listed,** as before. Their names always become an NPC.
 - **DEV has its own characters,** so only the live bot can show what the limits do with all real characters. Step 2 is live by then, so run it straight after the merge.
 - **Way back:** revert the pull request.
