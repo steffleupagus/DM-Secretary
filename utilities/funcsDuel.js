@@ -11,7 +11,7 @@ const LevelUtils = require(`./levelUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
-const { addReaction, buildDailyCapField, buildLogRewardsField } = require(`./awards/posts.js`);
+const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
 const { hasDuelRewards } = require(`./awards/record.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
@@ -925,14 +925,10 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 			{name:lossTitle, value: loss},
 		]);
 
-	//Tells the players where and how to log their rewards. A rejected duel has none to log
+	//Tells the players where and how to log their rewards, and when the day's cap resets, which is the same for both. A rejected duel has none to
+	//log, and uses none of the cap
 	if (!rejected)
-		logEmbed.addFields([buildLogRewardsField()]);
-
-	//When the day's cap resets. The same for both players, so it is shown once. A rejected duel uses none of the cap, so it has none
-	const { reset } = duelData.winner.xp;
-	if (reset)
-		logEmbed.addFields([buildDailyCapField(reset)]);
+		logEmbed.addFields([buildLogRewardsField(duelData.winner.xp.reset)]);
 
 	//The DMs' note above "Log Your Rewards" (or last without it), and a line if a DM changed the duel (awards/notes.js, awards/edit.js)
 	logEmbed = progress.finishLogEmbed(logEmbed);

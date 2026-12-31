@@ -318,6 +318,8 @@ const buttonsOf = (post) => post.components.flatMap(row => row.toJSON().componen
 
 /// The line under someone on the exp log post who still waits
 const DEADLINE_LINE = /-# - \*Automatically awards RPP on <t:\d+:f>\*\n/;
+/// The line about the cap in the Log Your Rewards field
+const CAP_RESET_LINE = /\n\*\*Daily Cap Reset\*\* <t:\d+:f> \(<t:\d+:R>\)/;
 
 /// The name and text of the post's last field
 const lastField = (post) => { const { name, value } = post.embeds[0].fields.at(-1); return { name, value }; };
@@ -383,8 +385,10 @@ test('approving gives the same from the file as from the Data links', async (t) 
 		assert.deepEqual([scene.capped.length, usage(scene.store).length], withFile ? [0, 1] : [1, 0]);
 		if (withFile)
 		{
-			assert.equal(log.embed.fields.pop().name, 'Daily Cap');
-			// Only a scene with a file has a deadline
+			// Only a scene with a file says when the cap resets, and has a deadline
+			const rewards = log.embed.fields.at(-1);
+			assert.match(rewards.value, CAP_RESET_LINE);
+			rewards.value = rewards.value.replace(CAP_RESET_LINE, '');
 			const guard = log.embed.fields.find(field => field.name === 'Guard (NPC)');
 			assert.match(guard.value, DEADLINE_LINE);
 			guard.value = guard.value.replace(DEADLINE_LINE, '');
@@ -702,8 +706,8 @@ test('Day Back makes a scene count on the day before in DEV, and does nothing on
 	await click('scene.approve');
 	assert.equal(usage(store)[0][1], time.getDayKey(award().loggedAt));
 	const { name, value } = [...logs.values()][0].embeds[0].toJSON().fields.at(-1);
-	assert.equal(name, 'Daily Cap');
-	assert.match(value, /^Reset .*\n\*Approved after reset/);
+	assert.equal(name, 'Log Your Rewards');
+	assert.match(value, /\n\*\*Daily Cap Reset\*\* .*\n-# \*Approved after reset/);
 	// It is counted now, so it can't be moved any more
 	assert.match(await click('scene.backdate'), /already been decided/);
 });
@@ -941,8 +945,9 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	const [log] = logs.values();
 	assert.deepEqual([namesOf(log)[0], noteIn(log)], ['Brann (3)', 'Kept']);
 	// The note is above everything that is below the characters, and the last fields are for the players
-	assert.deepEqual(namesOf(log).slice(-4), ['📝 Note', 'Scene', 'Log Your Rewards', 'Daily Cap']);
-	assert.equal(log.embeds[0].toJSON().fields.at(-2).value, `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``);
+	assert.deepEqual(namesOf(log).slice(-3), ['📝 Note', 'Scene', 'Log Your Rewards']);
+	const reset = Math.floor(time.getNextCapReset(award().loggedAt) / 1000);
+	assert.equal(log.embeds[0].toJSON().fields.at(-1).value, `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\`\n**Daily Cap Reset** <t:${reset}:f> (<t:${reset}:R>)`);
 });
 
 // Alder wrote too little to earn anything. Merged into Guard, there is nothing to warn about any more, and the orange goes. Reset brings it back
@@ -1291,7 +1296,7 @@ test('Assign XP reads the file, and counts in the cap record', async (t) =>
 	const { logs, debug, capped, store, status, click, assign } = scene;
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
-	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Log Your Rewards', 'Daily Cap']);
+	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Log Your Rewards']);
 	assert.deepEqual([gainOn(scene, 'Alder (5)'), alderUsed(store)], [[500, 500, 1500], [[time.getDayKey(), 1]]]);
 	// Nothing goes to the old cap
 	assert.deepEqual([capped, debug, status.records.size], [[], [], 0]);
@@ -1459,7 +1464,7 @@ const choiceFor = (award, name) =>
 };
 
 /// The names of the characters on the exp log post, without the fields below them
-const namesOnLog = ({ logs }) => namesOf([...logs.values()][0]).slice(0, -3);
+const namesOnLog = ({ logs }) => namesOf([...logs.values()][0]).slice(0, -2);
 
 /// What was given for the Guard: the exp counted for each character, and the RPP that was noted
 const givenForGuard = (store) =>
@@ -2442,7 +2447,7 @@ test('Reset in Edit undoes a merge for a player without characters', async (t) =
 });
 
 /// The characters on the exp log post, without the fields below them
-const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Log Your Rewards', 'Daily Cap'].includes(name));
+const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Log Your Rewards'].includes(name));
 
 // A choice works in three ways: without a file, with the file of an older scene, and with choices in the file. All must find the right NPC
 for (const [kind, options] of Object.entries({ 'without a file': { withFile: false }, 'on an older scene': { isOlder: true }, 'with choices in the file': {} }))

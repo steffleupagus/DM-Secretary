@@ -1,7 +1,7 @@
 ///
 /// Small helpers for the Discord messages around an award's approval post, shared by the files that handle its buttons and by
 /// funcsDuel.js: finding a message that may be gone, deleting one, putting the bot's reaction on one or taking it off, and telling
-/// the clicking DM something privately. Also two fields in an exp log post: how to log the exp, and when
+/// the clicking DM something privately. Also the field in an exp log post that says how to log the exp, and when
 /// the daily cap resets.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
@@ -71,23 +71,20 @@ async function changeReaction(client, where, change)
 	}
 }
 
-/// The field in an exp log post that tells the players where and how to log their exp. A field, not the footer, so that the channel link and the
-/// command's formatting show. A rejection has nothing to log, so it doesn't get one
-function buildLogRewardsField()
-{
-	return { name: 'Log Your Rewards', value: `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\`` };
-}
-
 ///
-/// The field in an exp log post that says when the cap of the session's day resets.
-/// A session approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line saying why
-/// @reset: When it resets, in seconds
+/// The field in an exp log post that tells the players where and how to log their exp, and when the cap of the session's day resets. A field, not the
+/// footer, so that the channel link and the command's formatting show. A rejection has nothing to log and uses none of the cap, so it doesn't get one.
+/// A session approved after its day ended was counted on that day, so its reset is in the past, with a line saying why
+/// @reset: When the cap resets, in seconds. Without it, nothing is said about the cap, as for a scene without an award file
 ///
-function buildDailyCapField(reset)
+function buildLogRewardsField(reset = null)
 {
-	const late = reset * 1000 <= Date.now();
-	const value = `${late ? 'Reset' : 'Resets'} <t:${reset}:f> (<t:${reset}:R>)`;
-	return { name: 'Daily Cap', value: late ? `${value}\n*Approved after reset. Counted against the closing day's cap.*` : value };
+	const lines = [`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``];
+	if (reset)
+		lines.push(`**Daily Cap Reset** <t:${reset}:f> (<t:${reset}:R>)`);
+	if (reset && reset * 1000 <= Date.now())
+		lines.push('-# *Approved after reset. Counted against the closing day\'s cap.*');
+	return { name: 'Log Your Rewards', value: lines.join('\n') };
 }
 
 /// Tell the DM who clicked why nothing happened, or what happened instead. Most of the texts are in replies.js
@@ -97,4 +94,4 @@ async function sendClickReply(interaction, text, thumb = THUMB.DUEL)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: thumb } }] });
 }
 
-module.exports = { fetchMessage, deleteMessage, addReaction, removeReaction, buildDailyCapField, buildLogRewardsField, sendClickReply };
+module.exports = { fetchMessage, deleteMessage, addReaction, removeReaction, buildLogRewardsField, sendClickReply };

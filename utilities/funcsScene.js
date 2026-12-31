@@ -660,7 +660,7 @@ async function sendPlayerAwardLog(interaction, data, footer, finishLogEmbed = (e
 
 	const start = interaction.message.embeds[0].fields.find( x => x.name === "Scene" || x.name === "Start");
 	const embed = await generateXPEmbed(interaction, start, data, null, footer);
-	//Where and how to log the exp, as on a duel. A rejected scene has none to log
+	//Where and how to log the exp, as on a duel. A rejected scene has none to log. With an award file, finishLogEmbed adds when the cap resets
 	if (!reject)
 		embed.addFields([buildLogRewardsField()]);
 	return await xpChan.send({content:pings, embeds:[finishLogEmbed(embed)], components:npcButtonRow});

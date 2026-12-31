@@ -1016,7 +1016,7 @@ The record is §7 and the cap maths is §8.1 and §8.2.
      - The first click saves its button and DM in `decision` before anything else. A later click on a duel left `approving` finishes it with
        that button, and tells the DM if they clicked another. One left `approving` by Duel 5 has no button saved, and is still refused.
      - A rejected duel uses none of the cap, so its exp log line shows "of `500` cap" rather than the day's total.
-     - The exp log post shows the reset once, in a "Daily Cap" field (the last one, below "Log Your Rewards"), and the DM Comment field only when there is a comment (old posts too).
+     - The exp log post shows the reset once, as a line in "Log Your Rewards" (owner, 2026-12-31; it was a "Daily Cap" field below it), and the DM Comment field only when there is a comment (old posts too).
        A duel approved after its day has ended still shows that day's reset, now in the past, with a line under it: "Approved after this
        reset, so it counts on the cap of the day it was closed (Dec 14)." (found in DEV after the merge, decided 2026-12-15). The day is
        plain text, so every time zone reads the same day.
@@ -1735,7 +1735,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
     carries on: `countAwardAgainstCap` gives back what it counted before. With RPP it stayed `RPP_MAY_BE_PAID` until Scene 4, which can tell whether it was paid.
   - A stop in the instant between sending the exp log post and noting it would post it twice, as for duels (Duel 7, part 4).
   - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
-  - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. The "Daily Cap" field is `buildDailyCapField` in `posts.js`, for duels too. So is "Log Your Rewards", `buildLogRewardsField` (scenes since 2026-12-30).
+  - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. "Log Your Rewards", with the cap's reset, is `buildLogRewardsField` in `posts.js`, for duels too.
   - Reject on an approval that was cut off before its exp log post calls `takeBackSceneRewards`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
 - *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests pass on Replit):* `countNPCAgainstCap` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
   - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `countAwardAgainstCap` takes

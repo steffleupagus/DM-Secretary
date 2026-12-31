@@ -21,7 +21,7 @@ const { PREFIX, STATUS, THUMB } = require('../../constants.js');
 const { createLedger } = require('../../capTracker.js');
 const { getNote, placeNote, setNote } = require('../../notes.js');
 const { getRppUndoId, payAwardRpp, takeBackDecidedRpp, takeBackNotedRpp } = require('../../payout.js');
-const { buildDailyCapField, deleteMessage, fetchMessage, sendClickReply } = require('../../posts.js');
+const { buildLogRewardsField, deleteMessage, fetchMessage, sendClickReply } = require('../../posts.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
 // Called through the file, so that tests can swap the database for one in memory
@@ -388,8 +388,12 @@ async function deleteSceneStatus({ message, client }, award, id = message.id)
 		reportFault(error, { client, type: 'scene', channel: message.channelId, post: message.url, step: 'tidy', award }));
 }
 
-/// Adds when the cap of the scene's day resets to its exp log post, as the last field
-const placeCapReset = (embed, award) => embed.addFields([buildDailyCapField(Math.floor(time.getNextCapReset(award.loggedAt) / 1000))]);
+/// Adds when the cap of the scene's day resets to its exp log post, in the field that says how to log the exp. → a new embed
+function placeCapReset(embed, award)
+{
+	const json = embed.toJSON(), withReset = buildLogRewardsField(Math.floor(time.getNextCapReset(award.loggedAt) / 1000));
+	return new EmbedBuilder({ ...json, fields: json.fields.map(field => (field.name === withReset.name ? withReset : field)) });
+}
 
 /// The approval post with the note and the players' choices as they are in the award, another last field, and other rows of buttons. The ping above it
 /// goes once a DM has clicked

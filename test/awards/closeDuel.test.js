@@ -895,6 +895,9 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 const LOG_ID = '700000000000000001';
 const BOT = '900000000000000001';
 
+/// The first line of the Log Your Rewards field
+const HOW_TO_LOG = `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``;
+
 /// A field of the exp log post, by its name
 const logField = (log, name) => log[0].embeds[0].data.fields.find(field => field.name === name);
 
@@ -908,7 +911,7 @@ test('the exp log post shows the result and both sides\' exp', async (t) => {
 	const sides = ['👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)'];
 	const approved = await approve(t);
 	assert.equal(approved.log.length, 1);
-	assert.deepEqual(names(approved.log), [...sides, 'Log Your Rewards', 'Daily Cap']);
+	assert.deepEqual(names(approved.log), [...sides, 'Log Your Rewards']);
 	assert.deepEqual(expLines(approved.log),
 		[`<@${ALDER}>\n- Gain: \`450\`xp [Cap: ||\`450\` / \`500\`||]`, `<@${CORIN}>\n- Gain: \`150\`xp [Cap: ||\`150\` / \`600\`||]`]);
 
@@ -931,7 +934,7 @@ test('a second duel on one day gets only what is left of the cap', async (t) => 
 	const [alder, corin] = expLines(second.log);
 	const reset = Math.floor(time.getNextCapReset(second.file.loggedAt) / 1000);
 	assert.ok(alder.includes('Gain: `50`xp [Cap: ||`500` / `500`||]'), alder);
-	assert.equal(logField(second.log, 'Daily Cap').value, `Resets <t:${reset}:f> (<t:${reset}:R>)`);
+	assert.equal(logField(second.log, 'Log Your Rewards').value, `${HOW_TO_LOG}\n**Daily Cap Reset** <t:${reset}:f> (<t:${reset}:R>)`);
 	assert.ok(corin.includes('Gain: `150`xp [Cap: ||`300` / `600`||]'), corin);
 });
 
@@ -946,15 +949,15 @@ test('a duel approved a day late counts on the day it was closed', async (t) => 
 	assert.deepEqual(Object.keys(store.records.get(`${ALDER}:Alder`).days).sort(),
 		[time.getDayKey(late.file.loggedAt), time.getDayKey(today.file.loggedAt)]);
 
-	assert.equal(logField(late.log, 'Daily Cap').value, lateCapField(late.file.loggedAt));
+	assert.equal(logField(late.log, 'Log Your Rewards').value, lateRewardsField(late.file.loggedAt));
 });
 
-/// The Daily Cap field of a duel approved after its day ended: that day's reset, and why it is in the past
-function lateCapField(loggedAt)
+/// The Log Your Rewards field of a duel approved after its day ended: that day's reset, and why it is in the past
+function lateRewardsField(loggedAt)
 {
 	const reset = Math.floor(time.getNextCapReset(loggedAt) / 1000);
-	return `Reset <t:${reset}:f> (<t:${reset}:R>)\n`
-		+ `*Approved after reset. Counted against the closing day's cap.*`;
+	return `${HOW_TO_LOG}\n**Daily Cap Reset** <t:${reset}:f> (<t:${reset}:R>)\n`
+		+ `-# *Approved after reset. Counted against the closing day's cap.*`;
 }
 
 /// DEV's Day Back button moves a waiting duel back a day in its file, so approving it works as a late approval
@@ -962,7 +965,7 @@ test('Day Back moves a waiting duel back a day in DEV', async (t) => {
 	const { file, log, replies } = await approve(t, { first: ['duel.backdate'], dev: true });
 	assert.equal(time.getCapDayAge(time.getDayKey(file.loggedAt)), 1);
 	assert.match(replies[0], /^Moved back a day: this duel now counts on /);
-	assert.equal(logField(log, 'Daily Cap').value, lateCapField(file.loggedAt));
+	assert.equal(logField(log, 'Log Your Rewards').value, lateRewardsField(file.loggedAt));
 });
 
 /// The live bot ignores the button, and has no such button on its posts
@@ -1562,7 +1565,7 @@ test('an empty note removes it', async (t) => {
 test('a note written before approval is shown in the exp log post', async (t) => {
 	const { log, file } = await approve(t, { first: ['duel.note'] });
 	const names = log.find(post => post.embeds).embeds[0].data.fields.map(field => field.name);
-	assert.deepEqual(names.slice(-3), ['📝 Note', 'Log Your Rewards', 'Daily Cap']);
+	assert.deepEqual(names.slice(-2), ['📝 Note', 'Log Your Rewards']);
 	assert.ok(logField(log, '📝 Note').value.endsWith('Good fight'));
 	assert.equal(file.status, 'approved');
 });

@@ -313,7 +313,7 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and de
 - **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
   opened first, so that the reaction works.
 - **Changed (owner, 2026-12-21):** a rejected duel's exp log post no longer has "Log Your Rewards". On an approved one, "Daily Cap" now comes
-  after it, as the last field. A rejection also no longer says "Exp reduced to 0% pre-cap".
+  after it, as the last field (a line inside it since 2026-12-31). A rejection also no longer says "Exp reduced to 0% pre-cap".
 - **Fixed: closing Reject's pop-up no longer blocks the post.** Reject asks first and locks only to save, as Edit does. If another DM
   decided the duel or changed the note meanwhile, nothing is rejected, and the typed reason is given back to copy.
 - **Fixed: the same duel can't be closed twice.** A `/duel` that is refused no longer releases the lock of another one.
@@ -461,7 +461,8 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one player. In a character's field, behind the length: ⚠️ Low RP
   - Info: Force close by @name (from the message menu)
   - The footer ends with when the scene was closed, in their own time zone, instead of the server's time.
-- **What players notice on an approved scene's exp log post:** the field "Log Your Rewards", as on duels (owner, 2026-12-30). It is between the link to the scene and "Daily Cap". A rejected scene doesn't have it.
+- **What players notice on an approved scene's exp log post:** the field "Log Your Rewards", as on duels (owner, 2026-12-30). It comes last, below the link to the scene. A rejected scene doesn't have it.
+- **When the daily cap resets** is now a line in that field, "**Daily Cap Reset**" with the time, on duels and scenes (owner, 2026-12-31). It was a field of its own, "Daily Cap". Posts sent before keep it.
 - **Low RP** is for a character who wrote too little to earn anything. They already showed as "Skip", the same as someone who was left out on purpose. Edit works it out again, because merging or splitting changes it.
 - **Only one player** counts everyone on the post, also who is skipped. An unknown player counts as another one.
 - **Only partly read** comes from 500 messages on (in each direction, from the message menu).
@@ -697,7 +698,7 @@ doesn't take it back. That is Scene 4.
 - **Before it goes live:** `FEATURES.AWARDS.SCENE` has been `"on"` on live, and some real scenes were approved without errors in the debug channel.
   Only posts with a file use the record. Posts without one keep using the old cap.
 - **What players notice:** a scene counts on the day it was closed, not the day its approval post was sent. NPC exp given to a character counts
-  on the scene's day too, not the day the exp log was posted. The exp log post shows the "Daily Cap" field with the reset, as for duels.
+  on the scene's day too, not the day the exp log was posted. The exp log post shows when it resets, as for duels.
 - **Three parts,** reviewed one at a time, on a fresh branch from `main`:
   1. **Approving uses the record (built 2026-12-24; tests pass on Replit).** The daily cap for scenes is 3. The cap is counted before the exp log post is made, and the
      post shows the result. So for posts with a file, making the post no longer changes the cap. It still pays RPP.
