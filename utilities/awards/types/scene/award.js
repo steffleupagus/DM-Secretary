@@ -33,7 +33,7 @@ const NPC_ROLES = [...config.role.npcRoles, ...config.role.legacyRoles];
 
 /// The issues that an edit can change (updateIssues). MEMBER needs the player looked up on the server (findMemberIssues), and CHARACTER doesn't
 /// (findCharacterIssues)
-const EDITABLE_ISSUES = { MEMBER: ['PART.LEFT_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'RP.INSUFFICIENT'] };
+const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'RP.INSUFFICIENT'] };
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -138,7 +138,7 @@ async function findMemberIssues(guild, participants)
 	// Without the roles, nobody knows whether they have the right one, so there is no warning
 	const lacksNpcRole = ({ user }) => Boolean(members.get(user)) && !Utils.hasAnyRole(members.get(user), NPC_ROLES);
 	return [
-		...listIssues('PART.LEFT_SERVER', participants.filter(({ user }) => members.get(user) === null)),
+		...listIssues('PART.NOT_IN_SERVER', participants.filter(({ user }) => members.get(user) === null)),
 		...listIssues('PART.NO_NPC_ROLE', participants.filter(p => p.level === LEVEL.NPC && lacksNpcRole(p))),
 	];
 }

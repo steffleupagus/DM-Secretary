@@ -349,14 +349,14 @@ test('an NPC gets a warning if their player has no role for it', async (t) =>
 });
 
 // Only worth knowing, so the post isn't orange. It is about any player, and an NPC of theirs gets nothing about roles
-test('the DMs see which players have left the server', async (t) =>
+test('the DMs see which players aren\'t on the server', async (t) =>
 {
 	const names = [...TWO_NAMES, { name: 'Innkeeper', user: DORAN }];
 	const { dm: [post] } = await closeScene(t, { names, award: true, roles: { [ALDER]: [] } });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
-	assert.deepEqual(fields.filter(field => /^<@\d+>: .* ℹ️ Left the server$/m.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
-	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['PART.LEFT_SERVER', CORIN], ['PART.LEFT_SERVER', DORAN]]);
+	assert.deepEqual(fields.filter(field => /^<@\d+>: .* ℹ️ Not in server$/m.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
+	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['PART.NOT_IN_SERVER', CORIN], ['PART.NOT_IN_SERVER', DORAN]]);
 });
 
 // Nobody can be asked when a scene closes by itself. An unknown player has no roles to look up, so that is their only warning

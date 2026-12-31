@@ -483,7 +483,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **What DMs notice** on a scene's approval post, behind the line with the player, in an orange post:
   - ⚠️ Unknown player: nobody knows who played them, so they get nothing. Edit's Change Player sets the player.
   - ⚠️ No NPC role: the NPC's player has none of the NPC or legacy roles (`npcRoles` and `legacyRoles` in the config). A character that was never `!setup` is an NPC too, so they get it as well.
-  - ℹ️ Left the server: the player isn't on the server any more (owner, 2026-12-30). Only worth knowing, so it doesn't turn the post orange. It is about any player, not only of NPCs. Nothing is said about their roles then.
+  - ℹ️ Not in server: the player left, or their account was deleted (owner, 2026-12-30). Only worth knowing, so it doesn't turn the post orange. It is about any player, not only of NPCs. Nothing is said about their roles then.
 - **If a player can't be looked up,** as when Discord doesn't answer, neither is shown.
 - **Edit works them out again** for the players whose entries it changed (owner, 2026-12-30). What is said about the others stays as it is.
 - **Nothing is blocked,** no exp changes, and players see none of it.
@@ -492,7 +492,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   1. A scene with an NPC whose player has none of the roles: "No NPC role" on them. Give the player one of the roles and close another: no warning.
   2. On the first post, use Edit to make the NPC one of the player's characters: the warning goes. Reset brings it back.
   3. The button "Unknown (DEV)" on an entry: "Unknown player". Change Player takes it away.
-  4. If you have a scene with someone who left the server: "Left the server" on them, and the post isn't orange for it.
+  4. If you have a scene with someone who left the server: "Not in server" on them, and the post isn't orange for it.
   5. Approve a post with such warnings: it works, and the exp log post has none of them.
 
 ### Group duels

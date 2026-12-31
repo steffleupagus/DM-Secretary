@@ -308,8 +308,8 @@ const ISSUE =
 		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
 		/// Nobody knows who played them, so they get nothing. Edit can set the player. This and the next two go behind the line with the player
 		UNKNOWN_USER: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'Unknown player' },
-		/// The player isn't on the server any more
-		LEFT_SERVER: { isWarning: false, isPersonal: true, lines: ['<@'], text: () => 'Left the server' },
+		/// The player left the server, or their account was deleted
+		NOT_IN_SERVER: { isWarning: false, isPersonal: true, lines: ['<@'], text: () => 'Not in server' },
 		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
 		NO_NPC_ROLE: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'No NPC role' },
 	},

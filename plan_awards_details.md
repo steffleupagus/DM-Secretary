@@ -766,7 +766,7 @@ participants, or is the table DM for tables.
 | SOURCE.TRUNCATED | all | warn | Hit the message fetch limit. data: `{ parts }`, 'RP', 'duel' or both |
 | SOURCE.ACTIVE_INIT | duel | warn | An initiative still pinned in the mechanics channel. Only from the message menu |
 | PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
-| PART.LEFT_SERVER | scene/table | info | The player isn't on the server any more (owner, 2026-12-30) |
+| PART.NOT_IN_SERVER | scene/table | info | The player left the server, or their account was deleted (owner, 2026-12-30) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
 | PART.LOW_MATCH | scene/table | info | Not a sure match: posted as another name than the character, or made an NPC because of it (decision 98) |
@@ -2069,7 +2069,7 @@ combined RP and one cap charge.
 - **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
   player's roles from the server. If they can't be fetched, there is no warning.
 
-- **Part 5, step 1 is built (2026-12-30; to be run on Replit and in DEV).** `PART.UNKNOWN_USER`, `PART.LEFT_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
+- **Part 5, step 1 is built (2026-12-30; to be run on Replit and in DEV).** `PART.UNKNOWN_USER`, `PART.NOT_IN_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
   - `findMembers` looks up players on the server, and takes `guild`, so `createSceneAward` gets it too. Only Discord's answer that someone isn't there counts as having left. Any other error means that nothing is said about that player.
   - `ROLEPLAY.UNKNOWN_PLAYER` in `constants.js` is what stands for an unknown player, in place of the text in two files.
   - Step 2 is the name matching, with `PART.LOW_MATCH`.
