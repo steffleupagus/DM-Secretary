@@ -2,6 +2,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+// charUtils.js reads every character from the database as soon as it is loaded. The tests have none, and set the characters themselves
+const LevelUtils = require('../../utilities/levelUtils.js');
+LevelUtils.findLevelData = async () => [];
+
 const command = require('../../handlers/commands/testcmd_TestNames.js');
 const CharUtils = require('../../utilities/charUtils.js');
 const tupperSchema = require('../../database/tupperSchema.js');
