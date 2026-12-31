@@ -746,7 +746,7 @@ Issues about one character (`perChar`, data has `{user, char}`) are shown inside
 embed turns orange when any warning exists, wherever it is shown. `block` disables Approve.
 
 **As built (Duel 14 part 1):** `isWarning` (true or false) and `isPersonal` take the place of `severity` and `perChar`. There is no `block` yet, because every duel has a winner when it is closed; Duel 17 needs it. `audience` isn't there
-either, because so far nothing shows the catalog to players. It comes with the first post that does. The texts are as short as possible, because embeds have limited room (owner, 2026-12-28): all warnings as a list at the top of the description, under a heading with the icon, and all notes as a list in the field "ℹ️ Info". The icon is only in the title, except for a line in a character's field. There is no `name` or `help`.
+either, because so far nothing shows the catalog to players. It comes with the first post that does. The texts are as short as possible, because embeds have limited room (owner, 2026-12-28): all warnings as a list at the top of the description, under a heading with the icon, and below them all notes as a list under a bold "ℹ️ Info" (owner, 2026-12-30). An entry in `ISSUE` with a `field` gets a field of that name below the characters instead, so far only `DUEL.LEFT_OUT` ("🚫 Omitted (No Level)", owner, 2026-12-30). The icon is only in the title, except for a line in a character's field. There is no `name` or `help`.
 
 ### 11.1 Closure attribution (every type)
 
@@ -1444,7 +1444,7 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 
 - `issues.js` puts the warnings and notes on the approval post, and `ISSUE` in `constants.js` says what each code means. Only the codes that are used are there. Scenes will use the same in parts 4 and 5.
 - `findDuelIssues` in `types/duel/award.js` works out which ones a duel has, once, when it is closed. They describe the closing, so Edit doesn't change them.
-- Edit writes the characters' fields again. `buildEditedDuelEmbed` takes the notes' field out first, and then puts it back, with the lines in the characters' fields. The warnings in the description stay as they are.
+- Edit writes the characters' fields again. `placeIssues` then puts the lines in the characters' fields back. The warnings and notes in the description stay as they are.
 - The players still see who was left out in the question they confirm (Duel 4), in its own words.
 - Each character's HP was on the post already (Duel 4).
 
@@ -1458,7 +1458,7 @@ Together with Scene 8, in five parts (proposed, see `plan_awards.md`). **Part 1 
 - `nextBreak` in `parse.js` is the message of the first scene break or finished duel after the one that was read. With one, Close Officially is greyed out and there is no Abort (owner, 2026-12-29), and the roleplay is read around that message instead of the one that staff clicked.
 - **Duels that were never marked as ended** (`SOURCE.UNMARKED_END`, owner, 2026-12-29). Avrae only marks the initiative post as ended, and unpins it, after sending the player who ran `!i end` a private report. If their DMs are closed, that fails, and the post stays pinned without "COMBAT ENDED". From the message menu, `findUnmarkedStart` in `parse.js` finds the post by the message that staff clicked, and Avrae's "Combat ended." shows that it is over. `/duel` stays refused by the pin.
 
-**Part 3 is built (2026-12-29; to be run on Replit and in DEV):**
+**Part 3 is built (2026-12-29; works in DEV, owner, 2026-12-30):**
 
 - The closing time is the embed's timestamp, which Discord puts at the end of the footer in each reader's own time zone (`setDuelApprovalFooter` in `funcsDuel.js`). An embed has only one, so the time of the decision is in the decision's field, as `<t:…:f>`, on its own line above who decided (owner, 2026-12-29).
 - `getApprovalButtons` gets the award, and greys out Approve if `hasDuelRewards` in `record.js` says that nobody gets exp. Edit writes the buttons again too. Only exp counts, because gold is in the file but not paid yet. Duel 22 has to add it.
@@ -1522,6 +1522,7 @@ What is decided automatically is in §10.
 - **Room for the note (decision 47).** A duel has one note, at most about 900 characters as shown, in its one exp log post. A
   group duel adds a field per character, so check that the largest group's exp log post still fits Discord's 6000 with a full
   note, and the 25-field limit. (The many-notes plans for this piece, measuring room and notes in Mongo, went with decision 47.)
+- **Save more about who is omitted (decision 107).** `meta.leftOut` has only names. Save the player if known, HP, team and how much they wrote too, so that Duel 25 can bring them back. Files with only names stay readable.
 - **The right player for a shared name (decision 60).** 1v1 duels have this gap today too. The initiative only gives names, and Avrae pings a
   player only on their turn. So the bot looks for a level record with that name and player, and if there is none, takes the first record with
   the name (`getLevelData` in `levelUtils.js`). That can be another player's character, if someone never had a turn or has no record. Instead:
@@ -1620,9 +1621,16 @@ adds adding a character.
   left without two sides gets `DUEL.OUTCOME_UNRESOLVED`, so it can't be approved.
 - **Adding a character** (Builder only, as decision 50 says for Raw). How the Builder enters it is to be worked out here, as duels have no
   Raw (decision 59). A second entry with the same player and character is refused.
+- **Adding someone from the Omitted list (decision 107).** For everyone who may edit. The other way of adding, above, is only for someone who wasn't in the initiative.
+  - Unlike a skipped entry, an omitted one has no level, and often no known player, so it can't just be switched back on. `getLevelData` is asked again. If it finds nothing, the DM picks the player and one of their characters, as Change Player does in scenes.
+  - **What has to be saved for it:** `meta.leftOut` has only names today. It needs the player (if known), HP, team and how much they wrote. Duel 18 saves that, because it changes the reader anyway. From a file with only names, the DM picks the player, and the rest is
+    shown as unknown.
+  - Then everything is worked out again with the new entry: the teams' shares, the cap and the issues. The name leaves `meta.leftOut` and the data of `DUEL.LEFT_OUT`, so `placeIssues` has to write that field again, which it doesn't today: it leaves a field that is there. The change is noted in
+    `corrections`, so that it can be reversed.
+  - They join the team they were in. If the initiative doesn't show it, the DM picks one.
 
   *Files:* `record.js`, `edit.js`, `approvalPrompts.js`, `approval.js`, `capTracker.js`, `reverse.js`, tests. *Done when:* a skipped entry is neither charged
-  nor paid and its amounts come back when it is brought back; an added participant is approved and undone like the others.
+  nor paid and its amounts come back when it is brought back; an added participant is approved and undone like the others; someone from the Omitted list can be added after `!setup`, or as another of the player's characters, and leaves the list.
 
 ### Scene 1 — Shadow mode
 
@@ -1727,7 +1735,7 @@ As Duels 6 and 7, with a daily cap of 3 (§8.1, decision 2). Scene and table exp
     carries on: `countAwardAgainstCap` gives back what it counted before. With RPP it stayed `RPP_MAY_BE_PAID` until Scene 4, which can tell whether it was paid.
   - A stop in the instant between sending the exp log post and noting it would post it twice, as for duels (Duel 7, part 4).
   - `/expcap` reads a scene's total from the record while `FEATURES.AWARDS.SCENE` is `"on"`, and from `dailyExp` otherwise. Staff's reset frees both.
-  - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. The "Daily Cap" field is `buildDailyCapField` in `posts.js`, for duels too.
+  - Day Back for scenes is `backdateScene`. It shares only `formatCapDay`, now in `time.js`. The "Daily Cap" field is `buildDailyCapField` in `posts.js`, for duels too. So is "Log Your Rewards", `buildLogRewardsField` (scenes since 2026-12-30).
   - Reject on an approval that was cut off before its exp log post calls `takeBackSceneRewards`, as the cap may have been counted. Undo calls it too; part 2 makes it find NPC exp.
 - *Part 2, Undo and Assign NPC XP (built 2026-12-25; tests pass on Replit):* `countNPCAgainstCap` in `types/scene/approval.js`, called by `assignNPC` in `funcsScene.js`.
   - **Assigned exp is a contribution of its own.** It is kept on the receiving character's record, but its `pid` is the NPC's (`user:npc name`), as in §7. So `countAwardAgainstCap` takes
@@ -2038,7 +2046,7 @@ combined RP and one cap charge.
   (`PART.NO_VSHEET`, `PART.MULTI_CHAR`) come in Table 1. *Done when:* fixture tests trigger each scene issue at least
   once.
 
-- **Part 4 is built (2026-12-29; to be run on Replit and in DEV).** `findSceneIssues` in `types/scene/award.js` works out the issues when a scene is closed, and `issues.js` shows them, as for duels. Only a post with an award file has them.
+- **Part 4 is built (2026-12-29; works in DEV, owner, 2026-12-30).** `findSceneIssues` in `types/scene/award.js` works out the issues when a scene is closed, and `issues.js` shows them, as for duels. Only a post with an award file has them.
   - `attachAwardFiles` puts what is about the whole scene on every post, and what is about one character only on theirs.
   - After an edit, `updateLowRp` works out `RP.INSUFFICIENT` again. The other issues are about the closing and stay. A scene without `closure` in its file, from before this, gets none.
   - `closure.mode` is 'archive' for a scene that closed by itself. `CLOSE.AUTO` comes with Scene 9, and the issues about who is who with part 5.
@@ -2072,10 +2080,10 @@ combined RP and one cap charge.
 - **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
   player's roles from the server. If they can't be fetched, there is no warning.
 
-- **Part 5, step 1 is built (2026-12-30; to be run on Replit and in DEV).** `PART.UNKNOWN_USER`, `PART.NOT_IN_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
+- **Part 5, step 1 is built (2026-12-30; works in DEV, owner, 2026-12-30).** `PART.UNKNOWN_USER`, `PART.NOT_IN_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
   - `findMembers` looks up players on the server, and takes `guild`, so `createSceneAward` gets it too. Only Discord's answer that someone isn't there counts as having left. Any other error means that nothing is said about that player.
   - `ROLEPLAY.UNKNOWN_PLAYER` in `constants.js` is what stands for an unknown player, in place of the text in two files.
-- **Part 5, step 2 is built (2026-12-30; to be run on Replit and in DEV).** The name matching, with `PART.LOW_MATCH`.
+- **Part 5, step 2 is built (2026-12-30; works in DEV, owner, 2026-12-30).** The name matching, with `PART.LOW_MATCH`.
   - `rankNames` in `charMatchUtils.js` scores names and knows no limits. `matchCharacter` in `participants/nameMatch.js` has the rules, and `ROLEPLAY.NAME_MATCH` the limits. `roleplay.js` (closing) and `getTargets` in `edit.js` (Default) both use it.
   - `rankNames` doesn't use `normalizeName`, because of the two traps above. Its own `cleanName` keeps titles and every alphabet, and never gives an empty name. Titles need no rule of their own, because "Sir Aldric" has all words of "Aldric". "Sir Corin" isn't "Corin Vale" without an answer.
   - `CharUtils.getCharacters` gives all of a player's characters. `findClosestMatch` stops at 10.
@@ -2702,6 +2710,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 105. **The whole bot's name matching waits — decided (2026-12-30).** It was built early, also in `findClosestMatch`, and taken out again the same day, so as not to hold up Scene 8 part 5. Decision 100 stands. When it is built, the matching is a black box: the methods
     inside can be swapped with little change to the code that calls it. `/testnames` gets a thorough test that compares methods. See [Later: name matching for the whole bot](#later-name-matching-for-the-whole-bot) in §14.
 106. **Edit's Default goes by the new name matching — decided (2026-12-30).** From Scene 8 part 5 step 2 on, by the rules of decision 98. A name that is less alike gets no Default if the player has several characters. Until then it is the closest name from 15% on.
+107. **Omitted characters can be brought back into a duel — decided (2026-12-30).** The owner's idea: like skipped characters in a scene. In Duel 25, after group duels, because a duel between two can't be closed if one of them has no level. They stay a short list on the
+    post instead of a field each, because most are companions and monsters (Claude's proposal).
 
 ## 17. Risks
 

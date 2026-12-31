@@ -277,8 +277,9 @@ const PLAYER_PROMPT =
 ///   isWarning    true for a warning, which turns the post orange. false for a note, which is only worth knowing
 ///   isPersonal   true if it is about one character: data then has their user and char, and it is shown in their field
 ///   lines        only if it is about one character: what the line in their field can start with that it goes behind. Without that line, it gets its own
-///   text         what it says, from the data. As short as possible, because an embed has limited room. It goes in a list, so a line below it
-///                starts with ISSUE_STYLE.SUB_ITEM
+///   text         what it says, from the data. As short as possible, because an embed has limited room. It goes in one of the
+///                two lists in the description, or in the field
+///   field        only if it has a field of its own, below the characters: the field's name
 /// Don't rename a code, because files that were saved before have the old one
 ///
 const ISSUE =
@@ -327,20 +328,19 @@ const ISSUE =
 		/// @user: Whoever picked the winner
 		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner manually selected by <@${user}>` },
 		/// @names: Everyone in the initiative without a level, each on a line of their own. Only the first 5 are listed
-		LEFT_OUT: { isWarning: false, isPersonal: false, text: ({ names }) =>
-			['Omitted (no level)', ...names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``), ...(names.length > 5 ? [`+${names.length - 5}`] : [])].join(`\n${ISSUE_STYLE.SUB_ITEM}`) },
+		LEFT_OUT: { isWarning: false, isPersonal: false, field: '🚫 Omitted (No Level)', text: ({ names }) =>
+			[...names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``), ...(names.length > 5 ? [`+${names.length - 5}`] : [])].map(line => `${ISSUE_STYLE.ITEM}${line}`).join('\n') },
 	},
 };
 
 /// How issues look on a post
 const ISSUE_STYLE =
 {
-	/// The heading above the warnings, in the description. Edit goes by it to see that they are there
-	WARNING_TITLE: '### ⚠️ Warnings',
-	/// The name of the field with the notes. Edit finds the field by it. "Info", because "Note" is the DMs' own (NOTE.FIELD)
-	NOTE_FIELD: 'ℹ️ Info',
-	/// What a line starts with: in either list, below another line of it, and in a character's field, where nothing else says it is a warning
-	ITEM: '- ', SUB_ITEM: '-# - ', PERSONAL: { WARNING: '⚠️ ', NOTE: 'ℹ️ ' },
+	/// What is above the warnings and above the notes, in the description. Edit goes by them to see that the lists are there. The notes matter less, so
+	/// theirs is only bold. "Info", because "Note" is the DMs' own (NOTE.FIELD)
+	WARNING_TITLE: '### ⚠️ Warnings', NOTE_TITLE: '**ℹ️ Info**',
+	/// What a line starts with: in a list, and in a character's field, where nothing else says it is a warning
+	ITEM: '- ', PERSONAL: { WARNING: '⚠️ ', NOTE: 'ℹ️ ' },
 	/// The orange of a post with a warning
 	WARNING_COLOR: 0xE67E22,
 };

@@ -29,7 +29,10 @@ const ALDER = '100000000000000001', CORIN = '100000000000000002';
 /// Someone who isn't in the duel
 const OUTSIDER = '100000000000000009';
 /// The field about the sample duel's wolf, which has no level. Every approval post of that duel has it, below the characters
-const INFO = 'ℹ️ Info';
+const OMITTED = '🚫 Omitted (No Level)';
+/// What the notes in the description start with, and a description without them, for tests about something else
+const INFO_TITLE = '**ℹ️ Info**';
+const withoutInfo = (description) => description.replace(/\*\*ℹ️ Info\*\*\n(-.*\n)+/, '');
 /// What the description of a post with these warnings starts with
 const warningsOf = (...lines) => ['### ⚠️ Warnings', ...lines.map(line => `- ${line}`)].join('\n');
 const RP = '200000000000000001', MECH = '200000000000000002';
@@ -294,7 +297,7 @@ test('closing an older duel can\'t interrupt a newer one', async (t) => {
 	const { followUps, rp, mech, dm: [post] } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, closeAs: 'approval', pins, nextBreak });
 	assert.deepEqual(closeButtons(followUps)[0], ['official', false]);
 	assert.deepEqual([rp.length, mech.length], [0, 0]);
-	assert.equal(post.embeds[0].toJSON().description, LAYOUT.SPACER);
+	assert.equal(withoutInfo(post.embeds[0].toJSON().description), LAYOUT.SPACER);
 });
 
 /// Only what comes after the duel greys out Close Officially, not a pin
@@ -310,7 +313,7 @@ test('a pin that isn\'t an initiative doesn\'t matter', async (t) => {
 	{
 		const { dm: [post], isClosed } = await closeDuel(t, { dev: false, pins, ...from });
 		assert.equal(isClosed, true);
-		assert.equal(post.embeds[0].toJSON().description, LAYOUT.SPACER);
+		assert.equal(withoutInfo(post.embeds[0].toJSON().description), LAYOUT.SPACER);
 	}
 });
 
@@ -374,7 +377,9 @@ test('the DMs\' post has the award file', async (t) => {
 	assert.deepEqual(award.sources, [{ channel: MECH, start: log.messages[0].id,
 		roleplay: { channel: RP, start: '9' }, transcript: `${MECH}-1` }]);
 
-	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), [INFO, 'Links']);
+	assert.deepEqual(post.embeds[0].data.fields.slice(2).map(field => field.name), [OMITTED, 'Links']);
+	assert.equal(post.embeds[0].data.fields[2].value, '- `Wolf`');
+	assert.equal(post.embeds[0].data.description, LAYOUT.SPACER);
 	// The post shows the same amounts as its file
 	assert.ok(post.embeds[0].data.fields[0].value.includes('`450`xp [of `500` cap]'), post.embeds[0].data.fields[0].value);
 	assert.ok(post.embeds[0].data.fields[1].value.includes('`150`xp [of `600` cap]'), post.embeds[0].data.fields[1].value);
@@ -400,30 +405,29 @@ test('the DMs\' post has its buttons from the start', async (t) => {
 const UNUSUAL = { isPrivate: true, message: MESSAGE, by: OUTSIDER, corinHp: 30, rp: { posts: 2, length: 500 } };
 
 /// What its post shows, from top to bottom, with the given names for the two characters' fields
-const unusualFields = (...characters) => [...characters, INFO, 'Links'];
+const unusualFields = (...characters) => [...characters, OMITTED, 'Links'];
 
 /// How often a field says that not enough was written, behind the posts and characters
 const countRpWarnings = (field) => field.value.match(/^RP: `\d+` Posts, `\d+` Chars ⚠️ Low RP$/gm)?.length ?? 0;
 
-/// Warnings are at the top, in the description, and notes below the characters. Too little roleplay is said in the character's own field. The post is orange.
+/// Warnings are at the top, in the description, and notes right below them. Too little roleplay is said in the character's own field. The post is orange.
 test('the DMs see what was unusual about a duel', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: false, ...UNUSUAL });
 	const { description, fields, color } = post.embeds[0].toJSON();
 	assert.deepEqual(fields.map(field => field.name), unusualFields('👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)'));
-	assert.equal(description, `${warningsOf(`Winner manually selected by <@${ALDER}>`)}\n${LAYOUT.SPACER}`);
-	assert.equal(fields[2].value, `- Force close by <@${OUTSIDER}>\n- Omitted (no level)\n-# - \`Wolf\``);
+	assert.equal(description, [warningsOf(`Winner manually selected by <@${ALDER}>`), INFO_TITLE, `- Force close by <@${OUTSIDER}>`, LAYOUT.SPACER].join('\n'));
 	assert.deepEqual(fields.slice(0, 2).map(countRpWarnings), LOADED_IN_DEV ? [0, 0] : [1, 1]);
 	assert.equal(color, 0xE67E22);
 });
 
-/// A normal duel only has the note about the wolf, and one that staff close from the message menu has a note about that. Neither makes the
+/// A normal duel only has the field about the wolf, and one that staff close from the message menu has a note about that. Neither makes the
 /// post orange
 test('a note doesn\'t turn the DMs\' post orange', async (t) => {
 	for (const how of [{}, { isPrivate: true, message: MESSAGE, by: OUTSIDER }])
 	{
 		const { dm: [post] } = await closeDuel(t, { dev: false, ...how });
 		assert.equal(post.embeds[0].toJSON().color, undefined);
-		assert.equal(post.embeds[0].toJSON().description, LAYOUT.SPACER);
+		assert.equal(withoutInfo(post.embeds[0].toJSON().description), LAYOUT.SPACER);
 	}
 });
 
@@ -431,7 +435,7 @@ test('a note doesn\'t turn the DMs\' post orange', async (t) => {
 test('a /duel by someone else is a warning', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: false, by: OUTSIDER });
 	const { description, color } = post.embeds[0].toJSON();
-	assert.equal(description, `${warningsOf(`Closed by non-participant <@${OUTSIDER}>`)}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(description), `${warningsOf(`Closed by non-participant <@${OUTSIDER}>`)}\n${LAYOUT.SPACER}`);
 	assert.equal(color, 0xE67E22);
 });
 
@@ -440,7 +444,7 @@ test('a duel with a pinned initiative can be closed from the message menu', asyn
 	const { dm: [post], isClosed } = await closeDuel(t, { dev: false, isPrivate: true, message: MESSAGE, pins: [PINNED] });
 	const { description, color } = post.embeds[0].toJSON();
 	assert.equal(isClosed, true);
-	assert.equal(description, `${warningsOf('Initiative still pinned')}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(description), `${warningsOf('Initiative still pinned')}\n${LAYOUT.SPACER}`);
 	assert.equal(color, 0xE67E22);
 });
 
@@ -460,7 +464,7 @@ test('a duel that Avrae never marked as ended can be closed from the message men
 	assert.ok(isClosed && hasBreak(mech));
 	assert.deepEqual(closeButtons(followUps)[0], ['official', true]);
 	const { description, color } = post.embeds[0].toJSON();
-	assert.equal(description, `${warningsOf('Initiative not marked as ended')}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(description), `${warningsOf('Initiative not marked as ended')}\n${LAYOUT.SPACER}`);
 	assert.equal(color, 0xE67E22);
 	assert.deepEqual(awardOf(post).participants.map(p => p.win), [true, false]);
 	await assert.rejects(closeDuel(t, { dev: false, isMarked: false, pins }), { message: /Duel Active/ });
@@ -481,16 +485,16 @@ test('a duel without roleplay can be closed from the message menu', async (t) =>
 /// Too many roleplay messages to read them all is a warning, also with /duel
 test('roleplay that is too long to read is a warning', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: false, tooLong: true });
-	assert.equal(post.embeds[0].toJSON().description, `${warningsOf('Only partly read: RP')}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(post.embeds[0].toJSON().description), `${warningsOf('Only partly read: RP')}\n${LAYOUT.SPACER}`);
 });
 
 /// Everyone who was left out is on a line of their own, up to 5
 test('a long list of omitted names is cut off', () => {
 	const text = ISSUE.DUEL.LEFT_OUT.text({ names: ['A', 'B', 'C', 'D', 'E', 'F', 'G'] });
-	assert.deepEqual(text.split('\n'), ['Omitted (no level)', '-# - `A`', '-# - `B`', '-# - `C`', '-# - `D`', '-# - `E`', '-# - +2']);
+	assert.deepEqual(text.split('\n'), ['- `A`', '- `B`', '- `C`', '- `D`', '- `E`', '- +2']);
 });
 
-/// Edit writes the characters' fields again, twice here. The warnings stay where they are, each once, and the post stays orange. The same after
+/// Edit writes the characters' fields again, twice here. The warnings and notes stay where they are, each once, and the post stays orange. The same after
 /// approving and Undo, with a note from a DM. A code from a newer version of the bot is passed over
 test('the warnings stay when the DMs\' post changes', async (t) => {
 	const change = (award) => { award.issues.push({ code: 'NEWER.CODE', data: {} }); };
@@ -498,7 +502,8 @@ test('the warnings stay when the DMs\' post changes', async (t) => {
 		editAs: ['outcome-1', 'xp-0'], button: 'duel.undo' });
 	const names = unusualFields('👑 Win: Corin Vale (Level 6)', '💀 Loss: Alder (Level 5)');
 	assert.deepEqual(embed.fields.map(field => field.name), [...names, NOTE.FIELD]);
-	assert.equal(embed.description, `${warningsOf(`Winner manually selected by <@${ALDER}>`)}\n${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(embed.description, [warningsOf(`Winner manually selected by <@${ALDER}>`), INFO_TITLE, `- Force close by <@${OUTSIDER}>`,
+		EDIT.EDITED_MARK, LAYOUT.SPACER].join('\n'));
 	assert.deepEqual(embed.fields.slice(0, 2).map(countRpWarnings), LOADED_IN_DEV ? [0, 0] : [1, 1]);
 	assert.equal(embed.color, 0xE67E22);
 	assert.equal(file.status, 'pending');
@@ -1648,7 +1653,7 @@ test('Edit changes the winner and both sides\' exp', async (t) => {
 	assert.equal(win.value, `<@${CORIN}>- \`375\`xp [of \`600\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`0\`/\`47\`>`);
 	assert.equal(loss.name, '💀 Loss: Alder (Level 5)');
 	assert.equal(loss.value, `<@${ALDER}>- \`125\`xp [of \`500\` cap]\nRP: \`10\` Posts, \`5000\` Chars\nHP: <\`47\`/\`55\`>`);
-	assert.deepEqual(rest.map(field => field.name), [INFO, 'Links']);
+	assert.deepEqual(rest.map(field => field.name), [OMITTED, 'Links']);
 	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.ok(!JSON.stringify(embed).includes('HP was late'));
 
@@ -1750,7 +1755,7 @@ test('Edit sets one character\'s exp', async (t) => {
 	assert.deepEqual([user, field, char, calc, from, to, reason], [ALDER, 'xp', 'Alder', 450, null, 600, 'HP was late']);
 	assert.ok(embed.fields[0].value.includes('`600`xp'));
 	assert.ok(embed.fields[1].value.includes('`150`xp'));
-	assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(embed.description), `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.deepEqual(popups, [null]);
 });
 
@@ -1916,7 +1921,7 @@ test('Edit corrects a level, and both sides\' exp with it', async (t) => {
 			[ALDER, 'level', ['Alder', 'Corin Vale'][place], before, level, 'HP was late']);
 		assert.ok(embed.fields[place].name.endsWith(`(Level ${level})`), embed.fields[place].name);
 		amounts.forEach((amount, i) => assert.ok(embed.fields[i].value.includes(`\`${amount}\`xp`), embed.fields[i].value));
-		assert.equal(embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
+		assert.equal(withoutInfo(embed.description), `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	}
 });
 
@@ -2006,14 +2011,14 @@ test('Reverse takes back one change at a time', async (t) => {
 	assert.deepEqual(exp(once.file), [[450, 600], [150, null]]);
 	assert.deepEqual(once.file.corrections.map(c => c.to), [600]);
 	assert.ok(once.embed.fields[0].value.includes('`600`xp'));
-	assert.equal(once.embed.description, `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
+	assert.equal(withoutInfo(once.embed.description), `${EDIT.EDITED_MARK}\n${LAYOUT.SPACER}`);
 	assert.equal(once.popups.length, 2);
 
 	const twice = await approve(t, { ...editTimes(4), editAs: ['xp-0', 'xp-0', 'reverse'], amountAs: ['600', '700'] });
 	assert.deepEqual(exp(twice.file), [[450, null], [150, null]]);
 	assert.equal(twice.file.corrections, undefined);
 	assert.ok(twice.embed.fields[0].value.includes('`450`xp'));
-	assert.equal(twice.embed.description, LAYOUT.SPACER);
+	assert.equal(withoutInfo(twice.embed.description), LAYOUT.SPACER);
 	assert.equal(twice.embed.fields.length, 4);
 	assert.deepEqual(twice.replies, []);
 });
@@ -2059,7 +2064,7 @@ test('Clear All puts the duel back as it was closed', async (t) => {
 		assert.equal(file.comments.length, 1);
 		assert.deepEqual(embed.fields.slice(0, 2).map(field => field.name), ['👑 Win: Alder (Level 5)', '💀 Loss: Corin Vale (Level 6)']);
 		assert.ok(embed.fields[0].value.includes('`450`xp') && embed.fields[1].value.includes('`150`xp'));
-		assert.equal(embed.description, LAYOUT.SPACER);
+		assert.equal(withoutInfo(embed.description), LAYOUT.SPACER);
 	}
 });
 

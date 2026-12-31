@@ -11,7 +11,7 @@ const LevelUtils = require(`./levelUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
-const { addReaction, buildDailyCapField } = require(`./awards/posts.js`);
+const { addReaction, buildDailyCapField, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
 const { hasDuelRewards } = require(`./awards/record.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
@@ -925,10 +925,9 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 			{name:lossTitle, value: loss},
 		]);
 
-	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
-	//A rejected duel has none to log
+	//Tells the players where and how to log their rewards. A rejected duel has none to log
 	if (!rejected)
-		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
+		logEmbed.addFields([buildLogRewardsField()]);
 
 	//When the day's cap resets. The same for both players, so it is shown once. A rejected duel uses none of the cap, so it has none
 	const { reset } = duelData.winner.xp;

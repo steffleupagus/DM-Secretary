@@ -3,17 +3,16 @@
 /// An issue in the award file is only { code, data }. What each code says is in ISSUE in constants.js.
 ///   placeIssues          puts them on a post, and turns it orange if one is a warning. Used by funcsDuel.js and edit.js, and for scenes by award.js
 ///                        and edit.js in types/scene
-///   removeNotesField     takes the notes' field out again, for a post that is written again (edit.js)
 /// Which issues there are is worked out when the session is closed (findDuelIssues and findSceneIssues in the award.js of each type). Nothing here stops a DM from approving.
 ///
 const { EmbedBuilder } = require('discord.js');
 const { ISSUE, ISSUE_STYLE } = require('./constants.js');
 
 ///
-/// Put an award's issues on its approval post: the warnings at the top of the description, the notes in a field right below the
-/// characters, and what is about one character inside that character's field.
-/// @embed: The post. Its first fields are the characters, a duel's winner first, and none has an issue on it yet. The description may have the
-///   warnings already, as after Edit: they are about the closing, so they never change. The embed itself isn't changed
+/// Put an award's issues on its approval post: the warnings at the top of the description, the notes right below them, what is about one
+/// character inside that character's field, and what has a field of its own, such as who was omitted, below the characters.
+/// @embed: The post. Its first fields are the characters, a duel's winner first, and none has an issue on it yet. The warnings, the
+///   notes and the fields of their own may be there already, as after Edit: they are about the closing, so they never change. The embed itself isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
 function placeIssues(embed, award)
@@ -41,17 +40,22 @@ function placeIssues(embed, award)
 		}
 		return { ...field, value: lines.join('\n') };
 	});
-	// Everything else is in one of two lists. The notes have no field if there are none
-	const getList = (isWarning) => issues.filter(({ type }) => !type.isPersonal && type.isWarning === isWarning)
-		.map(({ type, data }) => `${ITEM}${type.text(data)}`);
-	const warnings = getList(true), notes = getList(false);
+	// What has a field of its own goes right below the characters, unless it is there already
+	const rest = json.fields.slice(characters.length);
+	const ownFields = issues.filter(({ type }) => type.field && !rest.some(({ name }) => name === type.field))
+		.map(({ type, data }) => ({ name: type.field, value: type.text(data) }));
+	const fields = [...characterFields, ...ownFields, ...rest];
 
-	const fields = [...characterFields, ...(notes.length > 0 ? [{ name: ISSUE_STYLE.NOTE_FIELD, value: notes.join('\n') }] : []),
-		...json.fields.slice(characters.length)];
-	// The warnings come first in the description, so that the "Manually updated" line and the spacer stay below them
+	// Everything else is in one of two lists, each with its title. An empty one is left out, and one that is there already isn't added again
 	const text = json.description ?? '';
-	const isMissing = warnings.length > 0 && !text.includes(ISSUE_STYLE.WARNING_TITLE);
-	const description = isMissing ? [ISSUE_STYLE.WARNING_TITLE, ...warnings, text].join('\n') : text;
+	const getList = (title, isWarning) =>
+	{
+		const lines = issues.filter(({ type }) => !type.isPersonal && !type.field && type.isWarning === isWarning)
+			.map(({ type, data }) => `${ITEM}${type.text(data)}`);
+		return lines.length > 0 && !text.includes(title) ? [title, ...lines] : [];
+	};
+	// They come first in the description, so that the "Manually updated" line and the spacer stay below them
+	const description = [...getList(ISSUE_STYLE.WARNING_TITLE, true), ...getList(ISSUE_STYLE.NOTE_TITLE, false), text].join('\n');
 	const color = issues.some(({ type }) => type.isWarning) ? { color: ISSUE_STYLE.WARNING_COLOR } : {};
 	return new EmbedBuilder({ ...json, ...color, description, fields });
 }
@@ -63,10 +67,4 @@ function findType(code)
 	return ISSUE[group]?.[name];
 }
 
-/// A post's fields without the one that placeIssues added. What is inside a character's field stays, so that field has to be written again
-function removeNotesField(fields)
-{
-	return fields.filter(field => field.name !== ISSUE_STYLE.NOTE_FIELD);
-}
-
-module.exports = { placeIssues, removeNotesField };
+module.exports = { placeIssues };

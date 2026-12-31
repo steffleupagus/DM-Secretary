@@ -155,9 +155,8 @@ test('the DMs see if someone else closed the scene', async (t) =>
 	assert.deepEqual(viewOf(command), [`### ⚠️ Warnings\n- Closed by non-participant <@${STAFF}>\n${LAYOUT.SPACER}`, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
 
 	const menu = await close(t, { by: STAFF, fromMenu: true });
-	assert.deepEqual(viewOf(menu), [LAYOUT.SPACER, ['Alder (5)', 'Innkeeper (NPC)', 'ℹ️ Info', 'Scene', 'Approval']]);
-	const { color, fields } = menu.dm[0].embeds[0].data;
-	assert.deepEqual([color, fields[2].value], [undefined, `- Force close by <@${STAFF}>`]);
+	assert.deepEqual(viewOf(menu), [`**ℹ️ Info**\n- Force close by <@${STAFF}>\n${LAYOUT.SPACER}`, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+	assert.equal(menu.dm[0].embeds[0].data.color, undefined);
 });
 
 test('/scene that the players don\'t confirm is canceled, without a report', async (t) =>

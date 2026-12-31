@@ -485,7 +485,7 @@ Questions go through the command's interaction, so a private command asks privat
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `FIELDS_BELOW_NOTE` | The fields the note goes above: "Log Your Rewards" in a duel's exp log post, and "Scene" in a scene's posts. Without either, the note goes last | This file |
+| `FIELDS_BELOW_NOTE` | The fields the note goes above: "Log Your Rewards" in a duel's exp log post, and "Scene" in a scene's posts. A scene's exp log post has both, and the note goes above "Scene". Without either, the note goes last | This file |
 | `editNote(interaction)` | The Note button: shows the note in a pop-up, then saves what is sent | `cmd_EndDuel.js` (`duelButtonActions`) |
 | `saveNoteToPost(click, answer, text, seenAt)` | Saves the note on the approval post and the exp log post. Refuses if someone else changed it meanwhile | This file |
 | `getNote(award)` | The note, or `undefined` | `approval.js`, this file |

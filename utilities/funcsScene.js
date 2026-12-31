@@ -13,6 +13,7 @@ const { COMMAND_CANCELED, LAYOUT, LEVEL, TEXT_LIMIT, ROLEPLAY, THUMB } = require
 const { processData, processCharData, consolidateData, assignExperience } = require(`../utilities/awards/participants/roleplay.js`)
 //Called through the file, so that tests can answer the question
 const Questions = require(`../utilities/awards/closingPrompts.js`)
+const { buildLogRewardsField } = require(`../utilities/awards/posts.js`)
 const { reportFault } = require(`../utilities/awards/report.js`)
 const { hasAwardFile, readAwardForChange } = require(`../utilities/awards/awardFile.js`)
 const { CLICK_REPLY } = require(`../utilities/awards/replies.js`)
@@ -659,6 +660,9 @@ async function sendPlayerAwardLog(interaction, data, footer, finishLogEmbed = (e
 
 	const start = interaction.message.embeds[0].fields.find( x => x.name === "Scene" || x.name === "Start");
 	const embed = await generateXPEmbed(interaction, start, data, null, footer);
+	//Where and how to log the exp, as on a duel. A rejected scene has none to log
+	if (!reject)
+		embed.addFields([buildLogRewardsField()]);
 	return await xpChan.send({content:pings, embeds:[finishLogEmbed(embed)], components:npcButtonRow});
 }
 

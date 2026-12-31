@@ -396,7 +396,7 @@ test('approving gives the same from the file as from the Data links', async (t) 
 	assert.deepEqual(results[1], results[0]);
 	// So that two empty results can't pass: Corin Vale's exp, and everyone but the skipped one on the post
 	assert.equal(results[1].exp.length, 1);
-	assert.deepEqual(results[1].log.embed.fields.map(field => field.name), ['Corin Vale (6)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Scene']);
+	assert.deepEqual(results[1].log.embed.fields.map(field => field.name), ['Corin Vale (6)', 'Guard (NPC)', 'Innkeeper (NPC)', 'Scene', 'Log Your Rewards']);
 	assert.deepEqual(results[1].log.buttons.map(button => button.custom_id), ['scene.npc']);
 	// Only the live bot pays
 	assert.deepEqual(results[1].paid.length, config.DEV ? 0 : 1);
@@ -940,6 +940,9 @@ test('Edit gives an entry to another character, in the file and on the post', as
 	await click('scene.approve');
 	const [log] = logs.values();
 	assert.deepEqual([namesOf(log)[0], noteIn(log)], ['Brann (3)', 'Kept']);
+	// The note is above everything that is below the characters, and the last fields are for the players
+	assert.deepEqual(namesOf(log).slice(-4), ['📝 Note', 'Scene', 'Log Your Rewards', 'Daily Cap']);
+	assert.equal(log.embeds[0].toJSON().fields.at(-2).value, `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``);
 });
 
 // Alder wrote too little to earn anything. Merged into Guard, there is nothing to warn about any more, and the orange goes. Reset brings it back
@@ -1288,7 +1291,7 @@ test('Assign XP reads the file, and counts in the cap record', async (t) =>
 	const { logs, debug, capped, store, status, click, assign } = scene;
 	await click('scene.approve');
 	assert.match(await assign(), /Guard => Alder/);
-	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Daily Cap']);
+	assert.deepEqual(namesOf([...logs.values()][0]), ['Corin Vale (6)', 'Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Log Your Rewards', 'Daily Cap']);
 	assert.deepEqual([gainOn(scene, 'Alder (5)'), alderUsed(store)], [[500, 500, 1500], [[time.getDayKey(), 1]]]);
 	// Nothing goes to the old cap
 	assert.deepEqual([capped, debug, status.records.size], [[], [], 0]);
@@ -1456,7 +1459,7 @@ const choiceFor = (award, name) =>
 };
 
 /// The names of the characters on the exp log post, without the fields below them
-const namesOnLog = ({ logs }) => namesOf([...logs.values()][0]).slice(0, -2);
+const namesOnLog = ({ logs }) => namesOf([...logs.values()][0]).slice(0, -3);
 
 /// What was given for the Guard: the exp counted for each character, and the RPP that was noted
 const givenForGuard = (store) =>
@@ -2439,7 +2442,7 @@ test('Reset in Edit undoes a merge for a player without characters', async (t) =
 });
 
 /// The characters on the exp log post, without the fields below them
-const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Daily Cap'].includes(name));
+const charactersOnLog = ({ logs }) => namesOf([...logs.values()][0]).filter(name => !['Scene', 'Log Your Rewards', 'Daily Cap'].includes(name));
 
 // A choice works in three ways: without a file, with the file of an older scene, and with choices in the file. All must find the right NPC
 for (const [kind, options] of Object.entries({ 'without a file': { withFile: false }, 'on an older scene': { isOlder: true }, 'with choices in the file': {} }))

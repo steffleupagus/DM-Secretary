@@ -1,9 +1,12 @@
 ///
 /// Small helpers for the Discord messages around an award's approval post, shared by the files that handle its buttons and by
 /// funcsDuel.js: finding a message that may be gone, deleting one, putting the bot's reaction on one or taking it off, and telling
-/// the clicking DM something privately. Also the field in an exp log post that says when the daily cap resets.
+/// the clicking DM something privately. Also two fields in an exp log post: how to log the exp, and when
+/// the daily cap resets.
 ///
 const { RESTJSONErrorCodes } = require('discord.js');
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
 const { LAYOUT, THUMB } = require('./constants.js');
 
 ///
@@ -68,6 +71,13 @@ async function changeReaction(client, where, change)
 	}
 }
 
+/// The field in an exp log post that tells the players where and how to log their exp. A field, not the footer, so that the channel link and the
+/// command's formatting show. A rejection has nothing to log, so it doesn't get one
+function buildLogRewardsField()
+{
+	return { name: 'Log Your Rewards', value: `Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\`` };
+}
+
 ///
 /// The field in an exp log post that says when the cap of the session's day resets.
 /// A session approved after its day ended was counted on that day, so its reset is in the past: it says "Reset", with a line saying why
@@ -87,4 +97,4 @@ async function sendClickReply(interaction, text, thumb = THUMB.DUEL)
 	await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}`, thumbnail: { url: thumb } }] });
 }
 
-module.exports = { fetchMessage, deleteMessage, addReaction, removeReaction, buildDailyCapField, sendClickReply };
+module.exports = { fetchMessage, deleteMessage, addReaction, removeReaction, buildDailyCapField, buildLogRewardsField, sendClickReply };

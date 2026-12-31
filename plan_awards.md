@@ -59,7 +59,7 @@ publish → watch it live → next piece.
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
 | **Duel 24** | Staff can let one award go past the daily cap | |
 | *More that DMs can change* | | |
-| **Duel 25** | DMs can leave a character out, or add a missing one | |
+| **Duel 25** | DMs can leave a character out, or add a missing one, such as one from the Omitted list | |
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
@@ -384,14 +384,15 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 | **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit and in DEV |
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
-| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
-| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV. Step 2 built 2026-12-30, to be run on Replit and in DEV. Step 3 built 2026-12-30, to be run on Replit and in DEV |
+| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29. Works in DEV (owner, 2026-12-30) |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Steps 1 and 2 built 2026-12-30. Both work in DEV (owner, 2026-12-30). Step 3 built 2026-12-30, to be run on Replit and in DEV |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
-- **What DMs notice:** at the top of the post, in its description, a heading "⚠️ Warnings" with a list, and an orange post. Below the characters, a field "ℹ️ Info" with what is only worth knowing. Too little roleplay is said in the character's own field.
+- **What DMs notice:** at the top of the post, in its description, a heading "⚠️ Warnings" with a list, and an orange post. Below the warnings, also in the description, a bold line "ℹ️ Info" with a list of what is only worth knowing (owner, 2026-12-30; it was a field below the characters). Too little roleplay is said in the character's own field.
   - Warnings: Closed by non-participant @name · Winner manually selected by @name. In the character's field, behind the posts and characters: ⚠️ Low RP
-  - Info: Force close by @name · Omitted (no level), with each name on its own line
+  - Info: Force close by @name
+  - A field "🚫 Omitted (No Level)" below the characters, each name on its own line (owner, 2026-12-30; it was part of Info)
   - The warnings were a field above the characters at first, but weren't visible enough (owner, 2026-12-28).
   - Short on purpose (owner, 2026-12-28).
 - **Nothing is blocked,** and no exp changes. Approve works as before. The exp log post for players says nothing about it.
@@ -403,7 +404,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   1. Close a duel with `/duel` as one of its players, with a clear winner: no warning, and no orange. With a companion or summon in the initiative, there is a note with its name.
   2. Close one with `/duel` as someone who wasn't in it: "Closed by non-participant", in orange.
   3. Close one with both characters standing and pick the winner: "Winner manually selected by" and who picked.
-  4. Close one from the message menu, with a clear winner: "Force close by" and who did it, under "Info" below the characters. The post isn't orange.
+  4. Close one from the message menu, with a clear winner: "Force close by" and who did it, under "Info" in the description. The post isn't orange.
   5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
   6. "Low RP" only shows in DEV for a player who wrote nothing (part 2), because any other amount is enough there.
 
@@ -437,7 +438,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   7. Cancel, on a duel and on a scene: nothing is posted.
   8. "Only partly read" needs more than 500 messages, so only the tests cover it.
 
-#### Duel 14, part 3: more on the duel's post (built 2026-12-29; to be run on Replit and in DEV)
+#### Duel 14, part 3: more on the duel's post (built 2026-12-29; works in DEV, owner, 2026-12-30)
 
 - **What DMs notice** on the approval post:
   - The number of rounds, behind the link to the duel.
@@ -454,12 +455,13 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   3. Approve. The footer only says when it was closed, and "Duel Approved" says who, when, and has the link. Undo: the footer explains the buttons again.
   4. Approve a duel whose post was made before this part. It works, and gets the new footer.
 
-#### Scene 8, part 4: warnings on how a scene was closed (built 2026-12-29; to be run on Replit and in DEV)
+#### Scene 8, part 4: warnings on how a scene was closed (built 2026-12-29; works in DEV, owner, 2026-12-30)
 
-- **What DMs notice** on a scene's approval post, shown as on duels: the warnings at the top, an orange post, and an "ℹ️ Info" field below the characters.
+- **What DMs notice** on a scene's approval post, shown as on duels: the warnings at the top, an orange post, and "ℹ️ Info" below the warnings (owner, 2026-12-30).
   - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one player. In a character's field, behind the length: ⚠️ Low RP
   - Info: Force close by @name (from the message menu)
   - The footer ends with when the scene was closed, in their own time zone, instead of the server's time.
+- **What players notice on an approved scene's exp log post:** the field "Log Your Rewards", as on duels (owner, 2026-12-30). It is between the link to the scene and "Daily Cap". A rejected scene doesn't have it.
 - **Low RP** is for a character who wrote too little to earn anything. They already showed as "Skip", the same as someone who was left out on purpose. Edit works it out again, because merging or splitting changes it.
 - **Only one player** counts everyone on the post, also who is skipped. An unknown player counts as another one.
 - **Only partly read** comes from 500 messages on (in each direction, from the message menu).
@@ -478,7 +480,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
   7. `/scene` with two players: one 👍 is enough. Again, run by a Helper who isn't in the scene and has no Staff or Moderator role: their 👍 counts.
 
-#### Scene 8, part 5, step 1: an unknown player, and an NPC without a role (built 2026-12-30; to be run on Replit and in DEV)
+#### Scene 8, part 5, step 1: an unknown player, and an NPC without a role (built 2026-12-30; works in DEV, owner, 2026-12-30)
 
 - **What DMs notice** on a scene's approval post, on a line of its own below what the character wrote (owner, 2026-12-30). A warning turns the post orange:
   - ⚠️ Unknown player: nobody knows who played them, so they get nothing. Edit's Change Player sets the player.
@@ -496,7 +498,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   5. In Edit, pick an entry: the text above the menu says who Default is. Click it, and the entry becomes that character.
   6. Approve a post with such warnings: it works, and the exp log post has none of them.
 
-#### Scene 8, part 5, step 2: how sure a name match is (built 2026-12-30; to be run on Replit and in DEV)
+#### Scene 8, part 5, step 2: how sure a name match is (built 2026-12-30; works in DEV, owner, 2026-12-30)
 
 This part can change who gets the exp (decision 98). When nobody answers, when Default is clicked, or when a scene closes by itself, a name becomes:
 
@@ -582,7 +584,15 @@ Staff can let one character's award past the daily cap, fully or in part, withou
 Staff, Moderators and Builders can leave a character out and bring them back. Builders can add a missing one. Moved here from
 Duel 12 (owner, 2026-12-21, decision 57), because it only makes sense once a duel can have more than two characters.
 
-- **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo.
+- **Bringing back who was omitted** (owner's idea, 2026-12-30, decision 107). The approval post lists everyone without a level under "🚫 Omitted (No Level)". Edit lets a DM pick one of them and add them to the duel, such as a character who was
+  never `!setup`, or whose name in the initiative isn't their character's. The proposal (Claude's):
+  - They stay a short list on the post, not a field each as skipped characters in a scene. Most are companions, summons and monsters, who belong there.
+  - The bot looks up their level again, so a player can run `!setup` after the duel was closed. If it still finds none, the DM picks the player and one of their characters.
+  - Everyone who may edit can do it, because the character really was in the duel. Adding someone who wasn't in it at all stays for Builders.
+  - Once added, they leave the list and get a field like the others. Skip takes them out again.
+- **Not earlier than group duels:** a duel between two needs both characters to have a level before it can be closed at all, so there is nobody to bring back.
+- **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo. Close one with a character who isn't `!setup` yet, run `!setup`, and add them from the Omitted list. Do the same with one whose name in the
+  initiative is different, by picking the character.
 
 ## Scenes
 
