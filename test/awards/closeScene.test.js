@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const ALDER = '100000000000000001', CORIN = '100000000000000002';
+const ALDER = '100000000000000001', CORIN = '100000000000000002', DORAN = '100000000000000003';
 const THREAD = '200000000000000001', PARENT = '200000000000000002';
 /// The link to the message that the scene is closed from
 const CLICKED = 'https://example.com/clicked';
@@ -31,7 +31,7 @@ const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
 ///
 /// Make the roleplay of a scene, in the shape that getRoleplayData gives it: a list of names, and each player's posts by name.
-///   names      who posted: [{ name, user, length, date }]
+///   names      who posted: [{ name, user, length, date }]. user is null if nobody knows who played them
 ///   truncated  whether there were too many messages to read them all
 ///
 function makeRoleplay(names, truncated)
@@ -39,9 +39,11 @@ function makeRoleplay(names, truncated)
 	const roleplay = { 0: { char: {} }, tupperMap: {}, start: 'https://example.com/start', truncated };
 	names.forEach(({ name, user, length = 5000, date = '2026-01-01' }) =>
 	{
-		roleplay[0].char[name] = { uId: user, t: true };
-		roleplay[user] ??= { char: {} };
-		roleplay[user].char[name] = { length, posts: 10, t: true, chan: [THREAD], dates: { [date]: { length, posts: 10 } } };
+		const written = { length, posts: 10, t: true, chan: [THREAD], dates: { [date]: { length, posts: 10 } } };
+		// Without a player, the roleplay is under the name itself
+		roleplay[0].char[name] = user ? { uId: user, t: true } : written;
+		if (user)
+			(roleplay[user] ??= { char: {} }).char[name] = written;
 	});
 	return roleplay;
 }
@@ -57,11 +59,12 @@ function makeRoleplay(names, truncated)
 ///   dmFails     which of the DMs' posts can't be sent, counting from 0, or null
 ///   noBreak     whether the thread refuses the scene break
 ///   award       whether the approval post gets an award file: true, false, or 'refused' if the DMs' channel takes no files. Not with shadow
+///   roles       the roles of each player on the server: { id: [role ids] }. Someone who isn't in it has left. null if nobody can be looked up
 ///   shadow      whether the scene is compared with the new code afterwards: true, false, or 'fails' if the debug channel can't be reached
 /// → { dm, thread, debug, error, around }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they
 ///   arrived, the error it ended with, and the link to the message whose scene was read, or null for the channel's latest scene
 ///
-async function closeScene(t, { names, truncated = false, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, shadow = false })
+async function closeScene(t, { names, truncated = false, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, roles = null, shadow = false })
 {
 	const dm = [], thread = [], debug = [];
 	let around = null;
@@ -74,7 +77,15 @@ async function closeScene(t, { names, truncated = false, characters = CHARACTERS
 		dm.push(post);
 		return { delete: async () => { dm.splice(dm.indexOf(post), 1); } };
 	} };
-	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
+	const findMember = async (id) =>
+	{
+		if (!roles)
+			throw new Error('Offline');
+		if (!roles[id])
+			throw Object.assign(new Error('Unknown Member'), { code: 10007 });
+		return { roles: { cache: new Set(roles[id]) } };
+	};
+	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) }, members: { fetch: findMember } };
 	const channel =
 	{
 		id: THREAD, name: 'A quiet inn', guild, parent: { id: PARENT }, isThread: () => true, toString: () => `<#${THREAD}>`,
@@ -316,6 +327,47 @@ test('the DMs are warned about an unusual scene', async (t) =>
 	assert.ok(!fields[0].value.includes('Low RP'));
 	assert.ok(fields[1].value.endsWith('**Length:** `300` ⚠️ Low RP'), fields[1].value);
 	assert.deepEqual(awardOf(post).issues.map(({ code }) => code), ['SOURCE.TRUNCATED', 'PART.SOLO', 'RP.INSUFFICIENT']);
+});
+
+// The warning goes behind the line with the player. If nobody can be looked up, there is no warning, and the scene closes all the same
+test('an NPC gets a warning if their player has no role for it', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});	// Who can't be looked up is logged
+	const [NPC_ROLE] = config.role.npcRoles, [LEGACY_ROLE] = config.role.legacyRoles;
+	const names = [...TWO_NAMES, { name: 'Innkeeper', user: DORAN }];
+	for (const [roles, isWarned] of [[[], true], [[config.role.Staff], true], [[NPC_ROLE], false], [[LEGACY_ROLE], false], [null, false]])
+	{
+		// Alder and Corin have no role either, but they aren't NPCs
+		const { dm: [post], debug } = await closeScene(t, { names, award: true, roles: roles && { [ALDER]: [], [CORIN]: [], [DORAN]: roles } });
+		const { color, description, fields } = post.embeds[0].data;
+		assert.deepEqual([color, description, debug], [isWarned ? ORANGE : undefined, LAYOUT.SPACER, []]);
+		const warned = fields.filter(field => field.value.includes('⚠️ No NPC role'));
+		assert.deepEqual(warned.map(field => field.name), isWarned ? ['Innkeeper (NPC)'] : []);
+		assert.ok(warned.every(field => /^<@\d+>: .* ⚠️ No NPC role$/m.test(field.value)));
+		assert.deepEqual(awardOf(post).issues, isWarned ? [{ code: 'PART.NO_NPC_ROLE', data: { user: DORAN, char: 'Innkeeper' } }] : undefined);
+	}
+});
+
+// Only worth knowing, so the post isn't orange. It is about any player, and an NPC of theirs gets nothing about roles
+test('the DMs see which players have left the server', async (t) =>
+{
+	const names = [...TWO_NAMES, { name: 'Innkeeper', user: DORAN }];
+	const { dm: [post] } = await closeScene(t, { names, award: true, roles: { [ALDER]: [] } });
+	const { color, description, fields } = post.embeds[0].data;
+	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
+	assert.deepEqual(fields.filter(field => /^<@\d+>: .* ℹ️ Left the server$/m.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
+	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['PART.LEFT_SERVER', CORIN], ['PART.LEFT_SERVER', DORAN]]);
+});
+
+// Nobody can be asked when a scene closes by itself. An unknown player has no roles to look up, so that is their only warning
+test('the DMs are warned about an unknown player', async (t) =>
+{
+	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Stranger', user: null }], award: true });
+	const { color, fields } = post.embeds[0].data;
+	assert.equal(color, ORANGE);
+	const stranger = fields.find(field => field.name === 'Stranger (Skip)');
+	assert.match(stranger.value, /^<@Unknown>: .* ⚠️ Unknown player$/m);
+	assert.deepEqual(awardOf(post).issues, [{ code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
 });
 
 // DMs decide each post on its own, so what is about the whole scene is on all of them, and what is about one character only on theirs

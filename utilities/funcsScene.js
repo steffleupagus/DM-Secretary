@@ -181,7 +181,7 @@ async function createAwardIfEnabled(interaction, start, rpData, closing)
 		const { createSceneAward } = require(`../utilities/awards/types/scene/award.js`);
 		const copy = () => JSON.parse(JSON.stringify(rpData));
 		const live = assignExperience(consolidateData(copy()));
-		return await createSceneAward(interaction.client, { channel: interaction.channel.id, start, live, characters: copy() }, closing);
+		return await createSceneAward(interaction.client, interaction.guild, { channel: interaction.channel.id, start, live, characters: copy() }, closing);
 	}
 	catch (error)
 	{

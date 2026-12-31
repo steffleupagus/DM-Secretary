@@ -70,7 +70,7 @@ publish → watch it live → next piece.
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
-| **Scenes 11-13** | One scene across paired channels | Placed later |
+| **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
@@ -88,12 +88,12 @@ the table above isn't in building order. This is:
    RPP for exp over the daily cap, then buttons in Edit (decision 93). All on `main`. Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
-6. **Duels 15 to 25.**
-7. **Tables 1 to 4,** then **Finish 1 to 6.**
+6. **Scenes 11 to 13:** paired channels (owner, 2026-12-29, decision 104). Scene 11 needs the owner's `getPairedRPChannel`.
+7. **Duels 15 to 25.**
+8. **Tables 1 to 4,** then **Finish 1 to 6.**
 
-**Not placed yet; the owner says when:** Scenes 11 to 13
-(paired channels). Nothing scenes do today depends on them. If group duels are wanted sooner, the first good place for a break is after step 3:
-by then everything on a scene's approval post has been replaced.
+If group duels are wanted sooner, the first good place for a break is after step 3: by then everything on a scene's approval post has been
+replaced.
 
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
@@ -385,7 +385,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
 | **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
-| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100) | |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30, to be run on Replit and in DEV |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
@@ -477,6 +477,23 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   5. Note, Approve and Undo on such a post: the warnings stay. The exp log post has none.
   6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
   7. `/scene` with two players: one 👍 is enough. Again, run by a Helper who isn't in the scene and has no Staff or Moderator role: their 👍 counts.
+
+#### Scene 8, part 5, step 1: an unknown player, and an NPC without a role (built 2026-12-30; to be run on Replit and in DEV)
+
+- **What DMs notice** on a scene's approval post, behind the line with the player, in an orange post:
+  - ⚠️ Unknown player: nobody knows who played them, so they get nothing. Edit's Change Player sets the player.
+  - ⚠️ No NPC role: the NPC's player has none of the NPC or legacy roles (`npcRoles` and `legacyRoles` in the config). A character that was never `!setup` is an NPC too, so they get it as well.
+  - ℹ️ Left the server: the player isn't on the server any more (owner, 2026-12-30). Only worth knowing, so it doesn't turn the post orange. It is about any player, not only of NPCs. Nothing is said about their roles then.
+- **If a player can't be looked up,** as when Discord doesn't answer, neither is shown.
+- **Edit works them out again** for the players whose entries it changed (owner, 2026-12-30). What is said about the others stays as it is.
+- **Nothing is blocked,** no exp changes, and players see none of it.
+- **Way back:** revert the pull request. The older version ignores the warnings.
+- **Test in DEV:**
+  1. A scene with an NPC whose player has none of the roles: "No NPC role" on them. Give the player one of the roles and close another: no warning.
+  2. On the first post, use Edit to make the NPC one of the player's characters: the warning goes. Reset brings it back.
+  3. The button "Unknown (DEV)" on an entry: "Unknown player". Change Player takes it away.
+  4. If you have a scene with someone who left the server: "Left the server" on them, and the post isn't orange for it.
+  5. Approve a post with such warnings: it works, and the exp log post has none of them.
 
 ### Group duels
 
@@ -999,7 +1016,7 @@ the old code goes.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
-- **More robust name matching for the whole bot** (owner, 2026-12-28). Outside the award pieces, and maybe a plan of its own once they are done. Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100).
+- **More robust name matching for the whole bot** (owner, 2026-12-28 and 2026-12-30). Later, outside the award pieces (decision 105): matching as a black box whose methods can be swapped, and a thorough test in `/testnames` to compare them. Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100). See "Later: name matching for the whole bot" in `plan_awards_details.md` §14.
 - **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
   isn't needed any more, at the latest with Finish 6.
 

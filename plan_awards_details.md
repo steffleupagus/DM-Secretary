@@ -766,6 +766,7 @@ participants, or is the table DM for tables.
 | SOURCE.TRUNCATED | all | warn | Hit the message fetch limit. data: `{ parts }`, 'RP', 'duel' or both |
 | SOURCE.ACTIVE_INIT | duel | warn | An initiative still pinned in the mechanics channel. Only from the message menu |
 | PART.UNKNOWN_USER | scene/table | warn | Proxy with no identifiable player (skipped) |
+| PART.LEFT_SERVER | scene/table | info | The player isn't on the server any more (owner, 2026-12-30) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
 | PART.LOW_MATCH | scene/table | info | Not a sure match: posted as another name than the character, or made an NPC because of it (decision 98) |
@@ -2061,10 +2062,17 @@ combined RP and one cap charge.
   - **Where the code goes (decision 100):** name matching is not award code. `utilities/charMatchUtils.js` is a general name matcher already, used only by `testcmd_TestNames.js`. Its `normalizeName` ignores case, accents, punctuation and titles such as
     "Sir". Add one small function there that gives the closest name, its score, and whether whole words match. Its `findPartialMatch` won't do, because one shared word is enough for it, such as a family name ("Elena Vale" and "Corin Vale").
     The limits (75% and 90%) and the choice between character and NPC stay in `participants/`.
+  - **Score with `string-similarity` on the normalized names,** not with `computeSimilarity` there. That one scores higher, so 75% and 90% would let more through: "Marian Holt" is 81% like "Marius Holt" by it, instead of 67%. Two traps in `normalizeName`:
+    a name of only titles or non-Latin letters becomes empty, and two empty names are 100% alike. And "Lord Vale" and "Lady Vale" become the same name.
   - **`findClosestMatch` in `charUtils.js` stays as it is,** because profiles, tables and Edit use it too. Replacing it belongs to the later plan for name matching.
   - **Check before it goes live:** `testcmd_TestNames.js` can compare all Tupper names on record with the characters. Use it to see what the limits do with real names.
 - **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
   player's roles from the server. If they can't be fetched, there is no warning.
+
+- **Part 5, step 1 is built (2026-12-30; to be run on Replit and in DEV).** `PART.UNKNOWN_USER`, `PART.LEFT_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
+  - `findMembers` looks up players on the server, and takes `guild`, so `createSceneAward` gets it too. Only Discord's answer that someone isn't there counts as having left. Any other error means that nothing is said about that player.
+  - `ROLEPLAY.UNKNOWN_PLAYER` in `constants.js` is what stands for an unknown player, in place of the text in two files.
+  - Step 2 is the name matching, with `PART.LOW_MATCH`.
 
 ### Scene 9 — Auto-close with the new rules
 
@@ -2196,6 +2204,40 @@ the bot host's data quota the feature uses (§16.41).
 - **Tidier mults** (see the tidy-ups below) fit with this piece if they haven't been done by then.
 - *Done when:* every award type's file reads back exactly as it was saved, files saved before it still work, and a typical duel, scene and
   table file are measured before and after.
+
+### Later: name matching for the whole bot
+
+Not an award piece, and not placed yet (decision 105). Don't build any of it with Scene 8 part 5, which only adds its one small function.
+
+**The black box (owner, 2026-12-30).** One way in, in `utilities/charMatchUtils.js`. How names are compared can be replaced behind it with little change to the code that calls it. A proposal (Claude's), to be settled first:
+
+- **In:** the name, a list of characters (`{ name, level, user }`), and options, such as which method to use. The list is given to it, so it needs no database and can be tested with any list.
+- **Out:** every character, the closest first, each with a score and a verdict: `sure` (accept), `likely` (accept with a note) or `unsure` (ask). The full list is needed, because Edit and Assign XP let someone pick any character.
+- **Callers go by the verdict, never by the score.** Each method has its own scale, so each has its own limits for the verdicts. A limit in the calling code, as 75% and 90% are today, would mean something else after a swap. The score is only shown.
+- **A method** is one small function that compares names, with its limits, in a list by name. Today's is the first, so that the first step changes nothing, and each new one can be compared with it.
+- **`findClosestMatch`** keeps its job (whose characters, extra NPCs, up to 10 to choose from) and gets the order from the black box. Then its callers move to the verdict one by one: `participants/roleplay.js`, `assignExp.js`, `edit.js`, `menuParseProfile.js` and
+  `tableVsheetMsg.js`. That last one accepts 15%, and fails for a player without characters. `admincmd_ParseProfiles.js` has its own matching, which could move too.
+
+**The thorough test (owner, 2026-12-30).** An option of `/testnames` that runs a list of posted names against a list of characters, to judge the methods.
+
+- **Worked out step by step (owner, 2026-12-30).** It starts as a plain list of what each method gives for each name. The owner looks at it, the methods are adjusted, and it is run again. So the output has to be easy to compare from one run to the next, and nothing about the methods
+  is fixed beforehand.
+- **Nicknames and shortened names may need rules of their own** (owner, 2026-12-30). By letters, "Des" is only 40% like "Desdemona", and a nickname can have nothing in common with the name. The real names will show how often that happens and what would help.
+- **The posts:** `t` (the name) and `aId` (the player) from `tupperSchema`, each pair once. **The characters:** `name` and `user` from `levelSchema`. Each name is matched with its own player's characters.
+- **The command already reads both,** but it compares only one method with today's, logs everything only for two user ids written in the code, and saves to `data/test/`, which isn't in the repository.
+- **Proposal (Claude's):** the comparing is a function of its own that takes the two lists, so that it also runs in the tests with made-up names. The command only fetches the lists and shows the result.
+- **What it shows, for each method:** how many names are `sure`, `likely` and `unsure`, and the names on which two methods disagree. Those are what someone has to look at. The names that become `sure` matter most, because nobody is asked about them.
+- **What it can't show by itself:** which method is right. A name without a character can be an NPC. Names whose right answer is known, written down or taken from scenes a DM approved, would allow counting mistakes.
+- **Player ids and names are real,** so the result must not be committed. DEV has its own characters (`levelData_dev`) but the same Tupper names, so a full comparison needs the live characters.
+
+**Start fresh (owner, 2026-12-30).** The version that was built and taken out isn't kept. These are only its findings, to try against real names, not decisions:
+
+- The share of letter pairs works better on names without case, accents and punctuation. Letters of every alphabet have to be kept, and no name may become empty.
+- A title can be ignored if only one of the names has it. It has to count if they have different ones, or if only a title tells two of the player's characters apart ("Vale", with a "Lord Vale" and a "Lady Vale").
+- An order that worked: exactly the same name, 90% or more, whole words that fit only one character, then the score. So "Corin" is "Corin Vale" and not "Morin", which is 75% alike.
+- More names were accepted without asking than today, such as "corin vale" (63% today) and "Sir Aldric" (77%). That is why it has to be compared with real names first.
+
+Older ideas are in `plan_nameMatch.md`, `plan_nameMatching.md` and `plan_nameClosestMatch (Claude).md`.
 
 ### Finished on the shelf
 
@@ -2575,8 +2617,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 63. **Scenes before the rest of the duels — decided (2026-12-22).** Scenes pay RPP and use up caps while a post is being built, and Undo gives
     neither back. That matters more than what the remaining duel pieces add, and it shows early which parts of the approval code need to be
     shared. **Order (Scene 7 changed by 86):** Scenes 1-6, Scene 7 part 1, Duel 14 with Scene 8 (warnings for both), Scenes 9-10, Duels 15-25, then tables. Not at
-    Scene 4, as first suggested: Assign NPC XP and Edit would still be on the old code then. Scenes 11-13 are placed later by
-    the owner. No piece is dropped or renumbered.
+    Scene 4, as first suggested: Assign NPC XP and Edit would still be on the old code then. Scenes 11-13 come after
+    Scene 10 (decision 104). No piece is dropped or renumbered.
 64. **A scene that can't be posted stays open — decided (2026-12-23).** If the DMs' approval post can't be sent, the scene gets no summary and no scene break,
     so it can be closed again later. The debug channel gets the reason, a link to the channel, and a link to the scene's last message if possible. An
     auto-closed thread stays archived, so someone has to close that scene by hand (Scene 2, part 4).
@@ -2646,6 +2688,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     and whoever ran `/duel` can't answer for them. (`awaitConfirmation` in `funcsScene.js`)
 103. **Anyone may close a scene — decided (2026-12-29).** `/scene` checks neither roles nor who took part, on purpose. The DMs' post still warns with `CLOSE.UNINVOLVED`. Someone who neither took part nor ran the command can't answer the confirmation, unless
     they are Staff or a Moderator, so that a bystander can't cancel it.
+104. **Paired channels come right after Scene 10 — decided (2026-12-29).** Scenes 11-13 are built before Duels 15-25. This completes the order in decision 63. Scene 11 needs the owner's `getPairedRPChannel`.
+105. **The whole bot's name matching waits — decided (2026-12-30).** It was built early, also in `findClosestMatch`, and taken out again the same day, so as not to hold up Scene 8 part 5. Decision 100 stands. When it is built, the matching is a black box: the methods
+    inside can be swapped with little change to the code that calls it. `/testnames` gets a thorough test that compares methods. See [Later: name matching for the whole bot](#later-name-matching-for-the-whole-bot) in §14.
 
 ## 17. Risks
 

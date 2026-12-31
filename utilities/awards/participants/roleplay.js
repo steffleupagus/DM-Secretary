@@ -144,7 +144,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	}
 	else
 	{
-		charRPData.user = "Unknown";
+		charRPData.user = ROLEPLAY.UNKNOWN_PLAYER;
 	}
 
 	if (!charRPData.char)

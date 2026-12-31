@@ -31,11 +31,11 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
 const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateLowRp } = require('./award.js');
+const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
-const UNKNOWN_PLAYER = 'Unknown';
+const { UNKNOWN_PLAYER } = ROLEPLAY;
 
 ///
 /// Change one entry of a scene.
@@ -83,7 +83,7 @@ async function editScene(interaction, ask = askSceneEdit, apply = applyChange)
 		if (JSON.stringify(award.participants) !== JSON.stringify(before))
 			return CLICK_REPLY.SCENE_EDIT.CHANGED_MEANWHILE;
 
-		const edited = updateLowRp({ ...award, participants: apply(before, change) });
+		const edited = await updateIssues(interaction.guild, before, { ...award, participants: apply(before, change) });
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
 		return await tellEveryone(interaction, `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`);
 	});

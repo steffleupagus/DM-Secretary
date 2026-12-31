@@ -99,20 +99,22 @@ function makeRoleplay(apart)
 ///   apart      whether the Innkeeper wrote on another day, as for makeRoleplay
 ///   store      the cap record, if something is to be in it already
 ///   breaks     what fails, and how often: { log: 1 } makes sending the exp log post fail once, { edit: 1 } the approval post's edit, and
-///              { logEdit: 1 } the exp log post's
+///              { logEdit: 1 } the exp log post's, { members: 1 } looking up a player on the server
 ///   answers    the answers to the menus of Edit and Assign XP, in order: a list with the menu's choice, or a button's name. A function is
 ///              run first, and gives the answer. In Edit on a post with a file, the answer is the start of the label of an option or a button, in any case. For who
 ///              played someone, it is the player's id, or 'cancel'
 ///   isUnwarned whether the scene was closed before the file kept how, and the warnings
+///   memberRoles the roles of every player on the server, or null if they can't be looked up
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
-/// → { post, award, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the exp log
+/// → { post, award, lookedUp, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the ids of the players who were looked up, the exp log
 ///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isUnwarned = false, isOlder = false } = {})
+async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isUnwarned = false, isOlder = false, memberRoles = null } = {})
 {
 	const logs = new Map(), debug = [], told = [], menus = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
+	const lookedUp = [];
 	let sent = null, file = null, logId = 600;
 
 	const logChannel = { send: async (view) =>
@@ -135,7 +137,8 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	const findPost = async () => { if (breaks.offline) throw new Error('Offline'); if (breaks.deleted) throw Object.assign(new Error('Gone'), { code: 10008 }); return post; };
 	const dmChannel = { id: DM_PING, send: async (view) => { sent = view; return { edit: async () => {} }; }, messages: { fetch: findPost } };
 	const known = { [DM_PING]: dmChannel, [XP_LOG]: logChannel };
-	const guild = { id: GUILD, channels: { resolve: (id) => known[id] ?? null } };
+	const findMember = async (id) => { lookedUp.push(id); fail('members'); if (!memberRoles) throw new Error('Offline'); return { roles: { cache: new Set(memberRoles) } }; };
+	const guild = { id: GUILD, channels: { resolve: (id) => known[id] ?? null }, members: { fetch: findMember } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, parent: { id: '1' }, isThread: () => true, send: async () => {}, toString: () => `<#${CHANNEL}>` };
 	// The Travel button comes from another command
 	const travel = { attach: { dmPing: async () => Prompt.createButtonRow([{ style: 2, label: 'Travel', custom_id: TRAVEL }]) } };
@@ -290,7 +293,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	};
 	/// The nightly job runs. It must never throw or leave the post locked
 	const runJob = async () => { await convertExpiredScenes(client); assert.equal(Mutex.test(POST), false); };
-	return { post, award: () => JSON.parse(file), logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts };
+	return { post, award: () => JSON.parse(file), lookedUp, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts };
 }
 
 /// An exp log post without what is different each time
@@ -938,6 +941,37 @@ test('Edit works out again who wrote too little', async (t) =>
 	await click('scene.edit');
 	assert.ok(post.embeds[0].fields.some(field => field.value.includes('⚠️ Low RP')), 'The warning should be back');
 	assert.equal(post.embeds[0].data.color, 0xE67E22);
+});
+
+// Without anyone's roles, each NPC has a warning. It goes with an NPC who becomes a character, and comes with an entry that becomes an NPC
+test('Edit works out again whose player has no role for an NPC', async (t) =>
+{
+	const { post, award, click } = await makeScene(t, { answers: ['Guard', 'Alder', 'Corin Vale', 'NPC'], memberRoles: [] });
+	const warned = () => post.embeds[0].fields.filter(field => field.value.includes('⚠️ No NPC role')).map(field => field.name).sort();
+	assert.deepEqual(warned(), ['Guard (NPC)', 'Innkeeper (NPC)']);
+	await click('scene.edit');
+	assert.deepEqual(warned(), ['Innkeeper (NPC)']);
+	await click('scene.edit');
+	assert.equal(warned().length, 2);
+	assert.deepEqual(award().issues.map(({ code }) => code), ['PART.NO_NPC_ROLE', 'PART.NO_NPC_ROLE']);
+});
+
+// Corin's entry changes, and Discord fails from then on. Nobody asks about Alder, so the warnings on Alder's NPCs stay
+test('Edit only looks up the players whose entries changed', async (t) =>
+{
+	const breaks = {};
+	const { award, lookedUp, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann', 'Guard', 'Alder'], memberRoles: [], breaks });
+	assert.deepEqual([...lookedUp].sort(), [ALDER, CORIN]);
+	const warned = () => award().issues.map(({ data }) => data.char).sort();
+	assert.deepEqual(warned(), ['Guard', 'Innkeeper']);
+	lookedUp.length = 0;
+	breaks.members = 1;
+	await click('scene.edit');
+	assert.deepEqual([lookedUp, warned()], [[CORIN], ['Guard', 'Innkeeper']]);
+	// Now one of Alder's changes, so both are worked out again
+	lookedUp.length = 0;
+	await click('scene.edit');
+	assert.deepEqual([lookedUp, warned()], [[ALDER], ['Innkeeper']]);
 });
 
 // The warnings are about the closing, so they stay whatever is decided. The players don't see them
@@ -2280,12 +2314,16 @@ test('Unknown makes a player unknown in DEV, and does nothing on the live bot', 
 	assert.match(reply, new RegExp(`Guard \\(Skip\\), played by an unknown player instead of <@${ALDER}>`));
 	const guard = entryOf(scene, 'Guard'), unknown = readSorted(scene);
 	assert.deepEqual([guard.user, guard.level, guard.original, guard.reward.xp.calc], ['Unknown', SKIP, undefined, 0]);
+	const isWarned = () => scene.post.embeds[0].fields.some(field => field.value.includes('⚠️ Unknown player'));
+	assert.ok(isWarned());
 	assert.equal(scene.award().participants.length, before.participants.length);
 	// Change Player works on it, and Reset makes it unknown again
 	await scene.click('scene.edit');
 	assert.equal(entryOf(scene, 'Brann').user, CORIN);
+	assert.ok(!isWarned(), 'The player is known now');
 	await scene.click('scene.edit');
 	assert.deepEqual(readSorted(scene), unknown);
+	assert.ok(isWarned());
 });
 
 test('Change Player asks again after a bot was picked', async (t) =>

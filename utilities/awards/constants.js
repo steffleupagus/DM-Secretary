@@ -96,6 +96,8 @@ const ROLEPLAY =
 	RPP_MULT: 1000,
 	/// The invisible character between the names of someone who posted under several (consolidateData in participants/roleplay.js)
 	NAME_SEPARATOR: '\u200B',
+	/// What stands instead of a player's id, if nobody knows who played someone
+	UNKNOWN_PLAYER: 'Unknown',
 };
 
 /// The error when someone cancels a question while a scene is being closed
@@ -304,6 +306,12 @@ const ISSUE =
 	{
 		/// Only for scenes
 		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
+		/// Nobody knows who played them, so they get nothing. Edit can set the player. This and the next two go behind the line with the player
+		UNKNOWN_USER: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'Unknown player' },
+		/// The player isn't on the server any more
+		LEFT_SERVER: { isWarning: false, isPersonal: true, lines: ['<@'], text: () => 'Left the server' },
+		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
+		NO_NPC_ROLE: { isWarning: true, isPersonal: true, lines: ['<@'], text: () => 'No NPC role' },
 	},
 	DUEL:
 	{
