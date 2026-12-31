@@ -7,7 +7,8 @@
 /// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
 /// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier. isGuess is only there,
 /// and true, if the name wasn't clear and nobody picked who it is, so that the bot chose. isOnly is
-/// the same, if it chose the player's only character.
+/// the same, if it chose the player's only character. isPartial is the same, if nobody had to be asked because the name has the same words. other goes
+/// with isGuess: another character it could have been, if only the percentages decided between them.
 ///
 const { LEVEL, ROLEPLAY } = require('../constants.js');
 const { assignUnknownUser, assignUnknownCharacter } = require('./prompts.js');
@@ -92,6 +93,8 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	//An old post's Edit has them from the closing, and asks again
 	delete charRPData.isGuess;
 	delete charRPData.isOnly;
+	delete charRPData.isPartial;
+	delete charRPData.other;
 
 	//Prompt the players to identify the user who played an unknown character
 	if (interaction && !charRPData.user)
@@ -102,7 +105,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	//Find a match for this character based on the user
 	if (charRPData.user)
 	{
-		let isSure = false;
+		let isSure = false, other = null;
 		if (forcePrompt)
 		{
 			const charDBData = await CharUtils.findClosestMatch(ownName, charRPData.user, true);
@@ -113,6 +116,10 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 		{
 			const found = NameMatch.matchCharacter(ownName, CharUtils.getCharacters(charRPData.user));
 			isSure = found.isSure;
+			other = found.other;
+			//The DMs see that it was only part of the name (PART.PARTIAL_MATCH)
+			if (found.isPartial)
+				charRPData.isPartial = true;
 			charRPData.match = found.match;
 			//The question shows the closest few
 			charRPData.matches = found.ranked.slice(0, ROLEPLAY.MAX_CHOICES);
@@ -142,6 +149,9 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 				catch (err) { throw err; }
 				if (charRPData.match === "reset")
 					return charRPData.match;
+				//If someone picked, there is no doubt to tell the DMs about
+				if (charRPData.isGuess && other)
+					charRPData.other = other;
 			}
 			else
 			{

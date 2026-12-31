@@ -18,8 +18,8 @@ const tupperSchema = require(`../../database/tupperSchema.js`);
 /// The note about an unclear name on a scene's approval post. Its texts are used here too, so that both always say the same
 const NAME_NOTE = ISSUE.PART.LOW_MATCH;
 /// Which note a name gets when a scene is closed and nobody answers, in the order they are listed: what has to be looked at comes first.
-/// UNSURE is without the name that follows it on the post. An NPC always has a note, and SURE has none
-const CLOSING = { UNSURE: 'Unsure match', ONLY: NAME_NOTE.text({ isOnly: true }), NPC: NAME_NOTE.text({}), SURE: 'Without a note' };
+/// UNSURE and PARTIAL are without the name that follows them on the post. An NPC always has a note, and SURE has none
+const CLOSING = { UNSURE: 'Unsure match', ONLY: NAME_NOTE.text({ isOnly: true }), NPC: NAME_NOTE.text({}), PARTIAL: 'Partial Match', SURE: 'Without a note' };
 /// The most that Discord allows in an embed, with some room to spare
 const EMBED_MAX = { FIELDS: 25, FIELD_LENGTH: 1024, NAME_LENGTH: 256, TOTAL_LENGTH: 5900 };
 
@@ -64,17 +64,19 @@ async function execute(interaction) {
 ///
 function getClosingResult(name, characters)
 {
-	const { match, isSure, ranked } = matchCharacter(name, characters);
+	const { match, isSure, isPartial, other, ranked } = matchCharacter(name, characters);
 	const percent = ({ rating }) => `${Math.round(rating * 100)}%`;
 	if (!match)
 		return { result: CLOSING.NPC, text: `NPC (closest: \`${ranked[0].name}\`, ${percent(ranked[0])})`, note: NAME_NOTE.text({}) };
 
 	const text = `\`${match.name}\` (${percent(match)})`;
+	if (isPartial)
+		return { result: CLOSING.PARTIAL, text, note: ISSUE.PART.PARTIAL_MATCH.text({ names: [name] }) };
 	if (isSure)
 		return { result: CLOSING.SURE, text, note: null };
 	// Any name becomes a player's only character, so the note says that instead of the name
 	const isOnly = characters.length === 1;
-	return { result: isOnly ? CLOSING.ONLY : CLOSING.UNSURE, text, note: NAME_NOTE.text({ isOnly, names: [name] }) };
+	return { result: isOnly ? CLOSING.ONLY : CLOSING.UNSURE, text, note: NAME_NOTE.text({ isOnly, names: [name], others: [other] }) };
 }
 
 /// A title, and a line with how many names there are of each result

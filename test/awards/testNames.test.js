@@ -21,11 +21,11 @@ const RUNNER = '100000000000000009';
 
 const CHARACTERS = [{ name: 'Corin Vale', user: CORIN, level: 6 }, { name: 'Brann', user: CORIN, level: 3 }, { name: 'Alder', user: ALDER, level: 5 }];
 /// The names posted, one of them twice
-const POSTED = [['Corin Vale', CORIN], ['Corin', CORIN], ['Corin', CORIN], ['Zyx', CORIN], ['Innkeeper', ALDER], ['Stranger', DORAN]];
+const POSTED = [['Corin Vale', CORIN], ['Corin Bale', CORIN], ['Corin Bale', CORIN], ['Corin', CORIN], ['Zyx', CORIN], ['Innkeeper', ALDER], ['Stranger', DORAN]];
 
 /// The top of the reply: how many names there are of each result
-const countText = (unsure, only, npc, sure) => ['When a scene is closed and nobody answers:', `- Unsure match: ${unsure}`,
-	`- Matched user's only character: ${only}`, `- No close match: ${npc}`, `- Without a note: ${sure}`].join('\n');
+const countText = (unsure, only, npc, partial, sure) => ['When a scene is closed and nobody answers:', `- Unsure match: ${unsure}`,
+	`- Matched user's only character: ${only}`, `- No close match: ${npc}`, `- Partial Match: ${partial}`, `- Without a note: ${sure}`].join('\n');
 
 /// Run the command. @user: The player picked, or null. @isRunBy: Who runs it. @file: The file option. @roles: The roles of who runs it. @posted: [name, player] of each post
 /// → { embed, reply }: the embed, or the message with the file
@@ -50,15 +50,17 @@ async function runCommand(t, { user = null, isRunBy = RUNNER, file = null, roles
 test('a player sees who each name becomes when a scene is closed, and with which note', async (t) =>
 {
 	const { embed } = await runCommand(t, { isRunBy: CORIN });
-	assert.equal(embed.description, countText(1, 0, 1, 1));
+	assert.equal(embed.description, countText(1, 0, 1, 1, 1));
 	const starts = [
-		['Corin', '**Closing a scene**: `Corin Vale` (67%)\nℹ️ Unsure match: `Corin`\n'],
+		['Corin Bale', '**Closing a scene**: `Corin Vale` (75%)\nℹ️ Unsure match: `Corin Bale`\n'],
 		['Zyx', '**Closing a scene**: NPC (closest: `Corin Vale`, 0%)\nℹ️ No close match\n'],
+		// The same word, so the percentage doesn't matter
+		['Corin', '**Closing a scene**: `Corin Vale` (67%)\nℹ️ Partial Match: `Corin`\n'],
 		['Corin Vale', '**Closing a scene**: `Corin Vale` (100%)\n- Corin Vale (Match'],
 	];
 	assert.deepEqual(embed.fields.map(({ name, value }, i) => [name, value.slice(0, starts[i][1].length)]), starts);
 	// The two methods it already compared are still there
-	assert.match(embed.fields[2].value, /- Corin Vale \(Match: 100\.00%\)\n-# \*\*Closest match\*\*: Corin Vale \(100\.00%\)/);
+	assert.match(embed.fields[3].value, /- Corin Vale \(Match: 100\.00%\)\n-# \*\*Closest match\*\*: Corin Vale \(100\.00%\)/);
 });
 
 test('a player\'s only character has a note of its own, because any name becomes them', async (t) =>
@@ -70,13 +72,16 @@ test('a player\'s only character has a note of its own, because any name becomes
 // The command works the note out by itself, so this closes each name for real, without anyone to ask, and compares the two
 test('each note is the one that closing a scene gives', async (t) =>
 {
-	const { reply } = await runCommand(t, { file: true, roles: [role.Builder] });
+	// Alder's player gets more characters, so that a name fits two of them, and another has more words than the character's
+	const { reply } = await runCommand(t, { file: true, roles: [role.Builder], posted: [...POSTED, ['Des', ALDER], ['Alder Golem', ALDER]],
+		characters: [...CHARACTERS, { name: 'Desmond', user: ALDER, level: 3 }, { name: 'Desdemona', user: ALDER, level: 4 }] });
+	assert.ok(reply.files[0].attachment.toString().includes('Unsure match: `Des` (or `Desdemona`)'));
 	for (const { tupper, userId, note } of JSON.parse(reply.files[0].attachment))
 	{
-		const { isGuess, isOnly, char, level } = await processCharData(null, { name: tupper, user: userId, rp: {} });
+		const { isGuess, isOnly, isPartial, other, char, level } = await processCharData(null, { name: tupper, user: userId, rp: {} });
 		const [issue] = findCharacterIssues({ participants: [{ user: userId, char, level, names: [tupper], mult: 1 }],
-			closure: { guesses: isGuess ? [{ user: userId, name: tupper, char, isOnly }] : [] } });
-		assert.equal(note, issue ? ISSUE.PART.LOW_MATCH.text(issue.data) : null, tupper);
+			closure: { guesses: isGuess || isPartial ? [{ user: userId, name: tupper, char, isOnly, isPartial, other }] : [] } });
+		assert.equal(note, issue ? ISSUE.PART[issue.code.split('.')[1]].text(issue.data) : null, tupper);
 	}
 });
 
@@ -94,7 +99,7 @@ test('many long names still fit in the embed', async (t) =>
 test('a player without names on record gets an empty list', async (t) =>
 {
 	const { embed } = await runCommand(t, { user: DORAN });
-	assert.deepEqual([embed.description, embed.fields ?? []], [countText(0, 0, 0, 0), []]);
+	assert.deepEqual([embed.description, embed.fields ?? []], [countText(0, 0, 0, 0, 0), []]);
 });
 
 // Real names must not end up in the project's folder, so the list is only attached to the reply
@@ -102,13 +107,13 @@ test('the file has the names of every player', async (t) =>
 {
 	const { reply, embed } = await runCommand(t, { file: true, roles: [role.Builder] });
 	assert.equal(embed, undefined);
-	assert.equal(reply.content, countText(1, 1, 1, 1));
+	assert.equal(reply.content, countText(1, 1, 1, 1, 1));
 	const [file] = reply.files;
 	assert.equal(file.name, 'names.json');
 	const names = JSON.parse(file.attachment);
-	assert.deepEqual(names.map(({ tupper }) => tupper), ['Corin', 'Innkeeper', 'Zyx', 'Corin Vale']);
-	assert.deepEqual(names[0], { tupper: 'Corin', userId: CORIN, closing: '`Corin Vale` (67%)', note: 'Unsure match: `Corin`', closestMatch: '`Corin Vale` (67%)' });
-	assert.equal(names[3].note, null);
+	assert.deepEqual(names.map(({ tupper }) => tupper), ['Corin Bale', 'Innkeeper', 'Zyx', 'Corin', 'Corin Vale']);
+	assert.deepEqual(names[0], { tupper: 'Corin Bale', userId: CORIN, closing: '`Corin Vale` (75%)', note: 'Unsure match: `Corin Bale`', closestMatch: '`Corin Vale` (75%)' });
+	assert.deepEqual([names[3].note, names[4].note], ['Partial Match: `Corin`', null]);
 	// Too different for findClosestMatch, which goes by 15%
 	assert.equal(names[2].closestMatch, 'No match (closest: `Corin Vale`, 0%)');
 });
@@ -129,5 +134,5 @@ test('without the file option, Staff get an embed too', async (t) =>
 {
 	const { reply, embed } = await runCommand(t, { user: CORIN, file: false, roles: [role.Staff] });
 	assert.equal(reply, undefined);
-	assert.equal(embed.fields.length, 3);
+	assert.equal(embed.fields.length, 4);
 });

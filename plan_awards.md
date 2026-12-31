@@ -506,31 +506,35 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 | Name | Who it is |
 |---|---|
 | 90% or more like a character's name | That character. Nobody is asked, and there is no note |
-| All words of one name are in the other ("Corin" and "Corin Vale"), for just one character | That character, with a note |
+| All words of one name are in the other ("Corin" and "Corin Vale"), for just one character | That character. Nobody is asked, and the note is "Partial Match" (owner, 2026-12-31, decision 108) |
+| The same, but the character's name is a single word and the posted one has more ("Ash" and "Ash Golem"). Titles don't count as more | That character, with a note. `/scene` asks, because it may be someone else (owner, 2026-12-31) |
+| The same, for several characters | The one with the highest percentage, with a note. `/scene` asks. If it is a draw, this rule is passed over |
+| The same, but they only share a title ("Lady" and "Lady Vale") | That character, with a note |
+| The name is the start or end of a word in a character's name ("Des" or "Mona" and "Desdemona"), but not from the middle ("Ash" and "Natasha") | That character, with a note (owner, 2026-12-31, decision 108). With several, the highest percentage, as above |
 | 75% or more | That character, with a note |
 | Less, and the player has only one character | That character, with a note |
 | Less, and the player has several | An NPC, with a note. The player chooses later with Assign XP |
 
-- **`/scene` still asks** about anything below 90%. The question says who Default is, and its list shows the new percentages.
+- **`/scene` still asks** about anything below 90%, unless just one character has the same words. The question says who Default is, and its list shows the new percentages.
 - **Upper and lower case, accents and punctuation don't count** any more, so "corin vale" isn't asked about. Titles do count: "Sir Aldric" is 77% like "Aldric", but has the same words.
 - **What a player writes without Tupperbox** goes by the same rules. Before, a name like none of theirs was skipped.
-- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. If the player has only one character, it is "ℹ️ Matched user's only character" instead (owner, 2026-12-30). Not if someone picked the character in the question. An edit of that entry takes it away, and Reset brings it back.
-- **Default in Edit** goes by the same rules (owner, 2026-12-30, decision 106). Without a character by the first four rows, there is no Default button. The percentages in Edit's menu are still the old ones, which count upper and lower case.
+- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin Bale`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. If the player has only one character, it is "ℹ️ Matched user's only character" instead (owner, 2026-12-30). Not if someone picked the character in the question. If only the percentage decided between several, the next one is named too: "ℹ️ Unsure match: `Des` (or `Desdemona`)" (owner, 2026-12-31). "ℹ️ Partial Match: `Corin`" is for a name that nobody was asked about because of its words (owner, 2026-12-31). An edit of that entry takes it away, and Reset brings it back.
+- **Default in Edit** goes by the same rules (owner, 2026-12-30, decision 106). Without a character by the first eight rows, there is no Default button. The percentages in Edit's menu are still the old ones, which count upper and lower case.
 - **Not changed:** profiles, tables, Assign XP and the menu in Edit still use the old matching.
 - **Way back:** revert the pull request. The older version ignores what is new in the file.
 - **Test in DEV,** as a player with several characters:
-  1. Post under the first name of one of them, and close with `/scene`. The question says that Default is that character. Pick the character in the menu: no note. In another scene, let the time run out: "Unsure match".
+  1. Post under a slightly misspelled name of one of them, and close with `/scene`. The question says that Default is that character. Pick the character in the menu: no note. In another scene, let the time run out: "Unsure match".
   2. Post as someone who is like none of them, and let the time run out: an NPC with "No close match". Approve, and Assign XP works.
-  3. Post under a character's name in lower case: no question and no note.
+  3. Post under a character's name in lower case: no question and no note. Under only the first name: no question, and "Partial Match".
   4. "Conclude Scene (Auto)" on a scene with both kinds: the same as without an answer.
      Also as a player with only one character, under another name: "Matched user's only character".
   5. Edit the entry from 1: Default is that character. Give it to another one: the note goes. Reset brings it back.
 
 #### Scene 8, part 5, step 3: the new rules in `/testnames` (built 2026-12-30; to be run on Replit and in DEV)
 
-- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2, and which note the approval post would have about it (owner, 2026-12-31): "Unsure match", "Matched user's only character", "No close match" for an NPC, or none.
+- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2, and which note the approval post would have about it (owner, 2026-12-31): "Unsure match", "Matched user's only character", "No close match" for an NPC, "Partial Match", or none.
 - **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
-- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the note below it. The top counts each note. They are in this order: unsure, only character, NPC, no note. Warnings that need the server, such as "No NPC role", aren't shown. At most 25 names are shown.
+- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the note below it. The top counts each note. They are in this order: unsure, only character, NPC, partial, no note. Warnings that need the server, such as "No NPC role", aren't shown. At most 25 names are shown.
 - **With `file: True`** (owner, 2026-12-30; only for Staff, Moderators and Builders, which is Claude's proposal): the reply has the counts and a file `names.json`, of every player, or of one if a user is picked. It has every name, also the ones that are 90% or more alike, with `closing` (the new rules), `note` (empty if there is none) and `closestMatch` (`findClosestMatch`, which everything else still uses). It is attached to the reply and not saved in the project. The file has real names, so it must not be committed.
 - **Players without characters aren't listed,** as before. Their names always become an NPC.
 - **DEV has its own characters,** so only the live bot can show what the limits do with all real characters. Step 2 is live by then, so run it straight after the merge.

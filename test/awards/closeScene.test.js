@@ -373,24 +373,34 @@ test('the DMs are warned about an unknown player', async (t) =>
 	assert.deepEqual(awardOf(post).issues, [{ code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
 });
 
-// Nobody could be asked, so the bot chose. "Corin" can only be Corin Vale. "Zyx" is like none of the player's characters, and so an NPC who waits for a choice
+// Nobody could be asked, so the bot chose. "Corin Bale" is close to Corin Vale. "Corin" can only be Corin Vale, so that is a note of its own. "Zyx" is like none of the player's characters, and so an NPC who waits for a choice
 test('the DMs see where the bot had to choose who someone is', async (t) =>
 {
 	const characters = [...CHARACTERS, { name: 'Brann', user: CORIN, level: 3 }];
-	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Zyx', user: CORIN }], characters, award: true });
+	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Corin Bale', user: CORIN }, { name: 'Zyx', user: CORIN }], characters, award: true });
 	const { color, fields } = post.embeds[0].data;
 	assert.equal(color, undefined, 'It is only a note');
 	const lastLine = (name) => fields.find(field => field.name === name).value.split('\n').at(-1);
-	assert.equal(lastLine('Corin Vale (6)'), 'ℹ️ Unsure match: `Corin`');
+	assert.match(fields.find(field => field.name === 'Corin Vale (6)').value, /\nℹ️ Unsure match: `Corin Bale`\nℹ️ Partial Match: `Corin`$/);
 	assert.equal(lastLine('Zyx (NPC)'), 'ℹ️ No close match');
 	assert.ok(!lastLine('Alder (5)').includes('ℹ️'));
 	const award = awardOf(post);
-	assert.deepEqual(award.closure.guesses, [{ user: CORIN, name: 'Corin', char: 'Corin Vale' }, { user: CORIN, name: 'Zyx', char: 'Zyx' }]);
+	assert.deepEqual(award.closure.guesses, [{ user: CORIN, name: 'Corin', char: 'Corin Vale', isPartial: true }, { user: CORIN, name: 'Corin Bale', char: 'Corin Vale' }, { user: CORIN, name: 'Zyx', char: 'Zyx' }]);
 	assert.equal(award.participants.find(p => p.char === 'Zyx').reward.rpp.calc, 0);
 });
 
-// Any name becomes a player's only character, so the note says that instead of the name. It doesn't matter how alike the names are
-for (const name of ['Corin', 'Zyx'])
+// "Des" fits two characters, and the percentage decided. The DMs see who else it could be
+test('the DMs see the other character a name could be', async (t) =>
+{
+	const characters = [...CHARACTERS, { name: 'Desmond', user: CORIN, level: 3 }, { name: 'Desdemona', user: CORIN, level: 4 }];
+	const { dm: [post] } = await closeScene(t, { names: [{ name: 'Alder', user: ALDER }, { name: 'Des', user: CORIN }], characters, award: true });
+	const field = post.embeds[0].data.fields.find(({ name }) => name === 'Desmond (3)');
+	assert.equal(field.value.split('\n').at(-1), 'ℹ️ Unsure match: `Des` (or `Desdemona`)');
+	assert.deepEqual(awardOf(post).closure.guesses, [{ user: CORIN, name: 'Des', char: 'Desmond', other: 'Desdemona' }]);
+});
+
+// Any name becomes a player's only character, so the note says that instead of the name. It doesn't matter how alike the names are, if it isn't sure
+for (const name of ['Corin Bale', 'Zyx'])
 {
 	test(`the DMs see that ${name} became the player's only character`, async (t) =>
 	{

@@ -89,7 +89,8 @@ const ASSIGN =
 const ROLEPLAY =
 {
 	/// How alike a name and a character's name must be. 1 is exactly the same. SURE: it is that character, and nobody is asked. LIKELY: it is that
-	/// character if nobody answers, and the default (participants/nameMatch.js)
+	/// character if nobody answers, and the default. Names with the same words, such as "Corin" and "Corin Vale", don't need either,
+	/// and neither does part of a name, such as "Des" for "Desdemona" (participants/nameMatch.js)
 	NAME_MATCH: { SURE: 0.9, LIKELY: 0.75 },
 	/// The most characters to choose from in the question who a name is
 	MAX_CHOICES: 10,
@@ -317,9 +318,15 @@ const ISSUE =
 		/// The player left the server, or their account was deleted
 		NOT_IN_SERVER: { isWarning: false, isPersonal: true, text: () => 'Not in server' },
 		/// The bot chose who someone is, because the name wasn't clear and nobody picked. @names: What a character was posted as. Without it, it became
-		/// an NPC, because no character's name is close. @isOnly: true if the player has only one character
-		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names, isOnly }) => isOnly ? 'Matched user\'s only character' :
-			(names ? `Unsure match: ${names.slice(0, 3).map(name => `\`${name.slice(0, 50)}\``).join(', ')}` : 'No close match') },
+		/// an NPC, because no character's name is close. @isOnly: true if the player has only one character.
+		/// @others: For each of names, another character it could be, or null. Left out if there is none for any
+		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names, isOnly, others }) => isOnly ? 'Matched user\'s only character' :
+			(names ? `Unsure match: ${names.slice(0, 3).map((name, i) =>
+				`\`${name.slice(0, 50)}\`${others?.[i] ? ` (or \`${others[i].slice(0, 50)}\`)` : ''}`).join(', ')}` : 'No close match') },
+		/// Nobody was asked who someone is, because the name has the same words as the character's, such as "Corin" and "Corin Vale".
+		/// @names: What they were posted as
+		PARTIAL_MATCH: { isWarning: false, isPersonal: true, text: ({ names }) =>
+			`Partial Match: ${names.slice(0, 3).map(name => `\`${name.slice(0, 50)}\``).join(', ')}` },
 		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
 		NO_NPC_ROLE: { isWarning: true, isPersonal: true, text: () => 'No NPC role' },
 	},

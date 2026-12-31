@@ -111,7 +111,11 @@ const THRESHOLD = {
  */
 const TITLE_WORDS = new Set([
 	"sir","lady","lord",
-	"dame","master","mistress",
+	"dame","master","mistress","madam","mr","mrs","ms","miss",
+	"king","queen","prince","princess","emperor","empress",
+	"duke","duchess","count","countess","baron","baroness",
+	"captain","commander","general","lieutenant","sergeant",
+	"doctor","dr","professor","brother","sister","father","mother","saint",
 	"the","of","in","on",
 	"von","de","du","van","af",
 ]);
@@ -178,6 +182,26 @@ function cleanName(name) {
 
 // ─── Scoring ─────────────────────────────────────────────────────────────────
 
+/** The fewest letters that count as part of a longer word. Fewer are in too many names by chance */
+const MIN_PART_LENGTH = 3;
+
+/**
+ * isShortFor(words, otherWords)
+ * -----------------------------
+ * Whether a name is a shortened form of another: each of its words is one of the other's words, or the
+ * start or end of one, such as "Des" or "Mona" for "Desdemona". Letters from the middle, such as "Ash" in
+ * "Natasha", are mostly chance. Not for a name of only titles.
+ *
+ * @param   {string[]} words       — the words of the short name, cleaned
+ * @param   {string[]} otherWords  — the words of the full name, cleaned
+ * @returns {boolean}
+ */
+function isShortFor(words, otherWords) {
+	const isPart = (word) => otherWords.some((other) =>
+		other === word || (word.length >= MIN_PART_LENGTH && (other.startsWith(word) || other.endsWith(word))));
+	return words.every(isPart) && !words.every((word) => TITLE_WORDS.has(word));
+}
+
 /**
  * rankNames(name, candidates)
  * ---------------------------
@@ -186,11 +210,15 @@ function cleanName(name) {
  *
  * The score is the share of letter pairs that both names have (string-similarity), on cleaned names.
  * That is low for a short form of a long name ("Corin" is 67% like "Corin Vale"), so hasSameWords
- * says whether all words of one name are in the other.
+ * says whether all words of one name are in the other. A title is a word too, but says little about who
+ * it is ("Lady" and "Lady Ashford"), so isTitleOnly says whether titles are all that they share.
+ * isShort says whether the name is a shortened form of the candidate ("Des" and "Desdemona"), but not
+ * the other way round: "Corinthian" isn't short for "Corin". hasExtraWords says whether the candidate
+ * is a single word and the name has more, titles aside: "Ash Golem" may be someone else than "Ash".
  *
  * @param   {string}   name        — raw name to look for
  * @param   {string[]} candidates  — raw names to compare it with
- * @returns {{name: string, score: number, hasSameWords: boolean}[]}
+ * @returns {{name: string, score: number, hasSameWords: boolean, isTitleOnly: boolean, isShort: boolean, hasExtraWords: boolean}[]}
  *          — every candidate as it was given, closest first. The score is in [0, 1]. If several have the
  *            same score, exactly the same name comes first.
  */
@@ -198,6 +226,7 @@ function rankNames(name, candidates) {
 	const cleaned = cleanName(name);
 	const words = cleaned.split(" ");
 	const isIn = (some, all) => some.every((word) => all.includes(word));
+	const countNames = (all) => all.filter((word) => !TITLE_WORDS.has(word)).length;
 	return candidates
 		.map((candidate) => {
 			const other = cleanName(candidate);
@@ -206,6 +235,9 @@ function rankNames(name, candidates) {
 				name: candidate,
 				score: StrComp.compareTwoStrings(cleaned, other),
 				hasSameWords: isIn(words, otherWords) || isIn(otherWords, words),
+				isTitleOnly: words.filter((word) => otherWords.includes(word)).every((word) => TITLE_WORDS.has(word)),
+				isShort: isShortFor(words, otherWords),
+				hasExtraWords: countNames(otherWords) === 1 && countNames(words) > 1,
 			};
 		})
 		.sort((a, b) => b.score - a.score || (b.name === name) - (a.name === name));

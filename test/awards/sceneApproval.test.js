@@ -164,9 +164,9 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		if (!isClosing)
 			return matchCharacter(name, characters);
 		const match = SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 });
-		// With isUnsure in SCENE, the bot has to choose, and picks the match
-		const { isUnsure = false } = SCENE[name] ?? {};
-		return { match, isSure: Boolean(match) && !isUnsure, ranked: isUnsure ? [match, { name: 'Brann', level: 3, rating: 0 }] : [] };
+		// With isUnsure in SCENE, the bot has to choose, and picks the match. With isPartial, nobody is asked, because the name has the same words
+		const { isUnsure = false, isPartial = false } = SCENE[name] ?? {};
+		return { match, isSure: Boolean(match) && !isUnsure, isPartial, ranked: isUnsure ? [match, { name: 'Brann', level: 3, rating: 0 }] : [] };
 	});
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user) => ({ match: SCENE[name]?.match ?? null, matches: structuredClone(CHARACTERS[user]) }));
 	const nextAnswer = async () =>
@@ -996,22 +996,25 @@ test('Edit only looks up the players whose entries changed', async (t) =>
 	assert.deepEqual([lookedUp, warned()], [[ALDER], ['Innkeeper']]);
 });
 
-// The bot chose Corin Vale for "Corin". Once the DM decides who it is, there is nothing unsure about it. Reset gives the bot's choice back
-test('the note about an unsure name goes with an edit, and comes back with Reset', async (t) =>
+// The bot chose Corin Vale for "Corin". Once the DM decides who it is, there is nothing left to say about it. Reset gives the bot's choice back
+for (const [note, kind] of [['Unsure match', { isUnsure: true }], ['Partial Match', { isPartial: true }]])
 {
-	changeScene(t, { Corin: { user: CORIN, isUnsure: true, match: { name: 'Corin Vale', level: 6, rating: 0.7 } } });
-	const { post, award, click } = await makeScene(t, { answers: ['Guard', 'Alder', 'Corin Vale', 'Split Merged', 'Corin', 'Brann', 'Brann', 'Reset'] });
-	const noted = () => post.embeds[0].fields.filter(field => field.value.includes('ℹ️ Unsure match: `Corin`')).map(field => field.name);
-	assert.deepEqual(noted(), ['Corin Vale (6)']);
-	// An edit of someone else leaves it
-	await click('scene.edit');
-	assert.deepEqual(noted(), ['Corin Vale (6)']);
-	// Corin Vale is still there, but not as Corin
-	await click('scene.edit');
-	assert.deepEqual([noted(), award().issues], [[], undefined]);
-	await click('scene.edit');
-	assert.deepEqual(noted(), ['Corin Vale (6)']);
-});
+	test(`the note "${note}" goes with an edit, and comes back with Reset`, async (t) =>
+	{
+		changeScene(t, { Corin: { user: CORIN, ...kind, match: { name: 'Corin Vale', level: 6, rating: 0.7 } } });
+		const { post, award, click } = await makeScene(t, { answers: ['Guard', 'Alder', 'Corin Vale', 'Split Merged', 'Corin', 'Brann', 'Brann', 'Reset'] });
+		const noted = () => post.embeds[0].fields.filter(field => field.value.includes(`ℹ️ ${note}: \`Corin\``)).map(field => field.name);
+		assert.deepEqual(noted(), ['Corin Vale (6)']);
+		// An edit of someone else leaves it
+		await click('scene.edit');
+		assert.deepEqual(noted(), ['Corin Vale (6)']);
+		// Corin Vale is still there, but not as Corin
+		await click('scene.edit');
+		assert.deepEqual([noted(), award().issues], [[], undefined]);
+		await click('scene.edit');
+		assert.deepEqual(noted(), ['Corin Vale (6)']);
+	});
+}
 
 // The warnings are about the closing, so they stay whatever is decided. The players don't see them
 test('the warnings stay through Note, Edit, Approve and Undo', async (t) =>

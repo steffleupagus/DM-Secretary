@@ -33,7 +33,7 @@ const NPC_ROLES = [...config.role.npcRoles, ...config.role.legacyRoles];
 
 /// The issues that an edit can change (updateIssues). MEMBER needs the player looked up on the server (findMemberIssues), and CHARACTER doesn't
 /// (findCharacterIssues)
-const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'PART.LOW_MATCH', 'RP.INSUFFICIENT'] };
+const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'PART.LOW_MATCH', 'PART.PARTIAL_MATCH', 'RP.INSUFFICIENT'] };
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -64,7 +64,8 @@ async function createSceneAward(client, guild, scene, closing)
 	try
 	{
 		// Noted first, because merging puts several names together
-		const guesses = scene.characters.filter(one => one.isGuess).map(({ user, name, char, isOnly }) => ({ user, name, char, ...(isOnly ? { isOnly } : {}) }));
+		const guesses = scene.characters.filter(one => one.isGuess || one.isPartial).map(({ user, name, char, isOnly, isPartial, other }) =>
+			({ user, name, char, ...(isOnly ? { isOnly } : {}), ...(isPartial ? { isPartial } : {}), ...(other ? { other } : {}) }));
 		const characters = mergeSceneCharacters(scene.characters);
 		const result = calcSceneRewards(characters);
 		const comparison = compareSceneRewards(scene.live, result);
@@ -123,22 +124,27 @@ const listIssues = (code, characters) => characters.map(({ user, char }) => ({ c
 ///
 /// What the DMs should know about each character that is clear from the award itself. → a list of { code, data }
 /// The award's closure.guesses has the names that nobody picked a character for: [{ user, name, char }], with the char that the bot chose, or the name itself for an
-/// NPC, and isOnly: true if the player had only one character. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
+/// NPC, and isOnly: true if the player had only one character. With isPartial: true, nobody was asked, because the name has the same words as the character's. other is another character it could have been. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
 ///
 function findCharacterIssues({ participants, closure })
 {
-	const getGuesses = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name));
+	const getAll = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name));
+	// A character can have both kinds, under different names
+	const getGuesses = (p) => getAll(p).filter(({ isPartial }) => !isPartial), getPartials = (p) => getAll(p).filter(({ isPartial }) => isPartial);
 	// What the note says: that it is the only character, or which names weren't clear. For an NPC, nothing more
 	const describe = (p) =>
 	{
 		if (p.level === LEVEL.NPC)
 			return {};
-		return getGuesses(p).some(({ isOnly }) => isOnly) ? { isOnly: true } : { names: getGuesses(p).map(({ name }) => name) };
+		const own = getGuesses(p), others = own.map(({ other }) => other ?? null);
+		return own.some(({ isOnly }) => isOnly) ? { isOnly: true } : { names: own.map(({ name }) => name), ...(others.some(Boolean) ? { others } : {}) };
 	};
 	const guessed = participants.filter(p => p.level !== LEVEL.SKIP && getGuesses(p).length > 0);
+	const partial = participants.filter(p => p.level !== LEVEL.SKIP && getPartials(p).length > 0);
 	return [
 		...listIssues('PART.UNKNOWN_USER', participants.filter(({ user }) => user === ROLEPLAY.UNKNOWN_PLAYER)),
 		...guessed.map(p => ({ code: 'PART.LOW_MATCH', data: { user: p.user, char: p.char, ...describe(p) } })),
+		...partial.map(p => ({ code: 'PART.PARTIAL_MATCH', data: { user: p.user, char: p.char, names: getPartials(p).map(({ name }) => name) } })),
 		// Who wrote too little to earn anything. The post shows them as Skip, the same as who was left out on purpose
 		...listIssues('RP.INSUFFICIENT', participants.filter(p => p.mult === 0)),
 	];

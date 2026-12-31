@@ -2060,11 +2060,12 @@ combined RP and one cap charge.
   | Match | Result |
   |---|---|
   | 90% or more | That character |
-  | 75% to 90%, or whole words match | That character, with a note |
+  | Whole words match | That character, with the note "Partial Match" (decision 108) |
+  | 75% to 90%, only a title matches, or part of a word matches (decision 108) | That character, with a note |
   | Less, and the player has only one character | That character, with a note |
   | Less, and the player has several | An NPC, with a note. The player chooses with Assign XP, within 30 days (Scene 6) |
 
-  - **`/scene` still asks about anything below 90%** (owner, 2026-12-28). The table is for no answer, the Default button, and closing by archiving. The question's text about Default changes with it.
+  - **`/scene` still asks about anything below 90%** (owner, 2026-12-28), except when whole words match (decision 108). The table is for no answer, the Default button, and closing by archiving. The question's text about Default changes with it.
   - **Whole words match:** all words of one name are in the other, such as "Corin" and "Corin Vale". Only if that is so for just one of the player's characters. By letters alone, "Corin" is 67% like "Corin Vale", and so is "Marian Holt" like "Marius Holt",
     so a lower limit can't tell them apart.
   - **Upper and lower case don't count.** Today "corin vale" is only 63% like "Corin Vale".
@@ -2714,6 +2715,17 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 106. **Edit's Default goes by the new name matching — decided (2026-12-30).** From Scene 8 part 5 step 2 on, by the rules of decision 98. A name that is less alike gets no Default if the player has several characters. Until then it is the closest name from 15% on.
 107. **Omitted characters can be brought back into a duel — decided (2026-12-30).** The owner's idea: like skipped characters in a scene. In Duel 25, after group duels, because a duel between two can't be closed if one of them has no level. They stay a short list on the
     post instead of a field each, because most are companions and monsters (Claude's proposal).
+108. **Whole words that match are sure — decided (2026-12-31).** Changes decision 98: a name like "Corin" is "Corin Vale" without a question, if just one of the player's characters has those words. `/testnames` showed many such names as unsure, only
+    because of their percentage. If a title is all they share ("Lady" and "Lady Vale"), it stays unsure (Claude's proposal). The words count in both directions, so "Corin Vale the Red" is "Corin Vale". Part of a word, such as "Des" or "Mona" for "Desdemona",
+    gives that character with a note (owner). It needs at least 3 letters, and only the posted name can be the short one, so "Brann's Wolf" isn't "Brann" (both Claude's proposal). Nicknames that aren't part of the name wait for the later plan.
+    A sure match by words has the note "Partial Match" (`PART.PARTIAL_MATCH`), and is in `closure.guesses` with `isPartial`, so that an edit takes the note away and Reset brings it back. If several characters fit, by whole words or by a part, the highest
+    percentage decides (owner). Such a match isn't sure, so `/scene` still asks. In a draw, such as "Vale" with "Corin Vale" and "Elena Vale", or if they only share a title, the rule is passed over (Claude's proposal).
+    The rest of the later plan for name matching (decision 105) still waits.
+109. **Fewer wrong matches, but not more NPCs — decided (2026-12-31).** With an NPC, the player can give the exp to any of their characters with Assign XP, which can be abused. So a doubtful match stays a match, and is asked about and noted instead:
+    - More titles count as titles, such as Captain and King (`TITLE_WORDS` in `charMatchUtils.js`). "Captain" alone is only an unsure match for "Captain Vale".
+    - A character with a single word as their name isn't sure if the posted name has more words, titles aside: "Ash Golem" may not be "Ash" (`hasExtraWords`).
+    - If only the percentage decided between several, the note names the next one: "Unsure match: `Des` (or `Desdemona`)" (`other` in `closure.guesses`).
+    - Part of a word only counts at its start or end, so "Ash" isn't "Natasha". Only this one, and a title as part of a word ("King" and "Kingsley"), can make a name an NPC that was a match before.
 
 ## 17. Risks
 
