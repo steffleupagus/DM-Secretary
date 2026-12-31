@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; part 5 still needs its step 3), Scenes 9-13, Duels 15-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; all 5 are built), Scenes 9-13, Duels 15-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what

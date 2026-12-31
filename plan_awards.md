@@ -385,7 +385,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
 | **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
-| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV. Step 2 built 2026-12-30, to be run on Replit and in DEV. Step 3 is next |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV. Step 2 built 2026-12-30, to be run on Replit and in DEV. Step 3 built 2026-12-30, to be run on Replit and in DEV |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
@@ -522,10 +522,16 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
   4. "Conclude Scene (Auto)" on a scene with both kinds: the same as without an answer.
   5. Edit the entry from 1: Default is that character. Give it to another one: the note goes. Reset brings it back.
 
-#### Scene 8, part 5, step 3: the new rules in `/testnames` (next; owner, 2026-12-30)
+#### Scene 8, part 5, step 3: the new rules in `/testnames` (built 2026-12-30; to be run on Replit and in DEV)
 
 - `/testnames` shows for each Tupper name on record who it would become by the rules of step 2: that character, that character with a note, or an NPC.
 - **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
+- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the top counts the results. Names with a note come first, then NPCs, then the clear ones. At most 25 names are shown.
+- **For every player** (only the two accounts written in the code): the reply has the counts and a file `names.json` with all names. Before, the bot tried to save it in `data/test/`, a folder that isn't in the repository. The file has real names, so it must not be committed.
+- **Players without characters aren't listed,** as before. Their names always become an NPC.
+- **DEV has its own characters,** so only the live bot can show what the limits do with all real characters. Step 2 is live by then, so run it straight after the merge.
+- **Way back:** revert the pull request.
+- **Test in DEV:** run `/testnames` for a player with several characters, and with one of the two accounts for the file.
 - **Not part of it:** the thorough test that compares ways of matching. That stays with the later plan for the whole bot.
 
 ### Group duels

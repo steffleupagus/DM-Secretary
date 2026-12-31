@@ -10,9 +10,14 @@ const config = require(`../../config/${mod}_config.json`);
 const Embed = require(`../../utilities/EmbedPaginator.js`);
 const charUtils = require(`../../utilities/charUtils.js`);
 const charMatch = require(`../../utilities/charMatchUtils.js`);
-const Log = require(`../../utilities/loggerUtils.js`)
+const { matchCharacter } = require(`../../utilities/awards/participants/nameMatch.js`);
 const Utils = require(`../../utilities/utilFuncs.js`);
 const tupperSchema = require(`../../database/tupperSchema.js`);
+
+/// What can become of a name when a scene is closed and nobody answers, in the order they are listed: what has to be looked at comes first
+const CLOSING = { NOTE: 'with a note', NPC: 'NPC', SURE: 'sure' };
+/// The most that Discord allows in an embed, with some room to spare
+const EMBED_MAX = { FIELDS: 25, FIELD_LENGTH: 1024, NAME_LENGTH: 256, TOTAL_LENGTH: 5900 };
 
 const staffRoles = [ config.role.Staff, config.role.Moderator, config.role.Builder ];
 
@@ -30,8 +35,9 @@ async function execute(interaction) {
 				 user == "912167154906988595" );
 
 	const tupperData = await nameMatchTest(user, log);
+	// The list of every player is attached. It has real names, so it isn't saved in the project's folder
 	if (log)
-		await interaction.editReply("Logged");
+		await interaction.editReply({ content: countResults(tupperData), files: [{ name: 'names.json', attachment: Buffer.from(JSON.stringify(ListTupperData(tupperData), null, 2)) }] });
 	else
 	{
 		const embed = GenerateEmbed(tupperData);
@@ -39,18 +45,48 @@ async function execute(interaction) {
 	}
 }
 
+///
+/// Who a name becomes when a scene is closed and nobody answers, by the same rules as closing itself (participants/nameMatch.js).
+/// @characters: The player's characters: [{ name, level }]. There is at least one
+/// → { result, text }: one of CLOSING, and the same with who it is and how alike the names are. A player's only character is marked, because any name becomes them
+///
+function getClosingResult(name, characters)
+{
+	const { match, isSure, ranked } = matchCharacter(name, characters);
+	const percent = ({ rating }) => `${Math.round(rating * 100)}%`;
+	if (!match)
+		return { result: CLOSING.NPC, text: `NPC (closest: \`${ranked[0].name}\`, ${percent(ranked[0])})` };
+
+	const result = isSure ? CLOSING.SURE : CLOSING.NOTE;
+	const only = !isSure && characters.length === 1 ? ', only character' : '';
+	return { result, text: `\`${match.name}\` (${percent(match)}${only})${isSure ? '' : `, ${CLOSING.NOTE}`}` };
+}
+
+/// One line with how many names there are of each result
+function countResults(tupperData)
+{
+	const counts = Object.values(CLOSING).map(result => `${tupperData.filter(t => t.closing.result === result).length} ${result}`);
+	return `When a scene is closed and nobody answers: ${counts.join(', ')}`;
+}
+
+/// Sorts names by what becomes of them, in the order of CLOSING
+const compareResults = (a, b) => Object.values(CLOSING).indexOf(a.closing.result) - Object.values(CLOSING).indexOf(b.closing.result);
+
 function GenerateEmbed(tupperData)
 {
+	const counts = countResults(tupperData);
 	tupperData.sort(function (a, b) {
-		return (b.match?.rating - a.match?.rating) ||
+		return compareResults(a, b) || (b.match?.rating - a.match?.rating) ||
 				(b.candidates?.[0]?.rating - a.candidates?.[0]?.rating);
 	})
-	tupperData = tupperData.slice(0,25);
+	tupperData = tupperData.slice(0, EMBED_MAX.FIELDS);
   
 	const embed = new EmbedBuilder()
 	embed.setTitle("Tupper Matches")
+	embed.setDescription(counts)
 	const fields = tupperData.map( t => {
-		const name = charMatch.normalizeName(t.tupper);
+		// As it was posted, because closing a scene goes by that
+		const name = t.tupper.slice(0, EMBED_MAX.NAME_LENGTH);
 		let value = "**No match**";
 		if (t.match && t.match.partial)
 			value = `- ${t.match.target} (Partial Match: ${t.match.partial})`
@@ -61,9 +97,14 @@ function GenerateEmbed(tupperData)
 					t.candidates.map( c => `-# - ${c.target} (${Math.round(c.rating * 100).toFixed(2)}%)`).join("\n")
 
 		value += `\n-# **Old method**: ${t.oldBest.name} (${Math.round(t.oldBest.rating * 100).toFixed(2)}%)`
+		value = `**Closing a scene**: ${t.closing.text}\n${value}`.slice(0, EMBED_MAX.FIELD_LENGTH)
 		return {name, value}
 	})
-	embed.addFields(fields)
+
+	// Leave out what doesn't fit
+	let length = counts.length;
+	const fitting = fields.filter(({ name, value }) => (length += name.length + value.length) <= EMBED_MAX.TOTAL_LENGTH);
+	embed.addFields(fitting)
 	return embed
 }
 
@@ -110,17 +151,19 @@ async function nameMatchTest(targetUser = null, logAll = false) {
 			userId,
 			match,
 			candidates,
-			oldBest
+			oldBest,
+			closing: getClosingResult(tupper, charUtils.getCharacters(userId))
 		};
 	})
 
 
-	if (logAll) LogTupperData(tupperData)
 	return tupperData;
 }
 
-function LogTupperData(tupperData)
+/// The names of every player for the file, with one line for each way of matching. → a list, in the order of CLOSING
+function ListTupperData(tupperData)
 {
+	tupperData = [...tupperData].sort(compareResults);
 	//tupperData.map( t => {if (t.match?.rating == 1) delete t.candidates} )
 	//tupperData.forEach( t => delete t.candidates )
 	//tupperData = tupperData.filter( t => t.match != null && (t.match.rating < 1) )
@@ -148,15 +191,13 @@ function LogTupperData(tupperData)
 		}
 		delete t.match;
 		delete t.candidates;
+		t.closing = t.closing.text;
 		m = t.oldBest?.rating >= 0.15 ? "Match" : "No Match"
 		t.oldBest = `[${m}] ${t.oldBest.name}\t(${Math.round(t.oldBest.rating * 100).toFixed(2)}%)`;
 		return t
 	})
 
-	Log.FILE("./data/test/nameTest.json", tupperData)
-
-	//console.log(tupperChars)
-	//console.log(tupperData)
+	return tupperData;
 }
 
 const data = new SlashCommandBuilder()

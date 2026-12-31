@@ -2082,7 +2082,7 @@ combined RP and one cap charge.
   - `assignUnknownCharacter` sets `isGuess` if nobody picked. The award keeps those names in `closure.guesses`, and `findCharacterIssues` works the note out from them, so that Reset can bring it back.
   - Edit and Assign XP for posts without a file still go by `findClosestMatch`, until Scene 10.
   - `/testnames` doesn't show these rules: it compares `findBestMatch` with the old matching. Step 3 adds them.
-- **Part 5, step 3 is next: the new rules in `/testnames` (owner, 2026-12-30).** For each Tupper name on record, show who it would become without an answer, by `matchCharacter` in `participants/nameMatch.js`: that character for sure, that character with a note, or an NPC. It is only to check the limits with real names before step 2 goes live. The thorough test that compares methods stays in the later plan for name matching. The result has real names, so it must not be committed.
+- **Part 5, step 3 is built: the new rules in `/testnames` (owner, 2026-12-30; to be run on Replit and in DEV).** For each Tupper name on record, it shows who it would become without an answer, by `matchCharacter` in `participants/nameMatch.js`: that character for sure, that character with a note, or an NPC. It is only to check the limits with real names. The list of every player is attached to the reply and no longer written to disk. The thorough test that compares methods stays in the later plan for name matching. The result has real names, so it must not be committed.
 
 ### Scene 9 — Auto-close with the new rules
 
