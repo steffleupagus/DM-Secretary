@@ -769,7 +769,7 @@ participants, or is the table DM for tables.
 | PART.NOT_IN_SERVER | scene/table | info | The player left the server, or their account was deleted (owner, 2026-12-30) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
-| PART.LOW_MATCH | scene/table | info | Not a sure match: posted as another name than the character, or made an NPC because of it (decision 98) |
+| PART.LOW_MATCH | scene/table | info | Not a sure match, and nobody picked: posted as another name than the character, or made an NPC because of it (decision 98). data: `{ user, char, names }`, without names for an NPC |
 | PART.SOLO | scene/table | warn | Only one player took part. From Scene 11 on, such a scene is refused instead (decision 96) |
 | PART.MULTI_CHAR | table | warn | Player RP'd as more than one PC (only one earns) |
 | PART.NO_VSHEET | table | warn | Player never ran `!vsheet` in the OOC thread |
@@ -2045,7 +2045,7 @@ combined RP and one cap charge.
 - **The closing time in each reader's own time zone (owner, 2026-12-29).** Part 4. The DMs' post gets the embed's timestamp, as duels have since Duel 14 part 3, instead of the server's time in the footer (`generateDMEmbed` in `funcsScene.js`). A long scene has several
   posts, each with the footer, so each has the time. The footer keeps `ProcTime`. The title looks for "auto-close" in the footer's text, so that has to stay in it.
 - **Unknown players: only a warning (decision 99).** Edit's Change Player can set the player afterwards. Closing a scene doesn't look up Tupper posts by itself.
-- **How sure a name match is decides who gets the exp (decision 98).** Today a name that is less than 90% like one of the player's characters (`ROLEPLAY.MIN_NAME_MATCH`) is asked about when a scene is closed. Without
+- **How sure a name match is decides who gets the exp (decision 98).** Before part 5, a name that was less than 90% like one of the player's characters is asked about when a scene is closed. Without
   an answer in 30 seconds, or when a scene is closed by archiving, it becomes the closest character, if that is at least 15% alike (`MIN_THRESHOLD` in `charUtils.js`), or else the player's only character. That can merge
   someone into the wrong character. The new rules, the same with and without Tupperbox:
 
@@ -2068,14 +2068,21 @@ combined RP and one cap charge.
   - **Default in Edit follows the same rules (owner, 2026-12-30, decision 106).** 75% or more, or whole words that match, or the player's only character. Otherwise there is no Default button. It uses the same function and the same limits as closing, so that a change of the
     limits changes both. The menu with the characters keeps its order and percentages from `findClosestMatch`, so a DM can still pick anyone.
   - **`findClosestMatch` in `charUtils.js` stays as it is,** because profiles, tables and Edit's menu use it too. Replacing it belongs to the later plan for name matching.
-  - **Check before it goes live:** `testcmd_TestNames.js` can compare all Tupper names on record with the characters. Use it to see what the limits do with real names.
+  - **Check before it goes live:** `testcmd_TestNames.js` can compare all Tupper names on record with the characters. Use it to see what the limits do with real names. That is step 3 (owner, 2026-12-30).
 - **NPC without a role: a warning (decision 98).** For an NPC whose player has none of `config.role.npcRoles` and `config.role.legacyRoles`. Both are in the configs. It needs the
   player's roles from the server. If they can't be fetched, there is no warning.
 
 - **Part 5, step 1 is built (2026-12-30; to be run on Replit and in DEV).** `PART.UNKNOWN_USER`, `PART.NOT_IN_SERVER` and `PART.NO_NPC_ROLE`. Each is about one character. In `types/scene/award.js`, `findCharacterIssues` works out an unknown player and Low RP, and `findMemberIssues` the two that need the player looked up. After an edit, `updateIssues` (which was `updateLowRp`) looks up only the players whose entries changed (owner, 2026-12-30).
   - `findMembers` looks up players on the server, and takes `guild`, so `createSceneAward` gets it too. Only Discord's answer that someone isn't there counts as having left. Any other error means that nothing is said about that player.
   - `ROLEPLAY.UNKNOWN_PLAYER` in `constants.js` is what stands for an unknown player, in place of the text in two files.
-  - Step 2 is the name matching, with `PART.LOW_MATCH`.
+- **Part 5, step 2 is built (2026-12-30; to be run on Replit and in DEV).** The name matching, with `PART.LOW_MATCH`.
+  - `rankNames` in `charMatchUtils.js` scores names and knows no limits. `matchCharacter` in `participants/nameMatch.js` has the rules, and `ROLEPLAY.NAME_MATCH` the limits. `roleplay.js` (closing) and `getTargets` in `edit.js` (Default) both use it.
+  - `rankNames` doesn't use `normalizeName`, because of the two traps above. Its own `cleanName` keeps titles and every alphabet, and never gives an empty name. Titles need no rule of their own, because "Sir Aldric" has all words of "Aldric". "Sir Corin" isn't "Corin Vale" without an answer.
+  - `CharUtils.getCharacters` gives all of a player's characters. `findClosestMatch` stops at 10.
+  - `assignUnknownCharacter` sets `isGuess` if nobody picked. The award keeps those names in `closure.guesses`, and `findCharacterIssues` works the note out from them, so that Reset can bring it back.
+  - Edit and Assign XP for posts without a file still go by `findClosestMatch`, until Scene 10.
+  - `/testnames` doesn't show these rules: it compares `findBestMatch` with the old matching. Step 3 adds them.
+- **Part 5, step 3 is next: the new rules in `/testnames` (owner, 2026-12-30).** For each Tupper name on record, show who it would become without an answer, by `matchCharacter` in `participants/nameMatch.js`: that character for sure, that character with a note, or an NPC. It is only to check the limits with real names before step 2 goes live. The thorough test that compares methods stays in the later plan for name matching. The result has real names, so it must not be committed.
 
 ### Scene 9 — Auto-close with the new rules
 

@@ -33,7 +33,7 @@ const NPC_ROLES = [...config.role.npcRoles, ...config.role.legacyRoles];
 
 /// The issues that an edit can change (updateIssues). MEMBER needs the player looked up on the server (findMemberIssues), and CHARACTER doesn't
 /// (findCharacterIssues)
-const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'RP.INSUFFICIENT'] };
+const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'PART.LOW_MATCH', 'RP.INSUFFICIENT'] };
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -63,6 +63,8 @@ async function createSceneAward(client, guild, scene, closing)
 	let step = 'score';
 	try
 	{
+		// Noted first, because merging puts several names together
+		const guesses = scene.characters.filter(one => one.isGuess).map(({ user, name, char }) => ({ user, name, char }));
 		const characters = mergeSceneCharacters(scene.characters);
 		const result = calcSceneRewards(characters);
 		const comparison = compareSceneRewards(scene.live, result);
@@ -77,10 +79,10 @@ async function createSceneAward(client, guild, scene, closing)
 		// A message link ends with the message's id
 		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
 		award.participants = buildSceneCharacters(characters, result);
-		award.closure = { mode: closing.mode, by: closing.by };
+		award.closure = { mode: closing.mode, by: closing.by, ...(guesses.length > 0 ? { guesses } : {}) };
 		step = 'issues';
 		const { participants } = award;
-		return checkAward(setIssues(award, [...findSceneIssues(participants, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(participants)]));
+		return checkAward(setIssues(award, [...findSceneIssues(participants, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
 	}
 	catch (error)
 	{
@@ -118,11 +120,18 @@ function findSceneIssues(participants, { mode, by, isTruncated })
 /// The same issue for each of some characters, with whose character it is in data
 const listIssues = (code, characters) => characters.map(({ user, char }) => ({ code, data: { user, char } }));
 
+///
 /// What the DMs should know about each character that is clear from the award itself. → a list of { code, data }
-function findCharacterIssues(participants)
+/// The award's closure.guesses has the names that nobody picked a character for: [{ user, name, char }], with the char that the bot chose, or the name itself for an
+/// NPC. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
+///
+function findCharacterIssues({ participants, closure })
 {
+	const getGuessedNames = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name)).map(({ name }) => name);
+	const guessed = participants.filter(p => p.level !== LEVEL.SKIP && getGuessedNames(p).length > 0);
 	return [
 		...listIssues('PART.UNKNOWN_USER', participants.filter(({ user }) => user === ROLEPLAY.UNKNOWN_PLAYER)),
+		...guessed.map(p => ({ code: 'PART.LOW_MATCH', data: { user: p.user, char: p.char, ...(p.level === LEVEL.NPC ? {} : { names: getGuessedNames(p) }) } })),
 		// Who wrote too little to earn anything. The post shows them as Skip, the same as who was left out on purpose
 		...listIssues('RP.INSUFFICIENT', participants.filter(p => p.mult === 0)),
 	];
@@ -188,7 +197,7 @@ async function updateIssues(guild, before, award)
 	// Nobody is left out: a player who has no entry any more was in it before, so they changed
 	const kept = (award.issues ?? []).filter(({ code, data }) =>
 		!EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
-	return setIssues({ ...award }, [...kept, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(participants)]);
+	return setIssues({ ...award }, [...kept, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
 }
 
 /// Give an award its list of issues. An award without any has no list. → the same award

@@ -142,10 +142,11 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 	if (options.canKeep)
 		defaultOption = `Will \`Keep\` the exp on \`${charRPData.char}\`.`;
 	else if (charRPData.match)
-	 	defaultOption = `Will choose the highest % match (\`${charRPData.match.name}\`)`;
+	 	defaultOption = `Will choose \`${charRPData.match.name}\``;
 	else if (charRPData.matches?.length == 1)
 		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
-	else if (charRPData.t)
+	//While a scene is being closed, the character isn't known yet
+	else if (charRPData.t || !charRPData.char)
 		defaultOption = npcAssign ? "Will give `RPP`." : "Will treat this character as an `NPC`.";
 	defaultOption = {name:"`☑️` Default",value:defaultOption}
 
@@ -158,11 +159,12 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 }
 
 ///
-/// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the closest name, else the player's
-/// only character, else an NPC if it was posted through Tupperbox. Anything else is skipped. When exp is assigned, only the Default button picks
+/// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the one in match, else the player's
+/// only character, else an NPC. An old post's Edit skips it instead of making it an NPC. When exp is assigned, only the Default button picks
 /// those, or Keep for a Level 20: no answer is the same as Cancel, because a player can choose only once.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
-/// @charRPData: The name, with the characters it could be in matches, and the closest one in match. One in matches can have a note, shown behind it
+/// @charRPData: The name, with the characters it could be in matches, and the one that Default picks in match. One in matches can have a note, shown
+///   behind it. char is who it is now, and null while a scene is being closed. Then isGuess is set to true if nobody picked
 /// @npcAssign: Whether the exp of an NPC or a Level 20 is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
 /// @options: For the buttons on a scene's posts:
 ///   isStaff    only for assigning: whether Staff is asked, who can change it later
@@ -230,13 +232,16 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 		throw new Error(COMMAND_CANCELED);
 	if (!response || ("default").includes(response))
 	{
+		//The DMs see that nobody picked (PART.LOW_MATCH)
+		if (!charRPData.char)
+			charRPData.isGuess = true;
 		if (options.canKeep)
 			return 'keep';
 		if (charRPData.match)
 			return charRPData.match;
 		else if (charRPData.matches?.length == 1)
 			return charRPData.matches[0]
-		response = charRPData.t ? 'npc' : 'skip'
+		response = (charRPData.t || !charRPData.char) ? 'npc' : 'skip'
 	}
 
 	if (response === "reset" || response === "keep")

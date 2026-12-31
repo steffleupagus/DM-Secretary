@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; parts 1 to 4 are built), Scenes 9-13, Duels 15-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (in parts; part 5 still needs its step 3), Scenes 9-13, Duels 15-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -62,7 +62,8 @@ RPP awards that DMs approve.
   - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
-    `funcsScene.js`).
+    `funcsScene.js`). `participants/nameMatch.js` says which character a name is, by the limits in `ROLEPLAY.NAME_MATCH`, also for Default in Edit. It uses `rankNames` in
+    `utilities/charMatchUtils.js`. Everything else still uses `findClosestMatch` in `charUtils.js`.
   - `replies.js` has the texts that tell a DM why a click did nothing, or what happened instead: `CLICK_REPLY`, grouped by button.
   - `record.js` says what an award looks like. `errors.js` and `report.js` handle refusals and faults. What is posted in a debug channel for someone to
     look at pings the Builders (`BUILDER_PING`). In DEV it notifies nobody.

@@ -88,8 +88,11 @@ const ASSIGN =
 /// Recognizing who took part in a session's roleplay (participants/)
 const ROLEPLAY =
 {
-	/// How alike a name and a character's name must be to skip the question. 1 is exactly the same
-	MIN_NAME_MATCH: 0.9,
+	/// How alike a name and a character's name must be. 1 is exactly the same. SURE: it is that character, and nobody is asked. LIKELY: it is that
+	/// character if nobody answers, and the default (participants/nameMatch.js)
+	NAME_MATCH: { SURE: 0.9, LIKELY: 0.75 },
+	/// The most characters to choose from in the question who a name is
+	MAX_CHOICES: 10,
 	/// The fewest characters of text a name must have written, in all its posts together, to be listed at all
 	MIN_TOTAL_LENGTH: 100,
 	/// The RPP an NPC earns for a multiplier of 1
@@ -312,6 +315,10 @@ const ISSUE =
 		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },
 		/// The player left the server, or their account was deleted
 		NOT_IN_SERVER: { isWarning: false, isPersonal: true, text: () => 'Not in server' },
+		/// The bot chose who someone is, because the name wasn't clear and nobody picked. @names: What a character was posted as. Without it, it became
+		/// an NPC, because no character's name is close
+		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names }) =>
+			(names ? `Unsure match: ${names.slice(0, 3).map(name => `\`${name.slice(0, 50)}\``).join(', ')}` : 'No close match') },
 		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
 		NO_NPC_ROLE: { isWarning: true, isPersonal: true, text: () => 'No NPC role' },
 	},

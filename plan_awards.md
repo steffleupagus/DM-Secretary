@@ -385,7 +385,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 | **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
 | **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
 | **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29, to be run on Replit and in DEV |
-| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Step 1 built 2026-12-30. Tests pass on Replit (owner). To be tried in DEV. Step 2 built 2026-12-30, to be run on Replit and in DEV. Step 3 is next |
 
 #### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
 
@@ -496,7 +496,37 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   5. In Edit, pick an entry: the text above the menu says who Default is. Click it, and the entry becomes that character.
   6. Approve a post with such warnings: it works, and the exp log post has none of them.
 
-**Step 2, the name matching, is next.** Closing a scene goes by the limits in decision 98, and so does the Default button in Edit (owner, 2026-12-30, decision 106).
+#### Scene 8, part 5, step 2: how sure a name match is (built 2026-12-30; to be run on Replit and in DEV)
+
+This part can change who gets the exp (decision 98). When nobody answers, when Default is clicked, or when a scene closes by itself, a name becomes:
+
+| Name | Who it is |
+|---|---|
+| 90% or more like a character's name | That character. Nobody is asked, and there is no note |
+| All words of one name are in the other ("Corin" and "Corin Vale"), for just one character | That character, with a note |
+| 75% or more | That character, with a note |
+| Less, and the player has only one character | That character, with a note |
+| Less, and the player has several | An NPC, with a note. The player chooses later with Assign XP |
+
+- **`/scene` still asks** about anything below 90%. The question says who Default is, and its list shows the new percentages.
+- **Upper and lower case, accents and punctuation don't count** any more, so "corin vale" isn't asked about. Titles do count: "Sir Aldric" is 77% like "Aldric", but has the same words.
+- **What a player writes without Tupperbox** goes by the same rules. Before, a name like none of theirs was skipped.
+- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. Not if someone picked the character in the question. An edit of that entry takes it away, and Reset brings it back.
+- **Default in Edit** goes by the same rules (owner, 2026-12-30, decision 106). Without a character by the first four rows, there is no Default button. The percentages in Edit's menu are still the old ones, which count upper and lower case.
+- **Not changed:** profiles, tables, Assign XP and the menu in Edit still use the old matching.
+- **Way back:** revert the pull request. The older version ignores what is new in the file.
+- **Test in DEV,** as a player with several characters:
+  1. Post under the first name of one of them, and close with `/scene`. The question says that Default is that character. Pick the character in the menu: no note. In another scene, let the time run out: "Unsure match".
+  2. Post as someone who is like none of them, and let the time run out: an NPC with "No close match". Approve, and Assign XP works.
+  3. Post under a character's name in lower case: no question and no note.
+  4. "Conclude Scene (Auto)" on a scene with both kinds: the same as without an answer.
+  5. Edit the entry from 1: Default is that character. Give it to another one: the note goes. Reset brings it back.
+
+#### Scene 8, part 5, step 3: the new rules in `/testnames` (next; owner, 2026-12-30)
+
+- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2: that character, that character with a note, or an NPC.
+- **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
+- **Not part of it:** the thorough test that compares ways of matching. That stays with the later plan for the whole bot.
 
 ### Group duels
 

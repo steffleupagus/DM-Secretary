@@ -67,6 +67,9 @@ const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
 const SceneUtils = require('../../utilities/funcsScene.js');
 const time = require('../../utilities/awards/time.js');
+const NameMatch = require('../../utilities/awards/participants/nameMatch.js');
+/// The real one, because makeScene replaces it while the scene is closed
+const { matchCharacter } = NameMatch;
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const { convertExpiredScenes } = require('../../utilities/awards/types/scene/deadline.js');
 const { buildSceneLogPost } = require('../../utilities/awards/types/scene/logPost.js');
@@ -153,9 +156,19 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	t.mock.method(ChannelMeta, 'findOne', async () => null);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(apart));
-	t.mock.method(CharUtils, 'findClosestMatch', async (name, user, forced) =>
-		// The choice of characters is only needed by the buttons, which always ask. Closing the scene must have nothing to ask about
-		({ match: SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 }), matches: forced ? structuredClone(CHARACTERS[user]) : [] }));
+	// Closing the scene must have nothing to ask about, so SCENE says who everyone is. Only the buttons need the choice of characters
+	let isClosing = true;
+	t.mock.method(CharUtils, 'getCharacters', (user) => CHARACTERS[user] ?? []);
+	t.mock.method(NameMatch, 'matchCharacter', (name, characters) =>
+	{
+		if (!isClosing)
+			return matchCharacter(name, characters);
+		const match = SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 });
+		// With isUnsure in SCENE, the bot has to choose, and picks the match
+		const { isUnsure = false } = SCENE[name] ?? {};
+		return { match, isSure: Boolean(match) && !isUnsure, ranked: isUnsure ? [match] : [] };
+	});
+	t.mock.method(CharUtils, 'findClosestMatch', async (name, user) => ({ match: SCENE[name]?.match ?? null, matches: structuredClone(CHARACTERS[user]) }));
 	const nextAnswer = async () =>
 	{
 		const answer = answers.shift();
@@ -194,6 +207,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
 	t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => JSON.parse(file) }));
 	await command.autoClose({ channel, guild, client, url: 'https://example.com/last' });
+	isClosing = false;
 	assert.deepEqual(debug, [], 'The scene should close with a file');
 
 	// The approval post, as Discord would keep it
@@ -974,6 +988,23 @@ test('Edit only looks up the players whose entries changed', async (t) =>
 	assert.deepEqual([lookedUp, warned()], [[ALDER], ['Innkeeper']]);
 });
 
+// The bot chose Corin Vale for "Corin". Once the DM decides who it is, there is nothing unsure about it. Reset gives the bot's choice back
+test('the note about an unsure name goes with an edit, and comes back with Reset', async (t) =>
+{
+	changeScene(t, { Corin: { user: CORIN, isUnsure: true, match: { name: 'Corin Vale', level: 6, rating: 0.7 } } });
+	const { post, award, click } = await makeScene(t, { answers: ['Guard', 'Alder', 'Corin Vale', 'Split Merged', 'Corin', 'Brann', 'Brann', 'Reset'] });
+	const noted = () => post.embeds[0].fields.filter(field => field.value.includes('ℹ️ Unsure match: `Corin`')).map(field => field.name);
+	assert.deepEqual(noted(), ['Corin Vale (6)']);
+	// An edit of someone else leaves it
+	await click('scene.edit');
+	assert.deepEqual(noted(), ['Corin Vale (6)']);
+	// Corin Vale is still there, but not as Corin
+	await click('scene.edit');
+	assert.deepEqual([noted(), award().issues], [[], undefined]);
+	await click('scene.edit');
+	assert.deepEqual(noted(), ['Corin Vale (6)']);
+});
+
 // The warnings are about the closing, so they stay whatever is decided. The players don't see them
 test('the warnings stay through Note, Edit, Approve and Undo', async (t) =>
 {
@@ -1143,6 +1174,7 @@ test('the second menu has the characters, and buttons for everything else', asyn
 	// The first menu has no buttons
 	assert.deepEqual(menus[0].rows, []);
 	t.mock.method(CharUtils, 'findClosestMatch', async () => ({ match: null, matches: many }));
+	t.mock.method(CharUtils, 'getCharacters', () => many);
 	await click('scene.edit');
 	// 25 characters, and the four buttons: no name is close enough for a Default
 	assert.equal(menus[3].options.length, 25 + 4);
@@ -1156,12 +1188,13 @@ test('the second menu has the characters, and buttons for everything else', asyn
 // The text above the menu says who Default is, because Discord shows no description on a button
 test('Default gives an entry to the closest character', async (t) =>
 {
-	const { award, menus, click } = await makeScene(t, { answers: ['Corin Vale', 'Default', 'Guard', 'Default'] });
-	t.mock.method(CharUtils, 'findClosestMatch', async (_, user) => user === ALDER ? { match: null, matches: CHARACTERS[ALDER] }
-		: { match: { name: 'Brann', level: 3, rating: 0.4 }, matches: [{ name: 'Brann', level: 3, rating: 0.4 }, { name: 'Corin Vale', level: 6, rating: 0.2 }] });
+	const { award, menus, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann', 'Brann', 'Default', 'Guard', 'Default'] });
 	await click('scene.edit');
-	assert.match(menus[1].text, / • `Default` `Brann \(3\)`, the closest match\n/);
-	assert.ok(award().participants.some(({ char, level }) => char === 'Brann' && level === 3));
+	assert.ok(!award().participants.some(({ char }) => char === 'Corin Vale'));
+	// Someone who posted as Corin is Corin Vale, by the same rules as when a scene is closed
+	await click('scene.edit');
+	assert.match(menus[3].text, / • `Default` `Corin Vale \(6\)`, the closest match\n/);
+	assert.ok(award().participants.some(({ char, level }) => char === 'Corin Vale' && level === 6));
 	// Nobody is close to the Guard's name, but that player only has one character
 	await click('scene.edit');
 	assert.ok(!award().participants.some(({ char }) => char === 'Guard'));

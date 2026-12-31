@@ -51,6 +51,10 @@
  *     word-boundary regex requires a complete token, not a prefix.
  *     Both inputs should be pre-normalized.
  *
+ *   rankNames(name, candidates)
+ *     Every candidate name with how alike it is and whether whole words match, closest first.
+ *     Works on plain names and applies no threshold: the caller decides what is close enough.
+ *
  *   findBestMatch(query, candidates, options)
  *     Single-query → ranked candidate list. Replaces StringSimilarity.findBestMatch scoring.
  *     Falls back through findPartialMatch then findPrePostFixMatch for scores below threshold.
@@ -152,7 +156,60 @@ function normalizeName(name) {
 	);
 }
 
+/**
+ * cleanName(name)
+ * ---------------
+ * A name without what shouldn't count when comparing: case, accents, punctuation, and fancy
+ * letters such as "𝓒𝓸𝓻𝓲𝓷". Unlike normalizeName, it keeps titles and the letters of every alphabet,
+ * so different names don't become the same. A name with no letters at all is left as it is.
+ *
+ * @param   {string} name  — raw name
+ * @returns {string}       — cleaned name, with one space between words
+ */
+function cleanName(name) {
+	const cleaned = name
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f'’`]/g, "")
+		.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+		.trim()
+		.toLowerCase();
+	return cleaned || name.trim().toLowerCase();
+}
+
 // ─── Scoring ─────────────────────────────────────────────────────────────────
+
+/**
+ * rankNames(name, candidates)
+ * ---------------------------
+ * Compare a name with every candidate. No candidate is left out, however different: what is close
+ * enough is up to the caller.
+ *
+ * The score is the share of letter pairs that both names have (string-similarity), on cleaned names.
+ * That is low for a short form of a long name ("Corin" is 67% like "Corin Vale"), so hasSameWords
+ * says whether all words of one name are in the other.
+ *
+ * @param   {string}   name        — raw name to look for
+ * @param   {string[]} candidates  — raw names to compare it with
+ * @returns {{name: string, score: number, hasSameWords: boolean}[]}
+ *          — every candidate as it was given, closest first. The score is in [0, 1]. If several have the
+ *            same score, exactly the same name comes first.
+ */
+function rankNames(name, candidates) {
+	const cleaned = cleanName(name);
+	const words = cleaned.split(" ");
+	const isIn = (some, all) => some.every((word) => all.includes(word));
+	return candidates
+		.map((candidate) => {
+			const other = cleanName(candidate);
+			const otherWords = other.split(" ");
+			return {
+				name: candidate,
+				score: StrComp.compareTwoStrings(cleaned, other),
+				hasSameWords: isIn(words, otherWords) || isIn(otherWords, words),
+			};
+		})
+		.sort((a, b) => b.score - a.score || (b.name === name) - (a.name === name));
+}
 
 /**
  * computeSimilarity(name1, name2)
@@ -783,6 +840,7 @@ module.exports = {
 	findPrePostFixMatch,
 
 	// High-level matching functions
+	rankNames,
 	findBestMatch,
 	findAllMatches,
 	findDuplicates,

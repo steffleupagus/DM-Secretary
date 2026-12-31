@@ -242,7 +242,7 @@ test('a character under two names becomes one', async (t) =>
 {
 	const server = makeServer(t, { names: [SHORT_NAME, { name: 'Corin Vale', user: CORIN, dates: ['2026-01-02'] }], answers: ['default'] });
 	const { entries } = await server.close();
-	assert.deepEqual(entries, [entry({ name: 'Corin\u200BCorin Vale', char: 'Corin Vale', user: CORIN, level: 6,
+	assert.deepEqual(entries, [entry({ name: 'Corin\u200BCorin Vale', char: 'Corin Vale', user: CORIN, level: 6, isGuess: true,
 									   length: 20000, posts: 20, daily: ['2026-01-01', '2026-01-02'], xp: 2 })]);
 });
 
@@ -257,11 +257,11 @@ test('a player without characters played an NPC', async (t) =>
 
 // --- Which character was it? ---
 
-// Each answer, and what it makes of the short name
+// Each answer, and what it makes of the short name. isGuess: nobody picked, so the DMs are told
 const ANSWERS = [
 	{ answer: ['Brann'], what: 'picking a character', expected: { char: 'Brann', level: 3 } },
-	{ answer: 'default', what: 'Default', expected: { char: 'Corin Vale', level: 6 } },
-	{ answer: null, what: 'no answer', expected: { char: 'Corin Vale', level: 6 } },
+	{ answer: 'default', what: 'Default', expected: { char: 'Corin Vale', level: 6, isGuess: true } },
+	{ answer: null, what: 'no answer', expected: { char: 'Corin Vale', level: 6, isGuess: true } },
 	{ answer: 'npc', what: 'NPC', expected: { level: NPC } },
 	{ answer: 'skip', what: 'Skip', expected: { level: SKIP } },
 ];
@@ -290,10 +290,11 @@ test('an unclear name is asked about: Cancel', async (t) =>
 
 // What Default means depends on the names. Auto-closing has nobody to ask, and must choose the same
 const DEFAULTS = [
-	{ what: 'the closest name', name: SHORT_NAME, expected: { char: 'Corin Vale', level: 6 } },
+	{ what: 'the only name with the same word', name: SHORT_NAME, expected: { char: 'Corin Vale', level: 6 } },
+	{ what: 'a name that is close enough', name: { name: 'Corin Bale', user: CORIN }, expected: { char: 'Corin Vale', level: 6 } },
 	{ what: 'the player\'s only character', name: { name: 'Zyx', user: ALDER }, expected: { char: 'Alder', level: 5 } },
 	{ what: 'an NPC, for Tupperbox', name: { name: 'Zyx', user: CORIN, tupper: true }, expected: { level: NPC } },
-	{ what: 'skipped, for a player\'s own posts', name: { name: 'Zyx', user: CORIN, tupper: false }, expected: { level: SKIP } },
+	{ what: 'an NPC, for a player\'s own posts', name: { name: 'Zyx', user: CORIN, tupper: false }, expected: { level: NPC } },
 ];
 for (const { what, name, expected } of DEFAULTS)
 {
@@ -301,14 +302,14 @@ for (const { what, name, expected } of DEFAULTS)
 	test(`Default is ${what}`, async (t) =>
 	{
 		const { entries } = await makeServer(t, { names: [name], answers: ['default'] }).close();
-		assert.deepEqual(entries, [entry({ ...known, ...expected })]);
+		assert.deepEqual(entries, [entry({ ...known, ...expected, isGuess: true })]);
 	});
 	test(`with nobody to ask, it is ${what}`, async (t) =>
 	{
 		const server = makeServer(t, { names: [name] });
 		const { entries, error } = await server.autoClose();
 		assert.equal(error, null);
-		assert.deepEqual(entries, [entry({ ...known, ...expected })]);
+		assert.deepEqual(entries, [entry({ ...known, ...expected, isGuess: true })]);
 		assert.deepEqual(server.asked, []);
 	});
 }

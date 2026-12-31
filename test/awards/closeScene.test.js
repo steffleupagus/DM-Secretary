@@ -126,6 +126,9 @@ async function closeScene(t, { names, truncated = false, characters = CHARACTERS
 /// The fields of every embed in a list of posts, as [{ name, value }]
 const fieldsOf = (posts) => posts.flatMap(post => post.embeds ?? []).flatMap(embed => embed.data.fields ?? []);
 
+/// Alder and Corin Vale, under the names of their characters, on two days
+const FULL_NAMES = [{ name: 'Alder', user: ALDER }, { name: 'Corin Vale', user: CORIN, date: '2026-01-02' }];
+
 /// Alder, and Corin Vale under a short name and the full one, on two days
 const TWO_NAMES = [
 	{ name: 'Alder', user: ALDER },
@@ -306,7 +309,7 @@ const ORANGE = 0xE67E22;
 // Nothing was unusual, so the post looks as always
 test('an ordinary scene has no warnings', async (t) =>
 {
-	const { dm: [post] } = await closeScene(t, { names: TWO_NAMES, award: true });
+	const { dm: [post] } = await closeScene(t, { names: FULL_NAMES, award: true });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
 	assert.deepEqual(fields.map(field => field.name), ['Corin Vale (6)', 'Alder (5)', 'Scene', 'Approval']);
@@ -334,7 +337,7 @@ test('an NPC gets a warning if their player has no role for it', async (t) =>
 {
 	t.mock.method(console, 'error', () => {});	// Who can't be looked up is logged
 	const [NPC_ROLE] = config.role.npcRoles, [LEGACY_ROLE] = config.role.legacyRoles;
-	const names = [...TWO_NAMES, { name: 'Innkeeper', user: DORAN }];
+	const names = [...FULL_NAMES, { name: 'Innkeeper', user: DORAN }];
 	for (const [roles, isWarned] of [[[], true], [[config.role.Staff], true], [[NPC_ROLE], false], [[LEGACY_ROLE], false], [null, false]])
 	{
 		// Alder and Corin have no role either, but they aren't NPCs
@@ -351,7 +354,7 @@ test('an NPC gets a warning if their player has no role for it', async (t) =>
 // Only worth knowing, so the post isn't orange. It is about any player, and an NPC of theirs gets nothing about roles
 test('the DMs see which players aren\'t on the server', async (t) =>
 {
-	const names = [...TWO_NAMES, { name: 'Innkeeper', user: DORAN }];
+	const names = [...FULL_NAMES, { name: 'Innkeeper', user: DORAN }];
 	const { dm: [post] } = await closeScene(t, { names, award: true, roles: { [ALDER]: [] } });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
@@ -362,12 +365,28 @@ test('the DMs see which players aren\'t on the server', async (t) =>
 // Nobody can be asked when a scene closes by itself. An unknown player has no roles to look up, so that is their only warning
 test('the DMs are warned about an unknown player', async (t) =>
 {
-	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Stranger', user: null }], award: true });
+	const { dm: [post] } = await closeScene(t, { names: [...FULL_NAMES, { name: 'Stranger', user: null }], award: true });
 	const { color, fields } = post.embeds[0].data;
 	assert.equal(color, ORANGE);
 	const stranger = fields.find(field => field.name === 'Stranger (Skip)');
 	assert.match(stranger.value, /\*\*Length:\*\* `\d+`\n⚠️ Unknown player$/);
 	assert.deepEqual(awardOf(post).issues, [{ code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
+});
+
+// Nobody could be asked, so the bot chose. "Corin" can only be Corin Vale. "Zyx" is like none of the player's characters, and so an NPC who waits for a choice
+test('the DMs see where the bot had to choose who someone is', async (t) =>
+{
+	const characters = [...CHARACTERS, { name: 'Brann', user: CORIN, level: 3 }];
+	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Zyx', user: CORIN }], characters, award: true });
+	const { color, fields } = post.embeds[0].data;
+	assert.equal(color, undefined, 'It is only a note');
+	const lastLine = (name) => fields.find(field => field.name === name).value.split('\n').at(-1);
+	assert.equal(lastLine('Corin Vale (6)'), 'ℹ️ Unsure match: `Corin`');
+	assert.equal(lastLine('Zyx (NPC)'), 'ℹ️ No close match');
+	assert.ok(!lastLine('Alder (5)').includes('ℹ️'));
+	const award = awardOf(post);
+	assert.deepEqual(award.closure.guesses, [{ user: CORIN, name: 'Corin', char: 'Corin Vale' }, { user: CORIN, name: 'Zyx', char: 'Zyx' }]);
+	assert.equal(award.participants.find(p => p.char === 'Zyx').reward.rpp.calc, 0);
 });
 
 // DMs decide each post on its own, so what is about the whole scene is on all of them, and what is about one character only on theirs

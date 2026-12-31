@@ -23,6 +23,8 @@ const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.
 const { EDITOR_ROLES } = require('../../edit.js');
 const { placeIssues } = require('../../issues.js');
 const { placeNote } = require('../../notes.js');
+// Called through the file, so that tests can say who a name is
+const NameMatch = require('../../participants/nameMatch.js');
 const { pickName } = require('../../participants/roleplay.js');
 const { createSceneCharacter } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
@@ -201,7 +203,7 @@ const getOwnName = ({ names, char }) => pickName({ name: names.join(ROLEPLAY.NAM
 async function getTargets(participants, index)
 {
 	const entry = participants[index], { user } = entry, ownName = getOwnName(entry);
-	const { match, matches } = await CharUtils.findClosestMatch(ownName, user, true) ?? {};
+	const { matches } = await CharUtils.findClosestMatch(ownName, user, true) ?? {};
 	const registered = matches ?? [];
 
 	// Someone in the scene who is also registered is listed once, with their registered level
@@ -213,8 +215,8 @@ async function getTargets(participants, index)
 		change: { char: name, level, takesRpp },
 	}));
 
-	// Default is the character whose name is closest, or the player's only one. If no name is close enough, there is no Default
-	const closest = registered.find(({ name }) => name === match?.name) ?? (registered.length === 1 ? registered[0] : null);
+	// Default is who the name would be if the scene was closed now. If no name is close enough, there is no Default
+	const { match: closest } = NameMatch.matchCharacter(ownName, CharUtils.getCharacters(user));
 	const standard = closest ? [{ ...SCENE_EDIT.DEFAULT(describeCharacter({ char: closest.name, level: closest.level })), change: { char: closest.name, level: closest.level } }] : [];
 	// As when a scene is closed, a player without characters gets RPP for an NPC. If nobody knows who the player is, nobody can get anything
 	const npc = user === UNKNOWN_PLAYER ? [] : [{ ...SCENE_EDIT.NPC(registered.length > 0), change: { char: ownName, level: LEVEL.NPC, takesRpp: !registered.length } }];
