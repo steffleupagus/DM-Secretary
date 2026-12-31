@@ -389,6 +389,19 @@ test('the DMs see where the bot had to choose who someone is', async (t) =>
 	assert.equal(award.participants.find(p => p.char === 'Zyx').reward.rpp.calc, 0);
 });
 
+// Any name becomes a player's only character, so the note says that instead of the name. It doesn't matter how alike the names are
+for (const name of ['Corin', 'Zyx'])
+{
+	test(`the DMs see that ${name} became the player's only character`, async (t) =>
+	{
+		const { dm: [post] } = await closeScene(t, { names: [{ name: 'Alder', user: ALDER }, { name, user: CORIN }], award: true });
+		const { color, fields } = post.embeds[0].data;
+		assert.equal(color, undefined, 'It is only a note');
+		assert.equal(fields.find(field => field.name === 'Corin Vale (6)').value.split('\n').at(-1), 'ℹ️ Matched user\'s only character');
+		assert.deepEqual(awardOf(post).closure.guesses, [{ user: CORIN, name, char: 'Corin Vale', isOnly: true }]);
+	});
+}
+
 // DMs decide each post on its own, so what is about the whole scene is on all of them, and what is about one character only on theirs
 test('every post of a long scene has the warnings that are about it', async (t) =>
 {

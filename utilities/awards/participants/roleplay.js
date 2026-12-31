@@ -6,7 +6,8 @@
 ///
 /// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
 /// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier. isGuess is only there,
-/// and true, if the name wasn't clear and nobody picked who it is, so that the bot chose.
+/// and true, if the name wasn't clear and nobody picked who it is, so that the bot chose. isOnly is
+/// the same, if it chose the player's only character.
 ///
 const { LEVEL, ROLEPLAY } = require('../constants.js');
 const { assignUnknownUser, assignUnknownCharacter } = require('./prompts.js');
@@ -88,8 +89,9 @@ function pickName({ name, char })
 async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false, options = {})
 {
 	const ownName = pickName(charRPData);
-	//An old post's Edit has it from the closing, and asks again
+	//An old post's Edit has them from the closing, and asks again
 	delete charRPData.isGuess;
+	delete charRPData.isOnly;
 
 	//Prompt the players to identify the user who played an unknown character
 	if (interaction && !charRPData.user)

@@ -40,14 +40,14 @@ function makeInteraction({ isPrivate, deleteFails = null })
 
 // ── How to close it ─────────────────────────────────────────────────────
 
-/// A scene has no Send Approval, because closing one officially from the message menu already posts nothing in its channel. Only DEV has a
-/// third way, for testing. No answer comes here, so nothing is chosen
-test('the last question for a scene has Cancel, and only DEV can test with approval', async () => {
+/// On live, a scene has no Send Approval, because closing one officially from the message menu already posts nothing in its channel. DEV has it, for
+/// testing. No answer comes here, so nothing is chosen
+test('the last question for a scene has Cancel, and only DEV has Send Approval', async () => {
 	const interaction = makeInteraction({ isPrivate: true });
 	assert.equal(await askCloseType(interaction, 'scene'), null);
 	const { components: [row] } = interaction.calls.find(([kind]) => kind === 'ask')[1];
 	assert.deepEqual(row.components.map(({ data }) => data.label),
-		['Close Officially', ...(config.DEV ? ['Test with Approval'] : []), 'Close as Test', 'Cancel']);
+		['Close Officially', ...(config.DEV ? ['Send Approval'] : []), 'Close as Test', 'Cancel']);
 });
 
 // ── Asking ──────────────────────────────────────────────────────────────

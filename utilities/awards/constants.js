@@ -316,8 +316,8 @@ const ISSUE =
 		/// The player left the server, or their account was deleted
 		NOT_IN_SERVER: { isWarning: false, isPersonal: true, text: () => 'Not in server' },
 		/// The bot chose who someone is, because the name wasn't clear and nobody picked. @names: What a character was posted as. Without it, it became
-		/// an NPC, because no character's name is close
-		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names }) =>
+		/// an NPC, because no character's name is close. @isOnly: true if the player has only one character
+		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names, isOnly }) => isOnly ? 'Matched user\'s only character' :
 			(names ? `Unsure match: ${names.slice(0, 3).map(name => `\`${name.slice(0, 50)}\``).join(', ')}` : 'No close match') },
 		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
 		NO_NPC_ROLE: { isWarning: true, isPersonal: true, text: () => 'No NPC role' },

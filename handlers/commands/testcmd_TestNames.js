@@ -21,22 +21,26 @@ const EMBED_MAX = { FIELDS: 25, FIELD_LENGTH: 1024, NAME_LENGTH: 256, TOTAL_LENG
 
 const staffRoles = [ config.role.Staff, config.role.Moderator, config.role.Builder ];
 
+///
+/// Shows one player's names in an embed, or with the file option puts them in a file. The file covers every player, unless a user is picked.
+/// Only staffRoles can make it, because it has names and ids of other players
+///
 async function execute(interaction) {
 	const ephemeral = {flags: MessageFlags.Ephemeral}
 	await interaction.deferReply({...ephemeral})
 
 	const member = interaction.member;
 	const staff = Utils.hasAnyRole(member, staffRoles)
-	const userArg = interaction.options.getUser('user') || interaction.user
-	const targetUser = (userArg) ? userArg : interaction.user
-	const user = targetUser?.id
-	
-	const log = (user == "912162588253642763" ||
-				 user == "912167154906988595" );
+	const pickedUser = interaction.options.getUser('user')
+	const makeFile = interaction.options.getBoolean('file') ?? false
+	if (makeFile && !staff)
+		return await interaction.editReply("Only Staff, Moderators and Builders can make the file.");
 
-	const tupperData = await nameMatchTest(user, log);
-	// The list of every player is attached. It has real names, so it isn't saved in the project's folder
-	if (log)
+	// Without a player, nameMatchTest covers everyone
+	const user = pickedUser?.id ?? (makeFile ? null : interaction.user.id)
+	const tupperData = await nameMatchTest(user);
+	// The file is attached. It has real names, so it isn't saved in the project's folder
+	if (makeFile)
 		await interaction.editReply({ content: countResults(tupperData), files: [{ name: 'names.json', attachment: Buffer.from(JSON.stringify(ListTupperData(tupperData), null, 2)) }] });
 	else
 	{
@@ -108,8 +112,8 @@ function GenerateEmbed(tupperData)
 	return embed
 }
 
-async function nameMatchTest(targetUser = null, logAll = false) {
-	if (logAll) targetUser = null;
+/// Compare the names on record with their player's characters. @targetUser: The player's id, or null for every player
+async function nameMatchTest(targetUser = null) {
 	const tupperLog = await tupperSchema.find();
 	let tupperData = tupperLog.map((tup) => {
 		return { n: tup.t, u: tup.aId };
@@ -160,7 +164,7 @@ async function nameMatchTest(targetUser = null, logAll = false) {
 	return tupperData;
 }
 
-/// The names of every player for the file, with one line for each way of matching. → a list, in the order of CLOSING
+/// The names for the file, with one line for each way of matching. → a list, in the order of CLOSING
 function ListTupperData(tupperData)
 {
 	tupperData = [...tupperData].sort(compareResults);
@@ -206,6 +210,11 @@ const data = new SlashCommandBuilder()
 	.addUserOption(option => option
 		.setName('user')
 		.setDescription('Specify a user')
+		.setRequired(false)
+	)
+	.addBooleanOption(option => option
+		.setName('file')
+		.setDescription('Staff only: get a file, of every player unless you pick a user')
 		.setRequired(false)
 	)
 const userPermissions = [PermissionsBitField.Flags.SendMessages];

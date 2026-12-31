@@ -64,7 +64,7 @@ async function createSceneAward(client, guild, scene, closing)
 	try
 	{
 		// Noted first, because merging puts several names together
-		const guesses = scene.characters.filter(one => one.isGuess).map(({ user, name, char }) => ({ user, name, char }));
+		const guesses = scene.characters.filter(one => one.isGuess).map(({ user, name, char, isOnly }) => ({ user, name, char, ...(isOnly ? { isOnly } : {}) }));
 		const characters = mergeSceneCharacters(scene.characters);
 		const result = calcSceneRewards(characters);
 		const comparison = compareSceneRewards(scene.live, result);
@@ -123,15 +123,22 @@ const listIssues = (code, characters) => characters.map(({ user, char }) => ({ c
 ///
 /// What the DMs should know about each character that is clear from the award itself. → a list of { code, data }
 /// The award's closure.guesses has the names that nobody picked a character for: [{ user, name, char }], with the char that the bot chose, or the name itself for an
-/// NPC. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
+/// NPC, and isOnly: true if the player had only one character. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
 ///
 function findCharacterIssues({ participants, closure })
 {
-	const getGuessedNames = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name)).map(({ name }) => name);
-	const guessed = participants.filter(p => p.level !== LEVEL.SKIP && getGuessedNames(p).length > 0);
+	const getGuesses = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name));
+	// What the note says: that it is the only character, or which names weren't clear. For an NPC, nothing more
+	const describe = (p) =>
+	{
+		if (p.level === LEVEL.NPC)
+			return {};
+		return getGuesses(p).some(({ isOnly }) => isOnly) ? { isOnly: true } : { names: getGuesses(p).map(({ name }) => name) };
+	};
+	const guessed = participants.filter(p => p.level !== LEVEL.SKIP && getGuesses(p).length > 0);
 	return [
 		...listIssues('PART.UNKNOWN_USER', participants.filter(({ user }) => user === ROLEPLAY.UNKNOWN_PLAYER)),
-		...guessed.map(p => ({ code: 'PART.LOW_MATCH', data: { user: p.user, char: p.char, ...(p.level === LEVEL.NPC ? {} : { names: getGuessedNames(p) }) } })),
+		...guessed.map(p => ({ code: 'PART.LOW_MATCH', data: { user: p.user, char: p.char, ...describe(p) } })),
 		// Who wrote too little to earn anything. The post shows them as Skip, the same as who was left out on purpose
 		...listIssues('RP.INSUFFICIENT', participants.filter(p => p.mult === 0)),
 	];

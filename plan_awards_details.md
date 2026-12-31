@@ -769,7 +769,7 @@ participants, or is the table DM for tables.
 | PART.NOT_IN_SERVER | scene/table | info | The player left the server, or their account was deleted (owner, 2026-12-30) |
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
-| PART.LOW_MATCH | scene/table | info | Not a sure match, and nobody picked: posted as another name than the character, or made an NPC because of it (decision 98). data: `{ user, char, names }`, without names for an NPC |
+| PART.LOW_MATCH | scene/table | info | Not a sure match, and nobody picked: posted as another name than the character, or made an NPC because of it (decision 98). data: `{ user, char, names }`, without names for an NPC, and with `isOnly: true` instead of names if the player has only one character (owner, 2026-12-30) |
 | PART.SOLO | scene/table | warn | Only one player took part. From Scene 11 on, such a scene is refused instead (decision 96) |
 | PART.MULTI_CHAR | table | warn | Player RP'd as more than one PC (only one earns) |
 | PART.NO_VSHEET | table | warn | Player never ran `!vsheet` in the OOC thread |
@@ -980,7 +980,7 @@ The data model is §5 and the file is §6. Approve and Reject follow the steps i
   - Shadow posts stop while the setting is `on`: the debug channel only hears of problems.
   - The file also has what the new code doesn't read itself: how much each player wrote, where the roleplay starts, and the transcript's id.
     HP is `hp` and `maxHp` (§5 has `hp: { cur, max }`).
-  - **Test with Approval** (DEV only, decision 37): a third button on the message menu's last question. Like Close as Test, but the DMs get the
+  - **Send Approval** (first called Test with Approval; for scenes in DEV only, decision 37; for duels see decision 101): a third button on the message menu's last question. Like Close as Test, but the DMs get the
     approval post, marked as a test, to try approving. It is not offered on live, where a DM could approve a test and give real exp.
 - *Part 3, the buttons (built):* a click on a post with `award.json` goes to `decideDuel` in `approval.js`; a post without one uses its Data
   link as before (`cmd_EndDuel.js`).
@@ -1709,7 +1709,7 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
 - Reject uses the shared reason menu from Duel 8 (decision 39), with the same choices as the scene menu today.
 - **Failures are reported.** Auto-close reports whatever stops it (part 1, `autoCloseScene`). `/scene` does the same from part 4 on, but not for refusals such as
   Cancel, a locked scene or a wrong channel.
-- **The same test features as duels (decision 65).** "Officially or as a test" from the message menu, and in DEV Test with Approval, the `private`
+- **The same test features as duels (decision 65).** "Officially or as a test" from the message menu, and in DEV Send Approval, the `private`
   option and the Break button (part 2). *Built in part 4:* `askCloseType` in `closingPrompts.js` serves both types. The Day Back button comes with Scene 3, because until then the cap goes by when the post was sent.
 
 ### Scene 3 — Cap record and Undo
@@ -2079,7 +2079,7 @@ combined RP and one cap charge.
   - `rankNames` in `charMatchUtils.js` scores names and knows no limits. `matchCharacter` in `participants/nameMatch.js` has the rules, and `ROLEPLAY.NAME_MATCH` the limits. `roleplay.js` (closing) and `getTargets` in `edit.js` (Default) both use it.
   - `rankNames` doesn't use `normalizeName`, because of the two traps above. Its own `cleanName` keeps titles and every alphabet, and never gives an empty name. Titles need no rule of their own, because "Sir Aldric" has all words of "Aldric". "Sir Corin" isn't "Corin Vale" without an answer.
   - `CharUtils.getCharacters` gives all of a player's characters. `findClosestMatch` stops at 10.
-  - `assignUnknownCharacter` sets `isGuess` if nobody picked. The award keeps those names in `closure.guesses`, and `findCharacterIssues` works the note out from them, so that Reset can bring it back.
+  - `assignUnknownCharacter` sets `isGuess` if nobody picked, and `isOnly` if the player has only one character. The award keeps those names in `closure.guesses`, and `findCharacterIssues` works the note out from them, so that Reset can bring it back.
   - Edit and Assign XP for posts without a file still go by `findClosestMatch`, until Scene 10.
   - `/testnames` doesn't show these rules: it compares `findBestMatch` with the old matching. Step 3 adds them.
 - **Part 5, step 3 is built: the new rules in `/testnames` (owner, 2026-12-30; to be run on Replit and in DEV).** For each Tupper name on record, it shows who it would become without an answer, by `matchCharacter` in `participants/nameMatch.js`: that character for sure, that character with a note, or an NPC. It is only to check the limits with real names. The list of every player is attached to the reply and no longer written to disk. The thorough test that compares methods stays in the later plan for name matching. The result has real names, so it must not be committed.
@@ -2632,7 +2632,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 64. **A scene that can't be posted stays open — decided (2026-12-23).** If the DMs' approval post can't be sent, the scene gets no summary and no scene break,
     so it can be closed again later. The debug channel gets the reason, a link to the channel, and a link to the scene's last message if possible. An
     auto-closed thread stays archived, so someone has to close that scene by hand (Scene 2, part 4).
-65. **Scenes get the test features duels have — decided (2026-12-23).** From the message menu: officially or as a test. In DEV: Test with Approval, the `private`
+65. **Scenes get the test features duels have — decided (2026-12-23).** From the message menu: officially or as a test. In DEV: Send Approval (called Test with Approval until 2026-12-30), the `private`
     option, and the Break button (Scene 2), and the Day Back button (Scene 3).
 66. **No scene break from the message menu — decided (2026-12-23).** Only the staff member sees it, on purpose: staff use the menu to close an earlier scene that
     was never closed properly, and a break in the channel would interrupt the scene going on after it. Don't "fix" this.

@@ -150,7 +150,7 @@ const CLOSE_TYPE_TEXT =
 	scene: { thumb: THUMB.SCENE, official: 'sends it to the DMs. Nothing is posted in the channel.',
 			 test: 'shows the result only to you. The scene stays open.',
 			 // DEV only: on the live bot, Close Officially already posts nothing in the channel
-			 ...(config.DEV && { approval: { label: 'Test with Approval', text: 'as a test, but the DMs get the approval post, to try approving.' } }) },
+			 ...(config.DEV && { approval: { label: 'Send Approval', text: 'as a test, but the DMs get the approval post, to try approving.' } }) },
 };
 
 ///

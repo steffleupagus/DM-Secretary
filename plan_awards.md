@@ -414,7 +414,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **The last question** from the message menu now has four buttons, on live too (owner, 2026-12-28, decision 101): Close Officially, **Send Approval**, Close as Test and **Cancel**.
   - Send Approval only sends the DMs their post, marked "Approval only, nothing was closed". Nothing is posted in the duel's channels, so an older duel can be sent again. The transcript is only shown to the staff member.
   - **It can give exp twice:** the bot doesn't know that a duel was approved before. The question says so.
-  - Scenes get Cancel too, but not Send Approval, because Close Officially from the message menu already posts nothing in the scene's channel. DEV keeps Test with Approval for them.
+  - Scenes get Cancel too, but not Send Approval on live, because Close Officially from the message menu already posts nothing in the scene's channel. DEV has it for them, for testing. It was called Test with Approval until 2026-12-30 (owner).
 - **While an initiative is pinned,** `/duel` is refused. Only the pin counts, because that is how Avrae tracks an active initiative (owner, 2026-12-28).
 - **Close Officially is greyed out only if the duel has a break on both ends** (owner, 2026-12-29): its own initiative post, and a scene break or another finished duel after it. It can't be aborted then either. So the most recent duel can always be closed officially, also if a new one has started below it. That puts a scene break in the new one, so use Send Approval then.
 - **The roleplay goes by the last scene break** from the message menu too, as with `/duel` (2026-12-29). Before, it was read both ways from the clicked message, so what was written before a later `!br` still counted. For a duel that was closed before, it is what was there at the time.
@@ -511,7 +511,7 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 - **`/scene` still asks** about anything below 90%. The question says who Default is, and its list shows the new percentages.
 - **Upper and lower case, accents and punctuation don't count** any more, so "corin vale" isn't asked about. Titles do count: "Sir Aldric" is 77% like "Aldric", but has the same words.
 - **What a player writes without Tupperbox** goes by the same rules. Before, a name like none of theirs was skipped.
-- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. Not if someone picked the character in the question. An edit of that entry takes it away, and Reset brings it back.
+- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. If the player has only one character, it is "ℹ️ Matched user's only character" instead (owner, 2026-12-30). Not if someone picked the character in the question. An edit of that entry takes it away, and Reset brings it back.
 - **Default in Edit** goes by the same rules (owner, 2026-12-30, decision 106). Without a character by the first four rows, there is no Default button. The percentages in Edit's menu are still the old ones, which count upper and lower case.
 - **Not changed:** profiles, tables, Assign XP and the menu in Edit still use the old matching.
 - **Way back:** revert the pull request. The older version ignores what is new in the file.
@@ -520,6 +520,7 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
   2. Post as someone who is like none of them, and let the time run out: an NPC with "No close match". Approve, and Assign XP works.
   3. Post under a character's name in lower case: no question and no note.
   4. "Conclude Scene (Auto)" on a scene with both kinds: the same as without an answer.
+     Also as a player with only one character, under another name: "Matched user's only character".
   5. Edit the entry from 1: Default is that character. Give it to another one: the note goes. Reset brings it back.
 
 #### Scene 8, part 5, step 3: the new rules in `/testnames` (built 2026-12-30; to be run on Replit and in DEV)
@@ -527,11 +528,11 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 - `/testnames` shows for each Tupper name on record who it would become by the rules of step 2: that character, that character with a note, or an NPC.
 - **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
 - **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the top counts the results. Names with a note come first, then NPCs, then the clear ones. At most 25 names are shown.
-- **For every player** (only the two accounts written in the code): the reply has the counts and a file `names.json` with all names. Before, the bot tried to save it in `data/test/`, a folder that isn't in the repository. The file has real names, so it must not be committed.
+- **With `file: True`** (owner, 2026-12-30; only for Staff, Moderators and Builders, which is Claude's proposal): the reply has the counts and a file `names.json`, of every player, or of one if a user is picked. It has every name, also the ones that are 90% or more alike. It is attached to the reply and not saved in the project. The file has real names, so it must not be committed.
 - **Players without characters aren't listed,** as before. Their names always become an NPC.
 - **DEV has its own characters,** so only the live bot can show what the limits do with all real characters. Step 2 is live by then, so run it straight after the merge.
 - **Way back:** revert the pull request.
-- **Test in DEV:** run `/testnames` for a player with several characters, and with one of the two accounts for the file.
+- **Test in DEV:** deploy the commands again first, because the option is new. Run `/testnames` for a player with several characters. Then with `file: True`, with and without a user. A Helper gets a refusal instead of the file.
 - **Not part of it:** the thorough test that compares ways of matching. That stays with the later plan for the whole bot.
 
 ### Group duels
@@ -649,7 +650,7 @@ Scenes closed by archiving get it too. RPP is still paid, and the old daily cap 
      DM, until the scene is undone. A failed click on either is reported in the debug channel, and no longer leaves the post locked. That also goes
      for posts without a file, so it changes the live bot.
   4. **Closing safely (built; tests and DEV checks pass, 2026-12-23).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
-     to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
+     to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Send Approval and
      the `private` option of `/scene`, all as duels have them. Without that option, `/scene` in DEV is now public and posts the scene break, as on live.
      If a later post of a long scene, or the scene break, can't be sent, the approval posts are deleted again, so that nothing can be awarded twice.
      Failures of `/scene` are reported, but not refusals. All this also works, and is live, with the setting on `"shadow"`; only the file isn't there then.

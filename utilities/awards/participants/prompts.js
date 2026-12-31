@@ -164,7 +164,8 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 /// those, or Keep for a Level 20: no answer is the same as Cancel, because a player can choose only once.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the one that Default picks in match. One in matches can have a note, shown
-///   behind it. char is who it is now, and null while a scene is being closed. Then isGuess is set to true if nobody picked
+///   behind it. char is who it is now, and null while a scene is being closed. Then isGuess is set to true if nobody picked, and isOnly
+///   too if the player has only one character
 /// @npcAssign: Whether the exp of an NPC or a Level 20 is being assigned, which can't be skipped. The NPC button is then called RPP, as that is what it gives
 /// @options: For the buttons on a scene's posts:
 ///   isStaff    only for assigning: whether Staff is asked, who can change it later
@@ -234,7 +235,11 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 	{
 		//The DMs see that nobody picked (PART.LOW_MATCH)
 		if (!charRPData.char)
+		{
 			charRPData.isGuess = true;
+			if (charRPData.matches?.length == 1)
+				charRPData.isOnly = true;
+		}
 		if (options.canKeep)
 			return 'keep';
 		if (charRPData.match)

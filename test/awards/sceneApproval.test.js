@@ -166,7 +166,7 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 		const match = SCENE[name]?.match ?? (paysRpp ? null : { name, level: NPC, rating: 1 });
 		// With isUnsure in SCENE, the bot has to choose, and picks the match
 		const { isUnsure = false } = SCENE[name] ?? {};
-		return { match, isSure: Boolean(match) && !isUnsure, ranked: isUnsure ? [match] : [] };
+		return { match, isSure: Boolean(match) && !isUnsure, ranked: isUnsure ? [match, { name: 'Brann', level: 3, rating: 0 }] : [] };
 	});
 	t.mock.method(CharUtils, 'findClosestMatch', async (name, user) => ({ match: SCENE[name]?.match ?? null, matches: structuredClone(CHARACTERS[user]) }));
 	const nextAnswer = async () =>

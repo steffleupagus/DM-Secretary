@@ -292,7 +292,7 @@ test('an unclear name is asked about: Cancel', async (t) =>
 const DEFAULTS = [
 	{ what: 'the only name with the same word', name: SHORT_NAME, expected: { char: 'Corin Vale', level: 6 } },
 	{ what: 'a name that is close enough', name: { name: 'Corin Bale', user: CORIN }, expected: { char: 'Corin Vale', level: 6 } },
-	{ what: 'the player\'s only character', name: { name: 'Zyx', user: ALDER }, expected: { char: 'Alder', level: 5 } },
+	{ what: 'the player\'s only character', name: { name: 'Zyx', user: ALDER }, expected: { char: 'Alder', level: 5, isOnly: true } },
 	{ what: 'an NPC, for Tupperbox', name: { name: 'Zyx', user: CORIN, tupper: true }, expected: { level: NPC } },
 	{ what: 'an NPC, for a player\'s own posts', name: { name: 'Zyx', user: CORIN, tupper: false }, expected: { level: NPC } },
 ];
