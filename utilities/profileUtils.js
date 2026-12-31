@@ -4,7 +4,7 @@ const breakRegex = /[`-]{3}\n?(\s*|\u200B*|<\:.*\:[0-9]*>)?\n?[`-]{3}/
 const customEmoji = /\<?\:[a-zA-Z0-9]*\:[0-9]*\>?/;
 const emojiRegex = /(\u00a9|\u00ae|[\u2000-\u3300]|\ud83c[\ud000-\udfff]|\ud83d[\ud000-\udfff]|\ud83e[\ud000-\udfff])/mg
 //const nameRegex  = /^[\[\|\|️\•\⊰\*\`\"\'\>\s_]*name[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
-const nameRegex = /^[\>\[\|\|️\_\*\`\s\️\"]*(?:normal )?name[\"\`\*\_\]\:\s\(]*([^\n]*)$/mig
+const nameRegex = /^[\>\[\|\|️\_\*\`\s\️\"]*(?:(?:normal|full|character) )?name(?![a-z])[\"\`\*\_\]\:\s\(]*([^\n]*)$/mig
 //\•\⊰
 const raceRegex  = /^[\[\|\|️\*\`\"\'\>\s_]*race[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
 const classRegex = /^[\[\|\|️\*\`\"\'\>\s_]*class[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
@@ -13,18 +13,25 @@ const genderReg  = /^[\[\|\|️\*\`\"\'\>\s_]*(?:gender|sex)[:\]_\-\|\|️\.\*\`
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);
 
-///
-function parseProfileFields(message)
-{
-	if (!message || 0 == message.length)
-		return null
+/// How much of a post is kept as start, to see how it began if its name was read wrong
+const START_LENGTH = 200;
 
+///
+/// Read the fields of a profile from its cleaned text
+/// @message: The post, for its author, id, link and time
+/// @content: Its text, cleaned by parseProfile
+/// Returns: the fields, each null if it isn't there, or null if this is the template that players copy
+///
+function parseProfileFields(message, content)
+{
 	const profile =
 	{
 		name:null,
 		user:message.author.id,
 		profileId:message.id,
-		url:message.url
+		url:message.url,
+		time:message.createdTimestamp,
+		start:content.slice(0, START_LENGTH)
 	}
 	const fields = {
 		"name":nameRegex,
@@ -35,57 +42,52 @@ function parseProfileFields(message)
 
 	for (var[field,regex] of Object.entries(fields))
 	{
-		var matches = [...message.content.matchAll(regex)];
+		var matches = [...content.matchAll(regex)];
 		profile[field] = matches.length ? matches[0][1] : null;
 	}
 
 	//Dummy hack to prevent the template post from getting logged
 	if ("1142993266996953218" == message.id || profile.name?.startsWith("Age:"))
 		return null
+	//Without what is in brackets, such as a level or a nickname
 	if (profile.name)
-		profile.name = profile.name.replace(/[\(\[\<\{].*[\}\>\]\)]/g,"").replace(/\s+/g," ").replace(badChars,"").trim();
+		profile.name = profile.name.replace(/[\(\[\<\{].*?[\}\>\]\)]/g,"").replace(badChars,"").replace(/\s+/g," ").trim();
 	return profile	
 }
 
-function fallbackParse(message)
+///
+/// Take the first line of a post as the name, for a profile that doesn't say which line that is
+/// @message, @content: As for parseProfileFields
+/// Returns: the name, or null if nothing is left of it, such as for "..." or a post without text
+///
+function findNameInFirstLine(message, content)
 {
-	message.content = message.content.split("\n")[0].replace(/.*name\:?/i,"").trim() || null
-	if (!message.content || message.content.length == 0) 
-		return {}
-	else
-	{
-		message.content = `name: ${message.content}`
-		const profile = parseProfile(message)
-		if (!profile.name) return {}
-		return profile
-	}
+	const line = content.split("\n")[0].replace(/.*name(?![a-z])\:?/i,"").trim()
+	return parseProfileFields(message, `name: ${line}`)?.name || null
 }
 
 ///
-/// Process the profile message into usable data
+/// Process the profile message into usable data. The message itself isn't changed
+/// @fallback: Whether to take the first line as the name if no line is marked as the name
+/// Returns: the profile, without a name if none was found, or null for the template that players copy
 ///
 function parseProfile(message, fallback = true) {
 	const pcProfile = message.channel.id == config.chan.pcProfile
 
-	message.content = message?.content ?? "";
-	message.content = message.content.replace(breakRegex,"")
-					 				 .replace(emojiRegex,"")
-									 .replace(customEmoji,"")
-					 				 .normalize(normalize).trim();
+	const content = (message.content ?? "").replace(breakRegex,"")
+										   .replace(emojiRegex,"")
+										   .replace(customEmoji,"")
+										   .normalize(normalize).trim();
 
 	//Parse the profile
-	const profile = parseProfileFields(message);
+	const profile = parseProfileFields(message, content);
 	if (profile)
 	{
 		profile.type  = pcProfile ? "PC" : "NPC"
 
 		//If we didn't find a name, try a fallback test.
 		if (!profile.name && fallback)
-		{
-			const fallback = fallbackParse(message)
-			for (const [key, value] of Object.entries(fallback)) 
-				profile[key] = profile[key] || fallback[key]
-		}
+			profile.name = findNameInFirstLine(message, content)
 		console.log(`${profile.profileId}: ${profile.name}`)
 	}
 
@@ -93,6 +95,42 @@ function parseProfile(message, fallback = true) {
 	return profile
 }
 
+///
+/// Read all profiles in one channel. A long profile can be several posts in a row. Only the first has the name, and the links of the others are
+/// added to it
+/// @messages: The channel's posts, the oldest first
+/// @user: Only read this player's posts. null for everyone's
+/// Returns: { profiles, unnamed }
+///   profiles   the profiles that have a name, from parseProfile. url has a line for each of their posts
+///   unnamed    the posts where no name was found and that don't belong to a profile, such as a picture on its own
+///
+function readProfiles(messages, user = null)
+{
+	const profiles = [], unnamed = [];
+	//The profile that the last post belongs to, or null if it belongs to none. A post by the same player may continue it
+	let current = null;
+	for (const message of messages)
+	{
+		if (current?.user != message.author.id)
+			current = null;
+		if (user && user != message.author.id)
+			continue;
+
+		const profile = parseProfile(message, !current);
+		if (profile?.name)
+		{
+			profiles.push(profile);
+			current = profile;
+		}
+		else if (profile && current)
+			current.url += "\n" + profile.url;
+		else if (profile)
+			unnamed.push(profile);
+	}
+	return { profiles, unnamed };
+}
+
 module.exports = {
-	parseProfile
+	parseProfile,
+	readProfiles
 }

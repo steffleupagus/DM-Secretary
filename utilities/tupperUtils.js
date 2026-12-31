@@ -126,9 +126,13 @@ async function findTupperLogMessage(client, message)
 	return oldestFirst.find(log => isTupperLogMessage(client, log) && log.embeds[0].footer?.text?.includes(message.id)) ?? null;
 }
 
+///
+/// Delete the records of posts that are older than 365 days. Only /cleandb does this
+/// Returns: how many were deleted
+///
 async function cleanTupperData()
 {
-	const offset = 360 * 25 * 60 * 60 * 1000
+	const offset = 365 * 24 * 60 * 60 * 1000
 	const timestamp = Date.now() - offset
 	const query = {time:{$lt:timestamp}};	//1672531200000}};
 	const result = await tupperSchema.find(query);

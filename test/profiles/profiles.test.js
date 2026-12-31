@@ -1,0 +1,134 @@
+/// Tests for reading profiles (utilities/profileUtils.js), and for the two commands that use it: /exportprofiles and /parseprofiles. All names are made up.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// charUtils.js reads every character from the database as soon as it is loaded. The tests have none
+const LevelUtils = require('../../utilities/levelUtils.js');
+LevelUtils.findLevelData = async () => [];
+
+const config = require(`../../config/${process.env.mod || ''}_config.json`);
+const { parseProfile, readProfiles } = require('../../utilities/profileUtils.js');
+const MsgUtils = require('../../utilities/messageUtils.js');
+const CharUtils = require('../../utilities/charUtils.js');
+const Utils = require('../../utilities/utilFuncs.js');
+const CharMeta = require('../../database/charMetaSchema.js');
+const exportCommand = require('../../handlers/commands/admincmd_ExportProfiles.js');
+const parseCommand = require('../../handlers/commands/admincmd_ParseProfiles.js');
+
+const CORIN = '100000000000000002', ALDER = '100000000000000001';
+
+/// Every test logs a lot
+test.beforeEach((t) => t.mock.method(console, 'log', () => {}));
+
+/// A post. @id: Its id, which its link ends with
+const makePost = (content, { id = '1', user = CORIN, channel = config.chan.pcProfile } = {}) =>
+	({ content, id, url: `url/${id}`, createdTimestamp: 1000, author: { id: user }, channel: { id: channel } });
+
+/// What is posted, and the name that is read from it. null: no name
+const NAMES = [
+	['Name: Corin Vale\nRace: Elf', 'Corin Vale'],
+	['**Name:** Corin Vale', 'Corin Vale'],
+	['Race: Elf\nCharacter Name: Corin Vale', 'Corin Vale'],
+	['Full Name: Corin Vale', 'Corin Vale'],
+	['Name: Corin (the Red) Vale (6)', 'Corin Vale'],
+	['Name: 𝓒𝓸𝓻𝓲𝓷', 'Corin'],
+	['Nameless Wanderer\nRace: Elf', 'Nameless Wanderer'],	// No line is marked as the name, so it is the first
+	['...', null],
+	['!!!', null],
+	['', null],
+	['Age: 20\nRace: Elf', null],
+];
+for (const [content, name] of NAMES)
+{
+	test(`the name in ${JSON.stringify(content)} is ${name}`, () =>
+	{
+		const post = makePost(content);
+		assert.equal(parseProfile(post).name || null, name);
+		// The bot keeps the posts it has seen, so changing one would change it for everything else
+		assert.equal(post.content, content);
+	});
+}
+
+test('a profile has its fields, its post and how it starts', () =>
+{
+	const content = `Name: Corin Vale\nGender: Male\nRace: Elf\nClass: Rogue\n${'x'.repeat(500)}`;
+	assert.deepEqual(parseProfile(makePost(content, { id: '7' })), { name: 'Corin Vale', user: CORIN, profileId: '7', url: 'url/7', time: 1000,
+		start: content.slice(0, 200), gender: 'Male', race: 'Elf', class: 'Rogue', type: 'PC' });
+});
+
+// A picture before the first profile used to stop everything
+test('posts in a row belong to one profile, and a post without a name is listed apart', () =>
+{
+	const posts = [makePost('', { id: '1' }), makePost('Name: Corin Vale', { id: '2' }), makePost('More about them', { id: '3' }), makePost('', { id: '4' }),
+		makePost('Name: Alder', { id: '5', user: ALDER }), makePost('', { id: '6' }), makePost('Name: Brann', { id: '7' })];
+	const getResult = ({ profiles, unnamed }) => [profiles.map(({ name, url }) => [name, url]), unnamed.map(({ url }) => url)];
+	assert.deepEqual(getResult(readProfiles(posts)),
+		[[['Corin Vale', 'url/2\nurl/3\nurl/4'], ['Alder', 'url/5'], ['Brann', 'url/7']], ['url/1', 'url/6']]);
+	assert.deepEqual(getResult(readProfiles(posts, ALDER)), [[['Alder', 'url/5']], []]);
+});
+
+/// Run one of the commands. @posts: What is in each channel, by its id. @options: What was picked. @members: Who is still on the server, by id
+/// → { reply, sent, saved }: the last answer, what was posted in the debug channel, and what the database got
+async function runCommand(t, command, { posts, options = {}, members = {} })
+{
+	const sent = [], saved = [];
+	let reply = null;
+	t.mock.method(MsgUtils, 'fetchAll', async ({ id }) =>
+	{
+		const list = posts[id] ?? [], found = new Map(list.map(post => [post.id, post]));
+		return Object.assign(found, { first: () => list[0], last: () => list.at(-1) });
+	});
+	t.mock.method(Utils, 'slowdown', async () => {});
+	const before = [CharUtils.charCache, CharMeta.collection];
+	CharUtils.charCache = [{ name: 'Corin Vale', user: CORIN, level: 6 }];
+	CharMeta.collection = { bulkWrite: async (list) => saved.push(...list) };
+	t.after(() => [CharUtils.charCache, CharMeta.collection] = before);
+
+	const fetchChannel = async (id) => ({ id, toString: () => id, send: async (view) => sent.push(view), messages: { fetch: async () => ({ first: () => ({ id: null }) }) } });
+	const fetchMember = async (id) => members[id] ?? Promise.reject(new Error('Unknown Member'));
+	await command.execute({
+		options: { getBoolean: (name) => options[name] ?? null, getUser: (name) => options[name] ?? null, getMember: () => null }, member: { id: CORIN, user: { id: CORIN } },
+		guild: { channels: { fetch: fetchChannel }, members: { fetch: fetchMember } },
+		deferReply: async () => {}, editReply: async (view) => reply = view, followUp: async () => {},
+	});
+	return { reply, sent, saved };
+}
+
+/// Two PC posts and an NPC
+const POSTS = {
+	[config.chan.pcProfile]: [makePost('', { id: '1' }), makePost('Name: Corin Vale', { id: '2' }), makePost('Name: Brann', { id: '3' })],
+	[config.chan.npcProfile]: [makePost('Name: Guard', { id: '4', user: ALDER, channel: config.chan.npcProfile })],
+};
+
+test('the file has the profiles of both channels, and nothing is saved', async (t) =>
+{
+	const { reply, sent, saved } = await runCommand(t, exportCommand, { posts: POSTS });
+	assert.equal(reply.content, 'Read 4 posts:\n- PC profiles: 2\n- NPC profiles: 1\n- Posts without a name: 1');
+	const [{ name, attachment }] = reply.files;
+	assert.equal(name, 'profiles.json');
+	const { profiles, unnamed } = JSON.parse(attachment);
+	assert.deepEqual(profiles.map(({ name, type, user }) => [name, type, user]), [['Corin Vale', 'PC', CORIN], ['Brann', 'PC', CORIN], ['Guard', 'NPC', ALDER]]);
+	assert.deepEqual(unnamed.map(({ url }) => url), ['url/1']);
+	assert.deepEqual([sent, saved], [[], []]);
+});
+
+test('the file can have only one player', async (t) =>
+{
+	const { reply } = await runCommand(t, exportCommand, { posts: POSTS, options: { user: { id: ALDER } } });
+	assert.deepEqual(JSON.parse(reply.files[0].attachment).profiles.map(({ name }) => name), ['Guard']);
+});
+
+// Both players left the server, and the first post is a picture. Each used to stop the command
+test('a batch goes on for players who left, and saves each profile in a record of its own', async (t) =>
+{
+	const { sent, saved } = await runCommand(t, parseCommand, { posts: POSTS, options: { batch: true } });
+	assert.deepEqual(saved.map(({ updateOne: { filter, update } }) => [filter, update.$set.name, update.$set.profileId]),
+		[[{ profileId: '2' }, 'Corin Vale', '2'], [{ profileId: '3' }, 'Brann', '3'], [{ profileId: '4' }, 'Guard', '4']]);
+	assert.ok(sent.some(({ embeds }) => embeds?.[0].data.title === `Character Data: ${CORIN}`));
+});
+
+test('a player without profiles can be looked up', async (t) =>
+{
+	const { saved } = await runCommand(t, parseCommand, { posts: { ...POSTS, [config.chan.pcProfile]: [makePost('Name: Guard', { user: ALDER })] } });
+	assert.deepEqual(saved, []);
+});
