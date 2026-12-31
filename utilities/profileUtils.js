@@ -6,12 +6,18 @@ const emojiRegex = /(\u00a9|\u00ae|[\u2000-\u3300]|\ud83c[\ud000-\udfff]|\ud83d[
 //const nameRegex  = /^[\[\|\|️\•\⊰\*\`\"\'\>\s_]*name[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
 const nameRegex = /^[\>\[\|\|️\_\*\`\s\️\"]*(?:(?:normal|full|character) )?name(?![a-z])[\"\`\*\_\]\:\s\(]*([^\n]*)$/mig
 //\•\⊰
-const raceRegex  = /^[\[\|\|️\*\`\"\'\>\s_]*race[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
-const classRegex = /^[\[\|\|️\*\`\"\'\>\s_]*class[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
-const genderReg  = /^[\[\|\|️\*\`\"\'\>\s_]*(?:gender|sex)[:\]_\-\|\|️\.\*\`\"\'\s\n]*\(?([^\n\`\(\[\]\)]*)\)?/mgi
+///
+/// Make the patterns that find a field of a profile, such as its race. Each takes the rest of the line, also what is in brackets
+/// @words: What the field can be called, as part of a pattern
+/// Returns: the patterns, in the order to try them. First a line that starts with the word, and then one with the word in a longer label, such as "Race/Class:"
+///
+const makeFieldRegexes = (words) => [
+	new RegExp(`^[\\[|\\uFE0F*\`"'>\\s_]*(?:${words})(?![a-z])[:\\]_\\-|\\uFE0F.*\`"'\\s]*([^\\n]*)`, "mgi"),
+	new RegExp(`^[^:\\n]{0,30}\\b(?:${words})\\b[^:\\n]{0,20}:([^\\n]*)`, "mgi")]
 
 const mod = process.env.mod || "";
 const config = require(`../config/${mod}_config.json`);
+const MsgUtils = require(`./messageUtils.js`);
 
 /// How much of a post is kept as start, to see how it began if its name was read wrong
 const START_LENGTH = 200;
@@ -34,16 +40,17 @@ function parseProfileFields(message, content)
 		start:content.slice(0, START_LENGTH)
 	}
 	const fields = {
-		"name":nameRegex,
-		"gender":genderReg,
-		"race":raceRegex,
-		"class":classRegex
+		"name":[nameRegex],
+		"gender":makeFieldRegexes("gender|sex"),
+		"race":makeFieldRegexes("race|species"),
+		"class":makeFieldRegexes("class(?:es|\\(es\\))?")
 	}
 
-	for (var[field,regex] of Object.entries(fields))
+	for (const [field,regexes] of Object.entries(fields))
 	{
-		var matches = [...content.matchAll(regex)];
-		profile[field] = matches.length ? matches[0][1] : null;
+		//The first line that the first fitting pattern finds
+		const match = regexes.map(regex => [...content.matchAll(regex)][0]).find(match => match);
+		profile[field] = match ? match[1].replace(/[*_`]/g,"").trim() : null;
 	}
 
 	//Dummy hack to prevent the template post from getting logged
@@ -130,7 +137,36 @@ function readProfiles(messages, user = null)
 	return { profiles, unnamed };
 }
 
+///
+/// Read the profiles of both profile channels. It takes a while, because Discord gives only 100 posts at a time
+/// @guild: The server
+/// @user: Only read this player's posts. null for everyone's
+/// Returns: { profiles, unnamed, count }: as readProfiles, the PC channel first, and how many posts the channels have
+///
+async function fetchProfiles(guild, user = null)
+{
+	const profiles = [], unnamed = [];
+	let count = 0;
+	for (const id of [config.chan.pcProfile, config.chan.npcProfile])
+	{
+		const messages = await MsgUtils.fetchAll(await guild.channels.fetch(id), { reverseArray: true, userOnly: true });
+		const found = readProfiles(messages.values(), user);
+		profiles.push(...found.profiles);
+		unnamed.push(...found.unnamed);
+		count += messages.size;
+	}
+	return { profiles, unnamed, count };
+}
+
+///
+/// Make a file to attach to a reply. These files can have real names and ids, so they are never saved in the project's folder
+/// @name: What the file is called
+///
+const makeFile = (name, content) => ({ name, attachment: Buffer.from(JSON.stringify(content, null, 2)) });
+
 module.exports = {
 	parseProfile,
-	readProfiles
+	readProfiles,
+	fetchProfiles,
+	makeFile
 }

@@ -1,4 +1,4 @@
-/// Tests for reading profiles (utilities/profileUtils.js), and for the two commands that use it: /exportprofiles and /parseprofiles. All names are made up.
+/// Tests for reading profiles (utilities/profileUtils.js), and for the commands that use it: /exportprofiles, /parseprofiles and /demographics. All names are made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -14,6 +14,7 @@ const Utils = require('../../utilities/utilFuncs.js');
 const CharMeta = require('../../database/charMetaSchema.js');
 const exportCommand = require('../../handlers/commands/admincmd_ExportProfiles.js');
 const parseCommand = require('../../handlers/commands/admincmd_ParseProfiles.js');
+const demographicsCommand = require('../../handlers/commands/admincmd_Demographics.js');
 
 const CORIN = '100000000000000002', ALDER = '100000000000000001';
 
@@ -56,6 +57,23 @@ test('a profile has its fields, its post and how it starts', () =>
 		start: content.slice(0, 200), gender: 'Male', race: 'Elf', class: 'Rogue', type: 'PC' });
 });
 
+/// How players write a field, which one it is, and what is read
+const FIELDS = [
+	['Species: Elf', 'race', 'Elf'],
+	['**Race:** Tiefling', 'race', 'Tiefling'],
+	['Race: Half-Elf (Drow)', 'race', 'Half-Elf (Drow)'],
+	['Class(es): Fighter', 'class', 'Fighter'],
+	['Class: Fighter (Battlemaster) / Wizard', 'class', 'Fighter (Battlemaster) / Wizard'],
+	['Race/Class: Elf Fighter', 'class', 'Elf Fighter'],
+	['Level & Class: 5 Bard', 'class', '5 Bard'],
+	['Sexuality: Straight\nGender: Female', 'gender', 'Female'],
+	['She was a class apart', 'class', null],
+];
+for (const [content, field, value] of FIELDS)
+{
+	test(`the ${field} in ${JSON.stringify(content)} is ${value}`, () => assert.equal(parseProfile(makePost(`Name: Corin\n${content}`))[field], value));
+}
+
 // A picture before the first profile used to stop everything
 test('posts in a row belong to one profile, and a post without a name is listed apart', () =>
 {
@@ -87,7 +105,7 @@ async function runCommand(t, command, { posts, options = {}, members = {} })
 	const fetchChannel = async (id) => ({ id, toString: () => id, send: async (view) => sent.push(view), messages: { fetch: async () => ({ first: () => ({ id: null }) }) } });
 	const fetchMember = async (id) => members[id] ?? Promise.reject(new Error('Unknown Member'));
 	await command.execute({
-		options: { getBoolean: (name) => options[name] ?? null, getUser: (name) => options[name] ?? null, getMember: () => null }, member: { id: CORIN, user: { id: CORIN } },
+		options: { getBoolean: (name) => options[name] ?? null, getInteger: (name) => options[name] ?? null, getUser: (name) => options[name] ?? null, getMember: () => null }, member: { id: CORIN, user: { id: CORIN } },
 		guild: { channels: { fetch: fetchChannel }, members: { fetch: fetchMember } },
 		deferReply: async () => {}, editReply: async (view) => reply = view, followUp: async () => {},
 	});
@@ -116,6 +134,45 @@ test('the file can have only one player', async (t) =>
 {
 	const { reply } = await runCommand(t, exportCommand, { posts: POSTS, options: { user: { id: ALDER } } });
 	assert.deepEqual(JSON.parse(reply.files[0].attachment).profiles.map(({ name }) => name), ['Guard']);
+});
+
+/// Three PCs, one with two classes and one with a race that isn't known, and an NPC
+const PEOPLE = {
+	[config.chan.pcProfile]: ['Race: Elf\nClass: Fighter / Wizard\nGender: Female', 'Race: Elf\nClass: Fighter\nGender: M', 'Race: Teapot\nClass: Bard']
+		.map((text, i) => makePost(`Name: PC ${i}\n${text}`, { id: `${i}` })),
+	[config.chan.npcProfile]: [makePost('Name: Guard\nRace: Vampire Lich', { id: '9', channel: config.chan.npcProfile })],
+};
+
+test('races, classes and genders are counted for PCs and NPCs', async (t) =>
+{
+	const { reply, sent, saved } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options: { mergelimit: 0, logunknown: true, logprofiles: false } });
+	assert.equal(reply.content, 'Counted 4 profiles');
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json']);
+	assert.deepEqual(JSON.parse(reply.files[0].attachment), {
+		PC: { race: { elf: 2, 'other/unknown': 1 }, class: { bard: 1, fighter: 2, wizard: 1 }, gender: { female: 1, male: 1 } },
+		NPC: { race: { lich: 1 }, class: {}, gender: {} },
+		unknown: { PC: { race: { 'url/2': 'Teapot' } }, NPC: {} },
+	});
+	assert.deepEqual([sent, saved], [[], []]);
+});
+
+// "Half-Elf" also has the word "elf" in it. Several classes are still counted each
+test('a race with the name of another in it is counted once', async (t) =>
+{
+	const texts = ['Race: Elf', 'Race: Half-Elf (Drow)', 'Race: Half-Orc', 'Race: Hobgoblin', 'Race: Goblin\nClass: Bard / Rogue'];
+	const posts = { [config.chan.pcProfile]: texts.map((text, i) => makePost(`Name: PC ${i}\n${text}`, { id: `${i}` })) };
+	const { reply } = await runCommand(t, demographicsCommand, { posts, options: { mergelimit: 0 } });
+	const { PC } = JSON.parse(reply.files[0].attachment);
+	assert.deepEqual([PC.race, PC.class], [{ elf: 1, goblin: 1, 'half-elf': 1, 'half-orc': 1, hobgoblin: 1 }, { bard: 1, rogue: 1 }]);
+});
+
+// Without NPCs, the old command stopped
+test('small counts are merged, and the profiles are attached unless turned off', async (t) =>
+{
+	const { reply } = await runCommand(t, demographicsCommand, { posts: { ...PEOPLE, [config.chan.npcProfile]: [] }, options: { mergelimit: 1 } });
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'profiles.json']);
+	const { PC, NPC, unknown } = JSON.parse(reply.files[0].attachment);
+	assert.deepEqual([PC.race, PC.class, NPC, unknown], [{ elf: 2, 'other/unknown': 1 }, { 'other/unknown': 2, fighter: 2 }, { race: {}, class: {}, gender: {} }, undefined]);
 });
 
 // Both players left the server, and the first post is a picture. Each used to stop the command
