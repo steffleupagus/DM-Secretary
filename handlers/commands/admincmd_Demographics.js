@@ -24,7 +24,7 @@ const fieldOptions =
 		"bugbear":/bugbear/ig,
 		"centaur":/centaur/ig,
 		"changeling":/change?ling/ig,
-		"custom linage":/custom ?(?:line?age|race)?/ig,
+		"custom lineage":/custom ?(?:line?age|race)?/ig,
 		"dhampir":/(dhampir|dampire|dhampire|drampire)/ig,
 		"dragonborn":/dragonborn/ig,
 		"dwarf":/(dwarf|duergar)/ig,
@@ -78,7 +78,7 @@ const fieldOptions =
 		"paladin":/\b(pal|sorc)?(a?din|idan)\b/ig,
 		"ranger":/\b(ranger|gloomstalker|drake ?warden)\b/ig,
 		"rogue":/\b(rogue|rouge|arcane trickster|inquisitive|thief|swashbuckler)\b/ig,
-		"sorceror":/\b(sorc?(eror|erer|lock|e?r?eress)?|wild Magic)\b/ig,
+		"sorcerer":/\b(sorc?(eror|erer|lock|e?r?eress)?|wild Magic)\b/ig,
 		"warlock":/\b((sor|war|bard)?lock|hex.*)\b/ig,
 		"wizard":/\b(wiz(ard)?)\b/ig
 	},
@@ -128,23 +128,28 @@ const npcFieldOptions = {
 async function execute(interaction)
 {
 	await interaction.deferReply({flags:MessageFlags.Ephemeral})
+	const group       = interaction.options.getString('group');
+	const field       = interaction.options.getString('field');
 	const mergeLimit  = interaction.options.getInteger('mergelimit') ?? 4;
 	const logProfiles = interaction.options.getBoolean('logprofiles') ?? true;
 	const logUnknown  = interaction.options.getBoolean('logunknown') ?? false;
 	const pieCharts   = interaction.options.getBoolean('piecharts') ?? false;
+	const sliceLimit  = interaction.options.getInteger('slices') ?? undefined;
 	const refresh     = interaction.options.getBoolean('refresh') ?? false;
 
 	const { profiles, unnamed, time } = await Profile.fetchProfiles(interaction.guild, { refresh });
-	const { demographics, unknown } = countDemographics(profiles, mergeLimit);
+	const types   = group ? [group] : TYPES;
+	const counted = profiles.filter(profile => types.includes(profile.type));
+	const { demographics, unknown } = countDemographics(counted, mergeLimit, types, field ? [field] : Object.keys(fieldOptions));
 
 	const files = [Profile.makeFile("demographics.json", logUnknown ? {...demographics, unknown} : demographics)];
 	if (logProfiles) files.push(Profile.makeFile("profiles.json", {profiles, unnamed}));
 
 	//If a chart can't be drawn, the counts are still given
-	let content = `Counted ${profiles.length} profiles, read ${time}`;
+	let content = `Counted ${counted.length} profiles, read ${time}`;
 	try
 	{
-		if (pieCharts) files.push(...makePieCharts(demographics));
+		if (pieCharts) files.push(...makePieCharts(demographics, sliceLimit));
 	}
 	catch (err)
 	{
@@ -154,32 +159,31 @@ async function execute(interaction)
 	await interaction.editReply({ content, files })
 }
 
-/// Draw a picture for each field, with a pie for the PCs and one for the NPCs. A field that nobody filled in gets none
-function makePieCharts(demographics)
+/// Draw a pie chart of everything that was counted: one for each field of the PCs, and of the NPCs. A field that nobody filled in gets none
+/// @sliceLimit: How many names get their own slice. undefined for all
+function makePieCharts(demographics, sliceLimit)
 {
-	return Object.keys(fieldOptions).map(field =>
-	{
-		const pies = Object.fromEntries(TYPES.map(type => [`${type}s`, demographics[type][field]]));
-		return { name: `${field}.png`, attachment: PieChart.drawPies(field[0].toUpperCase() + field.slice(1), pies) };
-	}).filter(file => file.attachment);
+	return Object.entries(demographics).flatMap(([type, fields]) => Object.entries(fields).map(([field, counts]) => (
+		{ name: `${type}_${field}.png`, attachment: PieChart.drawPie(`${type} ${field}`, counts, sliceLimit) }))).filter(file => file.attachment);
 }
 
 ///
 /// Count what the profiles say in each field. A profile that doesn't have a field isn't counted there
 /// @profiles: From readProfiles in profileUtils.js
 /// @mergeLimit: Whatever is counted this often or less is merged into UNKNOWN. 0 merges nothing
+/// @types, @fields: Which of TYPES and fieldOptions to count
 /// → { demographics, unknown }
 ///   demographics   the counts: { PC: { race: { elf: 5 }, class, gender }, NPC }
 ///   unknown        what nothing in the lists fits, by the profile's link: { PC: { race: { link: text } }, NPC }
 ///
-function countDemographics(profiles, mergeLimit)
+function countDemographics(profiles, mergeLimit, types, fields)
 {
 	const demographics = {}, unknown = {};
-	TYPES.forEach(type =>
+	types.forEach(type =>
 	{
 		demographics[type] = {};
 		unknown[type] = {};
-		Object.keys(fieldOptions).forEach(field =>
+		fields.forEach(field =>
 		{
 			const options = Object.entries({...fieldOptions[field], ...(type == "NPC" ? npcFieldOptions[field] : {})});
 			const counts = {};
@@ -217,6 +221,16 @@ function mergeSmallCounts(counts, mergeLimit)
 const data = new SlashCommandBuilder()
 	.setName(`demographics${config.DEV ? "dev" : ""}`)
 	.setDescription('Parse all the profiles and output demographic data')
+	.addStringOption(option => option
+		.setName('field').setRequired(false)
+		.setDescription('What to count (default all)')
+		.addChoices(...Object.keys(fieldOptions).map(field => ({ name: field, value: field })))
+	)
+	.addStringOption(option => option
+		.setName('group').setRequired(false)
+		.setDescription('Whose profiles to count (default both)')
+		.addChoices(...TYPES.map(type => ({ name: `${type}s`, value: type })))
+	)
 	.addIntegerOption(option => option
 		.setName('mergelimit').setRequired(false)
 		.setDescription('Merge items with this count or less into `other/unknown` (default 4, 0 for none)')
@@ -231,7 +245,11 @@ const data = new SlashCommandBuilder()
 	)
 	.addBooleanOption(option => option
 		.setName('piecharts').setRequired(false)
-		.setDescription('Attach a pie chart of the races, classes and genders (default false)')
+		.setDescription('Attach a pie chart of each field, for PCs and for NPCs (default false)')
+	)
+	.addIntegerOption(option => option
+		.setName('slices').setRequired(false).setMinValue(1)
+		.setDescription('How many names get their own slice in a pie chart, the biggest first (default all)')
 	)
 	.addBooleanOption(option => option
 		.setName('refresh').setRequired(false)
