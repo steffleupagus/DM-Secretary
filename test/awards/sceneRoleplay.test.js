@@ -1,7 +1,8 @@
 /// Tests for recognizing who took part in a scene: each character's player, level, amount of roleplay and multiplier, and the questions
 /// that are asked when a name isn't clear.
 ///
-/// They only use /scene, auto-closing and the buttons, and read the result from what is posted. So they pass or fail on what the bot
+/// They only use /scene and auto-closing, and read the result from the award file on the DMs' post. Edit and Assign XP are in
+/// sceneApproval.test.js. So they pass or fail on what the bot
 /// does, wherever the code for it lives. Discord, the databases, the roleplay and the answers are stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,11 +17,9 @@ const CHARACTERS = [
 ];
 const NPC = 0, SKIP = -1;
 
-// The scene code sets up the RPP service and reads every character when it loads, so both are replaced first. No test can reach
-// anyone's real balance: the key is made up, and payments are only collected here, as [server, player, { cash }]
+// The scene code sets up the RPP service and reads every character when it loads, so both are replaced first. The made-up key
+// also makes sure that no test can reach anyone's real balance
 process.env.UBTOKEN = 'test';
-const paid = [];
-require('unb-api').Client.prototype.editUserBalance = async (...payment) => { paid.push(payment); };
 const LevelUtils = require('../../utilities/levelUtils.js');
 LevelUtils.findLevelData = async () => CHARACTERS;
 
@@ -29,15 +28,13 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
 const ChanUtils = require('../../utilities/channelUtils.js');
 const CharUtils = require('../../utilities/charUtils.js');
-const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
 const Questions = require('../../utilities/awards/closingPrompts.js');
 const NameMatch = require('../../utilities/awards/participants/nameMatch.js');
-const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
+const { getSceneFromAward } = require('../../utilities/awards/types/scene/award.js');
 const SceneUtils = require('../../utilities/funcsScene.js');
-const { memoryStatus } = require('./memoryStore.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
@@ -64,17 +61,27 @@ function makeRoleplay(names)
 }
 
 ///
-/// What the DMs' post should say about a character. The rest is as in makeRoleplay: 10,000 characters in 10 posts on one day, which
+/// What the award should say about a character. The rest is as in makeRoleplay: 10,000 characters in 10 posts on one day, which
 /// earns the full multiplier of 1.
 ///
 const entry = ({ name, char = name, user, level, length = 10000, posts = 10, daily = ['2026-01-01'], xp = 1, ...rest }) =>
 	({ name, char, user, level, rp: { length, posts, days: daily.length }, daily, xp, ...rest });
 
-/// Read the characters from an approval post's embed: each one's Data link holds everything the bot knows about them
-const readEntries = (embed) => embed.data.fields
-	.map(field => field.value.match(/\[Data\]\([^?]*\?input=(.*)\)$/)?.[1])
-	.filter(data => data)
-	.map(data => JSON.parse(decodeURIComponent(data)));
+///
+/// Read the characters from an approval post's award file. Who the bot had to choose is marked as processData marks it: isGuess, isOnly, isPartial
+/// and other
+///
+function readEntries({ files: [file] })
+{
+	const award = JSON.parse(file.attachment.toString());
+	return getSceneFromAward(award).map((one, i) =>
+	{
+		const { user, char, names } = award.participants[i];
+		const marks = (award.closure.guesses ?? []).filter(guess => guess.user === user && guess.char === char && names.includes(guess.name))
+			.map(({ isOnly, isPartial, other }) => ({ ...(isPartial ? { isPartial } : { isGuess: true }), ...(isOnly ? { isOnly } : {}), ...(other ? { other } : {}) }));
+		return Object.assign(one, ...marks);
+	});
+}
 
 /// A question as it was shown: its title, the choices in the menu, and the buttons under it
 const describeQuestion = ({ embeds, components }) => ({
@@ -89,29 +96,18 @@ const describeQuestion = ({ embeds, components }) => ({
 ///   answers  the answers to the menus and buttons, in order: a button's name, a list with the menu's choice, or null for no answer
 ///   players  the answers to "Who played this?", in order: a player's id, 'skip', 'cancel', or null for no answer
 ///   isPrivate  whether only whoever closes the scene sees its messages
-///   shadow   whether a closed scene is compared with the new code: true, false, or 'fails' if the debug channel can't be reached
-/// → { asked, npcButtons, playerQuestions, told, debug, close, autoClose, edit, assignNPC }: the questions that were asked, their NPC buttons, the questions about
-///   a player as { text, buttons, time, ids }, what the channel was told, the posts in the debug channel, and the ways to use the scene code. close and autoClose give { entries, error }: the
-///   characters on the DMs' post, or null if there is none, and the message of the error it ended with
+/// → { asked, npcButtons, playerQuestions, told, close, autoClose }: the questions that were asked, their NPC buttons, the questions about a player as
+///   { text, buttons, time, ids }, what the channel was told, and the ways to close the scene. Both give { entries, error }: the characters in the award
+///   on the DMs' post, or null if there is none, and the message of the error it ended with
 ///
-function makeServer(t, { names, answers = [], players = [], isPrivate = true, shadow = false })
+function makeServer(t, { names, answers = [], players = [], isPrivate = true })
 {
-	const dm = [], asked = [], npcButtons = [], playerQuestions = [], told = [], debug = [];
-	const dmMessage = () => ({ id: '300000000000000001', url: 'https://example.com/dm', embeds: [dm[0].embeds[0].data], attachments: [] });
-	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; },
-						messages: { fetch: async () => dmMessage() } };
+	const dm = [], asked = [], npcButtons = [], playerQuestions = [], told = [];
+	const dmChannel = { id: DM_PING, send: async (post) => { dm.push(post); return { edit: async () => {} }; } };
 	const guild = { id: GUILD, channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) } };
 	const channel = { id: CHANNEL, name: 'A quiet inn', guild, isThread: () => false, send: async () => {}, toString: () => `<#${CHANNEL}>` };
-	const channels = { fetch: async () =>
-	{
-		// The comparison may only start once the DMs have their post and the channel is unlocked
-		assert.deepEqual([dm.length, Mutex.test(CHANNEL)], [1, false]);
-		if (shadow === 'fails')
-			throw new Error('No debug channel');
-		return { send: async (post) => { debug.push(post); } };
-	} };
-	const client = { commands: new Map(), channels };
-	config.FEATURES.AWARDS.SCENE = shadow ? 'shadow' : 'off';
+	// Nothing goes wrong in these tests, so nothing may be reported
+	const client = { commands: new Map(), channels: { fetch: async () => assert.fail('Something was reported') } };
 
 	// The live code logs every character
 	t.mock.method(console, 'log', () => {});
@@ -121,10 +117,6 @@ function makeServer(t, { names, answers = [], players = [], isPrivate = true, sh
 	t.mock.method(ChanUtils, 'isRoleplayChannel', () => true);
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => makeRoleplay(names));
-	const status = memoryStatus();
-	t.mock.method(StatusRecordDB, 'awardStatusDB', () => status);
-	// Nothing was earned earlier that day
-	t.mock.method(ExpUtils, 'updateDailyExp', async (data) => ({ ...data, xp: { ...data.xp, total: data.xp.xp } }));
 	t.mock.method(Prompt, 'collectAllInteractions', async (prompt) =>
 	{
 		asked.push(describeQuestion(prompt.post));
@@ -148,19 +140,16 @@ function makeServer(t, { names, answers = [], players = [], isPrivate = true, sh
 	// From the message menu, the staff member closes it for real
 	t.mock.method(Questions, 'askCloseType', async () => 'official');
 	CharUtils.charCache = CHARACTERS;
-	paid.length = 0;
 
 	///
-	/// A command or a click, by Corin Vale's player.
+	/// A command, by Corin Vale's player.
 	///   isMenu   whether it came from the message menu, which doesn't ask the players to confirm
-	///   message  the post that a clicked button is on
 	///
-	const makeInteraction = ({ isMenu = false, message = null } = {}) => ({
-		id: '500000000000000001', customId: 'scene', guild, channel, client, message, ephemeral: isPrivate,
+	const makeInteraction = ({ isMenu = false } = {}) => ({
+		id: '500000000000000001', customId: 'scene', guild, channel, client, ephemeral: isPrivate,
 		user: { id: CORIN, toString: () => `<@${CORIN}>` }, member: { displayName: 'Tester', roles: { cache: new Map() } },
 		isContextMenuCommand: () => isMenu, deferReply: async () => {},
-		// In DEV, the old code also notes a payment with this, without an embed
-		followUp: async ({ embeds }) => { told.push(embeds?.[0].description ?? ''); return { delete: async () => {} }; },
+		followUp: async ({ embeds }) => { told.push(embeds[0].description ?? embeds[0].data?.description ?? ''); return { delete: async () => {} }; },
 		editReply: async (post) => ({ post, edit: async () => {}, awaitMessageComponent: (options) => answerPlayer(post, options) }),
 	});
 
@@ -170,34 +159,13 @@ function makeServer(t, { names, answers = [], players = [], isPrivate = true, sh
 		let error = null;
 		try { await closing(); }
 		catch (err) { error = err.message; }
-		return { entries: dm.length ? readEntries(dm[0].embeds[0]) : null, error };
+		return { entries: dm.length ? readEntries(dm[0]) : null, error };
 	};
 
 	return {
-		asked, npcButtons, playerQuestions, told, debug,
+		asked, npcButtons, playerQuestions, told,
 		close: () => run(() => SceneUtils.processScene(makeInteraction({ isMenu: true }), { id: '1' })),
 		autoClose: () => run(() => SceneUtils.autoCloseScene({ channel, guild, client })),
-
-		// The DMs' Edit button. → the characters on the changed post, or null if it wasn't changed. The posts here have no
-		// award file. sceneApproval.test.js has Edit on a post with one
-		edit: async () =>
-		{
-			let update = null;
-			const message = { ...dmMessage(), edit: async ({ embeds }) => { update = embeds[0]; } };
-			await SceneUtils.handleEdit(makeInteraction({ message }));
-			return update && readEntries(update);
-		},
-
-		// The players' Assign XP button, on an exp log post where Corin Bale is a pending NPC. → that post's field afterwards, or null
-		assignNPC: async () =>
-		{
-			let update = null;
-			const embeds = [{ title: 'Scene', footer: { text: '300000000000000001|' }, fields: [{ name: 'Corin Bale (NPC)', value: '`NPC (Pending)`' }] }];
-			const message = { id: '300000000000000002', url: 'https://example.com/log', createdTimestamp: Date.UTC(2026, 0, 2), embeds,
-							  edit: async ({ embeds: [embed] }) => { update = embed.data.fields[0]; } };
-			await SceneUtils.handleNPC(makeInteraction({ message }));
-			return update;
-		},
 	};
 }
 
@@ -397,116 +365,10 @@ test('with nobody to ask, an unknown player is skipped', async (t) =>
 	assert.deepEqual(server.playerQuestions, []);
 });
 
-// --- Shadow mode ---
-
-// Making the DMs' post changes the list of characters, so this also shows that the comparison got its own copy
-test('a closed scene is compared with the new code', async (t) =>
+// Closing a scene says NPC. Only Assign XP calls that button RPP
+test('the button for an NPC is called NPC', async (t) =>
 {
-	const server = makeServer(t, { shadow: true, answers: ['default'], names: [
-		UNCLEAR_NAME,
-		{ name: 'Corin Vale', user: CORIN, dates: ['2026-01-02'] },
-		{ name: 'Brann', user: CORIN, length: 100 },
-		{ name: 'Innkeeper', user: NEWCOMER },
-	] });
-	const { error } = await server.close();
-	assert.equal(error, null);
-	assert.equal(server.debug.length, 1);
-	const [{ title, description }] = server.debug[0].embeds;
-	assert.equal(title, 'Scene shadow: no differences');
-	assert.deepEqual(description.split('\n').slice(2).map(line => line.slice(line.indexOf('**'))), [
-		'**Corin Vale** (6) · `2`x · `1200` exp',
-		'**Brann** (Skip) · `0`x',
-		'**Innkeeper** (NPC) · `1`x · `1000` RPP',
-	]);
-});
-
-// Neither the comparison nor the report about it can be posted. Closing doesn't notice
-test('a comparison that fails leaves the scene closed', async (t) =>
-{
-	const { entries, error } = await makeServer(t, { names: [{ name: 'Alder', user: ALDER }], shadow: 'fails' }).close();
-	assert.equal(error, null);
-	assert.equal(entries.length, 1);
-});
-
-test('a cancelled scene isn\'t compared', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['cancel'], shadow: true });
+	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['npc'] });
 	await server.close();
-	assert.deepEqual(server.debug, []);
-});
-
-// --- The Edit button ---
-
-// A DM picks the entry first, and then what it should be. A name that was recognized is asked about too
-test('Edit gives an entry to another character', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['default', ['Corin Vale'], ['Brann']] });
-	await server.close();
-	assert.deepEqual(await server.edit(), [entry({ ...UNCLEAR_NAME, char: 'Brann', level: 3 })]);
-	assert.deepEqual(server.asked.slice(1), [
-		{ title: null, options: ['Corin Vale', 'null'], buttons: [] },
-		{ title: 'Updating Character: `Corin Vale`', options: ['Corin Vale', 'Brann'], buttons: ['default', 'npc', 'skip', 'cancel'] },
-	]);
-});
-
-// The player's other entries can be chosen too, even an NPC, which has no level on record. The two are then merged
-test('Edit merges an entry into another one', async (t) =>
-{
-	const server = makeServer(t, { names: [{ name: 'Corin Vale', user: CORIN }, { name: 'Innkeeper', user: CORIN }],
-								   answers: ['npc', ['Corin Vale'], ['Innkeeper']] });
-	await server.close();
-	assert.deepEqual(await server.edit(), [entry({ name: 'Corin Vale\u200BInnkeeper', char: 'Innkeeper', user: CORIN, level: NPC,
-												   length: 20000, posts: 20 })]);
-	assert.deepEqual(server.asked.at(-1).options, ['Corin Vale', 'Brann', 'Innkeeper']);
-});
-
-test('Edit changes nothing when it is cancelled', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['default', ['Corin Vale'], 'cancel'] });
-	await server.close();
-	assert.equal(await server.edit(), null);
-});
-
-// --- The Assign XP button ---
-
-// Level 6 earns 600 for a full multiplier. An NPC can't be skipped here, so there is no Skip button
-test('Assign XP gives the exp to a character', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['npc', ['Corin Vale']] });
-	await server.close();
-	const field = await server.assignNPC();
-	assert.equal(field.name, 'Corin Vale (6)');
-	assert.match(field.value, /Gain: `600`xp/);
-	assert.deepEqual(server.asked.at(-1), { title: 'Updating Character: `Corin Bale`', options: ['Corin Vale', 'Brann'],
-											buttons: ['default', 'npc', 'cancel'] });
-	assert.deepEqual(paid, []);
-});
-
-// Only here is the button called RPP. Closing a scene and the DMs' Edit still say NPC
-test('the NPC button is called RPP only in Assign XP', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['npc', ['Corin Bale'], 'npc', 'npc'] });
-	await server.close();
-	await server.edit();
-	await server.assignNPC();
-	assert.deepEqual(server.npcButtons.filter(Boolean), [['NPC', '👥'], ['NPC', '👥'], ['RPP', 'd20']]);
-});
-
-// The RPP button pays RPP instead. DEV never pays
-test('Assign XP can give RPP instead', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['npc', 'npc'] });
-	await server.close();
-	const field = await server.assignNPC();
-	assert.equal(field.name, 'Corin Bale (NPC)');
-	assert.match(field.value, /`1000`/);
-	assert.deepEqual(paid, config.DEV ? [] : [[GUILD, CORIN, { cash: 1000 }]]);
-});
-
-test('Assign XP changes nothing when it is cancelled', async (t) =>
-{
-	const server = makeServer(t, { names: [UNCLEAR_NAME], answers: ['npc', 'cancel'] });
-	await server.close();
-	assert.equal(await server.assignNPC(), null);
-	assert.deepEqual(paid, []);
+	assert.deepEqual(server.npcButtons, [['NPC', '👥']]);
 });

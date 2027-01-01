@@ -36,7 +36,7 @@ For what is built next, see [plan_awards.md](../plan_awards.md). For the decisio
    open. Otherwise the transcript is
    posted, `sendApprovalMessage` sends the DMs their post with `award.json` on it, and the scene break closes the duel.
 3. **A DM clicks a button.** `button` in `cmd_EndDuel.js` checks for the file, then `duelButtonActions` picks the function below. A post without a file is
-   from before Duel 5, and its buttons only say that it is too old.
+   from before Duel 5, and its buttons only say that they have expired.
 
 | Button | Function | File |
 |---|---|---|
@@ -730,9 +730,8 @@ One record per approval post, while a click is being carried out. Loaded only by
 | Name | Purpose | Used by | Status |
 |---|---|---|---|
 | `execute(interaction, message)` | Runs `/duel`, or a duel closed from the message menu | Discord, `menuConclude.js` | Changed (1, 2, 13) |
-| `button(interaction)` | Sends every duel button to the right code, and says so if a post is too old | Discord, through `interactionCreate.js` | Changed (2, 5 to 8, 13) |
+| `button(interaction)` | Sends every duel button to the right code, and says so if a post's buttons have expired | Discord, through `interactionCreate.js` | Changed (2, 5 to 8, 13) |
 | `duelButtonActions` | Which function each button on an approval post runs, and whether it opens a pop-up (`popup`) or is DEV only (`dev`) | `button`, tests | New (8 to 10) |
-| `NO_AWARD_FILE` | What a DM is told who clicks a button on a post without a file | `button` | New (13) |
 | `handleDuelButton(interaction, action)` | Answers the click privately, unless it opens a pop-up, then runs the action | `button` | New (8) |
 | `data` | The command's definition. DEV also has a `private` option | Discord | Changed (2) |
 | `requiredRoles` | Who may use the command in DEV | This file | Same |

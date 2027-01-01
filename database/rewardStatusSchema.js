@@ -2,7 +2,6 @@
 /// An approval in progress: one record per DM approval post, kept only while a DM's click on it is being carried out.
 /// It says what has been done so far, so that a click after a restart can carry on instead of starting again. The award
 /// itself stays in the post's award.json, which is edited once, at the end; the record is then deleted.
-/// Assign XP on a scene's exp log post keeps one too, only to notice that it was cut off (assignNPC in funcsScene.js).
 /// Undo keeps one while it takes RPP back, under an id of its own (payout.js).
 /// Read and written only through utilities/awards/statusRecordDB.js.
 ///

@@ -2189,13 +2189,13 @@ test('Note opens with its pop-up', async (t) => {
 });
 
 /// Posts from before Duel 5 have no award file, so none of their buttons can work. The DM is told so privately, and nothing runs
-test('a button on a post without a file only says that it is too old', async (t) => {
+test('a button on a post without a file only says that it has expired', async (t) => {
 	for (const customId of ['duel.approve', 'duel.winOnly', 'duel.undo', 'duel.note'])
 	{
 		const { ran, deferred, replies } = await route(t, customId, { withFile: false });
 		assert.deepEqual([ran, deferred, replies.length], [[], [], 1], customId);
 		assert.equal(replies[0].flags, MessageFlags.Ephemeral);
-		assert.match(replies[0].embeds[0].description, /too old/);
+		assert.match(replies[0].embeds[0].description, /have expired/);
 	}
 });
 

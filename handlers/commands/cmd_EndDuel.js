@@ -6,6 +6,7 @@ const mod		= process.env.mod || "";
 const config	= require(`../../config/${mod}_config.json`);
 const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
 const { LAYOUT, PREFIX, THUMB } = require(`../../utilities/awards/constants.js`)
+const { CLICK_REPLY } = require(`../../utilities/awards/replies.js`)
 const util		= require('util')
 
 async function execute(interaction, message=null) {
@@ -43,7 +44,7 @@ async function button(interaction) {
 	}
 	// Every other button is on an approval post, and works from its award file. Only posts from before Duel 5 have none
 	if (!hasAwardFile(interaction.message)) {
-		await interaction.reply({embeds:[{description:`${NO_AWARD_FILE}\n${LAYOUT.SPACER}`, thumbnail:{url:THUMB.DUEL}}], flags:MessageFlags.Ephemeral});
+		await interaction.reply({embeds:[{description:`${CLICK_REPLY.COMMON.BUTTONS_EXPIRED}\n${LAYOUT.SPACER}`, thumbnail:{url:THUMB.DUEL}}], flags:MessageFlags.Ephemeral});
 		return;
 	}
 	// A button that isn't in the list does nothing, so that it can't decide a duel by accident
@@ -51,9 +52,6 @@ async function button(interaction) {
 	if (action)
 		await handleDuelButton(interaction, action);
 }
-
-/// What a DM is told who clicks a button on a post without an award file
-const NO_AWARD_FILE = "This post is too old for its buttons to work: it has no award file. Nothing was changed."
 
 ///
 /// What each button on an approval post does, by its customId. Each action:

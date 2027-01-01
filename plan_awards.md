@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-8 (scene files are `"on"`) · **Now:** Scene 9 (on `award_scene_autoclose`; both parts are built) · **Next:** Scene 10, after Scene 9 has been live for a week
+**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-9 (scene files are `"on"`) · **Now:** Scene 10, built on `award_scene_cleanup`, to be run on Replit and in DEV · **Next:** Scene 11, which needs the owner's `getPairedRPChannel`
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -69,8 +69,8 @@ publish → watch it live → next piece.
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
-| **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | Part 1 built 2026-12-31 on `award_scene_autoclose`; tests pass on Replit and in DEV. Part 2 built on the same day, to be run on Replit and in DEV |
-| **Scene 10** | The old scene code is removed | |
+| **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | **Live on `main`** (PR 296, 2026-12-31). An archived scene and a `!br` are still to be seen on the live bot |
+| **Scene 10** | The old scene code is removed, and a scene that can't get its award file stays open | Built 2026-12-31 on `award_scene_cleanup`. To be run on Replit and in DEV |
 | **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
@@ -348,7 +348,7 @@ Deletes the old duel approval code, the data link and shadow mode. Not only dele
      instead, by its players with /duel and by staff from the message menu (owner, 2026-12-21, decision 62). Also fixed: `/duel` searched 500 messages, not the 1,000 it was meant to.
   3. **Delete the old code (live, 2026-12-22):** the old approval buttons and their code, the Data link, shadow mode, the old exp
      tables and the prompts nothing uses any more. Three things change besides:
-     - A post without an award file can't be used any more. Its buttons say that it is too old. **Check that none is waiting before publishing.**
+     - A post without an award file can't be used any more. Its buttons say that they have expired. **Check that none is waiting before publishing.**
      - The setting `FEATURES.AWARDS.DUEL` no longer does anything: duels always use the award file and the cap record. It goes in Finish 1.
      - There is only one calculation, so there are no two results to compare. The duel is also read only once (owner, 2026-12-22): the award is
        made from what the players confirmed. Only the levels are looked up again. If one was updated with `!xp` meanwhile, the closing is
@@ -967,7 +967,7 @@ The menu "Who should ... be?" has up to six options that aren't characters, more
   4. Click Change Player, and pick someone without characters: there are only buttons, and the text says that an NPC gets RPP. Click NPC.
   5. Click Unknown on an entry, then Edit it: the first row only has Skip and Cancel.
 
-#### Scene 9, part 1: Auto-close with the new rules (built 2026-12-31; tests pass on Replit and in DEV, owner, 2026-12-31)
+#### Scene 9, part 1: Auto-close with the new rules (live on `main`, PR 296, 2026-12-31)
 
 Most of it was live already: archived scenes get an award file since Scene 2, and the bot's choices follow the new rules and are noted since Scene 8 part 5. What is new:
 
@@ -985,7 +985,7 @@ Most of it was live already: archived scenes get an award file since Scene 2, an
   4. If Discord offers the menu in an archived thread, use it there: the thread ends archived.
 - **Watch on the live bot,** because DEV can't show it: the first archived scene. The DMs' post has the warning, the thread has the summary and the scene break, and it is archived.
 
-#### Scene 9, part 2: Avrae's `!br` (built 2026-12-31; to be run on Replit)
+#### Scene 9, part 2: Avrae's `!br` (live on `main`, PR 296, 2026-12-31)
 
 **Why:** the bot takes any scene break as the end of a scene, whoever posted it. After Avrae's, `/scene` finds no roleplay and answers with a break, which looks as if it had closed the scene. Archiving does nothing, because the last message is a bot's. If the players write on, only the later part is awarded.
 (Found by reading the code.)
@@ -1004,6 +1004,24 @@ Most of it was live already: archived scenes get an award file since Scene 2, an
 - **Test in DEV:** `/scene` right after a scene was closed: "No Scene To Close", and no break.
 - **Watch on the live bot,** because DEV doesn't delete breaks: use `!br` in a scene. The break goes, the advice comes and goes after a minute, and `/scene` then closes the whole scene. If the break stays without a report, Avrae's post has more in it than the break (`isOnlySceneBreak` in `messageUtils.js`).
 
+#### Scene 10: Remove the old scene code (built 2026-12-31; to be run on Replit and in DEV)
+
+Mostly deletions: everything that worked from the Data links in an approval post. Scene award files have been on for the live bot since 2026-12-24, so the week is over.
+The week counts from there, not from Scene 9, which replaced none of this (decision 112). Three things change besides:
+
+- **A scene without an award file stays open,** as a duel does (decision 113). Before, the DMs got a post with the old buttons. If the award can't be made or the file can't be sent, nothing is posted, whoever
+  ran `/scene` is told "Scene Not Closed", and the debug channel has the reason, once. It can be closed again after that is fixed. A thread that was archived stays archived, so that scene has to be closed by hand.
+- **Buttons on old posts say that they have expired.** That goes for Approve, Reject, Edit, Note and Undo on a post without a file, and Assign XP on a scene from before Scene 5 (decision 78). Nothing is given. All old
+  posts have been assigned (owner, 2026-12-31).
+- **The setting `FEATURES.AWARDS.SCENE` no longer does anything:** scenes always use the award file and the cap record, also in `/expcap`. It goes in Finish 1. The comparison after closing (shadow mode) is gone too. The
+  check before closing stays: if the approval post and the award would say different things, the scene stays open.
+
+What DMs and players read stays the same. An approval post has at most 12 characters, about as many as fitted when each one had a Data link. Only DEV loses something: the private "XP: +600" messages after Approve.
+
+- **Test in DEV:** close a scene with `/scene`, and approve, undo and reject it. Use Edit and Assign XP. Close one with "Conclude Scene (Auto)". Take away the bot's right to attach files in the
+  DMs' channel and close a scene: nothing is posted, and it can be closed once the right is back. Look at `/expcap`. Click a button on an old post without a file, if there still is one.
+- **Way back:** revert the pull request. Setting the feature to `"off"` does nothing any more.
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -1017,7 +1035,7 @@ Most of it was live already: archived scenes get an award file since Scene 2, an
 | **Scene 7: DM edits** | Part 1, what today's Edit does: move an entry to another of the player's characters, merge it into one that is already there, mark it as an NPC, or leave it out. Part 2: split merged characters. Parts 3 and 4, RPP through Edit and reversing single changes, were dropped. Part 5: change whose entry it is. Part 6: RPP for exp over the daily cap. Part 7: buttons in Edit. See [the parts of Scene 7](#scene-7-the-parts) |
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
-| **Scene 10: Remove the old scene code** | Only deletions, after a week live. Except that the Assign NPC XP buttons of old posts then answer that the scene is too old. Players need no cutoff date: the past scenes have all been given RPP already (owner, 2026-12-27, decision 78) |
+| **Scene 10: Remove the old scene code** | Mostly deletions, after a week live. Assign NPC XP on old posts then answers that it has expired. A scene that can't get its award file stays open (decisions 78 and 113) |
 | **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel`. From then on, a scene with only one player is refused automatically (decision 96) |
 | **Scene 12: Closing paired channels** | Every paired channel gets the summary and the scene break |
 | **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
@@ -1089,7 +1107,8 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - A player chooses once per award. Staff can reset that, which takes back what was given. (15, 81) No answer changes nothing. (79)
 - When Staff choose for a player, that is final for the player too. Staff can re-assign it. (80)
 - An NPC's exp uses the daily cap of the character who gets it. Several NPCs given to one character share that one cap.
-- Old Assign NPC XP buttons work as they did until Scene 10. (78)
+- Old Assign NPC XP buttons say that they have expired, from Scene 10 on. (78)
+- A scene without an award file stays open. (113)
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)

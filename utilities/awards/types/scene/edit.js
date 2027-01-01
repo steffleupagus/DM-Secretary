@@ -33,7 +33,7 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
 const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
+const { getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
@@ -419,7 +419,7 @@ function buildEditedSceneEmbed(message, award)
 {
 	const { color, ...embed } = message.embeds[0].toJSON();
 	const scene = embed.fields.find(field => field.name === 'Scene');
-	const fields = [...removeDataLinks(SceneUtils.buildSceneCharacterFields(getSceneFromAward(award))), scene, embed.fields.at(-1)];
+	const fields = [...SceneUtils.buildSceneCharacterFields(getSceneFromAward(award)), scene, embed.fields.at(-1)];
 	return placeNote(placeAssigned(placeIssues(new EmbedBuilder({ ...embed, fields }), award), award), award);
 }
 

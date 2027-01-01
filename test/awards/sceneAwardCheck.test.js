@@ -1,5 +1,5 @@
-/// Tests for a scene's exp worked out by the new code, and for the comparison with the live bot's (shadow mode). That it runs when a
-/// scene is closed is tested with closing: sceneRoleplay.test.js for /scene, closeScene.test.js for auto-closing.
+/// Tests for a scene's exp worked out for the award, and for the check that the approval post says the same. That a scene stays open if they differ
+/// is tested in closeScene.test.js and sceneCommand.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -14,8 +14,8 @@ const { MULT } = require('../../utilities/awards/constants.js');
 const { assignExperience, consolidateData } = require('../../utilities/awards/participants/roleplay.js');
 const { calcSceneExp } = require('../../utilities/awards/rules/exp.js');
 const { calcRoleplayMult } = require('../../utilities/awards/rules/mult.js');
-const { BUILDER_PING } = require('../../utilities/awards/report.js');
-const { shadowScene } = require('../../utilities/awards/types/scene/shadow.js');
+const { calcSceneRewards } = require('../../utilities/awards/types/scene/calc.js');
+const { compareSceneRewards, postSceneComparison } = require('../../utilities/awards/types/scene/awardCheck.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
 const CHANNEL = '200000000000000001', START = 'https://example.com/start';
@@ -70,7 +70,7 @@ const makeCharacter = ({ char, user = ALDER, level = 5, length = 10000, daily = 
 	({ name: char, char, user, level, rp: { length, posts: 10 }, daily, ...rest });
 
 ///
-/// A closed scene, as funcsScene.js hands it over: the live bot's result, and a copy of the characters from before.
+/// A scene as createSceneAward gets it: what the approval post shows, and a copy of the characters from before.
 ///   names   who posted: a list of what makeCharacter takes
 ///
 function makeScene(names)
@@ -79,22 +79,27 @@ function makeScene(names)
 	return { channel: CHANNEL, start: START, live, characters: names.map(makeCharacter) };
 }
 
+/// The line at the top of the post
+const NOTE = 'What this means';
+
 ///
-/// Compare a scene, and read what was posted in the scene debug channel.
-/// → { title, header, lines, files, posts }: the post's title, its first line, a line for each character, the attached files as
-///   [{ name, data }], and how many posts there were
+/// Compare a scene, post that in the scene debug channel, and read it back.
+/// → { same, title, header, lines, files, description }: whether both sides agree, the post's title, its first line, a line for each character, the
+///   attached files as [{ name, data }], and the whole text
 ///
 async function compareScene(scene)
 {
 	const sent = [];
 	const channels = { fetch: async (id) => { assert.equal(id, config.debug.scene); return { send: async (post) => { sent.push(post); } }; } };
-	await shadowScene({ channels }, scene);
+	const result = calcSceneRewards(consolidateData(scene.characters));
+	const { same, lines: compared } = compareSceneRewards(scene.live, result);
+	await postSceneComparison({ channels }, scene, compared, { live: scene.live, new: result }, NOTE);
 	const [{ embeds: [{ title, description }], files, allowedMentions }] = sent;
-	// A comparison pings nobody. Only a fault pings the Builders
-	assert.deepEqual(allowedMentions, title.includes('Award error') ? BUILDER_PING.allowedMentions : { parse: [] });
-	const [header, , ...lines] = description.split('\n');
-	return { title, header, lines, description, posts: sent.length,
-			 files: files.map(({ name, attachment }) => ({ name, data: JSON.parse(attachment.toString()) })) };
+	// A comparison pings nobody
+	assert.deepEqual(allowedMentions, { parse: [] });
+	const [header, note, , ...lines] = description.split('\n');
+	assert.equal(note, NOTE);
+	return { same, title, header, lines, description, files: files.map(({ name, attachment }) => ({ name, data: JSON.parse(attachment.toString()) })) };
 }
 
 /// Alder at level 5 and Corin Vale at level 6, with a multiplier of 1 each
@@ -102,7 +107,7 @@ const TWO = [{ char: 'Alder' }, { char: 'Corin Vale', user: CORIN, level: 6 }];
 
 // Every kind of character: over several days and two names, with a level, an NPC waiting for a choice, an NPC that gets RPP, one who was
 // skipped, and one who wrote too little
-test('the same result is posted as no differences', async () =>
+test('the same result has no differences', async () =>
 {
 	const scene = makeScene([
 		{ char: 'Corin Vale', user: CORIN, level: 6 },
@@ -113,9 +118,8 @@ test('the same result is posted as no differences', async () =>
 		{ char: 'Innkeeper', level: NPC, rpp: 1 },
 		{ char: 'Zyx', level: SKIP },
 	]);
-	const { title, header, lines, files, posts } = await compareScene(scene);
-	assert.equal(posts, 1);
-	assert.equal(title, 'Scene shadow: no differences');
+	const { same, header, lines } = await compareScene(scene);
+	assert.equal(same, true);
 	assert.equal(header, `<#${CHANNEL}> · [Scene start](${START})`);
 	assert.deepEqual(lines, [
 		`${yes} **Corin Vale** (6) · \`2\`x · \`1200\` exp`,
@@ -125,11 +129,9 @@ test('the same result is posted as no differences', async () =>
 		`${yes} **Innkeeper** (NPC) · \`1\`x · \`1000\` RPP`,
 		`${yes} **Zyx** (Skip) · \`1\`x`,
 	]);
-	// Nothing to look into, so no file
-	assert.deepEqual(files, []);
 });
 
-// Each time the live bot is said to have got something else for Alder. Only Alder is marked, and comes first
+// Each time the approval post is said to show something else for Alder. Only Alder is marked, and comes first
 const DIFFERENCES = [
 	{ what: 'multiplier', change: { xp: 0.5 }, line: '(5) · `0.5`x live, `1`x new · `250` exp live, `500` exp new' },
 	{ what: 'level', change: { level: 4 }, line: '(4) · level `4` live, level `5` new · `1`x · `250` exp live, `500` exp new' },
@@ -142,8 +144,8 @@ for (const { what, change, line } of DIFFERENCES)
 	{
 		const scene = makeScene(TWO);
 		Object.assign(scene.live.find(character => character.char === 'Alder'), change);
-		const { title, lines, files } = await compareScene(scene);
-		assert.equal(title, 'Scene shadow: different');
+		const { same, title, lines, files } = await compareScene(scene);
+		assert.deepEqual([same, title], [false, 'Scene not closed: two different results']);
 		assert.deepEqual(lines, [`${warn} **Alder** ${line}`, `${yes} **Corin Vale** (6) · \`1\`x · \`600\` exp`]);
 		// Both sides' characters
 		assert.deepEqual(files.map(file => file.name), ['data.json']);
@@ -164,8 +166,8 @@ test('a character that only one side has is listed once for each', async () =>
 {
 	const scene = makeScene([{ char: 'Alder' }]);
 	scene.live[0].user = CORIN;
-	const { title, lines } = await compareScene(scene);
-	assert.equal(title, 'Scene shadow: different');
+	const { same, lines } = await compareScene(scene);
+	assert.equal(same, false);
 	assert.deepEqual(lines, [`${warn} **Alder** (5) · only in the live result`, `${warn} **Alder** (5) · only in the new result`]);
 });
 
@@ -179,14 +181,4 @@ test('a very long scene is cut, but never its differences', async () =>
 	assert.ok(lines[0].startsWith(`${warn} **Guest 100 `), lines[0]);
 	// Everyone is either listed or counted
 	assert.equal(lines.at(-1), `…and ${100 - (lines.length - 1)} more`);
-});
-
-// Something breaks before there is a result. It is reported in the same channel, with what was handed over, and nothing is thrown
-test('a fault is reported instead, and never thrown', async (t) =>
-{
-	t.mock.method(console, 'error', () => {});	// The fault is logged too
-	const { title, files, posts } = await compareScene({ ...makeScene(TWO), characters: null });
-	assert.equal(posts, 1);
-	assert.ok(title.endsWith('Award error: scene'), title);
-	assert.equal(files[0].data.live.length, 2);
 });

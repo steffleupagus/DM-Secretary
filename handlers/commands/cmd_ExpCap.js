@@ -90,10 +90,9 @@ async function getExpData(user, chars = null, ago = 0) {
 	return data;
 }
 
-/// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp. Scenes only use the
-/// record when they have an award file, so when the setting is "on"
+/// Whether a type's daily cap is kept in the cap record, which also keeps past days. The others are in dailyExp
 function usesCapRecord(type) {
-	return type === "duel" || (type === "scene" && config.FEATURES.AWARDS.SCENE === "on")
+	return type === "duel" || type === "scene"
 }
 
 ///

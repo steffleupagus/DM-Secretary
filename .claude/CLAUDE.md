@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (both parts are built), Scenes 10-13, Duels 15-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (built), Scenes 11-13, Duels 15-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -49,17 +49,16 @@ RPP awards that DMs approve.
     those notes, or from the file once they are cleared, and lists whose RPP was taken back in a `rewardStatus` record. DEV only logs payments.
     Scene exp over the daily cap is paid as RPP (`calcOverCapRpp` in `types/scene/calc.js`), also when it was given to a character (`setEntryRpp`).
   - `approvalPrompts.js` asks the DM who clicked a button for more: the menus, buttons and pop-ups of Reject, Edit (duels and scenes) and Note.
-  - `types/scene/shadow.js` compares a closed scene's exp with the new sums (`types/scene/calc.js`) and posts it in the scene debug
-    channel. It pays nothing.
+  - `types/scene/awardCheck.js` checks that a scene's award says the same as its approval post, and posts in the scene debug channel if not. The scene then stays open.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
     It also merges characters for closing and Edit, and keeps what was written under each name (`parts`).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders). Edit for
-    posts without a file and Assign XP for older scenes are still in `funcsScene.js`.
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders).
+    Buttons on posts from before these files say that they have expired.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
     saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
     deadline (`time.getChoiceDeadline`) nobody can choose or change anything, and a late approval gives RPP (`giveRppToWaiting` in `choices.js`, Scene 6).
   - `types/scene/deadline.js` is the nightly job that gives RPP for what nobody chose in time. `capReset.js` runs it.
-  - `FEATURES.AWARDS.SCENE` picks what scenes use: `"on"` (award files), `"shadow"` (only the comparison) or `"off"`.
+  - `FEATURES.AWARDS` in the configs does nothing any more: duels and scenes always use award files. Without one, they stay open. Finish 1 removes it.
   - `closingPrompts.js` asks the questions while a duel is closed, and "officially or as a test" for both (live, used by `funcsDuel.js` and `funcsScene.js`).
   - `participants/roleplay.js` recognizes who took part in a scene, and `participants/prompts.js` asks when a name isn't clear (live, used by
     `funcsScene.js`). `participants/nameMatch.js` says which character a name is, by the limits in `ROLEPLAY.NAME_MATCH`, also for Default in Edit. It uses `rankNames` in
@@ -93,8 +92,7 @@ RPP awards that DMs approve.
 - **Buttons:** the part of a customId before the first `.` must be a command's name (`duel.approve` goes to `duel`'s
   `button()`).
 - **`Mutex.unlock(ch, err)` throws `err`.** In new code, unlock in a `finally`.
-- **Scene code pays RPP and uses up caps while building a message** (`generatePlayerXPField`), for posts without a file.
-  Don't copy that: building a message should change nothing.
+- **Building a message should change nothing:** pay RPP and count caps before it, not in it.
 - **Tables:** `roleplayUtils.js` uses names that are never defined, so table rewards fail today.
 - **Times:** new code uses milliseconds only.
 - **Line endings:** the live files use CRLF. Git converts them, so its warnings about this are harmless.
