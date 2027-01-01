@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-14, Scenes 1-10 · **Now:** Scene 11 (paired channels), on `scene_paired_channels`: part 1 is built, to be run on Replit · **Next:** its part 2
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-14, Scenes 1-10 · **Now:** Scene 11 (paired channels), on `scene_paired_channels`: part 1 is committed, part 2 is built, to be run on Replit and in DEV · **Next:** its part 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -71,7 +71,7 @@ publish → watch it live → next piece.
 | **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
 | **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | **Live on `main`** (PR 296, 2026-12-31). An archived scene and a `!br` are still to be seen on the live bot |
 | **Scene 10** | The old scene code is removed, and a scene that can't get its award file stays open | On `main` since 2026-12-31 (PR 297) |
-| **Scene 11** | One scene across two paired channels, closed in both (with the old Scene 12). A scene with only one player can't be approved | In progress on `scene_paired_channels`. Part 1 of 3 is built |
+| **Scene 11** | One scene across two paired channels, closed in both (with the old Scene 12). A scene with only one player can't be approved | In progress on `scene_paired_channels`. Parts 1 and 2 of 3 are built |
 | **Scene 13** | A log post for each player of such a scene | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
@@ -1028,20 +1028,25 @@ What DMs and players read stays the same. An approval post has at most 12 charac
 Two channels can be paired for good. Their roleplay then counts as one scene: closing it in either one closes it in both, with one award and one approval. Includes the old Scene 12 (decision 115). Three parts,
 on one branch. They go live together, because a scene with one player in each channel mustn't be greyed out.
 
-1. **Finding the partner (built 2027-01-01; to be run on Replit).** The pairs are a list in both configs, `pairChannels`, like `duelChannels`. `getPairedRPChannel` in `channelUtils.js` finds a channel's partner. Nothing uses it yet.
-   - **The owner fills in the pairs.** For now each list has three empty ones, which do nothing. The tests check that each pair that is filled in has two ids, no duel channel, and no channel that is in another pair.
+1. **Finding the partner (built 2027-01-01; tests pass on Replit).** The pairs are a list in both configs, `pairChannels`, like `duelChannels`. `getPairedRPChannel` in `channelUtils.js` finds a channel's partner.
+   - The owner filled in four pairs. The tests check that each pair that is filled in has two ids, no duel channel, and no channel that is in another pair.
    - Setting pairs in `/chanmeta` comes later, with the location menus (decision 118).
-2. **One scene in both channels.** `/scene`, the message menu and both channels' posts:
+2. **One scene in both channels (built 2027-01-01; to be run on Replit and in DEV).** `/scene`, the message menu and both channels' posts:
    - Both channels are locked while the scene is closed, so nobody can close it in the other one.
    - The roleplay since the last scene break in each is read together, so a character in both is one entry with one daily cap. A partner without new roleplay is left alone.
    - The confirmation says which other channel is closed too. Each channel gets the summary and the scene break. If one break can't be sent, the other is deleted again, and the scene stays open in both.
    - The approval post links to both starts and has the note "From 2 paired channels". A partner that can't be read gives a warning instead.
+   - It can also be closed from the channel where nobody wrote. The partner's summary is posted again, because the command's answer is only in its own channel.
+   - **Test in DEV:** DEV is on the same server, so `/scenedev` posts in both real channels. Start with its "private" option or "Just a test", or pair two test channels in the DEV config.
 3. **Only one player.** The scene is still closed, with the warning, but Approve is greyed out. The players of both channels count. If a DM changes the player of a character with Edit, so that there are two, Approve works again.
    Archived threads do the same.
 
 Things to know:
 - **A thread isn't part of a pair,** because nothing says which thread belongs to which. A thread of a paired channel closes by itself, as now. Only threads are archived, so archiving never closes a partner (changes decision 5).
 - **Pair only channels that always share a scene.** If two separate scenes are going on in them, closing one closes both as one scene.
+- **Two players with the same name** are two characters, also within one channel: each player's roleplay is kept apart (decision 119). That goes for duels' roleplay too, because it is read the same way.
+- **Each channel only shows its own characters** in the summary, and only those players are asked to confirm (decision 120). The DMs, and staff in a private test, see everyone.
+  Questions about a name that isn't clear are still asked in the channel where the scene is closed, also if it was used in the other one.
 - Each config has its own list, so DEV can have a pair to test with that the live bot doesn't have. A change needs a restart of the bot.
 
 #### All scene pieces
@@ -1132,6 +1137,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - Old Assign NPC XP buttons say that they have expired, from Scene 10 on. (78)
 - A scene without an award file stays open. (113)
 - Paired channels are fixed pairs, listed in the configs for now. Threads have no pair. (114, 118)
+- Characters with the same name are kept apart by their player. In paired channels, each summary only shows who wrote there. (119, 120)
 - A scene with only one player is closed, but Approve is greyed out. (116)
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)

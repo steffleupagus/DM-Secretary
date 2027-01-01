@@ -52,8 +52,7 @@ const MISMATCH_TEXT = 'The scene stays open, because its award would say somethi
 /// @client: The Discord client
 /// @guild: The server, to see who left it and who may play an NPC
 /// @scene: The scene that is being closed:
-///     channel      the id of its channel
-///     start        the link to its first message
+///     sources      the channels it was in: [{ channel, start }], each with its id and the link to its first message there. More than one if they are paired
 ///     live         the characters as the approval post shows them, merged and with their multiplier
 ///     characters   a copy of the same characters from before they were merged. It is used up
 /// @closing: How it was closed, see findSceneIssues
@@ -62,6 +61,7 @@ const MISMATCH_TEXT = 'The scene stays open, because its award would say somethi
 async function createSceneAward(client, guild, scene, closing)
 {
 	let step = 'score';
+	const [first] = scene.sources;
 	try
 	{
 		// Noted first, because merging puts several names together
@@ -73,22 +73,22 @@ async function createSceneAward(client, guild, scene, closing)
 		if (!comparison.same)
 		{
 			step = 'post';
-			await postSceneComparison(client, scene, comparison.lines, { live: scene.live, new: result }, MISMATCH_TEXT);
+			await postSceneComparison(client, first, comparison.lines, { live: scene.live, new: result }, MISMATCH_TEXT);
 			return null;
 		}
 
 		step = 'characters';
 		// A message link ends with the message's id
-		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
+		const award = createAward({ type: 'scene', sources: scene.sources.map(({ channel, start }) => ({ channel, start: start.split('/').pop() })) });
 		award.participants = buildSceneCharacters(characters, result);
 		award.closure = { mode: closing.mode, by: closing.by, ...(guesses.length > 0 ? { guesses } : {}) };
 		step = 'issues';
 		const { participants } = award;
-		return checkAward(setIssues(award, [...findSceneIssues(participants, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
+		return checkAward(setIssues(award, [...findSceneIssues(award, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'scene', channel: scene.channel, step, data: scene });
+		await reportFault(error, { client, type: 'scene', channel: first.channel, step, data: scene });
 		return null;
 	}
 }
@@ -96,14 +96,15 @@ async function createSceneAward(client, guild, scene, closing)
 ///
 /// What the DMs should know about how a scene was closed. It is shown on the approval post (issues.js), and changes no exp. What is about one
 /// character is in findMemberIssues and findCharacterIssues.
-/// @participants: The award's characters
-/// @closing: { mode, by, isTruncated }
+/// @award: The award, of which only the characters and sources are read
+/// @closing: { mode, by, isTruncated, isPairMissing }
 ///   mode         'command' for /scene, 'menu' for the message menu, or 'archive' if the scene closed by itself
 ///   by           the id of whoever closed it. null if it closed by itself
 ///   isTruncated  true if there were too many messages to read them all
+///   isPairMissing  true if the channel is paired, but the other one couldn't be read
 /// → a list of { code, data }. The codes are in ISSUE in constants.js
 ///
-function findSceneIssues(participants, { mode, by, isTruncated })
+function findSceneIssues({ participants, sources }, { mode, by, isTruncated, isPairMissing = false })
 {
 	const issues = [];
 	if (mode === 'archive')
@@ -113,6 +114,10 @@ function findSceneIssues(participants, { mode, by, isTruncated })
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
 	if (isTruncated)
 		issues.push({ code: 'SOURCE.TRUNCATED', data: { parts: ['RP'] } });
+	if (isPairMissing)
+		issues.push({ code: 'SOURCE.PAIR_MISSING', data: {} });
+	if (sources.length > 1)
+		issues.push({ code: 'SOURCE.SPLIT', data: { count: sources.length } });
 	// Everyone on the post counts, also who is skipped. An unknown player counts as another one
 	if (new Set(participants.map(p => p.user)).size === 1)
 		issues.push({ code: 'PART.SOLO', data: {} });

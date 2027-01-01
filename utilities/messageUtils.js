@@ -276,11 +276,7 @@ async function getRoleplayData(rpChan, message = null)
 		? await findFenceposts(rpChan, message)
 		: await findLastBreak(rpChan);
 
-	let users = [];
-	roleplay.messages.map( msg => { if (!users.includes(msg.author.id)) users.push(msg.author.id)} );
-	const guildMembers = rpChan?.guild?.members;
-	try { await guildMembers.fetch({user:users}) }
-	catch (err) { console.error(err) }
+	await fetchAuthors(rpChan, roleplay.messages);
 
 	const rpData = await scrapeMessages(roleplay.messages);
 	if (rpData) {
@@ -293,6 +289,69 @@ async function getRoleplayData(rpChan, message = null)
 		rpData.truncated = roleplay.truncated;
 	}
 	return rpData;
+}
+
+/// Fetch everyone who wrote some messages at once, so that reading the messages finds their nicknames. Never throws
+async function fetchAuthors(rpChan, messages)
+{
+	const users = [...new Set(messages.map(({ author }) => author.id))];
+	const guildMembers = rpChan?.guild?.members;
+	try { await guildMembers.fetch({user:users}) }
+	catch (err) { console.error(err) }
+}
+
+///
+/// Get the roleplay of a scene that is spread over two paired channels, added up as if it was written in one. So a character in both is there once
+/// @rpChan: The channel where the scene is being closed
+/// @partner: The channel that is paired with it
+/// @message: Optionally, a message in rpChan. Then it is the scene around that message, and the one around the closest post in the partner
+/// Returns: As getRoleplayData, and also sources: [{ channel, start }], the channels that had any roleplay, each with the link to its first message.
+///   start is the first one's. null if neither had any
+///
+async function getPairedRoleplayData(rpChan, partner, message = null)
+{
+	const own = message ? await findFenceposts(rpChan, message) : await findLastBreak(rpChan);
+	const other = message ? await findClosestScene(partner, message, own) : await findLastBreak(partner);
+
+	const sources = [];
+	let rpData = null;
+	for (const [channel, { messages }] of [[rpChan, own], [partner, other]])
+	{
+		if (!messages.length) continue;
+		await fetchAuthors(channel, messages);
+		//What was read before is added to
+		rpData = await scrapeMessages(messages, rpData);
+		//Every player has a list of the channels they wrote in. Short messages don't count, so a channel can have messages and no roleplay
+		if (rpData && Object.values(rpData).some(({ chan }) => chan?.includes(channel.id)))
+			sources.push({ channel, start:messages[0].url });
+	}
+	if (!rpData) return null;
+
+	rpData.sources = sources;
+	rpData.start = sources[0].start;
+	rpData.end = (own.messages.at(-1) ?? other.messages.at(-1)).url;
+	rpData.truncated = Boolean(own.truncated || other.truncated);
+	return rpData;
+}
+
+///
+/// Find the scene in a channel that goes with a scene in its paired channel: the one around the post closest in time to a message there
+/// @message: The message that the other scene was found from
+/// @scene: That scene, from findFenceposts. Only posts from during it count, or else a scene that has nothing to do with it could be added
+/// Returns: As findFenceposts, without any messages if nothing was posted during that scene
+///
+async function findClosestScene(channel, message, { messages, nextBreak })
+{
+	//Ids go by time, also between channels. Breaks are passed over, because both channels get theirs at almost the same time
+	const start = BigInt(messages[0].id), end = nextBreak ? BigInt(nextBreak.id) : null;
+	const isDuring = (one) => !isSceneBreak(one) && BigInt(one.id) > start && (end === null || BigInt(one.id) < end);
+	const around = [await channel.messages.fetch({ limit:10, before:message.id }), await channel.messages.fetch({ limit:10, after:message.id })];
+	const posts = around.flatMap(found => [...found.values()]).filter(isDuring);
+	if (!posts.length) return { messages:[], truncated:false };
+
+	const getDistance = ({ id }) => Math.abs(Number(BigInt(id) - BigInt(message.id)));
+	const closest = posts.reduce((best, one) => getDistance(one) < getDistance(best) ? one : best);
+	return await findFenceposts(channel, closest);
 }
 
 async function getAllRoleplayData(rpChan)
@@ -315,14 +374,18 @@ async function getAllRoleplayData(rpChan)
 
 ///
 /// Given a list of messages, scrape them for metadata
+/// @stats: Optionally, what an earlier call gave. It is added to
+/// Returns: each player's roleplay by their id, and under 0 the names: char[name] has the player who used it as uId, and any others as others.
+///   If nobody knows who it was, it has the roleplay itself. null if there is no roleplay
 ///
 async function scrapeMessages(messages, stats = null)
 {
 	if (!messages || !messages.length) return null;
+	const players = await Tupper.getTupperPlayers(messages.filter(Tupper.isTupperProxyMessage));
 	//Update the message stats with the data from an array of messages
 	await Utils.asyncArrayForEach(messages, async (message) =>
 	{
-		var out = await scrapeMessageMetadata(stats, message);
+		var out = await scrapeMessageMetadata(stats, message, players);
 		stats = out || stats;
 	});
 	return stats;
@@ -370,8 +433,9 @@ function cleanMessageContent(message)
 
 ///
 /// Given a message, extract metadata and update the message stats
+/// @players: Who made each Tupper post, from getTupperPlayers
 ///
-async function scrapeMessageMetadata(stats, message)
+async function scrapeMessageMetadata(stats, message, players)
 {
 	if (!chanUtils.isRoleplayChannel(message.channel) &&
 		!chanUtils.isRoleplayThread(message.channel))
@@ -392,24 +456,18 @@ async function scrapeMessageMetadata(stats, message)
 	stats = stats || { tupperMap: {} }	//Assign the stats if they don't already exist
 
 	let name = member?.nickname ?? user?.username;
-	let tupperData = null
-
 	if (user.bot)
 	{
 		//If the message is a bot, we only care if it's a tupper webhook message
 		const tupperKey = name + "" + user.avatar
-		if (stats ?.tupperMap ?.[tupperKey] ?.aId)
+		if (Tupper.isTupperProxyMessage(message))
 		{
-			authorId = stats ?.tupperMap ?.[tupperKey] ?.aId
-			debug(`Reading tupper map: ${authorId}`)
-		}
-		else if (Tupper.isTupperProxyMessage(message))
-		{
-			tupperData = await Tupper.getTupperData(message);
-			authorId = tupperData ? tupperData.aId : 0
+			//The post's own record comes first, because two players' Tuppers may look the same, such as without a picture. A post without one is taken to be by
+			//whoever used them last
 			stats.tupperMap = stats.tupperMap || {}
+			authorId = players.get(message.id) ?? stats.tupperMap[tupperKey]?.aId ?? 0
 			stats.tupperMap[tupperKey] = { aId: authorId, char: name }
-			debug(`Polling tupper db (${message.id}): ${authorId}`)
+			debug(`Tupper post (${message.id}): ${authorId}`)
 		}
 		else
 		{	//If it's a bot and not tupper, SKIP IT
@@ -419,7 +477,7 @@ async function scrapeMessageMetadata(stats, message)
 	}
 
 	//Get the name from the member/user
-	name = name || tupperData ?.t || null
+	name = name || null
 	debug(`- Message from ${name} (${authorId})`);
 
 	stats[0] = stats[0] || { char: {} }
@@ -434,12 +492,12 @@ async function scrapeMessageMetadata(stats, message)
 		else if (!unknown.uId && authorId)
 		{
 			debug(` ... matched unknown char ${name} to ${authorId}`)
-			stats = assignUnknown(stats, authorId, name, tupperData)
+			stats = assignUnknown(stats, authorId, name, user.bot)
 		}
 		else if (unknown.uId && authorId && (unknown.uId != authorId))
 		{
-			//Can we use Tupper Key to differentiate different users by the same char name?
-			throw `<@${config.OWNERID}> Unhandled edge case: Multiple chars named \`${name}\`, attributed to <@${unknown.uId}> and <@${authorId}>\n`;
+			//Another player uses the same name. Their roleplay is kept apart, under their own id
+			unknown.others = [...new Set([...(unknown.others ?? []), authorId])]
 		}
 	}
 	else if (authorId)
@@ -464,6 +522,7 @@ function assignUnknown(stats, authorId, name, tupperData)
 	stats[authorId].posts = (stats ?.[authorId] ?.posts ?? 0) + (unknown?.posts ?? 0);
 	if (unknown.chan)
 	{
+		stats[authorId].char[name].chan = [...new Set([...(stats[authorId].char[name].chan ?? []), ...unknown.chan])];
 		stats[authorId].chan = stats[authorId].chan ?? [];
 		unknown.chan.forEach(chan =>
 		{
@@ -619,6 +678,7 @@ module.exports =
 	scrapeMessages,
 	scrapeMessageMetadata,
 	getRoleplayData,
+	getPairedRoleplayData,
 	getAllRoleplayData,
 	isSceneBreak,
 	isOnlySceneBreak,

@@ -73,7 +73,7 @@ RPP awards that DMs approve.
 - **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC), and then and at start-up gives RPP for expired choices and clears old days out of the cap records. `bot.js` starts every file in that folder.
 - **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived, with `autoCloseScene` in `funcsScene.js`; only the live bot, because DEV is on the same server), `interactionCreate.js`.
   `handlers/message/avraeBreakMsg.js` deletes a scene break by Avrae (`!br`) in a scene and points to `/scene` (also only live).
-- **Paired channels:** `getPairedRPChannel` in `channelUtils.js`. The pairs are `pairChannels` in both configs. Nothing else uses it yet (Scene 11).
+- **Paired channels:** `getPairedRPChannel` in `channelUtils.js`. The pairs are `pairChannels` in both configs. `funcsScene.js` locks, reads (`getPairedRoleplayData` in `messageUtils.js`) and closes both as one scene, with one award. Threads have no pair, so closing by archiving ignores it.
 - **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
 
 ## Conventions

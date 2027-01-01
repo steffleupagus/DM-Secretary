@@ -303,6 +303,10 @@ const ISSUE =
 		UNMARKED_END: { isWarning: true, isPersonal: false, text: () => 'Initiative not marked as ended' },
 		/// Too many messages to read them all. @parts: What wasn't read to the end: 'RP', 'duel' or both
 		TRUNCATED: { isWarning: true, isPersonal: false, text: ({ parts }) => `Only partly read: ${parts.join(', ')}` },
+		/// Only for scenes. @count: How many channels the roleplay is from
+		SPLIT: { isWarning: false, isPersonal: false, text: ({ count }) => `From ${count} paired channels` },
+		/// Only for scenes. The paired channel couldn't be read, so its roleplay isn't in the award
+		PAIR_MISSING: { isWarning: true, isPersonal: false, text: () => 'Paired channel not read' },
 	},
 	/// How much was written
 	RP:

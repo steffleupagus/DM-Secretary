@@ -2142,23 +2142,27 @@ As planned:
 
 **Started 2026-12-31 on `scene_paired_channels`.** Includes the old Scene 12 (decision 115). On the shelf: `findSources` and `lock` in `utilities/awards/pipeline.js`, to copy from. §12 and decisions 4, 114, 115 and 116.
 
-**Part 1, finding the partner. Built 2027-01-01; to be run on Replit.**
+**Part 1, finding the partner. Built 2027-01-01; tests pass on Replit.**
 
-- Both configs: `pairChannels`, a list of `{ "NAME", "CHANNELS": [id, id] }`, with three empty ones until the owner fills them in. `NAME` is only for people.
+- Both configs: `pairChannels`, a list of `{ "NAME", "CHANNELS": [id, id] }`. The owner filled in four. `NAME` is only for people.
 - `channelUtils.js`: `getPairedRPChannel(channel)`. `[]` for a thread or a channel without a partner. Throws if the partner can't be read, which part 2 turns into `SOURCE.PAIR_MISSING`.
 - Tests: `test/awards/pairedChannels.test.js`, which also checks the pairs in both configs.
 - *Done when:* a pair in the config is found from both channels.
 
-**Part 2, one scene in both channels.** About 200 lines.
+**Part 2, one scene in both channels. Built 2027-01-01; to be run on Replit and in DEV.**
 
-- **Lock:** test both channels, then lock both, without an `await` in between. Unlock both in the `finally`.
-- **Gather:** `getRoleplayData` for each channel's messages, then one `scrapeMessages` over all of them. It adds up names and days over several channels already. The start is kept for each channel. A partner without roleplay isn't a source.
-- **Message menu:** it can close an earlier scene. In the partner, that is the one that was going on at the same time: look from the partner's last message before the chosen scene's end, and use it only if it isn't from before that scene's start.
-  As now, no break is posted in either channel.
-- **Before posting:** the confirmation names the other channel, and pings the players of both.
-- **Posting:** approval posts, then the summary in each channel, then the breaks. If a break fails, those already sent are deleted, then the approval posts. Otherwise one channel would be closed and the other could be awarded again.
-- **File:** `sources` has an entry for each channel (`{ channel, start }`, as now). `attachAwardFiles` and the report in `approval.js` only use the first. Issues: `SOURCE.SPLIT` (a note) and `SOURCE.PAIR_MISSING` (a warning).
-- Travel stays a single button, for the channel where the scene was closed.
+- **Lock:** `lockAndProcessScene` tests both channels, then locks both, without an `await` in between. Both are unlocked in the `finally`. `findPartner` looks the partner up first: it must award scene exp (not in DEV) and be readable. Otherwise the scene is closed without it, with `SOURCE.PAIR_MISSING`, and the debug channel has the reason.
+- **Gather:** `getPairedRoleplayData` in `messageUtils.js` reads both, one after the other, with `scrapeMessages` adding the second to the first. It gives `sources`, the channels with roleplay and the start of each. A channel without a partner still uses `getRoleplayData`, as before.
+- **Message menu:** it can close an earlier scene. In the partner, that is the scene around the post closest in time to the chosen message (owner, 2027-01-01; `findClosestScene`). Only posts from during the chosen scene count, so that a partner without any isn't matched
+  with an unrelated scene, which could then be awarded twice. As now, no break is posted in either channel.
+- **Before posting:** the summary has a "Channels" field if there are two, and only the characters of its own channel (`findCharactersIn`, from `chan`, the channels each name was used in). Only those players are pinged and asked (120). The private reply of a test or the message menu shows everyone.
+- **Posting:** approval posts, then the summary in the partner, then the breaks (`sendSceneBreaks`). If one of them fails, everything already sent is deleted, also the approval posts. Otherwise one channel would be closed and the other could be awarded again.
+- **File:** `sources` has an entry for each channel (`{ channel, start }`, as now). Only duels read it, so nothing else changes. Issues: `SOURCE.SPLIT` (a note) and `SOURCE.PAIR_MISSING` (a warning).
+- Travel stays a single button, for the channel where the scene was closed, or the partner if only that has roleplay.
+- **Same names (119):** the list of names in `scrapeMessages` keeps more players for a name (`others`), and `processData` makes a character for each. Tupper posts go by their own record (`getTupperPlayers`, one look in the database for all), so it doesn't matter whether two players' Tuppers can look the same to the bot (without a picture, for example).
+  A post without a record is taken to be by whoever used that name and picture last, or else by the first player with the name.
+- The DEV menu "Conclude Scene (Auto)" stands for archiving, so it only closes its own channel.
+- Tests: `test/awards/pairedScene.test.js`.
 - *Done when:* a character who wrote in both channels is one entry, both channels get a summary and a break, a second `/scene` in the partner is refused meanwhile, and a channel without a partner works exactly as before.
 
 **Part 3, only one player.** About 60 lines.
@@ -2822,6 +2826,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 116. **A scene with only one player is closed, but can't be approved — decided (2026-12-31).** Approve is greyed out, and the warning says why. Players in paired channels are counted together. Archived threads are closed with the warning. The same for `/scene` and the message menu. Replaces 96.
 117. **The location menus wait until the awards are finished — decided (2027-01-01).** They came up with `/chanmeta` in Scene 11, but are out of its scope and not urgent. See "Later: one location menu" in §14.
 118. **Paired channels are listed in the configs for now — decided (2027-01-01).** `pairChannels`, like `duelChannels`. Setting them in `/chanmeta` waits for the location menus (117), so that the command is changed once.
+119. **Characters with the same name are kept apart by their player — decided (2027-01-01).** Before, two players with the same name kept a scene from being closed, and if the bot couldn't tell their Tuppers apart by name and picture, all posts would have gone to the first one. Tupper posts are looked up all at once, one lookup per channel, and name and picture are only used for posts without a record.
+120. **In paired channels, each summary only shows the characters of its own channel — decided (2027-01-01).** So nobody sees there who was in the other one. Only the players in the command's own channel are asked to confirm (Claude's reading, as a ping shows who it is).
 
 ## 17. Risks
 
