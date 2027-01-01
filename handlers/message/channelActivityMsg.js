@@ -6,10 +6,14 @@ const config = require(`../../config/${mod}_config.json`)
 
 const Activity  = require(`../../utilities/activityUtils.js`)
 const ChanUtils = require(`../../utilities/channelUtils.js`);
+const AvraeBreak = require(`./avraeBreakMsg.js`)
 
 async function shouldHandle(client, message)
 {
 	let tracked = false;
+
+	//That handler deletes the break, and the scene goes on. Recorded here, it would count as ended, without anyone in it
+	if (await AvraeBreak.shouldHandle(client, message)) return false;
 
 	if (ChanUtils.isRoleplayChannel(message.channel) || ChanUtils.isRoleplayThread(message.channel))
 		tracked = true;	//await ChanUtils.isTrackedChannel(message.channel);

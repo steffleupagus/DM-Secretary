@@ -276,7 +276,7 @@ async function processLockedScene(interaction, message, known)
 	await updateStatus(interaction, STEP_MESSAGE_DATA)
 	let rpData = await MsgUtils.getRoleplayData(channel, message);
 	const start = rpData?.start;
-	if (!start) return { reply:SCENE_BREAK_CLOSER };
+	if (!start) return { reply:buildNoRoleplayReply() };
 	known.end = rpData.end ?? known.end;
 	//For the warnings on the DMs' post. Noted here, because reading the characters uses up the roleplay
 	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated };
@@ -285,6 +285,8 @@ async function processLockedScene(interaction, message, known)
 	await updateStatus(interaction, STEP_COLLECT_DATA)
 	rpData = await processData(interaction, rpData);
 	if (null == rpData) throw new Error(ERROR_CMD_CANCELED);
+	//Everyone wrote too little to be counted
+	if (!rpData.length) return { reply:buildNoRoleplayReply() };
 
 	// Consolidate the data & combine into a single record
 	// Assign experience - This will just be a multiplier based on the RP associated with each character
@@ -331,6 +333,13 @@ async function processLockedScene(interaction, message, known)
 function buildApprovalPostLinks(posts)
 {
 	return posts.map(({ url }, i) => `[${posts.length > 1 ? `Part ${i + 1}` : "Open it"}](${url})`).join(" · ");
+}
+
+/// The command's reply if there is nothing to award. It is no scene break, because nothing was closed
+function buildNoRoleplayReply()
+{
+	return buildSceneReply("No Scene To Close", "There is no roleplay to award since the last scene break.",
+						   "If a scene is missing, ask a DM on Duty. Staff can still close an earlier one.");
 }
 
 /// A command's whole reply as one embed. The empty content and components clear what was there before

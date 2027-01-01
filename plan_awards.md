@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-8 (scene files are `"on"`) · **Now:** Scene 9 (on `award_scene_autoclose`) · **Next:** Scene 10, after Scene 9 has been live for a week
+**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-8 (scene files are `"on"`) · **Now:** Scene 9 (on `award_scene_autoclose`; both parts are built) · **Next:** Scene 10, after Scene 9 has been live for a week
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -69,7 +69,7 @@ publish → watch it live → next piece.
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
-| **Scene 9** | Archived scenes are closed by the new rules, with a warning | Built 2026-12-31 on `award_scene_autoclose`. To be run on Replit and in DEV |
+| **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | Part 1 built 2026-12-31 on `award_scene_autoclose`; tests pass on Replit and in DEV. Part 2 built on the same day, to be run on Replit and in DEV |
 | **Scene 10** | The old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
@@ -967,7 +967,7 @@ The menu "Who should ... be?" has up to six options that aren't characters, more
   4. Click Change Player, and pick someone without characters: there are only buttons, and the text says that an NPC gets RPP. Click NPC.
   5. Click Unknown on an entry, then Edit it: the first row only has Skip and Cancel.
 
-#### Scene 9: Auto-close with the new rules (built 2026-12-31; to be run on Replit and in DEV)
+#### Scene 9, part 1: Auto-close with the new rules (built 2026-12-31; tests pass on Replit and in DEV, owner, 2026-12-31)
 
 Most of it was live already: archived scenes get an award file since Scene 2, and the bot's choices follow the new rules and are noted since Scene 8 part 5. What is new:
 
@@ -984,6 +984,25 @@ Most of it was live already: archived scenes get an award file since Scene 2, an
   3. Run `/scene`, and while it waits for 👍, "Conclude Scene (Auto)" in the same channel: no second post for the DMs. The menu still answers "Scene closed."
   4. If Discord offers the menu in an archived thread, use it there: the thread ends archived.
 - **Watch on the live bot,** because DEV can't show it: the first archived scene. The DMs' post has the warning, the thread has the summary and the scene break, and it is archived.
+
+#### Scene 9, part 2: Avrae's `!br` (built 2026-12-31; to be run on Replit)
+
+**Why:** the bot takes any scene break as the end of a scene, whoever posted it. After Avrae's, `/scene` finds no roleplay and answers with a break, which looks as if it had closed the scene. Archiving does nothing, because the last message is a bot's. If the players write on, only the later part is awarded.
+(Found by reading the code.)
+
+- **What players notice:**
+  - Avrae's break is deleted in channels and threads that award scene exp. Duel, mechanics and table channels are left alone.
+  - If there was roleplay to award, a short post tells them to use `/scene`. It deletes itself after a minute, because a bot's post as the last message would stop the thread from closing when it is archived.
+  - `/scene` says "No Scene To Close" if there is nothing to award since the last break, instead of answering with a break. Also if everyone wrote too little to be counted: before, the DMs got a post without any characters. In RP channels that award no exp, it still answers with a break. That also helps with an Avrae break from while the bot was offline.
+- **The scene isn't closed by it** (decision 111). It stays open for `/scene`, or until the thread is archived.
+- **Only the live bot deletes breaks,** because DEV is on the same server (as decision 110). `/scene`'s new answer can be tried in DEV.
+- **The scene status** no longer counts the scene as ended after such a break, and keeps who is in it.
+- **Staff can still split a scene on purpose** by typing the break themselves. Only Avrae's is deleted.
+- **If the break can't be deleted,** as without the right to manage messages in a channel, the scene debug channel gets a report, and the break stays.
+- **Known gap:** if the thread is archived within that minute, or the bot restarts in it, the advice is the last message, and the scene doesn't close by itself.
+- **Way back:** revert the pull request.
+- **Test in DEV:** `/scene` right after a scene was closed: "No Scene To Close", and no break.
+- **Watch on the live bot,** because DEV doesn't delete breaks: use `!br` in a scene. The break goes, the advice comes and goes after a minute, and `/scene` then closes the whole scene. If the break stays without a report, Avrae's post has more in it than the break (`isOnlySceneBreak` in `messageUtils.js`).
 
 #### All scene pieces
 
@@ -1080,6 +1099,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - Closing a scene from the message menu posts no scene break in the channel. That is intended. (66)
 - Scenes have the same note as duels, with the Note button. (67)
 - Only the live bot closes archived threads. DEV has "Conclude Scene (Auto)" to try it. (110)
+- An Avrae `!br` in a scene is deleted, and players are pointed to `/scene`. It doesn't close the scene. (111)
 
 **Changed by this plan:** how the work is split and merged (9 and 27). Scenes come before the rest of the duels (63); tables are still last. Posts made
 the old way keep working until Duel 13, so DMs no longer have to clear them before a switch (6), only before

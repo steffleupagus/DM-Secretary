@@ -2097,7 +2097,7 @@ combined RP and one cap charge.
 
 §10.
 
-**Built on 2026-12-31 (to be run on Replit and in DEV), smaller than planned below.** Scenes 2 and 8 had done most of it.
+**Part 1, built on 2026-12-31 (tests pass on Replit and in DEV, owner, 2026-12-31), smaller than planned below.** Scenes 2 and 8 had done most of it.
 
 - `autoCloseScene` in `funcsScene.js` stays, and `threadUpdate.js` still calls it through the command's `autoClose`. There is no `triggers.js` or `Awards.close`: with one caller they would only add a layer. Table 2 decides what tables need.
 - `CLOSE.AUTO` comes from `findSceneIssues`, if `closure.mode` is 'archive'. It has no data. Scenes that closed by themselves before this don't get it.
@@ -2112,6 +2112,16 @@ As planned:
   {auto:true})` when `SCENE` is `on`; auto defaults for identify (§10); re-archive after posting; `CLOSE.AUTO`.
   Replaces `autoCloseScene`. *Done when:* archiving a thread on the live bot posts an auto-closed DM approval and the thread
   ends archived (decision 110).
+
+**Part 2, Avrae's `!br`, built on 2026-12-31 (decision 111; to be run on Replit).**
+
+- `handlers/message/avraeBreakMsg.js` acts if the author is `config.bots.avrae`, the message is a break and nothing else (`isOnlySceneBreak` in `messageUtils.js`, because `BreakRegex` also finds six dashes inside a longer post), and the channel awards scene exp: an RP channel or thread
+  with `isRPExpEligible`, but not a duel's RP channel or a table's RP thread. Its `build` is `config.PRODUCTION`.
+- It deletes the break first, then reads the roleplay as `/scene` does, and only advises if there is some. Nothing is said while the channel is locked, because `/scene` is running.
+- `channelActivityMsg.js` skips such a break, by the same `shouldHandle`. Otherwise the scene would count as ended, and its players would be cleared.
+- The advice can be the last message if the thread is archived within its minute, or if the bot restarts. Accepted, because it is rare (Claude's proposal).
+- `buildNoRoleplayReply` in `funcsScene.js` is `/scene`'s answer without roleplay, also if every name has less than `ROLEPLAY.MIN_TOTAL_LENGTH`. A channel that awards no exp still gets a break as the answer, because nothing is lost there.
+- Tests: `test/messages/avraeBreak.test.js` and `sceneCommand.test.js`.
 
 ### Scene 10 — Remove the old scene code
 
@@ -2750,6 +2760,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     - Part of a word only counts at its start or end, so "Ash" isn't "Natasha". Only this one, and a title as part of a word ("King" and "Kingsley"), can make a name an NPC that was a match before.
 110. **Only the live bot closes archived threads — decided (2026-12-31).** DEV is on the same server (the same `GUILDID`), so both bots would close each archived scene. DEV only has the menu command "Conclude Scene (Auto)" to try it. Changes §10, which dropped the
     `config.PRODUCTION` check.
+111. **Avrae's `!br` doesn't close a scene — decided (2026-12-31).** The break is deleted, and the players are told to use `/scene`. Closing the scene instead was considered: but a break doesn't say that everyone is finished, and closing by itself asks nobody who is who
+    or whether the levels are right. Scene 9 part 2.
 
 ## 17. Risks
 
