@@ -317,7 +317,7 @@ const ISSUE =
 	/// Who took part
 	PART:
 	{
-		/// Only for scenes
+		/// Only for scenes, which can't be approved then (isSoloScene in types/scene/award.js)
 		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
 		/// Nobody knows who played them, so they get nothing. Edit can set the player
 		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },

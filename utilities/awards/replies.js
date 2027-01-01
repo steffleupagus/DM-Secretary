@@ -81,6 +81,8 @@ const CLICK_REPLY =
 		NOT_DECIDED: 'This scene isn\'t decided, so there is nothing to undo.',
 		/// The click finished an approval that had been cut off
 		APPROVAL_FINISHED: 'This scene had already been approved, but the bot was cut off before it could say so here. That is finished now, and nothing was given twice.',
+		/// Approve, on a post that doesn't show yet that it can't be approved
+		ONE_PLAYER: 'This scene has only one player, so it can\'t be approved. If a player is wrong, correct that with Edit. Otherwise, reject it.',
 		/// After FAILED, when an approval stopped part way
 		CLICK_APPROVE_AGAIN: 'Click Approve again to finish the approval: what was already given isn\'t given again.\n'
 			+ 'If it keeps failing, reject the scene, which takes back what was given.',

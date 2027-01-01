@@ -3,7 +3,8 @@
 /// An issue in the award file is only { code, data }. What each code says is in ISSUE in constants.js.
 ///   placeIssues          puts them on a post, and turns it orange if one is a warning. Used by funcsDuel.js and edit.js, and for scenes by award.js
 ///                        and edit.js in types/scene
-/// Which issues there are is worked out when the session is closed (findDuelIssues and findSceneIssues in the award.js of each type). Nothing here stops a DM from approving.
+/// Which issues there are is worked out when the session is closed (findDuelIssues and findSceneIssues in the award.js of each type). Nothing here stops a DM from approving, but a
+/// scene with PART.SOLO can't be approved (isSoloScene in types/scene/award.js).
 ///
 const { EmbedBuilder } = require('discord.js');
 const { ISSUE, ISSUE_STYLE } = require('./constants.js');
@@ -12,7 +13,7 @@ const { ISSUE, ISSUE_STYLE } = require('./constants.js');
 /// Put an award's issues on its approval post: the warnings at the top of the description, the notes right below them, what is about one
 /// character inside that character's field, and what has a field of its own, such as who was omitted, below the characters.
 /// @embed: The post. Its first fields are the characters, a duel's winner first, and none has an issue on it yet. The warnings, the
-///   notes and the fields of their own may be there already, as after Edit: they are about the closing, so they never change. The embed itself isn't changed
+///   notes and the fields of their own may be there already, as after Edit of a duel: they are about the closing, so they never change. The embed itself isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
 function placeIssues(embed, award)

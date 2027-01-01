@@ -118,13 +118,19 @@ function findSceneIssues({ participants, sources }, { mode, by, isTruncated, isP
 		issues.push({ code: 'SOURCE.PAIR_MISSING', data: {} });
 	if (sources.length > 1)
 		issues.push({ code: 'SOURCE.SPLIT', data: { count: sources.length } });
-	// Everyone on the post counts, also who is skipped. An unknown player counts as another one
-	if (new Set(participants.map(p => p.user)).size === 1)
+	if (hasOnePlayer(participants))
 		issues.push({ code: 'PART.SOLO', data: {} });
 	if (mode === 'menu')
 		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
 	return issues;
 }
+
+/// Whether only one player took part, with however many characters. Everyone counts, also who is skipped. An unknown player counts as another one
+const hasOnePlayer = (participants) => new Set(participants.map(p => p.user)).size === 1;
+
+/// Whether a scene can't be approved, because nobody earns anything by playing alone. It goes by the warning, not by who is on the post: a long scene has several
+/// posts, and one of them can have just one of its players
+const isSoloScene = ({ issues = [] }) => issues.some(({ code }) => code === 'PART.SOLO');
 
 /// The same issue for each of some characters, with whose character it is in data
 const listIssues = (code, characters) => characters.map(({ user, char }) => ({ code, data: { user, char } }));
@@ -203,6 +209,8 @@ async function findMembers(guild, users)
 /// Work out the issues about each character again, after an edit: merging, splitting and changing characters or players changes them. Only the players
 /// whose entries changed are looked up, so an edit never changes what is said about the others. The issues about the closing stay too. A scene that was
 /// closed before issues were kept has no closure, and gets none.
+/// "Only one player" goes once there are two. The file then remembers that it was there (closure.wasSolo), so that it comes back if another edit, such as Reset,
+/// leaves one player again. Without that, it never comes, because of scenes with several posts (isSoloScene).
 /// @guild: The server, to look up the players
 /// @before: The award's characters before the edit
 /// @award: The edited award. It isn't changed. → a copy with the new list
@@ -212,13 +220,16 @@ async function updateIssues(guild, before, award)
 	if (!award.closure)
 		return award;
 	const { participants } = award;
+	const wasSolo = award.closure.wasSolo || isSoloScene(award);
 	// Everything of one player, as a text to compare. The order doesn't matter
 	const describe = (list, player) => JSON.stringify(list.filter(({ user }) => user === player).map(({ char, level, names }) => JSON.stringify([char, level, names])).sort());
 	const isChanged = ({ user }) => describe(before, user) !== describe(participants, user);
 	// Nobody is left out: a player who has no entry any more was in it before, so they changed
 	const kept = (award.issues ?? []).filter(({ code, data }) =>
-		!EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
-	return setIssues({ ...award }, [...kept, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
+		code !== 'PART.SOLO' && !EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
+	const solo = wasSolo && hasOnePlayer(participants) ? [{ code: 'PART.SOLO', data: {} }] : [];
+	const edited = { ...award, closure: { ...award.closure, ...(wasSolo ? { wasSolo } : {}) } };
+	return setIssues(edited, [...kept, ...solo, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
 }
 
 /// Give an award its list of issues. An award without any has no list. → the same award
@@ -279,7 +290,7 @@ function getSceneFromAward(award)
 ///
 /// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
 /// the characters on its post. What is about the whole scene, such as a warning on how it was closed, is on every post.
-/// They also get the warnings, the Note button, and in DEV a second row of buttons.
+/// They also get the warnings, the Note button, and in DEV a second row of buttons. Approve is greyed out if there was only one player.
 /// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
 /// @award: The award for the whole scene, from createSceneAward
 /// → for each post { post, award }: the post to send with its file, and the award in it
@@ -300,7 +311,9 @@ function attachAwardFiles(posts, award)
 		// Note goes right after Edit, so that Travel, if the scene has it, stays last
 		const row = buttons.toJSON();
 		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
-		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON) }, ...DEV_ROWS];
+		const allButtons = row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON)
+			.map(button => (button.custom_id === 'scene.approve' ? { ...button, disabled: isSoloScene(own) } : button));
+		const components = [{ ...row, components: allButtons }, ...DEV_ROWS];
 		const shown = placeIssues(new EmbedBuilder({ ...page, fields }), own);
 		return { award: own, post: { ...rest, embeds: [shown], components, files: [createJsonAttachment(own)] } };
 	});
@@ -327,4 +340,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, isSoloScene, placeAssigned, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };

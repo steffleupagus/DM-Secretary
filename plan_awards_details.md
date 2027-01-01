@@ -2149,7 +2149,7 @@ As planned:
 - Tests: `test/awards/pairedChannels.test.js`, which also checks the pairs in both configs.
 - *Done when:* a pair in the config is found from both channels.
 
-**Part 2, one scene in both channels. Built 2027-01-01; to be run on Replit and in DEV.**
+**Part 2, one scene in both channels. Built 2027-01-01; tests pass on Replit.**
 
 - **Lock:** `lockAndProcessScene` tests both channels, then locks both, without an `await` in between. Both are unlocked in the `finally`. `findPartner` looks the partner up first: it must award scene exp (not in DEV) and be readable. Otherwise the scene is closed without it, with `SOURCE.PAIR_MISSING`, and the debug channel has the reason.
 - **Gather:** `getPairedRoleplayData` in `messageUtils.js` reads both, one after the other, with `scrapeMessages` adding the second to the first. It gives `sources`, the channels with roleplay and the start of each. A channel without a partner still uses `getRoleplayData`, as before.
@@ -2167,10 +2167,12 @@ As planned:
 - Tests: `test/awards/pairedScene.test.js`.
 - *Done when:* a character who wrote in both channels is one entry, both channels get a summary and a break, a second `/scene` in the partner is refused meanwhile, and a channel without a partner works exactly as before.
 
-**Part 3, only one player.** About 60 lines.
+**Part 3, only one player. Built 2027-01-01; to be run on Replit and in DEV.**
 
-- `attachAwardFiles` and `buildSceneButtons` grey out Approve while the award has `PART.SOLO`. `approveScene` refuses as well, for a click on a post that Discord hasn't refreshed.
-- Edit takes `PART.SOLO` away once the post has two players, and never adds it: a long scene has several posts, and one of them can have just one player.
+- `attachAwardFiles` and `buildSceneButtons` grey out Approve while the award has `PART.SOLO` (`isSoloScene`). `approveScene` refuses as well, for a click on a post that Discord hasn't refreshed, or from before this rule. An approval that was cut off can still be finished.
+- Edit (`updateIssues`) takes `PART.SOLO` away once the post has two players, from the post too. It never adds it to another scene: a long scene has several posts, and one of them can have just one player. The file remembers a scene that had it (`closure.wasSolo`),
+  so that it comes back if Reset or another edit leaves one player again.
+- An unknown player counts as another one, as before. So a player with a Tupper that nobody could identify can be approved, with the warning "Unknown player".
 - Undo keeps it greyed out. Reject, Edit and Note always work.
 - *Done when:* a scene with one player can't be approved until Edit gives it a second one, and one player in each of two paired channels can be approved.
 

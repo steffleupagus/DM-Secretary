@@ -52,7 +52,7 @@ RPP awards that DMs approve.
   - `types/scene/awardCheck.js` checks that a scene's award says the same as its approval post, and posts in the scene debug channel if not. The scene then stays open.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
     It also merges characters for closing and Edit, and keeps what was written under each name (`parts`).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders).
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file (a scene with only one player can't be approved), and `types/scene/edit.js` is Edit (Staff, Moderators and Builders).
     Buttons on posts from before these files say that they have expired.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
     saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
