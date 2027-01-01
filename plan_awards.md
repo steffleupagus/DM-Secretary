@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-29 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 4 (on `award_warnings`) · **Next:** its other parts
+**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-8 (scene files are `"on"`) · **Now:** Scene 9 (on `award_scene_autoclose`) · **Next:** Scene 10, after Scene 9 has been live for a week
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -48,7 +48,7 @@ publish → watch it live → next piece.
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
 | **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
-| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | With Scene 8, in [parts](#duel-14-with-scene-8-the-parts). Parts 1 and 2 built on `award_warnings` |
+| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | **Live on `main`** (PR 295, 2026-12-31), with Scene 8, in [parts](#duel-14-with-scene-8-the-parts) |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
 | **Duel 16** | Duel approval posts get the Travel button | |
 | **Duel 17** | Duels are closed when their thread is archived | |
@@ -68,8 +68,9 @@ publish → watch it live → next piece.
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
-| **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
-| **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
+| **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
+| **Scene 9** | Archived scenes are closed by the new rules, with a warning | Built 2026-12-31 on `award_scene_autoclose`. To be run on Replit and in DEV |
+| **Scene 10** | The old scene code is removed | |
 | **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
@@ -470,7 +471,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 - **Nothing is blocked,** no exp changes, and players see none of it.
 - **What players notice: one answer is enough** (owner, 2026-12-29, decision 102). After `/scene`, one 👍 closes the scene and one 👎 cancels it, from any of its players, whoever ran the command, or Staff. Before, every player had to press 👍, and whoever ran it couldn't answer if they weren't in it. Without an answer it still goes on after 30 seconds. Duels still need both players.
 - **Anyone may close a scene** with `/scene`, whatever their role and whether or not they took part. That is intended (owner, 2026-12-29, decision 103). "Closed by non-participant" stays a warning, and bystanders can't answer someone else's `/scene`.
-- **Closed by itself** isn't a warning yet, but the title says it. That comes with Scene 9.
+- **Closed by itself** is a warning since Scene 9. Before, only the title said it.
 - **Way back:** revert the pull request. The older version ignores the warnings.
 - **Test in DEV:**
   1. A normal `/scene` that you took part in, with a second player: no warnings, and "Closed" with your own time.
@@ -966,6 +967,24 @@ The menu "Who should ... be?" has up to six options that aren't characters, more
   4. Click Change Player, and pick someone without characters: there are only buttons, and the text says that an NPC gets RPP. Click NPC.
   5. Click Unknown on an entry, then Edit it: the first row only has Skip and Cancel.
 
+#### Scene 9: Auto-close with the new rules (built 2026-12-31; to be run on Replit and in DEV)
+
+Most of it was live already: archived scenes get an award file since Scene 2, and the bot's choices follow the new rules and are noted since Scene 8 part 5. What is new:
+
+- **What DMs notice:** a warning on every scene that closed by itself, "Auto-closed (unconfirmed)", above the other warnings. So every such post is orange. It stays through Edit, Approve and Undo.
+- **The thread always ends archived.** The bot's posts open it, and before, it stayed open if something failed after the first post. If it can't be archived again, that is reported, and the scene stays closed.
+- **Never closed twice at once.** If a thread is archived while `/scene` is still waiting for its players, only `/scene` goes on. Before, the DMs could get two posts for the same scene. If that `/scene` is canceled, the scene stays open.
+- **Nothing is posted if everyone wrote too little** to be counted (under 100 letters each). Before, the DMs got a post without any characters. The debug channel gets "No roleplay to award", as it already did if there was no roleplay at all.
+- **Not changed:** who is who, the exp, the players' summary, and that channels with an owner are skipped. A scene closes only if the last message is a player's or Tupperbox's.
+- **Only the live bot closes archived threads** (owner, 2026-12-31, decision 110). DEV is on the same server, so both would close every archived scene. In DEV it is tried with "Conclude Scene (Auto)".
+- **Way back:** revert the pull request. The older version ignores the warning.
+- **Test in DEV:**
+  1. "Conclude Scene (Auto)" on a scene in an open thread: the DMs' post is orange with "Auto-closed (unconfirmed)", and the thread stays open.
+  2. Edit, Approve and Undo on that post: the warning stays, and the exp log post doesn't have it.
+  3. Run `/scene`, and while it waits for 👍, "Conclude Scene (Auto)" in the same channel: no second post for the DMs. The menu still answers "Scene closed."
+  4. If Discord offers the menu in an archived thread, use it there: the thread ends archived.
+- **Watch on the live bot,** because DEV can't show it: the first archived scene. The DMs' post has the warning, the thread has the summary and the scene break, and it is archived.
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -1060,6 +1079,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - Scenes get the same test and debug features as duels. (65)
 - Closing a scene from the message menu posts no scene break in the channel. That is intended. (66)
 - Scenes have the same note as duels, with the Note button. (67)
+- Only the live bot closes archived threads. DEV has "Conclude Scene (Auto)" to try it. (110)
 
 **Changed by this plan:** how the work is split and merged (9 and 27). Scenes come before the rest of the duels (63); tables are still last. Posts made
 the old way keep working until Duel 13, so DMs no longer have to clear them before a switch (6), only before

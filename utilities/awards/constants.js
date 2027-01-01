@@ -288,6 +288,8 @@ const ISSUE =
 	/// How the session was closed. @user: Whoever closed it
 	CLOSE:
 	{
+		/// It closed by itself, when its thread was archived. Nobody was asked, neither who someone is nor whether it is right
+		AUTO: { isWarning: true, isPersonal: false, text: () => 'Auto-closed (unconfirmed)' },
 		/// Only for the commands: from the message menu it is staff, who usually weren't in it
 		UNINVOLVED: { isWarning: true, isPersonal: false, text: ({ user }) => `Closed by non-participant <@${user}>` },
 		FORCED: { isWarning: false, isPersonal: false, text: ({ user }) => `Force close by <@${user}>` },

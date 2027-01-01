@@ -107,13 +107,14 @@ function makeRoleplay(apart)
 ///              run first, and gives the answer. In Edit on a post with a file, the answer is the start of the label of an option or a button, in any case. For who
 ///              played someone, it is the player's id, or 'cancel'
 ///   isUnwarned whether the scene was closed before the file kept how, and the warnings
+///   isAsked     whether the file is one of a scene that somebody closed, so without the warning that it closed by itself
 ///   memberRoles the roles of every player on the server, or null if they can't be looked up
 ///   isOlder    whether the scene was approved before choices were saved in the file: its NPCs have no mark there, and no waiting note
 /// → { post, award, lookedUp, logs, debug, told, menus, capped, store, status, click, assign, runJob, removeDays, removeParts }: the approval post as it is now, a function that reads its file, the ids of the players who were looked up, the exp log
 ///   posts that are there, the debug channel's posts, what everyone in the DMs' channel was told, the menus of Edit on a post with a file, the exp counted against the old daily cap, the cap record, the rewardStatus records, and a function
 ///   that clicks a button and gives back what the DM was told, or null if the reply was deleted. It takes another player or post too
 ///
-async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isUnwarned = false, isOlder = false, memberRoles = null } = {})
+async function makeScene(t, { withFile = true, paysRpp = true, apart = false, store = memoryStore(), breaks = {}, answers = [], isUnwarned = false, isAsked = false, isOlder = false, memberRoles = null } = {})
 {
 	const logs = new Map(), debug = [], told = [], menus = [], capped = [], status = memoryStatus();
 	const fail = (what) => { if (breaks[what]-- > 0) throw new Error(`Broken: ${what}`); };
@@ -228,6 +229,8 @@ async function makeScene(t, { withFile = true, paysRpp = true, apart = false, st
 	show(sent);
 	if (isUnwarned)
 		file = JSON.stringify({ ...JSON.parse(file), closure: undefined, issues: undefined });
+	if (isAsked)
+		file = JSON.stringify({ ...JSON.parse(file), issues: JSON.parse(file).issues.filter(({ code }) => code !== 'CLOSE.AUTO') });
 	assert.equal(post.embeds[0].fields.some(field => field.value.includes('[Data]')), !withFile);
 	post.edit = async (view) => { fail('edit'); show(view); };
 
@@ -954,7 +957,7 @@ test('Edit gives an entry to another character, in the file and on the post', as
 test('Edit works out again who wrote too little', async (t) =>
 {
 	changeScene(t, { Alder: { user: ALDER, length: 300, match: { name: 'Alder', level: 5, rating: 1 } } });
-	const { post, award, click } = await makeScene(t, { answers: ['Alder', 'Guard', 'Guard', 'Reset'] });
+	const { post, award, click } = await makeScene(t, { answers: ['Alder', 'Guard', 'Guard', 'Reset'], isAsked: true });
 	const view = () => [post.embeds[0].data.color, post.embeds[0].fields.filter(field => field.value.includes('⚠️ Low RP')).map(field => field.name)];
 	const low = [0xE67E22, ['Alder (Skip)']];
 	assert.deepEqual(view(), low);
@@ -975,7 +978,7 @@ test('Edit works out again whose player has no role for an NPC', async (t) =>
 	assert.deepEqual(warned(), ['Innkeeper (NPC)']);
 	await click('scene.edit');
 	assert.equal(warned().length, 2);
-	assert.deepEqual(award().issues.map(({ code }) => code), ['PART.NO_NPC_ROLE', 'PART.NO_NPC_ROLE']);
+	assert.deepEqual(award().issues.map(({ code }) => code), ['CLOSE.AUTO', 'PART.NO_NPC_ROLE', 'PART.NO_NPC_ROLE']);
 });
 
 // Corin's entry changes, and Discord fails from then on. Nobody asks about Alder, so the warnings on Alder's NPCs stay
@@ -984,7 +987,7 @@ test('Edit only looks up the players whose entries changed', async (t) =>
 	const breaks = {};
 	const { award, lookedUp, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann', 'Guard', 'Alder'], memberRoles: [], breaks });
 	assert.deepEqual([...lookedUp].sort(), [ALDER, CORIN]);
-	const warned = () => award().issues.map(({ data }) => data.char).sort();
+	const warned = () => award().issues.filter(({ data }) => data.char).map(({ data }) => data.char).sort();
 	assert.deepEqual(warned(), ['Guard', 'Innkeeper']);
 	lookedUp.length = 0;
 	breaks.members = 1;
@@ -1010,7 +1013,7 @@ for (const [note, kind] of [['Unsure match', { isUnsure: true }], ['Partial Matc
 		assert.deepEqual(noted(), ['Corin Vale (6)']);
 		// Corin Vale is still there, but not as Corin
 		await click('scene.edit');
-		assert.deepEqual([noted(), award().issues], [[], undefined]);
+		assert.deepEqual([noted(), award().issues.map(({ code }) => code)], [[], ['CLOSE.AUTO']]);
 		await click('scene.edit');
 		assert.deepEqual(noted(), ['Corin Vale (6)']);
 	});
@@ -1033,7 +1036,7 @@ test('the warnings stay through Note, Edit, Approve and Undo', async (t) =>
 	assert.ok(!JSON.stringify(log.embeds).includes('Only one player'));
 	await click('scene.undo');
 	assert.ok(hasWarning(), 'scene.undo');
-	assert.deepEqual([award().status, award().issues.map(({ code }) => code)], ['pending', ['PART.SOLO']]);
+	assert.deepEqual([award().status, award().issues.map(({ code }) => code)], ['pending', ['CLOSE.AUTO', 'PART.SOLO']]);
 });
 
 // A scene from before the warnings has nothing about its closing in the file. An edit adds nothing to it
