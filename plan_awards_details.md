@@ -2155,10 +2155,12 @@ As planned:
 - **Gather:** `getPairedRoleplayData` in `messageUtils.js` reads both, one after the other, with `scrapeMessages` adding the second to the first. It gives `sources`, the channels with roleplay and the start of each. A channel without a partner still uses `getRoleplayData`, as before.
 - **Message menu:** it can close an earlier scene. In the partner, that is the scene around the post closest in time to the chosen message (owner, 2027-01-01; `findClosestScene`). Only posts from during the chosen scene count, so that a partner without any isn't matched
   with an unrelated scene, which could then be awarded twice. As now, no break is posted in either channel.
-- **Before posting:** the summary has a "Channels" field if there are two, and only the characters of its own channel (`findCharactersIn`, from `chan`, the channels each name was used in). Only those players are pinged and asked (120). The private reply of a test or the message menu shows everyone.
+- **Before posting:** the confirmation only shows the characters of the command's own channel (`findCharactersIn`, from `chan`, the channels each name was used in), and only those players are pinged and asked (120). It doesn't mention the other channel. The private reply of a test or the message menu shows everyone, and a "Channels" field.
+- **The partner is closed like an auto-closed scene (121):** `processData` gets the command's channel as `askIn`, and only asks about names that were used there. For the others the bot chooses, as in `autoCloseScene`, with the same notes for the DMs (`PART.LOW_MATCH`, `PART.UNKNOWN_USER`). The partner's summary is the auto-closed one
+  (`generateAutoCloseEmbed`). If nobody is counted in the command's own channel, the answer is "No Scene To Close", and the partner stays open.
 - **Posting:** approval posts, then the summary in the partner, then the breaks (`sendSceneBreaks`). If one of them fails, everything already sent is deleted, also the approval posts. Otherwise one channel would be closed and the other could be awarded again.
 - **File:** `sources` has an entry for each channel (`{ channel, start }`, as now). Only duels read it, so nothing else changes. Issues: `SOURCE.SPLIT` (a note) and `SOURCE.PAIR_MISSING` (a warning).
-- Travel stays a single button, for the channel where the scene was closed, or the partner if only that has roleplay.
+- Travel stays a single button, for the channel where the scene was closed.
 - **Same names (119):** the list of names in `scrapeMessages` keeps more players for a name (`others`), and `processData` makes a character for each. Tupper posts go by their own record (`getTupperPlayers`, one look in the database for all), so it doesn't matter whether two players' Tuppers can look the same to the bot (without a picture, for example).
   A post without a record is taken to be by whoever used that name and picture last, or else by the first player with the name.
 - The DEV menu "Conclude Scene (Auto)" stands for archiving, so it only closes its own channel.
@@ -2828,6 +2830,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 118. **Paired channels are listed in the configs for now — decided (2027-01-01).** `pairChannels`, like `duelChannels`. Setting them in `/chanmeta` waits for the location menus (117), so that the command is changed once.
 119. **Characters with the same name are kept apart by their player — decided (2027-01-01).** Before, two players with the same name kept a scene from being closed, and if the bot couldn't tell their Tuppers apart by name and picture, all posts would have gone to the first one. Tupper posts are looked up all at once, one lookup per channel, and name and picture are only used for posts without a record.
 120. **In paired channels, each summary only shows the characters of its own channel — decided (2027-01-01).** So nobody sees there who was in the other one. Only the players in the command's own channel are asked to confirm (Claude's reading, as a ping shows who it is).
+121. **In paired channels, the other channel is closed like an auto-closed scene — decided (2027-01-01).** Whoever closes the scene may not know what went on there. So its names aren't asked about, it gets the auto-closed summary and a scene break, and neither channel's summary mentions the other. The DMs still get one approval post for both.
+   Claude's reading: a scene can't be closed from the channel where nobody wrote, and the DMs' post has no extra warning that one half wasn't confirmed, only the note about the paired channels and the notes about names.
 
 ## 17. Risks
 

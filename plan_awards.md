@@ -1034,9 +1034,10 @@ on one branch. They go live together, because a scene with one player in each ch
 2. **One scene in both channels (built 2027-01-01; to be run on Replit and in DEV).** `/scene`, the message menu and both channels' posts:
    - Both channels are locked while the scene is closed, so nobody can close it in the other one.
    - The roleplay since the last scene break in each is read together, so a character in both is one entry with one daily cap. A partner without new roleplay is left alone.
-   - The confirmation says which other channel is closed too. Each channel gets the summary and the scene break. If one break can't be sent, the other is deleted again, and the scene stays open in both.
+   - Whoever closes the scene may not know what went on in the other channel, so that one is closed like an archived thread (decision 121): no questions, its own "Scene Auto-Closed" summary, and a scene break. Neither channel's summary mentions the other.
+   - If one break can't be sent, the other is deleted again, and the scene stays open in both.
    - The approval post links to both starts and has the note "From 2 paired channels". A partner that can't be read gives a warning instead.
-   - It can also be closed from the channel where nobody wrote. The partner's summary is posted again, because the command's answer is only in its own channel.
+   - In a channel where nobody wrote, the answer is "No Scene To Close", and the partner stays open too. Otherwise someone would close a scene that they know nothing about.
    - **Test in DEV:** DEV is on the same server, so `/scenedev` posts in both real channels. Start with its "private" option or "Just a test", or pair two test channels in the DEV config.
 3. **Only one player.** The scene is still closed, with the warning, but Approve is greyed out. The players of both channels count. If a DM changes the player of a character with Edit, so that there are two, Approve works again.
    Archived threads do the same.
@@ -1046,7 +1047,7 @@ Things to know:
 - **Pair only channels that always share a scene.** If two separate scenes are going on in them, closing one closes both as one scene.
 - **Two players with the same name** are two characters, also within one channel: each player's roleplay is kept apart (decision 119). That goes for duels' roleplay too, because it is read the same way.
 - **Each channel only shows its own characters** in the summary, and only those players are asked to confirm (decision 120). The DMs, and staff in a private test, see everyone.
-  Questions about a name that isn't clear are still asked in the channel where the scene is closed, also if it was used in the other one.
+  Questions are only asked about names that were used in the command's own channel. For the others the bot chooses, and the DMs see a note about it.
 - Each config has its own list, so DEV can have a pair to test with that the live bot doesn't have. A change needs a restart of the bot.
 
 #### All scene pieces
@@ -1138,6 +1139,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - A scene without an award file stays open. (113)
 - Paired channels are fixed pairs, listed in the configs for now. Threads have no pair. (114, 118)
 - Characters with the same name are kept apart by their player. In paired channels, each summary only shows who wrote there. (119, 120)
+- In paired channels, the other channel is closed like an auto-closed scene. Only the DMs see both as one. (121)
 - A scene with only one player is closed, but Approve is greyed out. (116)
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)

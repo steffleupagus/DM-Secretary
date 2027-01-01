@@ -159,12 +159,7 @@ async function processAutoClose(message, force)
 	try
 	{
 		//Tell the players, one post at a time, so that the scene break comes last
-		const embeds = generatePlayerConfirmEmbed(pcData)
-		await Utils.asyncArrayForEach(embeds, async embed => {
-			embed.setTitle(SCENE_EMBED_TITLE_AUTO);
-			embed.setFooter({text: "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER })
-			await channel.send({embeds:[embed]})
-		})
+		await Utils.asyncArrayForEach(generateAutoCloseEmbed(pcData), async embed => { await channel.send({embeds:[embed]}) })
 	}
 	finally
 	{
@@ -262,7 +257,9 @@ async function findPartner(client, channel)
 ///
 /// The rest of processScene, once the channel is locked
 /// @known: Gets the link to the scene's last message, as end
-/// @pair: From findPartner. Both channels are closed as one scene, except one without any roleplay
+/// @pair: From findPartner. Whoever closes the scene may not know what went on in the partner, so that one is closed like an archived thread: nobody is
+///   asked or told about it here, and it gets its own summary and scene break. Only the DMs see both, as one scene. A partner without any roleplay is
+///   left alone
 /// Returns: what processScene gives back
 ///
 async function processLockedScene(interaction, message, known, { partner, isMissing })
@@ -283,18 +280,19 @@ async function processLockedScene(interaction, message, known, { partner, isMiss
 						 : await MsgUtils.getRoleplayData(channel, message);
 	if (!rpData?.start) return buildNoRoleplayReply();
 	const sources = rpData.sources ?? [{ channel, start:rpData.start }];
-	//Everywhere the scene is closed. The command's own channel comes first, and is always one
-	const channels = [channel, ...sources.map(source => source.channel).filter(({ id }) => id != channel.id)];
+	//Everywhere the scene is closed. The command's own channel comes first
+	const channels = sources.map(source => source.channel);
 	known.end = rpData.end ?? known.end;
 	//For the warnings on the DMs' post. Noted here, because reading the characters uses up the roleplay
 	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated, isPairMissing:isMissing };
 
 	//Take gathered stats & put them into a list of individual characters
 	await updateStatus(interaction, STEP_COLLECT_DATA)
-	rpData = await processData(interaction, rpData);
+	rpData = await processData(interaction, rpData, partner && channel.id);
 	if (null == rpData) throw new Error(ERROR_CMD_CANCELED);
-	//Everyone wrote too little to be counted
-	if (!rpData.length) return buildNoRoleplayReply();
+	//Nobody wrote enough in this channel to be counted. Then the partner isn't closed either, because nobody here would know that it was
+	const ownData = partner ? findCharactersIn(channel, rpData) : rpData;
+	if (!ownData.length) return buildNoRoleplayReply();
 
 	// Consolidate the data & combine into a single record
 	// Assign experience - This will just be a multiplier based on the RP associated with each character
@@ -330,7 +328,7 @@ async function processLockedScene(interaction, message, known, { partner, isMiss
 	if (message)
 		await interaction.followUp({content:SCENE_BREAK_CLOSER, flags:MessageFlags.Ephemeral}).catch(console.error);
 	else
-		await sendSceneBreaks(interaction.client, channels, posts, (partner) => generatePlayerConfirmEmbed(findCharactersIn(partner, pcData), channels));
+		await sendSceneBreaks(interaction.client, channels, posts, (one) => generateAutoCloseEmbed(findCharactersIn(one, pcData)));
 
 	return true;
 }
@@ -661,10 +659,19 @@ function getApprovalButtonRow(interaction)
 
 
 
-/// The characters who wrote in a channel. In paired channels, the players only see who was in their own
+/// The characters who wrote in a channel. In paired channels, the players only see who was in their own, and nothing about the other channel
 function findCharactersIn(channel, characters)
 {
 	return characters.filter(({ chan }) => chan?.includes(channel.id));
+}
+
+/// The players' summary of a scene that closed without asking them, such as an archived thread. @expData: As for generatePlayerConfirmEmbed
+/// Returns: a list of embeds. Empty if there is nobody to show
+function generateAutoCloseEmbed(expData)
+{
+	if (!expData.length) return [];
+	const footer = "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER;
+	return generatePlayerConfirmEmbed(expData).map(embed => embed.setTitle(SCENE_EMBED_TITLE_AUTO).setFooter({text:footer}));
 }
 
 /// The players' summary: who took part, without what they earn. @channels: The scene's channels. They are only named if there are several
@@ -700,8 +707,8 @@ function generatePlayerConfirmEmbed(expData, channels = [])
 ///
 /// Ask the players whether everything is right before continuing. The first answer counts, from any of them, from whoever ran the command, or
 /// from Staff and Moderators. Without an answer in 30 seconds, it goes on. In paired channels, only the players in the command's own channel are shown and
-/// asked, so that nobody sees who was in the other one
-/// @interaction: The command. If its reply is private, nobody is asked, and it shows everyone
+/// asked, and the other one isn't mentioned
+/// @interaction: The command. If its reply is private, nobody is asked, and it shows everyone and both channels
 /// @expData: The characters, with their exp worked out
 /// @channels: The scene's channels, as for generatePlayerConfirmEmbed
 /// Returns: true to go on, false if someone cancelled
@@ -710,7 +717,11 @@ async function awaitConfirmation(interaction, expData, channels)
 {	
 	//Only whoever ran the command can see a private reply, so there is nobody to confirm it
 	const isPrivate = interaction.isContextMenuCommand() || interaction.ephemeral;
-	if (channels.length > 1 && !isPrivate) expData = findCharactersIn(interaction.channel, expData);
+	if (channels.length > 1 && !isPrivate)
+	{
+		expData = findCharactersIn(interaction.channel, expData);
+		channels = [];
+	}
 
 	const players = [...new Set(expData.map(x => x.user))];
 	const pings = players.map(user => `<${PING_PREFIX}${user}>`).join(" ");

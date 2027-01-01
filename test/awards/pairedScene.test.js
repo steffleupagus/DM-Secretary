@@ -43,7 +43,8 @@ class Found extends Map
 ///   fails     a channel that takes no scene break
 ///   missing   a channel whose messages can't be read
 ///   noExp     a channel whose scenes don't award exp
-/// → { close, channels, messages, dm, debug }: close(channel, { message, choice }) runs the command there, or the message menu on a message, and gives
+/// → { close, channels, messages, dm, debug, asked }: asked has the names that there was a question about, which is always answered with Skip.
+///   close(channel, { message, choice }) runs the command there, or the message menu on a message, and gives
 ///   { title, text, error, pings }, about its last reply. Each channel has its posts, which are its new messages
 ///
 function makeServer(t, { written, fails = null, missing = null, noExp = null })
@@ -55,6 +56,7 @@ function makeServer(t, { written, fails = null, missing = null, noExp = null })
 	t.mock.method(ChanUtils, 'isRoleplayThread', () => false);
 	t.mock.method(ChanUtils, 'isRPExpEligible', async ({ id }) => id !== noExp);
 	t.mock.method(Prompt, 'confirmDialog', async () => true);
+	t.mock.method(Prompt, 'collectAllInteractions', async () => 'skip');
 	t.mock.method(Activity, 'updateActivity', async () => {});
 	CharUtils.charCache = CHARACTERS;
 	t.mock.method(TupperLog, 'find', async ({ mId }) => records.filter(record => mId.$in.includes(record.mId)));
@@ -62,7 +64,7 @@ function makeServer(t, { written, fails = null, missing = null, noExp = null })
 	config.pairChannels = [{ NAME: 'Inn and Cellar', CHANNELS: [INN, CELLAR] }];
 	t.after(() => { config.pairChannels = pairs; });
 
-	const dm = [], debug = [], messages = [], records = [], channels = {};
+	const dm = [], debug = [], messages = [], records = [], asked = [], channels = {};
 	/// Put a post in a list, which it leaves again when it is deleted
 	const post = (list, view, url) => { list.push(view); return { url, delete: async () => { list.splice(list.indexOf(view), 1); } }; };
 	const dmChannel = { send: async (view) => post(dm, view, `https://example.com/dm/${dm.length + 1}`) };
@@ -101,13 +103,15 @@ function makeServer(t, { written, fails = null, missing = null, noExp = null })
 	const close = async (channel, { message = null, choice = 'official' } = {}) =>
 	{
 		let reply = {}, error = null, pings = '';
+		// A question has a menu or buttons. Nobody answers the one about who a player is
+		const noteQuestion = (view) => written.forEach(([, { as }]) => { if (as && view.components?.length && JSON.stringify(view.embeds).includes(as) && !asked.includes(as)) asked.push(as); });
 		t.mock.method(Questions, 'askCloseType', async () => choice);
 		const interaction = {
 			id: '500', guild, channel: channels[channel], user: { id: message ? STAFF : ALDER }, options: { getBoolean: () => false },
 			client: { commands: new Map(), channels: { fetch: async () => ({ send: async (view) => { debug.push(view); } }) } },
 			isContextMenuCommand: () => Boolean(message),
 			deferReply: async ({ flags }) => { interaction.ephemeral = Boolean(flags); },
-			editReply: async (view) => { pings ||= view.embeds ? view.content : ''; reply = { ...reply, ...view }; return reply; },
+			editReply: async (view) => { noteQuestion(view); pings ||= view.embeds ? view.content : ''; reply = { ...reply, ...view }; return { ...reply, awaitMessageComponent: async () => { throw new Error('No answer'); } }; },
 			followUp: async () => ({ delete: async () => {} }),
 		};
 		try { await command.execute(interaction, message); }
@@ -116,7 +120,7 @@ function makeServer(t, { written, fails = null, missing = null, noExp = null })
 		return { title: embed?.title ?? null, text: embed?.description, fields: embed?.fields, error, pings };
 	};
 	t.after(() => assert.ok([INN, CELLAR].every(id => !Mutex.test(id)), 'No channel should stay locked'));
-	return { close, channels, messages, dm, debug };
+	return { close, channels, messages, dm, debug, asked };
 }
 
 /// The fields of the DMs' post, by name
@@ -127,12 +131,12 @@ const awardOf = ({ files: [file] }) => JSON.parse(file.attachment.toString());
 const issuesOf = (post) => (awardOf(post).issues ?? []).map(({ code }) => code);
 /// What was posted in a channel: the title of an embed, or the text
 const postsOf = ({ posts }) => posts.map(post => post.embeds?.[0].data.title ?? post);
-const SUMMARY = `${config.emoji.xp} Scene Complete`;
+const SUMMARY = `${config.emoji.xp} Scene Complete`, AUTO_SUMMARY = `${config.emoji.xp} Scene Auto-Closed`;
 
 /// An earlier scene in both, then one with Alder in both and Corin in the cellar only
 const SPLIT = [[INN, 'Corin'], [CELLAR, 'Alder'], [CELLAR, 'break'], [INN, 'break'], [INN, 'Alder'], [CELLAR, 'Corin'], [INN, 'Alder'], [CELLAR, 'Alder'], [CELLAR, 'Corin']];
 
-// Whichever channel it is, the other one gets the summary too, because the command's reply is only in its own
+// Whichever channel it is, the other one is closed like an archived thread, with its own summary
 for (const [name, here, there] of [['the inn', INN, CELLAR], ['the cellar', CELLAR, INN]])
 {
 	test(`a scene in two channels is closed in both, and awarded as one, from ${name}`, async (t) =>
@@ -140,13 +144,13 @@ for (const [name, here, there] of [['the inn', INN, CELLAR], ['the cellar', CELL
 		const { close, channels, dm, debug } = makeServer(t, { written: SPLIT });
 		const { title, fields, error, pings } = await close(here);
 		assert.deepEqual([error, debug, title], [null, [], SUMMARY]);
-		assert.deepEqual([postsOf(channels[here]), postsOf(channels[there])], [[SCENE_BREAK], [SUMMARY, SCENE_BREAK]]);
+		assert.deepEqual([postsOf(channels[here]), postsOf(channels[there])], [[SCENE_BREAK], [AUTO_SUMMARY, SCENE_BREAK]]);
+		assert.match(channels[there].posts[0].embeds[0].data.footer.text, /automatically closed/);
 
-		// Each channel only shows who wrote in it, and that both are closed. Only the players who can see the question are asked
-		const shown = { [INN]: ['Alder (5)', 'Channels'], [CELLAR]: ['Corin (6)', 'Alder (5)', 'Channels'] };
+		// Each channel only shows who wrote in it, and nothing about the other. Only the players who can see the question are asked
+		const shown = { [INN]: ['Alder (5)'], [CELLAR]: ['Corin (6)', 'Alder (5)'] };
 		assert.deepEqual([fields, channels[there].posts[0].embeds[0].data.fields].map(list => list.map(field => field.name)), [shown[here], shown[there]]);
 		assert.deepEqual([ALDER, CORIN].map(id => pings.includes(id)), [true, here === CELLAR]);
-		assert.equal(fields.at(-1).value, `<#${here}>\n<#${there}>`);
 
 		// Alder has the posts of both channels in one entry. Corin wrote only in the cellar
 		assert.equal(dm.length, 1);
@@ -222,22 +226,42 @@ test('a paired channel without roleplay is left alone', async (t) =>
 	for (const rest of [[], [[CELLAR, 'short']], [[CELLAR, 'Corin'], [CELLAR, 'break']]])
 	{
 		const { close, channels, dm } = makeServer(t, { written: [...rest, [INN, 'Alder'], [INN, 'Corin']] });
-		const { error, fields } = await close(INN);
+		const { error } = await close(INN);
 		assert.deepEqual([error, postsOf(channels[INN]), postsOf(channels[CELLAR])], [null, [SCENE_BREAK], []]);
-		assert.ok(!fields.some(({ name }) => name === 'Channels'));
 		assert.deepEqual([awardOf(dm[0]).sources.map(({ channel }) => channel), issuesOf(dm[0])], [[INN], []]);
 		t.mock.restoreAll();
 	}
 });
 
-test('a scene can be closed from the channel where nobody wrote', async (t) =>
+// Whoever runs the command would close a scene that they know nothing about
+test('a scene can\'t be closed from the channel where nobody wrote', async (t) =>
 {
-	const { close, channels, dm } = makeServer(t, { written: [[CELLAR, 'Alder'], [CELLAR, 'Corin']] });
-	const { error, fields, pings } = await close(INN);
-	assert.deepEqual([error, fields.map(({ name }) => name), pings], [null, ['Channels'], '']);
-	assert.deepEqual([postsOf(channels[INN]), postsOf(channels[CELLAR])], [[SCENE_BREAK], [SUMMARY, SCENE_BREAK]]);
-	assert.deepEqual(awardOf(dm[0]).sources.map(({ channel }) => channel), [CELLAR]);
-	assert.match(fieldsOf(dm[0]).Scene, /^cellar\n/);
+	for (const rest of [[], [[INN, 'short']]])
+	{
+		const { close, channels, dm } = makeServer(t, { written: [...rest, [CELLAR, 'Alder'], [CELLAR, 'Corin']] });
+		assert.equal((await close(INN)).title, 'No Scene To Close');
+		assert.deepEqual([dm, channels[INN].posts, channels[CELLAR].posts], [[], [], []]);
+		t.mock.restoreAll();
+	}
+});
+
+// Mystery could be several characters, and nobody knows who Nobody is. Only names from the command's own channel are asked about
+test('nobody is asked about a name that was only used in the other channel', async (t) =>
+{
+	const written = [[INN, { as: 'Mystery', by: ALDER }], [INN, 'Corin'], [CELLAR, { as: 'Enigma', by: CORIN }], [CELLAR, { as: 'Nobody', by: null }]];
+	for (const [here, names] of [[INN, ['Mystery']], [CELLAR, ['Enigma', 'Nobody']]])
+	{
+		const { close, dm, asked } = makeServer(t, { written });
+		const { error } = await close(here);
+		assert.equal(error, null);
+		assert.deepEqual(asked.toSorted(), names);
+		// The DMs still see everyone, and what the bot had to choose
+		const { participants, closure, issues } = awardOf(dm[0]);
+		assert.deepEqual(participants.flatMap(p => p.names).toSorted(), ['Corin', 'Enigma', 'Mystery', 'Nobody']);
+		assert.ok(issues.some(({ code }) => code === 'PART.UNKNOWN_USER'));
+		assert.deepEqual(closure.guesses.map(({ name }) => name), [here === INN ? 'Enigma' : 'Mystery']);
+		t.mock.restoreAll();
+	}
 });
 
 test('without roleplay in either channel, there is nothing to close', async (t) =>
