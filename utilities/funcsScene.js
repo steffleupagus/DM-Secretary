@@ -69,19 +69,40 @@ const dmRoles = [ config.role.Staff, config.role.Moderator ];
 ///
 /// Close a scene without asking anyone, once its thread is archived. The DMs get it to approve, and the thread gets a summary and
 /// a scene break. Channels that belong to a player are skipped, unless it is forced. If the DMs' post can't be sent, the scene stays open.
-/// If it fails, the scene debug channel gets the error and a link to the message, and the error is passed on
+/// If it fails, the scene debug channel gets the error and a link to the message, and the error is passed on.
+/// Nothing happens if the scene is being closed already, such as by /scene while someone archives the thread: it would be awarded twice
 /// @message: Any message in the scene's channel
 /// @force: Only for the DEV menu command. Closes the scene that the message is in, instead of the channel's latest one, and also
 ///   works in a channel that belongs to a player
 ///
 async function autoCloseScene(message, force = false)
 {
+	const channel = message.channel;
+	if (Mutex.test(channel)) return;
+	//Noted first, because posting in an archived thread opens it
+	const wasArchived = channel.isThread() && channel.archived;
+
+	Mutex.lock(channel);
 	try { await processAutoClose(message, force); }
 	catch (error)
 	{
-		await reportFault(error, { client:message.client, type:"scene", channel:message.channel.id, post:message.url, step:"auto-close" });
+		await reportFault(error, { client:message.client, type:"scene", channel:channel.id, post:message.url, step:"auto-close" });
 		throw error;
 	}
+	finally
+	{
+		//Also if it failed, because something may have been posted by then
+		if (wasArchived) await archiveAgain(message);
+		Mutex.unlock(channel);
+	}
+}
+
+/// Archive a scene's thread again, after the bot's own posts opened it. Never throws: the scene is closed by then, so a failure is only reported
+/// @message: A message in the thread
+async function archiveAgain({ channel, client, url })
+{
+	try { await channel.setArchived(true); }
+	catch (error) { await reportFault(error, { client, type:"scene", channel:channel.id, post:url, step:"archive" }); }
 }
 
 /// Does the work of autoCloseScene, which reports what goes wrong here
@@ -105,6 +126,8 @@ async function processAutoClose(message, force)
 	const start = data.start
 	const closing = { mode:"archive", by:null, isTruncated:data.truncated };
 	data = await processData(null, data)
+	//Everyone wrote too little to be counted, so the DMs would get a post without any characters
+	if (!data.length) throw new Error(ERROR_NO_ROLEPLAY);
 
 	//The players' summary gets its own copy, with each character's names merged. It is made before the DMs' post, because making
 	//that post changes the list it is given: merging names leaves gaps in it
@@ -253,7 +276,7 @@ async function processLockedScene(interaction, message, known)
 	await updateStatus(interaction, STEP_MESSAGE_DATA)
 	let rpData = await MsgUtils.getRoleplayData(channel, message);
 	const start = rpData?.start;
-	if (!start) return { reply:SCENE_BREAK_CLOSER };
+	if (!start) return { reply:buildNoRoleplayReply() };
 	known.end = rpData.end ?? known.end;
 	//For the warnings on the DMs' post. Noted here, because reading the characters uses up the roleplay
 	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated };
@@ -262,6 +285,8 @@ async function processLockedScene(interaction, message, known)
 	await updateStatus(interaction, STEP_COLLECT_DATA)
 	rpData = await processData(interaction, rpData);
 	if (null == rpData) throw new Error(ERROR_CMD_CANCELED);
+	//Everyone wrote too little to be counted
+	if (!rpData.length) return { reply:buildNoRoleplayReply() };
 
 	// Consolidate the data & combine into a single record
 	// Assign experience - This will just be a multiplier based on the RP associated with each character
@@ -308,6 +333,13 @@ async function processLockedScene(interaction, message, known)
 function buildApprovalPostLinks(posts)
 {
 	return posts.map(({ url }, i) => `[${posts.length > 1 ? `Part ${i + 1}` : "Open it"}](${url})`).join(" · ");
+}
+
+/// The command's reply if there is nothing to award. It is no scene break, because nothing was closed
+function buildNoRoleplayReply()
+{
+	return buildSceneReply("No Scene To Close", "There is no roleplay to award since the last scene break.",
+						   "If a scene is missing, ask a DM on Duty. Staff can still close an earlier one.");
 }
 
 /// A command's whole reply as one embed. The empty content and components clear what was there before

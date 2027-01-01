@@ -27,6 +27,7 @@ async function execute(client, oldThread, newThread)
 			const isExpChannel = await ChanUtils.isRPExpThread(newThread)
 			const isTableThread = await ChanUtils.isTableRPThread(newThread)
 			const log = `${newThread.name} ${newThread}\narchived: ${newThread.archived}\nExp Thread: ${isExpChannel}\nTable Thread: ${isTableThread}`
+			//Only the live bot closes archived scenes. DEV is on the same server, so both would close them. In DEV, "Conclude Scene (Auto)" does it
 			if (isExpChannel && config.PRODUCTION)
 			{
 				const messages = await newThread.messages.fetch({limit:1});
@@ -35,11 +36,9 @@ async function execute(client, oldThread, newThread)
 				{
 					const commandName = `scene${config.DEV ? "dev" : ""}`
 					const command = client.commands.get(commandName);
+					//This also archives the thread again, which the bot's posts open
 					if (command)
-					{
 						await command.autoClose(message)
-						await newThread.setArchived(true)
-					}
 				}
 			}
 			else if (isTableThread)

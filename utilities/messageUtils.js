@@ -260,6 +260,12 @@ function isSceneBreak(message)
 	return BreakRegex.test(message?.content || message)
 }
 
+/// Whether a message is a scene break and nothing else. isSceneBreak also finds one inside a longer text. The mark of a finished combat doesn't count
+function isOnlySceneBreak({ content })
+{
+	return BreakRegex.test(content) && !content.includes("COMBAT ENDED") && content.replace(BreakRegex, "").trim() === ""
+}
+
 ///
 /// Get the roleplay data
 ///
@@ -615,6 +621,7 @@ module.exports =
 	getRoleplayData,
 	getAllRoleplayData,
 	isSceneBreak,
+	isOnlySceneBreak,
 	fetchAll,
 	reactToMessageURL,
 	getBotMessageText

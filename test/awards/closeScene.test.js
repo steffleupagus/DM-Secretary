@@ -20,12 +20,15 @@ LevelUtils.findLevelData = async () => CHARACTERS;
 // The same config the code picks, whichever mode the tests run in
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChannelMeta = require('../../database/chanMetaSchema.js');
+const TableMeta = require('../../database/tableSchema.js');
 const CharUtils = require('../../utilities/charUtils.js');
 const ExpUtils = require('../../utilities/expUtils.js');
 const { LAYOUT } = require('../../utilities/awards/constants.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
+const Mutex = require('../../utilities/mutexUtils.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 const menu = require('../../handlers/commands/menuEndSceneAuto.js');
+const threadUpdate = require('../../handlers/events/threadUpdate.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
@@ -60,13 +63,16 @@ function makeRoleplay(names, truncated)
 ///   noBreak     whether the thread refuses the scene break
 ///   award       whether the approval post gets an award file: true, false, or 'refused' if the DMs' channel takes no files. Not with shadow
 ///   roles       the roles of each player on the server: { id: [role ids] }. Someone who isn't in it has left. null if nobody can be looked up
+///   archived    whether the scene is in an archived thread. A post in it opens it, as on Discord
+///   noArchive   whether the thread can't be archived again
 ///   shadow      whether the scene is compared with the new code afterwards: true, false, or 'fails' if the debug channel can't be reached
-/// → { dm, thread, debug, error, around }: the posts in the DMs' channel, in the thread and in the debug channel, in the order they
-///   arrived, the error it ended with, and the link to the message whose scene was read, or null for the channel's latest scene
+/// → { dm, thread, debug, error, around, channel, archivings }: the posts in the DMs' channel, in the thread and in the debug channel, in the order
+///   they arrived, the error it ended with, the link to the message whose scene was read, or null for the channel's latest scene, the scene's channel,
+///   and how many posts the thread had each time it was archived again
 ///
-async function closeScene(t, { names, truncated = false, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, roles = null, shadow = false })
+async function closeScene(t, { names, truncated = false, characters = CHARACTERS, owners = [], force = false, dmFails = null, noSummary = false, noBreak = false, award = false, roles = null, archived = false, noArchive = false, shadow = false })
 {
-	const dm = [], thread = [], debug = [];
+	const dm = [], thread = [], debug = [], archivings = [];
 	let around = null;
 	const dmChannel = { send: async (post) =>
 	{
@@ -88,7 +94,7 @@ async function closeScene(t, { names, truncated = false, characters = CHARACTERS
 	const guild = { channels: { resolve: (id) => (id === DM_PING ? dmChannel : null) }, members: { fetch: findMember } };
 	const channel =
 	{
-		id: THREAD, name: 'A quiet inn', guild, parent: { id: PARENT }, isThread: () => true, toString: () => `<#${THREAD}>`,
+		id: THREAD, name: 'A quiet inn', guild, parent: { id: PARENT }, archived, isThread: () => true, toString: () => `<#${THREAD}>`,
 		send: async (post) =>
 		{
 			if (noSummary && post.embeds)
@@ -99,6 +105,14 @@ async function closeScene(t, { names, truncated = false, characters = CHARACTERS
 			if (post.embeds)
 				await new Promise(resolve => setTimeout(resolve, 5));
 			thread.push(post);
+			channel.archived = false;
+		},
+		setArchived: async (value) =>
+		{
+			if (noArchive)
+				throw new Error('No archiving');
+			channel.archived = value;
+			archivings.push(thread.length);
 		},
 	};
 
@@ -120,7 +134,7 @@ async function closeScene(t, { names, truncated = false, characters = CHARACTERS
 	let error = null;
 	try { await command.autoClose({ channel, guild, url: CLICKED, client: { commands: new Map(), channels } }, force); }
 	catch (err) { error = err; }
-	return { dm, thread, debug, error, around };
+	return { dm, thread, debug, error, around, channel, archivings };
 }
 
 /// The fields of every embed in a list of posts, as [{ name, value }]
@@ -205,6 +219,94 @@ test('a scene without roleplay is not closed, and reported', async (t) =>
 	assert.match(debug[0].embeds[0].description, /No roleplay to award/);
 });
 
+// Such as one short goodbye after the scene was closed. The DMs would get a post without any characters
+test('a scene where everyone wrote too little to be counted is not closed', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});
+	const { dm, thread, error } = await closeScene(t, { names: [{ name: 'Alder', user: ALDER, length: 60 }] });
+	assert.match(error?.message, /^No roleplay to award/);
+	assert.deepEqual([dm, thread], [[], []]);
+});
+
+// --- The thread ---
+
+// The bot's posts open the thread, so it is archived again after the last one
+test('an archived thread is archived again after the scene break', async (t) =>
+{
+	const { thread, channel, archivings, error } = await closeScene(t, { names: TWO_NAMES, archived: true });
+	assert.equal(error, null);
+	assert.equal(thread.at(-1), SCENE_BREAK);
+	assert.deepEqual([channel.archived, archivings], [true, [thread.length]]);
+});
+
+// As with "Conclude Scene (Auto)", where players may still be writing
+test('a thread that wasn\'t archived stays open', async (t) =>
+{
+	const { channel, archivings } = await closeScene(t, { names: TWO_NAMES });
+	assert.deepEqual([channel.archived, archivings], [false, []]);
+});
+
+// The break did arrive, and it opened the thread
+test('the thread is archived again if the summary fails', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});
+	const { channel, error } = await closeScene(t, { names: TWO_NAMES, archived: true, noSummary: true });
+	assert.equal(error?.message, 'No summary');
+	assert.equal(channel.archived, true);
+});
+
+// The scene is closed by then, so nothing is taken back. Someone can archive the thread by hand
+test('a thread that can\'t be archived again is only reported', async (t) =>
+{
+	t.mock.method(console, 'error', () => {});
+	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, archived: true, noArchive: true });
+	assert.equal(error, null);
+	assert.deepEqual([dm.length, thread.at(-1), debug.length], [1, SCENE_BREAK, 1]);
+	assert.deepEqual(debug[0].embeds[0].fields.map(field => field.value), [`<#${THREAD}>`, CLICKED, 'archive']);
+});
+
+// Someone archives the thread while /scene waits for the players' answer. Both would send the DMs a post
+test('a scene that is being closed already isn\'t closed a second time', async (t) =>
+{
+	Mutex.lock(THREAD);
+	t.after(() => Mutex.unlock(THREAD));
+	const { dm, thread, debug, error } = await closeScene(t, { names: TWO_NAMES, archived: true });
+	assert.deepEqual([dm, thread, debug, error], [[], [], [], null]);
+	assert.ok(Mutex.test(THREAD), 'The other command\'s lock stays');
+});
+
+// Otherwise /scene couldn't be used in that channel until the bot restarts
+for (const noSummary of [false, true])
+{
+	test(`the channel is unlocked after ${noSummary ? 'a failed' : 'a'} close`, async (t) =>
+	{
+		t.mock.method(console, 'error', () => {});
+		await closeScene(t, { names: TWO_NAMES, noSummary });
+		assert.ok(!Mutex.test(THREAD));
+	});
+}
+
+// Only the live bot does it, because DEV is on the same server. The last message shows whether there is anything to close: after a closed scene it is the bot's break
+test('only the live bot closes the scene of an archived thread', async (t) =>
+{
+	t.mock.method(ChannelMeta, 'findOne', async () => ({ awardsExp: true }));
+	t.mock.method(TableMeta, 'findOne', async () => null);
+	t.after(((before) => () => { config.PRODUCTION = before; })(config.PRODUCTION));
+	for (const [isLive, isBot, expected] of [[true, false, 1], [true, true, 0], [false, false, 0]])
+	{
+		config.PRODUCTION = isLive;
+		const closed = [], message = { author: { bot: isBot } };
+		const scene = { autoClose: async (...given) => { closed.push(given); } };
+		const client = { users: { fetch: async () => null }, commands: new Map([[`scene${config.DEV ? 'dev' : ''}`, scene]]) };
+		const thread = { id: THREAD, name: '🗣 A quiet inn', archived: true, isThread: () => true, parent: { id: PARENT, name: '🗣 inn' },
+			messages: { fetch: async () => ({ first: () => message }) } };
+		await threadUpdate.execute(client, { archived: false }, thread);
+		assert.deepEqual(closed, Array(expected).fill([message]));
+	}
+});
+
+// --- Channels with an owner ---
+
 // Only channels without an owner are closed automatically
 test('a channel that belongs to a player is left alone', async (t) =>
 {
@@ -267,7 +369,7 @@ test('the approval post gets an award file', async (t) =>
 
 	assert.equal(dm.length, 1);
 	assert.ok(!fieldsOf(dm).some(field => field.value.includes('[Data]')), 'The file replaces the Data links');
-	assert.equal(dm[0].embeds[0].data.description, LAYOUT.SPACER);
+	assert.equal(dm[0].embeds[0].data.description, AUTO_TEXT);
 	assert.deepEqual(dm[0].components[0].components.map(button => button.label), ['Approve', 'Reject', 'Edit', 'Note']);
 	const { type, status, sources, participants } = awardOf(dm[0]);
 	assert.deepEqual([type, status, sources], ['scene', 'pending', [{ channel: THREAD, start: 'start' }]]);
@@ -306,15 +408,18 @@ test('each post of a long scene has a file with its own characters', async (t) =
 /// The color of a post with a warning
 const ORANGE = 0xE67E22;
 
-// Nothing was unusual, so the post looks as always
-test('an ordinary scene has no warnings', async (t) =>
+/// What is at the top of a post if the only warning there is that the scene closed by itself, and that warning in the award file
+const AUTO_TEXT = `### ⚠️ Warnings\n- Auto-closed (unconfirmed)\n${LAYOUT.SPACER}`, AUTO_ISSUE = { code: 'CLOSE.AUTO', data: {} };
+
+// Nobody was asked anything, so the DMs should look twice. Nothing else was unusual
+test('the DMs are warned that a scene closed by itself', async (t) =>
 {
 	const { dm: [post] } = await closeScene(t, { names: FULL_NAMES, award: true });
 	const { color, description, fields } = post.embeds[0].data;
-	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
+	assert.deepEqual([color, description], [ORANGE, AUTO_TEXT]);
 	assert.deepEqual(fields.map(field => field.name), ['Corin Vale (6)', 'Alder (5)', 'Scene', 'Approval']);
 	const award = awardOf(post);
-	assert.deepEqual([award.closure, award.issues], [{ mode: 'archive', by: null }, undefined]);
+	assert.deepEqual([award.closure, award.issues], [{ mode: 'archive', by: null }, [AUTO_ISSUE]]);
 });
 
 // The scene's warnings are a list at the top, and who wrote too little is marked on the line that says how much they wrote
@@ -325,11 +430,11 @@ test('the DMs are warned about an unusual scene', async (t) =>
 	const { dm: [post] } = await closeScene(t, { names, characters, truncated: true, award: true });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.equal(color, ORANGE);
-	assert.equal(description, `### ⚠️ Warnings\n- Only partly read: RP\n- Only one player\n${LAYOUT.SPACER}`);
+	assert.equal(description, `### ⚠️ Warnings\n- Auto-closed (unconfirmed)\n- Only partly read: RP\n- Only one player\n${LAYOUT.SPACER}`);
 	assert.deepEqual(fields.map(field => field.name), ['Alder (5)', 'Brann (Skip)', 'Scene', 'Approval']);
 	assert.ok(!fields[0].value.includes('Low RP'));
 	assert.ok(fields[1].value.endsWith('**Length:** `300` ⚠️ Low RP'), fields[1].value);
-	assert.deepEqual(awardOf(post).issues.map(({ code }) => code), ['SOURCE.TRUNCATED', 'PART.SOLO', 'RP.INSUFFICIENT']);
+	assert.deepEqual(awardOf(post).issues.map(({ code }) => code), ['CLOSE.AUTO', 'SOURCE.TRUNCATED', 'PART.SOLO', 'RP.INSUFFICIENT']);
 });
 
 // The warning is below what they wrote. If nobody can be looked up, there is no warning, and the scene closes all the same
@@ -342,35 +447,34 @@ test('an NPC gets a warning if their player has no role for it', async (t) =>
 	{
 		// Alder and Corin have no role either, but they aren't NPCs
 		const { dm: [post], debug } = await closeScene(t, { names, award: true, roles: roles && { [ALDER]: [], [CORIN]: [], [DORAN]: roles } });
-		const { color, description, fields } = post.embeds[0].data;
-		assert.deepEqual([color, description, debug], [isWarned ? ORANGE : undefined, LAYOUT.SPACER, []]);
+		const { description, fields } = post.embeds[0].data;
+		assert.deepEqual([description, debug], [AUTO_TEXT, []]);
 		const warned = fields.filter(field => field.value.includes('⚠️ No NPC role'));
 		assert.deepEqual(warned.map(field => field.name), isWarned ? ['Innkeeper (NPC)'] : []);
 		assert.ok(warned.every(field => /\*\*Length:\*\* `\d+`\n⚠️ No NPC role$/.test(field.value)));
-		assert.deepEqual(awardOf(post).issues, isWarned ? [{ code: 'PART.NO_NPC_ROLE', data: { user: DORAN, char: 'Innkeeper' } }] : undefined);
+		assert.deepEqual(awardOf(post).issues, [AUTO_ISSUE, ...(isWarned ? [{ code: 'PART.NO_NPC_ROLE', data: { user: DORAN, char: 'Innkeeper' } }] : [])]);
 	}
 });
 
-// Only worth knowing, so the post isn't orange. It is about any player, and an NPC of theirs gets nothing about roles
+// Only worth knowing, so it is a note and not a warning. It is about any player, and an NPC of theirs gets nothing about roles
 test('the DMs see which players aren\'t on the server', async (t) =>
 {
 	const names = [...FULL_NAMES, { name: 'Innkeeper', user: DORAN }];
 	const { dm: [post] } = await closeScene(t, { names, award: true, roles: { [ALDER]: [] } });
-	const { color, description, fields } = post.embeds[0].data;
-	assert.deepEqual([color, description], [undefined, LAYOUT.SPACER]);
+	const { description, fields } = post.embeds[0].data;
+	assert.equal(description, AUTO_TEXT);
 	assert.deepEqual(fields.filter(field => /\*\*Length:\*\* `\d+`\nℹ️ Not in server$/.test(field.value)).map(field => field.name), ['Corin Vale (6)', 'Innkeeper (NPC)']);
-	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['PART.NOT_IN_SERVER', CORIN], ['PART.NOT_IN_SERVER', DORAN]]);
+	assert.deepEqual(awardOf(post).issues.map(({ code, data }) => [code, data.user]), [['CLOSE.AUTO', undefined], ['PART.NOT_IN_SERVER', CORIN], ['PART.NOT_IN_SERVER', DORAN]]);
 });
 
 // Nobody can be asked when a scene closes by itself. An unknown player has no roles to look up, so that is their only warning
 test('the DMs are warned about an unknown player', async (t) =>
 {
 	const { dm: [post] } = await closeScene(t, { names: [...FULL_NAMES, { name: 'Stranger', user: null }], award: true });
-	const { color, fields } = post.embeds[0].data;
-	assert.equal(color, ORANGE);
+	const { fields } = post.embeds[0].data;
 	const stranger = fields.find(field => field.name === 'Stranger (Skip)');
 	assert.match(stranger.value, /\*\*Length:\*\* `\d+`\n⚠️ Unknown player$/);
-	assert.deepEqual(awardOf(post).issues, [{ code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
+	assert.deepEqual(awardOf(post).issues, [AUTO_ISSUE, { code: 'PART.UNKNOWN_USER', data: { user: 'Unknown', char: 'Stranger' } }]);
 });
 
 // Nobody could be asked, so the bot chose. "Corin Bale" is close to Corin Vale. "Corin" can only be Corin Vale, so that is a note of its own. "Zyx" is like none of the player's characters, and so an NPC who waits for a choice
@@ -378,8 +482,7 @@ test('the DMs see where the bot had to choose who someone is', async (t) =>
 {
 	const characters = [...CHARACTERS, { name: 'Brann', user: CORIN, level: 3 }];
 	const { dm: [post] } = await closeScene(t, { names: [...TWO_NAMES, { name: 'Corin Bale', user: CORIN }, { name: 'Zyx', user: CORIN }], characters, award: true });
-	const { color, fields } = post.embeds[0].data;
-	assert.equal(color, undefined, 'It is only a note');
+	const { fields } = post.embeds[0].data;
 	const lastLine = (name) => fields.find(field => field.name === name).value.split('\n').at(-1);
 	assert.match(fields.find(field => field.name === 'Corin Vale (6)').value, /\nℹ️ Unsure match: `Corin Bale`\nℹ️ Partial Match: `Corin`$/);
 	assert.equal(lastLine('Zyx (NPC)'), 'ℹ️ No close match');
@@ -405,8 +508,7 @@ for (const name of ['Corin Bale', 'Zyx'])
 	test(`the DMs see that ${name} became the player's only character`, async (t) =>
 	{
 		const { dm: [post] } = await closeScene(t, { names: [{ name: 'Alder', user: ALDER }, { name, user: CORIN }], award: true });
-		const { color, fields } = post.embeds[0].data;
-		assert.equal(color, undefined, 'It is only a note');
+		const { fields } = post.embeds[0].data;
 		assert.equal(fields.find(field => field.name === 'Corin Vale (6)').value.split('\n').at(-1), 'ℹ️ Matched user\'s only character');
 		assert.deepEqual(awardOf(post).closure.guesses, [{ user: CORIN, name, char: 'Corin Vale', isOnly: true }]);
 	});
@@ -423,7 +525,7 @@ test('every post of a long scene has the warnings that are about it', async (t) 
 	{
 		const { color, description, fields } = post.embeds[0].data;
 		assert.equal(color, ORANGE);
-		assert.ok(description.includes('- Only one player'));
+		assert.ok(description.includes('- Auto-closed (unconfirmed)\n- Only one player'));
 		const isLowHere = awardOf(post).participants.some(p => p.char === 'Guest 30');
 		assert.equal(fields.some(field => field.value.includes('Low RP')), isLowHere);
 		assert.equal(awardOf(post).issues.some(({ code }) => code === 'RP.INSUFFICIENT'), isLowHere);

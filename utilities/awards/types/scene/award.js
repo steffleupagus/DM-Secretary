@@ -105,6 +105,8 @@ async function createSceneAward(client, guild, scene, closing)
 function findSceneIssues(participants, { mode, by, isTruncated })
 {
 	const issues = [];
+	if (mode === 'archive')
+		issues.push({ code: 'CLOSE.AUTO', data: {} });
 	// Staff closing it from the message menu is nothing unusual, so that is only a note, further down
 	if (mode === 'command' && !participants.some(p => p.user === by))
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });

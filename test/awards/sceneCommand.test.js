@@ -33,10 +33,10 @@ const command = require('../../handlers/commands/cmd_EndScene.js');
 const { confirmDialog } = Prompt;
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
-/// A scene with a character of level 5, and an NPC whose player has no characters
-function makeRoleplay()
+/// A scene with a character of level 5, and an NPC whose player has no characters. @length: How much each wrote
+function makeRoleplay(length = 10000)
 {
-	const written = () => ({ length: 10000, posts: 10, t: true, chan: [CHANNEL], dates: { '2026-01-01': {} } });
+	const written = () => ({ length, posts: 10, t: true, chan: [CHANNEL], dates: { '2026-01-01': {} } });
 	return { 0: { char: { Alder: { uId: ALDER, t: true }, Innkeeper: { uId: NEWCOMER, t: true } } }, tupperMap: {},
 			 [ALDER]: { char: { Alder: written() } }, [NEWCOMER]: { char: { Innkeeper: written() } },
 			 start: 'https://example.com/start', end: END };
@@ -51,12 +51,13 @@ function makeRoleplay()
 ///   confirmed  whether the players confirm
 ///   clicks     who clicks on the players' question, in order, instead of confirmed: [{ by, button, roles }]. After them, the time is up
 ///   breaks     what fails: 'dm' the DMs' channel, 'break' the scene break, or 'read' reading the roleplay
+///   written    what there is to award: 'nothing', or 'little' if everyone wrote too little to be counted. Otherwise a whole scene
 ///   wrong      whether it is run in a channel that isn't for roleplay
 /// → { dm, channel, debug, answered, reply, seen, asked, isPrivate, error, active }: the posts in the DMs' channel, in the scene's channel and in the
 ///   debug channel, who gave an answer that counted, the command's last reply, what only the person who ran it was sent, what was asked, whether the reply is private, the
 ///   error, and whether the channel's activity was updated
 ///
-async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, by = ALDER, confirmed = true, clicks = null, breaks = null, wrong = false } = {})
+async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, by = ALDER, confirmed = true, clicks = null, breaks = null, written = null, wrong = false } = {})
 {
 	const dm = [], posts = [], debug = [], seen = [], asked = [], answered = [];
 	let reply = {}, active = false;
@@ -110,7 +111,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 	t.mock.method(ChanUtils, 'isRoleplayChannel', () => !wrong);
 	t.mock.method(ChanUtils, 'isRoleplayThread', () => false);
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
-	t.mock.method(MsgUtils, 'getRoleplayData', async () => { if (breaks === 'read') throw new Error('No messages'); return makeRoleplay(); });
+	t.mock.method(MsgUtils, 'getRoleplayData', async () => { if (breaks === 'read') throw new Error('No messages'); return written === 'nothing' ? null : makeRoleplay(written === 'little' ? 60 : undefined); });
 	// With clicks, the real question is asked
 	t.mock.method(Prompt, 'confirmDialog', async (...args) => { asked.push('players'); return clicks ? await confirmDialog(...args) : confirmed; });
 	t.mock.method(Questions, 'askCloseType', async (_, type) => { asked.push(type); return choice; });
@@ -188,6 +189,20 @@ test('/scene in the wrong channel is refused, without a report', async (t) =>
 	assert.match(closed.error, /Not an RP channel/);
 	assert.deepEqual([closed.dm, closed.channel, closed.debug], [[], [], []]);
 });
+
+// It used to answer with a scene break, as if it had closed something. The channel's activity stays too, because no scene ended
+for (const written of ['nothing', 'little'])
+{
+	test(`there is no scene to close if there is ${written} to award`, async (t) =>
+	{
+		for (const fromMenu of [false, true])
+		{
+			const closed = await close(t, { written, fromMenu });
+			assert.deepEqual([titleOf(closed), closed.reply.content, closed.error], ['No Scene To Close', '', null]);
+			assert.deepEqual([closed.dm, closed.channel, closed.seen, closed.debug, closed.asked, closed.active], [[], [], [], [], [], false]);
+		}
+	});
+}
 
 // Another scene may be going on, so only the staff member sees the break
 test('closing officially from the message menu posts nothing in the channel', async (t) =>

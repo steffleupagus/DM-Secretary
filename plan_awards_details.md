@@ -721,7 +721,7 @@ and the award as it was at that moment (§16.10).
 - `threadUpdate`: when a thread is archived and is a duel mechanics thread, an exp-eligible RP thread or a table RP
   thread, call `Awards.close(type, { channel, auto:true, closure:{mode:'archive', by:null} })`. Keep the "last
   message is from a user or Tupper" check, and the owned-channel skip (`_shouldSkipAutoClose`) for scenes.
-  **Duels are new here.** Drop the `config.PRODUCTION`-only gate in favour of the per-type feature flag (§14).
+  **Duels are new here.** The `config.PRODUCTION`-only gate stays (decision 110).
 - With `ctx.auto` set, nobody is prompted. Every interactive step uses its default:
 
 | Decision | Interactive | Auto default |
@@ -736,7 +736,7 @@ and the award as it was at that moment (§16.10).
 
 - Players get the "pending review" summary with an "auto-closed" footer. Sending a message unarchives the thread,
   so `CLOSE` re-archives it (and re-locks tables) afterwards.
-- The DM embed shows `⚠️ Auto-closed (thread archived) — players did not confirm` at the top.
+- The DM embed shows the warning "Auto-closed (unconfirmed)" at the top (`CLOSE.AUTO`, Scene 9).
 
 ## 11. Issues (R5)
 
@@ -2049,7 +2049,7 @@ combined RP and one cap charge.
 - **Part 4 is built (2026-12-29; works in DEV, owner, 2026-12-30).** `findSceneIssues` in `types/scene/award.js` works out the issues when a scene is closed, and `issues.js` shows them, as for duels. Only a post with an award file has them.
   - `attachAwardFiles` puts what is about the whole scene on every post, and what is about one character only on theirs.
   - After an edit, `updateLowRp` works out `RP.INSUFFICIENT` again. The other issues are about the closing and stay. A scene without `closure` in its file, from before this, gets none.
-  - `closure.mode` is 'archive' for a scene that closed by itself. `CLOSE.AUTO` comes with Scene 9, and the issues about who is who with part 5.
+  - `closure.mode` is 'archive' for a scene that closed by itself. `CLOSE.AUTO` came with Scene 9, and the issues about who is who with part 5.
 - **The closing time in each reader's own time zone (owner, 2026-12-29).** Part 4. The DMs' post gets the embed's timestamp, as duels have since Duel 14 part 3, instead of the server's time in the footer (`generateDMEmbed` in `funcsScene.js`). A long scene has several
   posts, each with the footer, so each has the time. The footer keeps `ProcTime`. The title looks for "auto-close" in the footer's text, so that has to stay in it.
 - **Unknown players: only a warning (decision 99).** Edit's Change Player can set the player afterwards. Closing a scene doesn't look up Tupper posts by itself.
@@ -2097,10 +2097,31 @@ combined RP and one cap charge.
 
 §10.
 
+**Part 1, built on 2026-12-31 (tests pass on Replit and in DEV, owner, 2026-12-31), smaller than planned below.** Scenes 2 and 8 had done most of it.
+
+- `autoCloseScene` in `funcsScene.js` stays, and `threadUpdate.js` still calls it through the command's `autoClose`. There is no `triggers.js` or `Awards.close`: with one caller they would only add a layer. Table 2 decides what tables need.
+- `CLOSE.AUTO` comes from `findSceneIssues`, if `closure.mode` is 'archive'. It has no data. Scenes that closed by themselves before this don't get it.
+- `autoCloseScene` locks the channel, as `/scene` does. If it is locked already, it does nothing and reports nothing.
+- `archiveAgain` archives the thread in a `finally`, if it was archived when closing started. `threadUpdate.js` no longer does it. That archives the thread a second time, which closes nothing, because the last message is the bot's.
+- A scene whose names all have less than `ROLEPLAY.MIN_TOTAL_LENGTH` letters is refused with the same error as one without roleplay.
+- The `config.PRODUCTION` check in `threadUpdate.js` stays (decision 110).
+
+As planned:
+
 - **Scene archive trigger.** `triggers.js` archive path; `threadUpdate.js` calls `Awards.close('scene',
   {auto:true})` when `SCENE` is `on`; auto defaults for identify (§10); re-archive after posting; `CLOSE.AUTO`.
-  Replaces `autoCloseScene`. *Done when:* archiving a DEV thread posts an auto-closed DM approval and the thread
-  ends archived.
+  Replaces `autoCloseScene`. *Done when:* archiving a thread on the live bot posts an auto-closed DM approval and the thread
+  ends archived (decision 110).
+
+**Part 2, Avrae's `!br`, built on 2026-12-31 (decision 111; to be run on Replit).**
+
+- `handlers/message/avraeBreakMsg.js` acts if the author is `config.bots.avrae`, the message is a break and nothing else (`isOnlySceneBreak` in `messageUtils.js`, because `BreakRegex` also finds six dashes inside a longer post), and the channel awards scene exp: an RP channel or thread
+  with `isRPExpEligible`, but not a duel's RP channel or a table's RP thread. Its `build` is `config.PRODUCTION`.
+- It deletes the break first, then reads the roleplay as `/scene` does, and only advises if there is some. Nothing is said while the channel is locked, because `/scene` is running.
+- `channelActivityMsg.js` skips such a break, by the same `shouldHandle`. Otherwise the scene would count as ended, and its players would be cleared.
+- The advice can be the last message if the thread is archived within its minute, or if the bot restarts. Accepted, because it is rare (Claude's proposal).
+- `buildNoRoleplayReply` in `funcsScene.js` is `/scene`'s answer without roleplay, also if every name has less than `ROLEPLAY.MIN_TOTAL_LENGTH`. A channel that awards no exp still gets a break as the answer, because nothing is lost there.
+- Tests: `test/messages/avraeBreak.test.js` and `sceneCommand.test.js`.
 
 ### Scene 10 — Remove the old scene code
 
@@ -2737,6 +2758,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     - A character with a single word as their name isn't sure if the posted name has more words, titles aside: "Ash Golem" may not be "Ash" (`hasExtraWords`).
     - If only the percentage decided between several, the note names the next one: "Unsure match: `Des` (or `Desdemona`)" (`other` in `closure.guesses`).
     - Part of a word only counts at its start or end, so "Ash" isn't "Natasha". Only this one, and a title as part of a word ("King" and "Kingsley"), can make a name an NPC that was a match before.
+110. **Only the live bot closes archived threads — decided (2026-12-31).** DEV is on the same server (the same `GUILDID`), so both bots would close each archived scene. DEV only has the menu command "Conclude Scene (Auto)" to try it. Changes §10, which dropped the
+    `config.PRODUCTION` check.
+111. **Avrae's `!br` doesn't close a scene — decided (2026-12-31).** The break is deleted, and the players are told to use `/scene`. Closing the scene instead was considered: but a break doesn't say that everyone is finished, and closing by itself asks nobody who is who
+    or whether the levels are right. Scene 9 part 2.
 
 ## 17. Risks
 
