@@ -13,9 +13,11 @@
   },
   "//": "npm run deploy -- dev // npm run deploy -- prod",
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "axios": "^1.22.0",
     "chalk": "^4.1.2",
     "cli-color": "^2.0.4",
+    "dejavu-fonts-ttf": "^2.37.3",
     "discord.js": "^14.28.1",
     "express": "^5.3.0",
     "fast-levenshtein": "^3.0.0",

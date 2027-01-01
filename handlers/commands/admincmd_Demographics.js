@@ -6,6 +6,7 @@ const { SlashCommandBuilder, PermissionsBitField, MessageFlags } = require('disc
 const mod     = process.env.mod || "";
 const config  = require(`../../config/${mod}_config.json`);
 const Profile = require(`../../utilities/profileUtils.js`)
+const PieChart = require(`../../utilities/pieChart.js`)
 
 /// What is counted if nothing in the lists below fits, and what the smallest counts are merged into
 const UNKNOWN = "other/unknown"
@@ -130,13 +131,36 @@ async function execute(interaction)
 	const mergeLimit  = interaction.options.getInteger('mergelimit') ?? 4;
 	const logProfiles = interaction.options.getBoolean('logprofiles') ?? true;
 	const logUnknown  = interaction.options.getBoolean('logunknown') ?? false;
+	const pieCharts   = interaction.options.getBoolean('piecharts') ?? false;
 
 	const { profiles, unnamed } = await Profile.fetchProfiles(interaction.guild);
 	const { demographics, unknown } = countDemographics(profiles, mergeLimit);
 
 	const files = [Profile.makeFile("demographics.json", logUnknown ? {...demographics, unknown} : demographics)];
 	if (logProfiles) files.push(Profile.makeFile("profiles.json", {profiles, unnamed}));
-	await interaction.editReply({ content: `Counted ${profiles.length} profiles`, files })
+
+	//If a chart can't be drawn, the counts are still given
+	let content = `Counted ${profiles.length} profiles`;
+	try
+	{
+		if (pieCharts) files.push(...makePieCharts(demographics));
+	}
+	catch (err)
+	{
+		console.error(err);
+		content += `\nThe pie charts failed: ${err.message.split("\n")[0]}`;
+	}
+	await interaction.editReply({ content, files })
+}
+
+/// Draw a picture for each field, with a pie for the PCs and one for the NPCs. A field that nobody filled in gets none
+function makePieCharts(demographics)
+{
+	return Object.keys(fieldOptions).map(field =>
+	{
+		const pies = Object.fromEntries(TYPES.map(type => [`${type}s`, demographics[type][field]]));
+		return { name: `${field}.png`, attachment: PieChart.drawPies(field[0].toUpperCase() + field.slice(1), pies) };
+	}).filter(file => file.attachment);
 }
 
 ///
@@ -203,6 +227,10 @@ const data = new SlashCommandBuilder()
 	.addBooleanOption(option => option
 		.setName('logunknown').setRequired(false)
 		.setDescription('List what could not be recognized (default false)')
+	)
+	.addBooleanOption(option => option
+		.setName('piecharts').setRequired(false)
+		.setDescription('Attach a pie chart of the races, classes and genders (default false)')
 	)
 
 const userPermissions = [	PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages	];

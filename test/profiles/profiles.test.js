@@ -15,6 +15,7 @@ const CharMeta = require('../../database/charMetaSchema.js');
 const exportCommand = require('../../handlers/commands/admincmd_ExportProfiles.js');
 const parseCommand = require('../../handlers/commands/admincmd_ParseProfiles.js');
 const demographicsCommand = require('../../handlers/commands/admincmd_Demographics.js');
+const PieChart = require('../../utilities/pieChart.js');
 
 const CORIN = '100000000000000002', ALDER = '100000000000000001';
 
@@ -164,6 +165,26 @@ test('a race with the name of another in it is counted once', async (t) =>
 	const { reply } = await runCommand(t, demographicsCommand, { posts, options: { mergelimit: 0 } });
 	const { PC } = JSON.parse(reply.files[0].attachment);
 	assert.deepEqual([PC.race, PC.class], [{ elf: 1, goblin: 1, 'half-elf': 1, 'half-orc': 1, hobgoblin: 1 }, { bard: 1, rogue: 1 }]);
+});
+
+// Needs the drawing packages, so npm install must have run. Nobody has a gender here, so there is no picture of it
+test('a pie chart is attached for each field that has counts', async (t) =>
+{
+	const posts = { [config.chan.pcProfile]: [makePost('Name: Corin\nRace: Elf\nClass: Bard')], [config.chan.npcProfile]: [] };
+	const { reply } = await runCommand(t, demographicsCommand, { posts, options: { mergelimit: 0, logprofiles: false, piecharts: true } });
+	assert.equal(reply.content, 'Counted 1 profiles');
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'race.png', 'class.png']);
+	reply.files.slice(1).forEach(({ attachment }) => assert.equal(attachment.subarray(1, 4).toString(), 'PNG'));
+});
+
+// The counts took a while to make, so they are given anyway
+test('the counts are given even if the pie charts fail', async (t) =>
+{
+	t.mock.method(PieChart, 'drawPies', () => { throw new Error('No font'); });
+	t.mock.method(console, 'error', () => {});
+	const { reply } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options: { logprofiles: false, piecharts: true } });
+	assert.match(reply.content, /pie charts failed: No font/);
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json']);
 });
 
 // Without NPCs, the old command stopped
