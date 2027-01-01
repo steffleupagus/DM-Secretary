@@ -127,7 +127,7 @@ author = 3559563
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "node --test test/awards/*.test.js"
+args = "node --test test/awards/*.test.js test/messages/*.test.js test/profiles/*.test.js"
 
 [postMerge]
 path = "scripts/post-merge.sh"
