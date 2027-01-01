@@ -18,7 +18,7 @@ const fieldOptions =
 {
 	"race":
 	{
-		"aarakocra":/aarakocra/ig,
+		"aarakocra":/aara(cock|koc)ra/ig,
 		"aasimar":/(aasimi?ar|assimar)/ig,
 		"autognome":/autognome/ig,
 		"bugbear":/bugbear/ig,
@@ -51,7 +51,7 @@ const fieldOptions =
 		"leonin":/leonin/ig,
 		"lizardfolk":/lizard\-?folk/ig,
 		"loxodon":/loxodon/ig,
-		"minotaur":/(minotaur|minotuar|minitour)/ig,
+		"minotaur":/min(otaur|otuar|itour|ator)/ig,
 		"orc":/or[ck]/ig,
 		"owlin":/owlin/ig,
 		"plasmoid":/plasmoid/ig,
@@ -67,7 +67,7 @@ const fieldOptions =
 	},
 	"class":
 	{
-		"artificer":/\b(arti(fie?cer)?|alchemist|battle ?smith)\b/ig,
+		"artificer":/\b(arti?(fie?cer)?|alchemist|battle ?smith)\b/ig,
 		"barbarian":/\b(barb(arian)?|zealot)\b/ig,
 		"bard":/\b(bard)(lock)?\b/ig,
 		"bloodhunter":/\bblood\-? ?hunter\b/ig,
@@ -80,7 +80,7 @@ const fieldOptions =
 		"rogue":/\b(rogue|rouge|arcane trickster|inquisitive|thief|swashbuckler)\b/ig,
 		"sorcerer":/\b(sorc?(eror|erer|lock|e?r?eress)?|wild Magic)\b/ig,
 		"warlock":/\b((sor|war|bard)?lock|hex.*)\b/ig,
-		"wizard":/\b(wiz(ard)?)\b/ig
+		"wizard":/\b(wiz(ard)?|bladesinger)\b/ig
 	},
 	"gender":
 	{
@@ -89,7 +89,7 @@ const fieldOptions =
 		"femboy":/\bfem-?boy\b/ig,
 		"nonbinary":/\b(agender|non\-? ?binary|none|they|them|none?|nope|n|enby\/a)\b/ig,
 		"intersex":/\b(futa(?:nari)?|inter(?:sex)?|herm.*)\b/ig,
-		"fluid":/\b((?:gender)?\-? ?fluid|any|all|changes?|changing|pangender|varies|ooze|yes|\?+)\b/ig
+		"fluid":/\b((?:gender)?\-? ?fluid|any|all|changes?|changing|pangender|varies|ooze|yes|omni|\?+)\b/ig
 	}
 }
 /// Names that have another one in them. Who is the first isn't counted as the second too
@@ -101,7 +101,8 @@ const npcFieldOptions = {
 	{
 		"celestial":/(angel|celestial|solar)/ig,
 		"dragon":/(dragon\b|(great)? ?wyrm)/ig,
-		"fiend":/(arcanaloth|fiend|devil(?!.*tiefling)|demon|daemon|demoness|demonic|hell\-? ?hound)/ig,
+		"dryad":/dryad/ig,
+		"fiend":/(arcanaloth|fiend|devil(?!.*tiefling)|demon|daemon|demoness|demonic|hell\-? ?hound|goristro|rakshasa)/ig,
 		"succubus":/succubus/ig,
 		"illithid":/(mind flayer|illithid)/ig,
 		"mimic":/mimic/ig,
