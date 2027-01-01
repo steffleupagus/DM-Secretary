@@ -77,6 +77,19 @@ function isDuelRPChannel(channel) {
 	return (pair.RP == channel.id)
 }
 
+///
+/// Paired channels share their scenes: the roleplay in both counts as one scene. The pairs are in the config (pairChannels), such as
+/// { "NAME":"Tavern and Cellar", "CHANNELS":["<id>","<id>"] }. NAME is only there to tell them apart.
+/// Returns: a list with the channel's partner, or an empty one. A thread has none, because nothing says which thread of the partner it would
+/// belong to. Throws if the partner can't be read, such as one the bot can't see
+///
+async function getPairedRPChannel(channel) {
+	const pair = config.pairChannels.find(({ CHANNELS }) => CHANNELS.includes(channel.id));
+	if (!pair) return [];
+	const pairedId = pair.CHANNELS.find(id => id != channel.id);
+	return [await channel.guild.channels.fetch(pairedId)];
+}
+
 async function fetchThreads(channel) {
 	const activeThreads = await channel.threads.fetchActive();
 	const archivedThreads = await channel.threads.fetchArchived();
@@ -157,6 +170,7 @@ module.exports =
 	isDuelRPChannel,
 	getChannelOwner,
 	getDuelChannelPair,
+	getPairedRPChannel,
 	fetchThreads,
 	LocationRoles,
 	refreshLocationRoles,

@@ -63,7 +63,7 @@ As it was before Duel 1. `main` has no smoke test (`scripts/smoke.js`), and `npm
 | RP identify | `utilities/roleplayUtils.js` | Half-extracted copy of the scene code. `SKIP`, `NPC`, `MIN_RP_THRESHOLD`, `MATCH_THRESHOLD`, `Debug`, `ERROR_CMD_CANCELED`, `constructLevelQuery` and `assignUnknownUser` are undefined, so **table awarding throws today**. |
 | Exp math | `utilities/expUtils.js` | Caps, `calculateHybridRPMult`, `updateDailyExp`. |
 | Cap store | `database/dailyExpSchema.js` | `{name,user,type,exp,cap,reset}`, a single cumulative number. Reset uses host-local `setHours(24)`. |
-| Channels | `utilities/channelUtils.js` | Duel pairs come from config. **There is no `getPairedRPChannel` yet.** |
+| Channels | `utilities/channelUtils.js` | Duel pairs come from config. So do paired RP channels, with `getPairedRPChannel` (Scene 11). |
 | Routing | `handlers/events/interactionCreate.js` | A customId prefix before `.` is a command name. Commands need `data.name` (loader in `bot.js`). |
 | Tests | `scripts/smoke.js`, `npm test` = `node --test` | Smoke test only. |
 
@@ -770,7 +770,7 @@ participants, or is the table DM for tables.
 | PART.NO_LEVEL | all | warn | Character not `!setup` (treated as NPC) |
 | PART.NO_NPC_ROLE | scene/table | warn | An NPC whose player has none of the NPC or legacy roles (decision 98). |
 | PART.LOW_MATCH | scene/table | info | Not a sure match, and nobody picked: posted as another name than the character, or made an NPC because of it (decision 98). data: `{ user, char, names }`, without names for an NPC, and with `isOnly: true` instead of names if the player has only one character (owner, 2026-12-30) |
-| PART.SOLO | scene/table | warn | Only one player took part. From Scene 11 on, such a scene is refused instead (decision 96) |
+| PART.SOLO | scene/table | warn | Only one player took part. From Scene 11 on, Approve is greyed out then (decision 116) |
 | PART.MULTI_CHAR | table | warn | Player RP'd as more than one PC (only one earns) |
 | PART.NO_VSHEET | table | warn | Player never ran `!vsheet` in the OOC thread |
 | RP.INSUFFICIENT | all | warn | Below the minimum posts or length (blocks the command when interactive, warning on auto/force) |
@@ -786,16 +786,13 @@ participants, or is the table DM for tables.
 
 ## 12. Paired channels and split scenes (R6)
 
-- **Contract:** `ChanUtils.getPairedRPChannel(channel) → Promise<Channel[]>`. It excludes `channel`, returns `[]`
-  when unpaired, and accepts a channel or a thread. Until the real one lands, it doesn't exist on `main`;
-  the shelf has a stub that returns `[]`.
+- **Contract:** `ChanUtils.getPairedRPChannel(channel) → Promise<Channel[]>`. It excludes `channel`, and returns `[]` when unpaired and for threads (decision 114).
 - `SOURCES` stage: `[channel, ...pairs]`, deduplicated. Pairs that fail to resolve, or that the bot can't read, add
-  `SOURCE.PAIR_MISSING` without failing the close. Each pair must pass the same `resolveSource` eligibility.
+  `SOURCE.PAIR_MISSING` without failing the close. Each pair must pass the same `resolveSource` eligibility, so it must award scene exp too. The configs can't check that.
 - **One award per session:** RP from every source is gathered and identified together. Characters are merged
   across sources (`consolidateData`), so each character gets one cap application and one DM approval.
 - Locks cover every source id. A second `/scene` in the partner channel gets "already processing".
-- `POST_PLAYER` and `CLOSE` run **per source**: summary + scene break in each channel. For an archive trigger
-  on one channel of a pair, the others are closed in the same run (§16.5).
+- `POST_PLAYER` and `CLOSE` run **per source**: summary + scene break in each channel. Only threads are archived, and they have no pair (114).
 - **Split (`sources.length > 1`):** on approve, the XP log posts **one message per player** (their characters,
   xp, RPP and pending assigns, each with a pointer) instead of one combined post. `messages.log` holds every id,
   so undo deletes them all.
@@ -2125,7 +2122,7 @@ As planned:
 
 ### Scene 10 — Remove the old scene code
 
-**Built 2026-12-31 on `award_scene_cleanup`; to be run on Replit and in DEV.** How it turned out:
+**On `main` since 2026-12-31 (PR 297); tests pass on Replit, and it works in DEV (owner).** How it turned out:
 
 - **Gone from `funcsScene.js`:** `retrieveData`, `handleApprove`, `handleReject`, `handleUndo`, `handleUndoExp`, `handleEdit`, `askCharacterReassignment`, `generatePlayerXPField`, `generateXPEmbed`, the Data links with the
   tinyurl constants, and the old way in `assignNPC`. So it no longer uses `dailyExp` or the RPP service. Nothing uses `updateDailyExp` any more; it goes in Finish 2.
@@ -2141,24 +2138,39 @@ As planned:
 - Tests: the exp log posts of an approval and a rejection are written out in `sceneApproval.test.js`. Those texts were also run against the old code, and were the same.
 - **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that it has expired and to ask Staff. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
 
-### Scene 11 — Paired channels: one award
+### Scene 11 — Paired channels
 
-On the shelf: 0a (see "Finished on the shelf").
+**Started 2026-12-31 on `scene_paired_channels`.** Includes the old Scene 12 (decision 115). On the shelf: `findSources` and `lock` in `utilities/awards/pipeline.js`, to copy from. §12 and decisions 4, 114, 115 and 116.
 
-§12 and decisions 4 and 5.
+**Part 1, finding the partner. Built 2027-01-01; to be run on Replit.**
 
-- **Multi-source gather.** `SOURCES` stage, sorted multi-lock, gather and merge across sources (one award),
-  `SOURCE.PAIR_MISSING`. Single-channel behaviour unchanged. *Done when:* a test with a fake `getPairedRPChannel`
-  merges one character's RP from two sources into one participant.
-- **Refuse scenes with only one player (owner, 2026-12-28, decision 96).** Counted over all paired channels together, because in a split scene each channel can have just one player. Until this piece, a scene with one player only gets the
-  `PART.SOLO` warning. To settle then: whether staff can still force-close one from the message menu, and what happens to one that is closed by archiving. *Done when:* a scene with one player is refused, and one with two players in two paired channels isn't.
-- **Real `getPairedRPChannel`.** Swap the stub for the real implementation (owner-supplied). *Files:*
-  `channelUtils.js` only.
+- Both configs: `pairChannels`, a list of `{ "NAME", "CHANNELS": [id, id] }`, with three empty ones until the owner fills them in. `NAME` is only for people.
+- `channelUtils.js`: `getPairedRPChannel(channel)`. `[]` for a thread or a channel without a partner. Throws if the partner can't be read, which part 2 turns into `SOURCE.PAIR_MISSING`.
+- Tests: `test/awards/pairedChannels.test.js`, which also checks the pairs in both configs.
+- *Done when:* a pair in the config is found from both channels.
 
-### Scene 12 — Paired channels: closing
+**Part 2, one scene in both channels.** About 200 lines.
 
-- **Per-source summary and close.** `POST_PLAYER` and `CLOSE` per source; an archive of one channel closes
-  its partners (§16.5). *Done when:* both DEV channels get a summary and a scene break.
+- **Lock:** test both channels, then lock both, without an `await` in between. Unlock both in the `finally`.
+- **Gather:** `getRoleplayData` for each channel's messages, then one `scrapeMessages` over all of them. It adds up names and days over several channels already. The start is kept for each channel. A partner without roleplay isn't a source.
+- **Message menu:** it can close an earlier scene. In the partner, that is the one that was going on at the same time: look from the partner's last message before the chosen scene's end, and use it only if it isn't from before that scene's start.
+  As now, no break is posted in either channel.
+- **Before posting:** the confirmation names the other channel, and pings the players of both.
+- **Posting:** approval posts, then the summary in each channel, then the breaks. If a break fails, those already sent are deleted, then the approval posts. Otherwise one channel would be closed and the other could be awarded again.
+- **File:** `sources` has an entry for each channel (`{ channel, start }`, as now). `attachAwardFiles` and the report in `approval.js` only use the first. Issues: `SOURCE.SPLIT` (a note) and `SOURCE.PAIR_MISSING` (a warning).
+- Travel stays a single button, for the channel where the scene was closed.
+- *Done when:* a character who wrote in both channels is one entry, both channels get a summary and a break, a second `/scene` in the partner is refused meanwhile, and a channel without a partner works exactly as before.
+
+**Part 3, only one player.** About 60 lines.
+
+- `attachAwardFiles` and `buildSceneButtons` grey out Approve while the award has `PART.SOLO`. `approveScene` refuses as well, for a click on a post that Discord hasn't refreshed.
+- Edit takes `PART.SOLO` away once the post has two players, and never adds it: a long scene has several posts, and one of them can have just one player.
+- Undo keeps it greyed out. Reject, Edit and Note always work.
+- *Done when:* a scene with one player can't be approved until Edit gives it a second one, and one player in each of two paired channels can be approved.
+
+### Scene 12 — Part of Scene 11
+
+Closing every paired channel moved into Scene 11 (decision 115). The number isn't used again.
 
 ### Scene 13 — Paired channels: a log post per player
 
@@ -2458,6 +2470,36 @@ writes (two entries can charge the same character, so the order matters); and a 
 (only duels have one; scenes and tables are roleplay without mechanics, so the duel type keeps its own code for it).
 
 
+### Later: one location menu
+
+Not an award piece. It waits until the awards are finished (decision 117). Nothing of it is built.
+
+**Why.** Discord allows 25 options in a menu, and there are 24 locations (2027-01-01). They won't change soon, but the number shouldn't be limited by Discord. Four commands build this menu separately: `/chanmeta`, `/location`, `/travel` and `/rpthread`.
+The first and last switch between public and guild locations with a button. In `/chanmeta`, a choice replaces the whole list, so changing a public location drops the guild ones, and the other way round.
+
+**Settled (owner, 2027-01-01):**
+
+- **No role picker for locations.** Discord's own can't be limited to some roles, so it would show every role on the server.
+- **A choice only changes the options that were on the menu.** The other saved locations stay.
+- **The code is shared** by the commands that need it.
+- **Owners in `/chanmeta` get Discord's user picker,** which adds and removes. It replaces the Owner button, the pop-up for a user id and the menu for removing.
+- **Pairing channels moves to `/chanmeta` too** (decision 118), instead of the list in the configs. A first version was built and taken out again: a `pair` option for Builders, the partner in the embed, an Unpair button, and the pair cleared when a channel is
+  deleted. The id of the partner was kept in the record of only one of the two, so a pair couldn't be half saved.
+
+**Proposal (Claude's), to be settled first:**
+
+- **One menu while everything fits in 25, otherwise sections:** public and guild, and a section that outgrows 25 is split again.
+- **How to switch sections is open.** The owner suggested an entry in the menu itself, whose description says what is selected in that section. Claude suggested a button, because an entry counts as a choice: a channel that may have one location couldn't pick it without
+  giving up its location. A button's label has to be short, and it can't hold the list of selections, so the embed shows them.
+- **What was on the menu is read from the message,** so it is right even if areas changed since.
+- **The most locations allowed counts all sections.** With too many, nothing is saved and the reason is given.
+- **`/location` needs a Save button** once there are sections, because the first choice starts the 30 days of waiting. **`/travel`** can be posted for everyone, so switching has to open a private copy. It also keeps its own list of locations. **`/rpthread`** only
+  remembers a choice in its menu, so it has to be kept elsewhere.
+- **Where:** a small file of its own, or `channelUtils.js`, as the owner suggested.
+- **Unused code in `/chanmeta` can go:** `incThread`, `decThread` and `clearOwner` have no buttons, and the smaller view for channel owners is never reached, because only Builders can use the command.
+
+**When it can't wait:** before `/location` has more than 25 options. Its menu stops working then.
+
 ## 15. Debuggability and testing
 
 - `award.history` and `closure` live in `award.json`. `inspect` summarises them, and the attachment
@@ -2483,7 +2525,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
    excess mult, measured in `getRPExpCap` units (§8.2). **The RPP part is open again (35).**
 3. **L20 reassignment for duels — decided: no.** Scenes and tables only; duels set `reassignable: () => false`.
 4. **Split scenes — decided.** One DM approval for the whole paired session, with per-player log posts (§12).
-5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12).
+5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12). **No longer happens (2026-12-31):** only threads are archived, and they have no pair (114).
 6. **Old pending DM messages — decided.** DMs clear the queue (approve or reject everything pending) before each
    type is switched on (Duel 5, Scene 2). **Revised 2026-12-13:** only before the old code is removed (Duel 13, Scene 10). No legacy reader or converter is built.
 7. **Day boundary — decided.** Midnight on the bot's server clock, as today. `time.js` is the only place that computes it.
@@ -2740,7 +2782,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 93. **Buttons in Edit on scenes — decided (2026-12-27).** The options that aren't characters leave the menu and become buttons. A piece of its own, Scene 7 part 7, because it only changes how Edit looks. `types/scene/edit.js` may go over 400 lines for it.
 94. **Closing from the message menu isn't a warning — decided (2026-12-28).** Staff close sessions that way as part of their work, so the approval post only has a note with who did it, and doesn't turn orange for it. For duels and scenes. "Closed by someone who didn't take part" is only a warning for the commands.
 95. **No notes about the daily cap or about long scenes — decided (2026-12-28).** `AWARD.CAPPED` and `SOURCE.LONG_SPAN` are dropped from the approval posts of every type: they are irrelevant to the DMs.
-96. **Scenes with only one player are refused — decided (2026-12-28), to be built with split-channel scenes (Scene 11).** Not before, because a player who is alone in one channel may be playing with someone in its paired channel.
+96. **Replaced by 116.** **Scenes with only one player are refused — decided (2026-12-28), to be built with split-channel scenes (Scene 11).** Not before, because a player who is alone in one channel may be playing with someone in its paired channel.
 97. **"Only one player" is a warning, not a note — decided (2026-12-28).** Until 96 is built.
 98. **What a name match gives — decided (2026-12-28).** 90% or more: that character. 75% to 90%, or whole words that match just one character: that character, with a note. Less: the player's only character, with a note, or an NPC with a note if they have several. The same with
     and without Tupperbox. An NPC whose player has none of `npcRoles` and `legacyRoles` gets a warning. Part 5 of the warnings (Scene 8).
@@ -2775,6 +2817,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     or whether the levels are right. Scene 9 part 2.
 112. **Scene 10 doesn't wait for a week after Scene 9 — decided (2026-12-31).** Old code goes a week after its replacement is live. Award files replaced the old scene code, and are on for the live bot since 2026-12-24.
 113. **A scene without an award file stays open — decided (2026-12-31).** As for duels (61). The old buttons, which worked without a file, are gone. Nothing is posted, the reason is in the debug channel, and the scene can be closed again.
+114. **Paired channels are fixed pairs — decided (2026-12-31).** Listed in the configs for now (118). Linking two channels for just one scene was offered and not chosen. Threads have no pair, because nothing says which thread belongs to which (Claude's reading, as this was part of the choice).
+115. **Scene 12 is part of Scene 11 — decided (2026-12-31).** Otherwise the partner channel would have had no scene break in between, and its roleplay could have been awarded twice. Scene 13 keeps its number.
+116. **A scene with only one player is closed, but can't be approved — decided (2026-12-31).** Approve is greyed out, and the warning says why. Players in paired channels are counted together. Archived threads are closed with the warning. The same for `/scene` and the message menu. Replaces 96.
+117. **The location menus wait until the awards are finished — decided (2027-01-01).** They came up with `/chanmeta` in Scene 11, but are out of its scope and not urgent. See "Later: one location menu" in §14.
+118. **Paired channels are listed in the configs for now — decided (2027-01-01).** `pairChannels`, like `duelChannels`. Setting them in `/chanmeta` waits for the location menus (117), so that the command is changed once.
 
 ## 17. Risks
 

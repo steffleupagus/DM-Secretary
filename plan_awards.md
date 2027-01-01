@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-31 · **On `main`:** Duels 1-14, Scenes 1-9 (scene files are `"on"`) · **Now:** Scene 10, built on `award_scene_cleanup`, to be run on Replit and in DEV · **Next:** Scene 11, which needs the owner's `getPairedRPChannel`
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-14, Scenes 1-10 · **Now:** Scene 11 (paired channels), on `scene_paired_channels`: part 1 is built, to be run on Replit · **Next:** its part 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -70,8 +70,9 @@ publish → watch it live → next piece.
 | **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
 | **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | **Live on `main`** (PR 296, 2026-12-31). An archived scene and a `!br` are still to be seen on the live bot |
-| **Scene 10** | The old scene code is removed, and a scene that can't get its award file stays open | Built 2026-12-31 on `award_scene_cleanup`. To be run on Replit and in DEV |
-| **Scenes 11-13** | One scene across paired channels | |
+| **Scene 10** | The old scene code is removed, and a scene that can't get its award file stays open | On `main` since 2026-12-31 (PR 297) |
+| **Scene 11** | One scene across two paired channels, closed in both (with the old Scene 12). A scene with only one player can't be approved | In progress on `scene_paired_channels`. Part 1 of 3 is built |
+| **Scene 13** | A log post for each player of such a scene | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
@@ -89,7 +90,7 @@ the table above isn't in building order. This is:
    RPP for exp over the daily cap, then buttons in Edit (decision 93). All on `main`. Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
-6. **Scenes 11 to 13:** paired channels (owner, 2026-12-29, decision 104). Scene 11 needs the owner's `getPairedRPChannel`.
+6. **Scenes 11 and 13:** paired channels (owner, 2026-12-29, decision 104). Scene 12 is part of Scene 11 (decision 115).
 7. **Duels 15 to 25.**
 8. **Tables 1 to 4,** then **Finish 1 to 6.**
 
@@ -1004,7 +1005,7 @@ Most of it was live already: archived scenes get an award file since Scene 2, an
 - **Test in DEV:** `/scene` right after a scene was closed: "No Scene To Close", and no break.
 - **Watch on the live bot,** because DEV doesn't delete breaks: use `!br` in a scene. The break goes, the advice comes and goes after a minute, and `/scene` then closes the whole scene. If the break stays without a report, Avrae's post has more in it than the break (`isOnlySceneBreak` in `messageUtils.js`).
 
-#### Scene 10: Remove the old scene code (built 2026-12-31; to be run on Replit and in DEV)
+#### Scene 10: Remove the old scene code (on `main`, PR 297, 2026-12-31)
 
 Mostly deletions: everything that worked from the Data links in an approval post. Scene award files have been on for the live bot since 2026-12-24, so the week is over.
 The week counts from there, not from Scene 9, which replaced none of this (decision 112). Three things change besides:
@@ -1022,6 +1023,27 @@ What DMs and players read stays the same. An approval post has at most 12 charac
   DMs' channel and close a scene: nothing is posted, and it can be closed once the right is back. Look at `/expcap`. Click a button on an old post without a file, if there still is one.
 - **Way back:** revert the pull request. Setting the feature to `"off"` does nothing any more.
 
+#### Scene 11: Paired channels (started 2026-12-31)
+
+Two channels can be paired for good. Their roleplay then counts as one scene: closing it in either one closes it in both, with one award and one approval. Includes the old Scene 12 (decision 115). Three parts,
+on one branch. They go live together, because a scene with one player in each channel mustn't be greyed out.
+
+1. **Finding the partner (built 2027-01-01; to be run on Replit).** The pairs are a list in both configs, `pairChannels`, like `duelChannels`. `getPairedRPChannel` in `channelUtils.js` finds a channel's partner. Nothing uses it yet.
+   - **The owner fills in the pairs.** For now each list has three empty ones, which do nothing. The tests check that each pair that is filled in has two ids, no duel channel, and no channel that is in another pair.
+   - Setting pairs in `/chanmeta` comes later, with the location menus (decision 118).
+2. **One scene in both channels.** `/scene`, the message menu and both channels' posts:
+   - Both channels are locked while the scene is closed, so nobody can close it in the other one.
+   - The roleplay since the last scene break in each is read together, so a character in both is one entry with one daily cap. A partner without new roleplay is left alone.
+   - The confirmation says which other channel is closed too. Each channel gets the summary and the scene break. If one break can't be sent, the other is deleted again, and the scene stays open in both.
+   - The approval post links to both starts and has the note "From 2 paired channels". A partner that can't be read gives a warning instead.
+3. **Only one player.** The scene is still closed, with the warning, but Approve is greyed out. The players of both channels count. If a DM changes the player of a character with Edit, so that there are two, Approve works again.
+   Archived threads do the same.
+
+Things to know:
+- **A thread isn't part of a pair,** because nothing says which thread belongs to which. A thread of a paired channel closes by itself, as now. Only threads are archived, so archiving never closes a partner (changes decision 5).
+- **Pair only channels that always share a scene.** If two separate scenes are going on in them, closing one closes both as one scene.
+- Each config has its own list, so DEV can have a pair to test with that the live bot doesn't have. A change needs a restart of the bot.
+
 #### All scene pieces
 
 | Piece | What it does |
@@ -1036,8 +1058,8 @@ What DMs and players read stays the same. An approval post has at most 12 charac
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Mostly deletions, after a week live. Assign NPC XP on old posts then answers that it has expired. A scene that can't get its award file stays open (decisions 78 and 113) |
-| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel`. From then on, a scene with only one player is refused automatically (decision 96) |
-| **Scene 12: Closing paired channels** | Every paired channel gets the summary and the scene break |
+| **Scene 11: Paired channels** | RP from two paired channels counts as one scene, and both get the summary and the scene break. A scene with only one player is closed, but can't be approved (decisions 114 to 116) |
+| **Scene 12** | Part of Scene 11 (decision 115) |
 | **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
 
 ## Tables
@@ -1109,6 +1131,8 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - An NPC's exp uses the daily cap of the character who gets it. Several NPCs given to one character share that one cap.
 - Old Assign NPC XP buttons say that they have expired, from Scene 10 on. (78)
 - A scene without an award file stays open. (113)
+- Paired channels are fixed pairs, listed in the configs for now. Threads have no pair. (114, 118)
+- A scene with only one player is closed, but Approve is greyed out. (116)
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)
@@ -1131,6 +1155,7 @@ the old code goes.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
 - **More robust name matching for the whole bot** (owner, 2026-12-28 and 2026-12-30). Later, outside the award pieces (decision 105): matching as a black box whose methods can be swapped, and a thorough test in `/testnames` to compare them. It also revisits `characterMeta`, the saved profiles, which no matching uses today (owner, 2026-12-31). Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100). See "Later: name matching for the whole bot" in `plan_awards_details.md` §14.
+- **One location menu for the whole bot** (owner, 2027-01-01). Later, after the award pieces (decision 117), and not urgent: room for more than 25 locations, a user picker for channel owners, one shared menu instead of four, and pairing channels in `/chanmeta` (decision 118). See "Later: one location menu" in `plan_awards_details.md` §14.
 - **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
   isn't needed any more, at the latest with Finish 6.
 
