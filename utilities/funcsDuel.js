@@ -11,10 +11,12 @@ const LevelUtils = require(`./levelUtils.js`);
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
-const { addReaction, buildDailyCapField } = require(`./awards/posts.js`);
+const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
+const { placeIssues } = require(`./awards/issues.js`);
+const { hasDuelRewards } = require(`./awards/record.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
 const { createDuelAward } = require(`./awards/types/duel/award.js`);
-const { getDuelData, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
+const { getDuelData, isInitiative, isActiveInitiative, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
 
 const DEBUG = config.DEV;
 const MIN_CHARS = DEBUG ? 0 : 750;
@@ -26,6 +28,7 @@ const DUELXPTITLE = `${config.emoji.xp} Duel`
 const ERROR_WRONG_CHANNEL = "Cannot process duels in this channel."
 const ERROR_RP_CHANNEL = "*Please run this in the Mechanics channel*"
 const ERROR_ACTIVE_DUEL = "**Duel Active**\nPlease end the duel with `!i end` before running this command.\n*If there is still a pinned message after ending, please inform a DM on Duty.*"
+const ERROR_NOT_ENDED = "**No finished duel found**\nAn initiative is still pinned here. If the duel is still active, end it with `!i end` and try again."
 const ERROR_PROCESS_DUEL = "Already processing this duel"
 const ERROR_NO_MECH = "**No duel found**\n*Run this command in the associated Mechanics channel.*"
 const ERROR_NO_DUEL = "**No duel found**\nThe most recent duel may have already been processed.\n*If this is in error, please inform a DM on Duty.*"
@@ -39,7 +42,7 @@ const ERROR_SETUP = `\n${LEFT_OUT_HELP} If one of them is your character, run \`
 const CONFIRM_INSTRUCTIONS = `React with 👍 if this looks correct.\n__If your level looks wrong__: \n• React with 👎 to cancel`
 const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n• Come back and do the \`duel\` command again.`
 const WRONG_WINNER_INSTRUCTIONS = `__If the winner or HP looks wrong__: \n• React with 👎 and tell a DM on Duty`
-const NO_CLOSE_TYPE = "Nobody chose how to close it in time."
+const NO_CLOSE_TYPE = "Nobody chose how to close it."
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
 /// 
 
@@ -67,15 +70,19 @@ async function processDuel(interaction, message)
 	if (!mechChan) throw new Error(ERROR_NO_MECH);
 	if (channelPair.RP == channel.id) throw new Error(ERROR_RP_CHANNEL);
 
-	//Check pinned messages and early exit if there's an active init
+	//Avrae pins the initiative while a duel is active, so /duel stops here if one is pinned, also if it has ended. Other pins don't
+	//matter. From the message menu, staff can close the duel anyway, and the DMs get a warning
 	const pins = await mechChan.messages.fetchPins()
-	if (pins.items.length > 0) throw new Error(ERROR_ACTIVE_DUEL);
+	const isPinned = pins.items.some(({message}) => isInitiative(message));
+	//Only a duel that has ended can be closed, so a pinned initiative without the mark belongs to another one, or Avrae never marked this one
+	const isActivePinned = pins.items.some(({message}) => isActiveInitiative(message));
+	if (isPinned && !message) throw new Error(ERROR_ACTIVE_DUEL);
 	//Mutex to prevent the same duel from being processed twice
 	Mutex.lock(mechChan, ERROR_PROCESS_DUEL);
 
 	//Locking is outside the try: if someone else holds the lock, it isn't ours to release
 	try {
-		return await processLockedDuel({interaction, rpChan, mechChan, message});
+		return await processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isActivePinned});
 	} finally {
 		//However it ended, including a crash, so that the duel can be tried again without restarting the bot
 		Mutex.unlock(mechChan);
@@ -86,25 +93,32 @@ async function processDuel(interaction, message)
 /// The rest of processDuel, once the mechanics channel is locked. The caller releases the lock.
 /// @interaction, @message: as for processDuel
 /// @rpChan, @mechChan: The duel's two channels
+/// @isPinned: Whether an initiative is pinned in the mechanics channel. Only possible from the message menu
+/// @isActivePinned: Whether one of those isn't marked as ended. It is another duel's, or this one's, which has a warning of its own
 ///
-async function processLockedDuel({interaction, rpChan, mechChan, message})
+async function processLockedDuel({interaction, rpChan, mechChan, message, isPinned, isActivePinned})
 {
 	const guild = interaction.guild
-	//A test posts nothing in the duel's channels, so the same duel can be closed again. In DEV, /duel with the "private"
+	//True if nothing may be posted in the duel's channels, so that the duel stays open: a test, or one that is only sent for approval. In DEV, /duel with the "private"
 	//option is always one. From the message menu, the moderator is asked at the end
 	let isTest = config.DEV && interaction.ephemeral === true && !message;
-	//A test with approval still sends the DMs their post, so that approving can be tried. Only offered in DEV
+	//Whether the DMs still get their post then (Send Approval). For a duel that was closed before
 	let withApproval = false;
 
 	await showProgress(interaction, STAGE.GATHER);
 	//Get the raw duel & RP data and throw an error if we don't have any
-	const rpData = await MsgUtils.getRoleplayData(rpChan, message);	
 	let duelData = await getDuelData(mechChan, message);
-	if (!duelData) return Mutex.unlock(mechChan, ERROR_NO_DUEL);
+	//A duel whose combat hasn't ended has no result yet, so not even staff can close it
+	if (!duelData) return Mutex.unlock(mechChan, isPinned ? ERROR_NOT_ENDED : ERROR_NO_DUEL);
+	//The roleplay since the last scene break. For a duel that something else comes after, it is what was there at that time. It doesn't go by
+	//the message that staff clicked, because a break posted after that one, such as Avrae's !br, wouldn't cut off what came before
+	const rpData = await MsgUtils.getRoleplayData(rpChan, duelData.nextBreak);
+	const isClosed = Boolean(duelData.nextBreak);
 	//For a duel that can't be closed: says why, and offers to abort it instead. Gives the command's reply if it was aborted, or null
-	//if it is still open. A test never offers it, because aborting posts in the duel's channels
-	const offerAbort = async (problem) => isTest ? null : await offerDuelAbort({interaction, rpChan, mechChan, duelData}, problem);
-	if (!rpData) return await offerAbort(ERROR_NO_RP) ?? Mutex.unlock(mechChan, ERROR_NO_RP); 
+	//if it is still open. Not offered for a test or if something else comes after the duel, because aborting posts in the duel's channels
+	const offerAbort = async (problem) => isTest || isClosed ? null : await offerDuelAbort({interaction, rpChan, mechChan, duelData}, problem);
+	//Nobody wrote anything. From the message menu, staff can close it anyway. rpData is then null, and the DMs see the low RP
+	if (!rpData && !message) return await offerAbort(ERROR_NO_RP) ?? Mutex.unlock(mechChan, ERROR_NO_RP); 
 	
 /*/ ^^^ Gathering all necessary data                    \*\
 |*| <<< TODO: Branch off here for informational output  |*|
@@ -131,7 +145,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 	const outcome = await determineWinner(duelData, interaction);
 	if (outcome.aborted)
 	{
-		const choice = message ? await askCloseType(interaction) : null;
+		const choice = message ? await askCloseType(interaction, "duel", {isClosed, isAbort:true}) : null;
 		if (message && !choice) return buildDuelCanceledReply(NO_CLOSE_TYPE);
 		return await abortDuel({rpChan, mechChan, isTest: isTest || choice == "test", user:outcome.aborted});
 	}
@@ -153,10 +167,10 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 	//From the message menu, the moderator decides last whether this is for real. Nothing has been posted yet
 	if (message)
 	{
-		const choice = await askCloseType(interaction);
+		const choice = await askCloseType(interaction, "duel", {isClosed});
 		if (!choice) return buildDuelCanceledReply(NO_CLOSE_TYPE);
 		isTest = choice != "official";
-		withApproval = choice == "testApproval";
+		withApproval = choice == "approval";
 	}
 	if (isTest && !withApproval) return await showDuelTestResult(interaction, duelData, cleanedData);
 	await showProgress(interaction, STAGE.CLOSE);
@@ -166,7 +180,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 	cleanedData.rounds = duelData.rounds
 	cleanedData.combatants = combatants
 	cleanedData.links = {
-		rp:rpData.start,
+		rp:rpData?.start,
 		duel:duelData.start
 	}
 
@@ -174,13 +188,21 @@ async function processLockedDuel({interaction, rpChan, mechChan, message})
 	const {winner, loser} = cleanedData;
 	const {award, changed, problem} = await createDuelAward(guild.client, cleanedData, {
 		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
-		roleplay:{channel:rpChan.id, start:rpData.startId}
+		roleplay:rpData ? {channel:rpChan.id, start:rpData.startId} : null,
+		//How it was closed, for the warnings on the DMs' post
+		closing:{
+			by:interaction.user.id, fromMenu:Boolean(message), pickedBy:outcome.pickedBy ?? null,
+			isPinned:isPinned && !isActivePinned, isUnmarked:duelData.isUnmarked,
+			//Nothing at all is always too little, also in DEV
+			minRp:{posts:Math.max(MIN_POSTS, 1), length:MIN_CHARS},
+			partlyRead:[...(rpData?.truncated ? ["RP"] : []), ...(duelData.truncated ? ["duel"] : [])]
+		}
 	});
 	//A level was updated since the players confirmed: they only have to run the command again and confirm the new one
 	if (changed) return buildDuelCanceledReply(changed);
 	if (problem) return await offerAbort(problem) ?? buildDuelNotClosedReply(problem);
 
-	//A test only shows the transcript to the person who ran it, so the DMs' post has no link to it
+	//Without posting in the channels, only the person who ran it sees the transcript, so the DMs' post has no link to it
 	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
 	if (!isTest)
 	{
@@ -517,7 +539,7 @@ async function determineWinner(duelData, interaction)
 ///
 /// If we couldn't find the winner automatically, ask with a menu
 /// @duelData, @interaction: as for determineWinner
-/// → { winner, loser }, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
+/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
 ///
 async function promptWinner(duelData, interaction)
 {
@@ -528,7 +550,7 @@ async function promptWinner(duelData, interaction)
 	//Whoever ran the command may answer too
 	const users = [...players, interaction.user.id];
 	const options = chars.map(char => ({...duelData.characters[char], char}));
-	const {index, aborted, canceled} = await askWinner(interaction, users, options);
+	const {index, by, aborted, canceled} = await askWinner(interaction, users, options);
 	if (canceled)
 		return canceled;
 	if (aborted)
@@ -538,7 +560,8 @@ async function promptWinner(duelData, interaction)
 	const lossName = chars[1-index];
 	let outcome = {
 		winner:{uid: duelData.characters[winName].user, char:winName },
-		loser:{uid: duelData.characters[lossName].user, char:lossName }
+		loser:{uid: duelData.characters[lossName].user, char:lossName },
+		pickedBy:by
 	};
 
 	return outcome;
@@ -662,11 +685,11 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 }
 
 ///
-/// Send the finished duel to the DM channel for approval, with its buttons and the award file
+/// Send the finished duel to the DM channel for approval, with its buttons, the award file, and the warnings in it (awards/issues.js)
 /// @duelData: The finished duel, with a winner and a loser
 /// @characters: The duel's characters by name, for their HP
 /// @award: The award, from createDuelAward (awards/types/duel/award.js)
-/// @isTest: True if the duel stays open (a test with approval). The post then says so
+/// @isTest: True if it is only sent for approval, and nothing was closed. The post then says so
 /// → the sent message, or null if it couldn't be sent
 ///
 async function sendApprovalMessage(duelData, guild, characters, award, isTest)
@@ -674,25 +697,27 @@ async function sendApprovalMessage(duelData, guild, characters, award, isTest)
 	const winner   = duelData.winner;
 	const loser    = duelData.loser;
 	const sides    = buildDuelResultFields({...characters[winner.char], ...winner}, {...characters[loser.char], ...loser});
-	const rpLink   = duelData.links.rp
+	//Missing if nobody wrote anything
+	const rpLink   = duelData.links.rp ? `[Roleplay](${duelData.links.rp})` : "No roleplay"
 	const duelLink = duelData.links.duel
-	const transcript = duelData.transcript ? `[Transcript](${duelData.transcript})` : "None"
+	const { rounds } = award.meta;
+	//Missing for a duel that was only sent for approval
+	const transcript = duelData.transcript ? `\n[Transcript](${duelData.transcript})` : ""
 	var dmEmbed = new EmbedBuilder() 
 		.setTitle(DUELTITLE)
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(LAYOUT.SPACER)
 		.addFields([
 			...sides,
-			{name: "Start Links", value:`[Roleplay](${rpLink})\n[Duel](${duelLink})`, inline: true},
-			{name: "Transcript", value: transcript, inline: true}
-		])
-		.setFooter({text:buildDuelApprovalFooter(duelData.logDate)});
+			{name: "Links", value:`${rpLink}\n[Duel](${duelLink}) · ${rounds} ${rounds === 1 ? "round" : "rounds"}${transcript}`}
+		]);
+	setDuelApprovalFooter(dmEmbed, award.loggedAt);
 
 	const dmChan = guild.channels.resolve(dmPingChannel);
 	//DEV breaks the ping on purpose, so that testing never pings anyone
 	const ping = DEBUG ? "~" : "@";
-	const post = {content:`${isTest ? "🧪 Test close, the duel is still open · " : ""}<${ping}&${config.role.Helper}>`,embeds:[dmEmbed],
-				  components:getApprovalButtons()}
+	const post = {content:`${isTest ? "📨 Approval only, nothing was closed · " : ""}<${ping}&${config.role.Helper}>`,embeds:[placeIssues(dmEmbed, award)],
+				  components:getApprovalButtons(award)}
 	//Loaded here, because approval.js loads this file
 	const { sendDuelApprovalPost } = require(`./awards/approval.js`);
 	return await sendDuelApprovalPost(dmChan, post, {client:guild.client, channel:duelData.channel, award});
@@ -723,14 +748,17 @@ function getDuelResultTitles(winner, loser, draw = false)
 }
 
 ///
-/// The footer of an approval post that is waiting for a DM: when the duel was closed, and what the buttons do.
+/// Set the footer of an approval post: what the buttons do, while it waits for a DM, and when the duel was closed. That is the embed's
+/// timestamp, which Discord puts behind the footer's text, in each reader's own time zone.
 /// Also used by Undo and Reopen, which put a post back as it was (awards/undo.js)
-/// @logDate: When the duel was closed, on the server clock
+/// @embed: The post's embed. It is changed
+/// @closedAt: When the duel was closed (ms, the real time)
+/// @isDecided: Whether a DM has decided. The buttons are then no longer explained
 ///
-function buildDuelApprovalFooter(logDate)
+function setDuelApprovalFooter(embed, closedAt, isDecided = false)
 {
-	const fullDate = Utils.formatDate(new Date(logDate), "DD MMMM YYYY [ hh:mmpm ]")
-	return `Logged at (server time): ${fullDate}\n✅ Approve | ❌ Reject (no exp)`
+	const help = isDecided ? "" : "✅ Approve | ❌ Reject (no exp)\n";
+	embed.setFooter({text:`${help}Closed`}).setTimestamp(closedAt);
 }
 
 ///
@@ -794,13 +822,15 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 
 ///
 /// The buttons of an approval post that is waiting for a DM: Approve, Reject (awards/approval.js), Edit (awards/edit.js) and Note
-/// (awards/notes.js). Also used by Undo and Reopen (awards/undo.js)
+/// (awards/notes.js). Also used by Undo and Reopen (awards/undo.js), and after an edit (awards/edit.js).
+/// Approve is greyed out if nobody would get anything, for example because the loser is below Level 3 or a DM set both to 0. Reject still works
+/// @award: The award, for what its characters would get
 /// → the rows. DEV has a second one, for testing, which the live bot never has
 ///
-function getApprovalButtons()
+function getApprovalButtons(award)
 {
 	const rows = [Prompt.createButtonRow([
-		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve"},
+		{style:ButtonStyle.Success, emoji:"✅", label:"Approve", custom_id:"duel.approve", disabled:!hasDuelRewards(award)},
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 		EDIT.BUTTON,
 		NOTE.BUTTON
@@ -824,7 +854,7 @@ function getApprovalButtons()
 /// @duelLogMessage: The DM approval post
 /// @user: The DM whose decision it is. Only the id is used
 /// @subCommand: The button: duel.approve or duel.decline
-/// @duelData: The duel, from the award file: { winner, loser, draw, logDate, channel, id }
+/// @duelData: The duel, from the award file: { winner, loser, draw, logDate, closedAt, channel, id }
 /// @countDuelAgainstCap: The function in awards/approval.js. It gets the winner and the loser, and gives back both after the daily cap: [winner, loser]
 /// @saveDecision: Makes the approval post's last edit, with the decision saved in its file. It gets (view, duelData, logPost): view is
 ///             the post's new text, { embeds, components }, and logPost is null if none was sent
@@ -872,9 +902,7 @@ function getDuelDecisionLabel(subCommand)
 async function postApprovedExp(message, duelData, user, saveDecision, progress)
 {
 	const date      = new Date(duelData.logDate);
-	const veriDate  = Utils.formatDate(Utils.getDate(), "DD MMMM YYYY [ hh:mmpm ]")
 	const shortDate = Utils.formatDate(date, "DD MMM YYYY");
-	const fullDate  = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
 	const rejected  = duelData.subCommand == "duel.decline";
 	const win       = getExpField(duelData.winner, true, false, true)
 	const loss      = getExpField(duelData.loser, true, false, true)
@@ -897,15 +925,10 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 			{name:lossTitle, value: loss},
 		]);
 
-	//Tells the players where and how to log their rewards. A field, not the footer, so the channel link and the command's formatting show.
-	//A rejected duel has none to log
+	//Tells the players where and how to log their rewards, and when the day's cap resets, which is the same for both. A rejected duel has none to
+	//log, and uses none of the cap
 	if (!rejected)
-		logEmbed.addFields([{name:"Log Your Rewards", value:`Log it in <#${config.chan.xpSpam}> using \`!xp <amt>\``}]);
-
-	//When the day's cap resets. The same for both players, so it is shown once. A rejected duel uses none of the cap, so it has none
-	const { reset } = duelData.winner.xp;
-	if (reset)
-		logEmbed.addFields([buildDailyCapField(reset)]);
+		logEmbed.addFields([buildLogRewardsField(duelData.winner.xp.reset)]);
 
 	//The DMs' note above "Log Your Rewards" (or last without it), and a line if a DM changed the duel (awards/notes.js, awards/edit.js)
 	logEmbed = progress.finishLogEmbed(logEmbed);
@@ -927,11 +950,11 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 	}
 
 	let embed = EmbedBuilder.from(message.embeds[0].toJSON());
-	//Without an exp log post, the field only says who decided
-	let link = msg ? `<@${user.id}> [Link](${msg.url})` : `<@${user.id}>`
-	
+	//When it was decided, in each reader's own time zone. Below it who did, and a link to the exp log post if there is one
+	const decided = `<t:${Math.floor(Date.now() / 1000)}:f>\n<@${user.id}>`
+	const link = msg ? `${decided} [Link](${msg.url})` : decided
 	embed.addFields([{name:`${emoji} ${reply}`, value:link}]);
-	embed.setFooter({text:`Logged at (server time): ${fullDate}\nVerified at: ${veriDate} by ${user.id}`})
+	setDuelApprovalFooter(embed, duelData.closedAt, true);
 	//The decision is saved in this same edit, and the post gets its new buttons (saveDuelDecisionToPost in awards/approval.js)
 	await saveDecision({embeds:[embed], components:[]}, duelData, msg);
 
@@ -942,9 +965,9 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 module.exports = {
 	processDuel,
 	approveDuel,			// For awards/approval.js
-	buildDuelApprovalFooter,	// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
-	getApprovalButtons,		// The same
-	getDuelDecisionLabel,	// The same
+	setDuelApprovalFooter,	// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
+	getApprovalButtons,		// The same, and for awards/edit.js
+	getDuelDecisionLabel,	// For Undo and Reopen
 	buildDuelResultFields,	// For awards/edit.js, which writes the winner and the loser again
 	resetDuelButton
 }

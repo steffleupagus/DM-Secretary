@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const ALDER = '100000000000000001', NEWCOMER = '100000000000000003';
+const ALDER = '100000000000000001', NEWCOMER = '100000000000000003', STAFF = '100000000000000009';
 const CHANNEL = '200000000000000001';
 /// The link to the scene's last message
 const END = 'https://example.com/end';
@@ -25,9 +25,12 @@ const ExpUtils = require('../../utilities/expUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
+const { LAYOUT } = require('../../utilities/awards/constants.js');
 const Questions = require('../../utilities/awards/closingPrompts.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
 
+/// The real one, because close() replaces it
+const { confirmDialog } = Prompt;
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
 
 /// A scene with a character of level 5, and an NPC whose player has no characters
@@ -42,18 +45,20 @@ function makeRoleplay()
 ///
 /// Close the scene with the command.
 ///   fromMenu   whether it is run from the message menu, on a message in the scene
-///   choice     the answer to "Close this scene for real?": 'official', 'test', 'testApproval' or null
+///   choice     the answer to "Close this scene for real?": 'official', 'test', 'approval' or null
 ///   isPrivate  the "private" option, which only DEV has
+///   by         who runs it
 ///   confirmed  whether the players confirm
+///   clicks     who clicks on the players' question, in order, instead of confirmed: [{ by, button, roles }]. After them, the time is up
 ///   breaks     what fails: 'dm' the DMs' channel, 'break' the scene break, or 'read' reading the roleplay
 ///   wrong      whether it is run in a channel that isn't for roleplay
-/// → { dm, channel, debug, reply, seen, asked, isPrivate, error, active }: the posts in the DMs' channel, in the scene's channel and in the
-///   debug channel, the command's last reply, what only the person who ran it was sent, what was asked, whether the reply is private, the
+/// → { dm, channel, debug, answered, reply, seen, asked, isPrivate, error, active }: the posts in the DMs' channel, in the scene's channel and in the
+///   debug channel, who gave an answer that counted, the command's last reply, what only the person who ran it was sent, what was asked, whether the reply is private, the
 ///   error, and whether the channel's activity was updated
 ///
-async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, confirmed = true, breaks = null, wrong = false } = {})
+async function close(t, { fromMenu = false, choice = 'official', isPrivate = false, by = ALDER, confirmed = true, clicks = null, breaks = null, wrong = false } = {})
 {
-	const dm = [], posts = [], debug = [], seen = [], asked = [];
+	const dm = [], posts = [], debug = [], seen = [], asked = [], answered = [];
 	let reply = {}, active = false;
 	const dmChannel = { send: async (post) =>
 	{
@@ -69,13 +74,33 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 			throw new Error('No break');
 		posts.push(post);
 	} };
+	// The players' question. Each click goes through the filter of the code that waits for it, and is an answer if that lets it through
+	const question = { id: '700', delete: async () => {}, edit: async () => {}, createMessageComponentCollector: ({ filter }) =>
+	{
+		const on = {};
+		let isStopped = false;
+		const run = async () =>
+		{
+			for (const { by: user, button, roles = [] } of clicks)
+			{
+				const one = { customId: button, message: { id: '700' }, user: { id: user }, member: { roles: { cache: new Set(roles) } }, deferUpdate: () => {} };
+				if (isStopped || !filter(one))
+					continue;
+				answered.push(user);
+				await on.collect(one);
+			}
+			on.end();
+		};
+		setImmediate(run);
+		return { on: (name, listener) => { on[name] = listener; }, stop: () => { isStopped = true; } };
+	} };
 	const interaction = {
-		id: '500', guild, channel, user: { id: ALDER, toString: () => `<@${ALDER}>` }, options: { getBoolean: () => isPrivate },
+		id: '500', guild, channel, user: { id: by, toString: () => `<@${by}>` }, options: { getBoolean: () => isPrivate },
 		client: { commands: new Map(), channels: { fetch: async () => ({ send: async (post) => { debug.push(post); } }) } },
 		isContextMenuCommand: () => fromMenu,
 		deferReply: async ({ flags }) => { interaction.ephemeral = Boolean(flags); },
 		editReply: async (view) => { reply = { ...reply, ...view }; return reply; },
-		followUp: async (view) => { if (view.flags) seen.push(view.content); return { delete: async () => {} }; },
+		followUp: async (view) => { if (view.flags) seen.push(view.content); return question; },
 	};
 
 	config.FEATURES.AWARDS.SCENE = 'on';
@@ -86,7 +111,8 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 	t.mock.method(ChanUtils, 'isRoleplayThread', () => false);
 	t.mock.method(ChanUtils, 'isRPExpEligible', async () => true);
 	t.mock.method(MsgUtils, 'getRoleplayData', async () => { if (breaks === 'read') throw new Error('No messages'); return makeRoleplay(); });
-	t.mock.method(Prompt, 'confirmDialog', async () => { asked.push('players'); return confirmed; });
+	// With clicks, the real question is asked
+	t.mock.method(Prompt, 'confirmDialog', async (...args) => { asked.push('players'); return clicks ? await confirmDialog(...args) : confirmed; });
 	t.mock.method(Questions, 'askCloseType', async (_, type) => { asked.push(type); return choice; });
 	t.mock.method(Activity, 'updateActivity', async () => { active = true; });
 	CharUtils.charCache = CHARACTERS;
@@ -95,7 +121,7 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 	try { await command.execute(interaction, fromMenu ? { id: '1', url: 'https://example.com/clicked' } : null); }
 	catch (thrown) { error = thrown; }
 	assert.equal(Mutex.test(CHANNEL), false, 'The channel should never stay locked');
-	return { dm, channel: posts, debug, reply, seen, asked, isPrivate: interaction.ephemeral, error, active };
+	return { dm, channel: posts, debug, answered, reply, seen, asked, isPrivate: interaction.ephemeral, error, active };
 }
 
 /// The title of the command's last reply, or null if it has no embed
@@ -109,11 +135,51 @@ test('/scene sends the scene to the DMs, and posts the scene break', async (t) =
 	assert.doesNotMatch(closed.dm[0].content, /Test close/);
 });
 
+/// The DMs' post: its description, and the names of its fields
+const viewOf = ({ dm: [post] }) => [post.embeds[0].data.description, post.embeds[0].data.fields.map(field => field.name)];
+
+// Whoever took part may close it, and when is behind the footer's last word
+test('/scene by a player has no warnings, and says when it was closed', async (t) =>
+{
+	const closed = await close(t);
+	assert.deepEqual(viewOf(closed), [LAYOUT.SPACER, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+	const { footer, timestamp } = closed.dm[0].embeds[0].data;
+	assert.match(footer.text, /^ProcTime: .* seconds\.\nClosed$/);
+	assert.ok(Math.abs(Date.now() - Date.parse(timestamp)) < 60 * 1000);
+});
+
+// From the message menu it is staff, who usually didn't take part, so that is only a note
+test('the DMs see if someone else closed the scene', async (t) =>
+{
+	const command = await close(t, { by: STAFF });
+	assert.deepEqual(viewOf(command), [`### ⚠️ Warnings\n- Closed by non-participant <@${STAFF}>\n${LAYOUT.SPACER}`, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+
+	const menu = await close(t, { by: STAFF, fromMenu: true });
+	assert.deepEqual(viewOf(menu), [`**ℹ️ Info**\n- Force close by <@${STAFF}>\n${LAYOUT.SPACER}`, ['Alder (5)', 'Innkeeper (NPC)', 'Scene', 'Approval']]);
+	assert.equal(menu.dm[0].embeds[0].data.color, undefined);
+});
+
 test('/scene that the players don\'t confirm is canceled, without a report', async (t) =>
 {
 	const closed = await close(t, { confirmed: false });
 	assert.equal(closed.error, 'Command cancelled.');
 	assert.deepEqual([closed.dm, closed.channel, closed.debug], [[], [], []]);
+});
+
+// The scene has two players. One of them is enough, and so is whoever ran the command or Staff. The clicks after the first answer change nothing
+test('one answer decides whether /scene goes on', async (t) =>
+{
+	const OTHER = '100000000000000004', later = { by: NEWCOMER, button: '👎' };
+	for (const first of [{ by: ALDER }, { by: NEWCOMER }, { by: STAFF }, { by: OTHER, roles: [config.role.Staff] }])
+	{
+		const yes = await close(t, { by: STAFF, clicks: [{ ...first, button: '👍' }, later] });
+		assert.deepEqual([yes.error, yes.answered, yes.dm.length], [null, [first.by], 1]);
+		const no = await close(t, { by: STAFF, clicks: [{ ...first, button: '👎' }] });
+		assert.deepEqual([no.error, no.answered, no.dm.length], ['Command cancelled.', [first.by], 0]);
+	}
+	// Someone who has nothing to do with it can't answer. Without an answer, it goes on once the time is up
+	const stranger = await close(t, { by: STAFF, clicks: [{ by: OTHER, button: '👎' }] });
+	assert.deepEqual([stranger.error, stranger.answered, stranger.dm.length], [null, [], 1]);
 });
 
 test('/scene in the wrong channel is refused, without a report', async (t) =>
@@ -144,7 +210,7 @@ test('a test shows what the scene would earn, and posts nothing', async (t) =>
 
 test('a test with approval sends the DMs a post that says so, and links to it', async (t) =>
 {
-	const closed = await close(t, { fromMenu: true, choice: 'testApproval' });
+	const closed = await close(t, { fromMenu: true, choice: 'approval' });
 	assert.equal(titleOf(closed), 'Scene Test');
 	assert.equal(closed.dm.length, 1);
 	assert.match(closed.dm[0].content, /Test close, the scene is still open/);

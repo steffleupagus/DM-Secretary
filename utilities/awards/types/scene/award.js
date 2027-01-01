@@ -5,12 +5,14 @@
 /// Who played whom is taken over from the live bot, which has asked the players by then. The buttons work from the file (approval.js, edit.js,
 /// and handleNPC in funcsScene.js). They must give what the post says, so there is no file if the new code gets another result.
 ///
-const { ButtonStyle, ComponentType, EmbedBuilder } = require('discord.js');
+const { ButtonStyle, ComponentType, EmbedBuilder, RESTJSONErrorCodes } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
-const { NOTE, ROLEPLAY, STATUS } = require('../../constants.js');
+const Utils = require('../../../utilFuncs.js');
+const { LEVEL, NOTE, ROLEPLAY, STATUS } = require('../../constants.js');
 const { checkAward, createAward, createSceneCharacter } = require('../../record.js');
 const { consolidateData } = require('../../participants/roleplay.js');
+const { placeIssues } = require('../../issues.js');
 const { reportFault } = require('../../report.js');
 const { createJsonAttachment } = require('../../awardFile.js');
 const { calcSceneRewards } = require('./calc.js');
@@ -25,6 +27,13 @@ const DATA_LINK_REGEX = / \| \[Data\]\(.*\)$/;
 
 /// The line under an NPC or Level 20 whose exp was given to someone before the scene was undone (placeAssigned)
 const ASSIGNED_REGEX = /\nAssigned: .*$/;
+
+/// Who may play an NPC: players with any of these roles
+const NPC_ROLES = [...config.role.npcRoles, ...config.role.legacyRoles];
+
+/// The issues that an edit can change (updateIssues). MEMBER needs the player looked up on the server (findMemberIssues), and CHARACTER doesn't
+/// (findCharacterIssues)
+const EDITABLE_ISSUES = { MEMBER: ['PART.NOT_IN_SERVER', 'PART.NO_NPC_ROLE'], CHARACTER: ['PART.UNKNOWN_USER', 'PART.LOW_MATCH', 'PART.PARTIAL_MATCH', 'RP.INSUFFICIENT'] };
 
 /// The Note button (notes.js). Only a post with a file has it, because the note is kept there
 const SCENE_NOTE_BUTTON = { ...NOTE.BUTTON, custom_id: 'scene.note' };
@@ -41,17 +50,22 @@ const MISMATCH_TEXT = 'The approval post has no award file, and works from its D
 
 ///
 /// Make the award. Never throws: whatever goes wrong is posted in the debug channel, and the approval post then goes out without a file.
-/// Works in two steps: work out the exp and compare it with the live bot's, then put everyone in an award. If one breaks, the error
-/// post says which it was.
+/// Works in three steps: work out the exp and compare it with the live bot's, put everyone in an award, then find what the DMs should know. If one
+/// breaks, the error post says which it was.
 /// @client: The Discord client
+/// @guild: The server, to see who left it and who may play an NPC
 /// @scene: The scene, as for shadowScene in shadow.js: { channel, start, live, characters }. characters is used up
+/// @closing: How it was closed, see findSceneIssues
 /// → the award, or null if there is none
 ///
-async function createSceneAward(client, scene)
+async function createSceneAward(client, guild, scene, closing)
 {
 	let step = 'score';
 	try
 	{
+		// Noted first, because merging puts several names together
+		const guesses = scene.characters.filter(one => one.isGuess || one.isPartial).map(({ user, name, char, isOnly, isPartial, other }) =>
+			({ user, name, char, ...(isOnly ? { isOnly } : {}), ...(isPartial ? { isPartial } : {}), ...(other ? { other } : {}) }));
 		const characters = mergeSceneCharacters(scene.characters);
 		const result = calcSceneRewards(characters);
 		const comparison = compareSceneRewards(scene.live, result);
@@ -66,13 +80,146 @@ async function createSceneAward(client, scene)
 		// A message link ends with the message's id
 		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
 		award.participants = buildSceneCharacters(characters, result);
-		return checkAward(award);
+		award.closure = { mode: closing.mode, by: closing.by, ...(guesses.length > 0 ? { guesses } : {}) };
+		step = 'issues';
+		const { participants } = award;
+		return checkAward(setIssues(award, [...findSceneIssues(participants, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
 	}
 	catch (error)
 	{
 		await reportFault(error, { client, type: 'scene', channel: scene.channel, step, data: scene });
 		return null;
 	}
+}
+
+///
+/// What the DMs should know about how a scene was closed. It is shown on the approval post (issues.js), and changes no exp. What is about one
+/// character is in findMemberIssues and findCharacterIssues.
+/// @participants: The award's characters
+/// @closing: { mode, by, isTruncated }
+///   mode         'command' for /scene, 'menu' for the message menu, or 'archive' if the scene closed by itself
+///   by           the id of whoever closed it. null if it closed by itself
+///   isTruncated  true if there were too many messages to read them all
+/// → a list of { code, data }. The codes are in ISSUE in constants.js
+///
+function findSceneIssues(participants, { mode, by, isTruncated })
+{
+	const issues = [];
+	// Staff closing it from the message menu is nothing unusual, so that is only a note, further down
+	if (mode === 'command' && !participants.some(p => p.user === by))
+		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
+	if (isTruncated)
+		issues.push({ code: 'SOURCE.TRUNCATED', data: { parts: ['RP'] } });
+	// Everyone on the post counts, also who is skipped. An unknown player counts as another one
+	if (new Set(participants.map(p => p.user)).size === 1)
+		issues.push({ code: 'PART.SOLO', data: {} });
+	if (mode === 'menu')
+		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
+	return issues;
+}
+
+/// The same issue for each of some characters, with whose character it is in data
+const listIssues = (code, characters) => characters.map(({ user, char }) => ({ code, data: { user, char } }));
+
+///
+/// What the DMs should know about each character that is clear from the award itself. → a list of { code, data }
+/// The award's closure.guesses has the names that nobody picked a character for: [{ user, name, char }], with the char that the bot chose, or the name itself for an
+/// NPC, and isOnly: true if the player had only one character. With isPartial: true, nobody was asked, because the name has the same words as the character's. other is another character it could have been. It never changes. The note is only there while that name is still that character, so an edit takes it away, and Reset brings it back.
+///
+function findCharacterIssues({ participants, closure })
+{
+	const getAll = (p) => (closure.guesses ?? []).filter(({ user, name, char }) => user === p.user && char === p.char && p.names.includes(name));
+	// A character can have both kinds, under different names
+	const getGuesses = (p) => getAll(p).filter(({ isPartial }) => !isPartial), getPartials = (p) => getAll(p).filter(({ isPartial }) => isPartial);
+	// What the note says: that it is the only character, or which names weren't clear. For an NPC, nothing more
+	const describe = (p) =>
+	{
+		if (p.level === LEVEL.NPC)
+			return {};
+		const own = getGuesses(p), others = own.map(({ other }) => other ?? null);
+		return own.some(({ isOnly }) => isOnly) ? { isOnly: true } : { names: own.map(({ name }) => name), ...(others.some(Boolean) ? { others } : {}) };
+	};
+	const guessed = participants.filter(p => p.level !== LEVEL.SKIP && getGuesses(p).length > 0);
+	const partial = participants.filter(p => p.level !== LEVEL.SKIP && getPartials(p).length > 0);
+	return [
+		...listIssues('PART.UNKNOWN_USER', participants.filter(({ user }) => user === ROLEPLAY.UNKNOWN_PLAYER)),
+		...guessed.map(p => ({ code: 'PART.LOW_MATCH', data: { user: p.user, char: p.char, ...describe(p) } })),
+		...partial.map(p => ({ code: 'PART.PARTIAL_MATCH', data: { user: p.user, char: p.char, names: getPartials(p).map(({ name }) => name) } })),
+		// Who wrote too little to earn anything. The post shows them as Skip, the same as who was left out on purpose
+		...listIssues('RP.INSUFFICIENT', participants.filter(p => p.mult === 0)),
+	];
+}
+
+///
+/// What the DMs should know about each character's player, who is looked up on the server: whether they left, and whether they may play an NPC.
+/// → a list of { code, data }
+///
+async function findMemberIssues(guild, participants)
+{
+	const members = await findMembers(guild, participants.map(({ user }) => user).filter(user => user !== ROLEPLAY.UNKNOWN_PLAYER));
+	// Without the roles, nobody knows whether they have the right one, so there is no warning
+	const lacksNpcRole = ({ user }) => Boolean(members.get(user)) && !Utils.hasAnyRole(members.get(user), NPC_ROLES);
+	return [
+		...listIssues('PART.NOT_IN_SERVER', participants.filter(({ user }) => members.get(user) === null)),
+		...listIssues('PART.NO_NPC_ROLE', participants.filter(p => p.level === LEVEL.NPC && lacksNpcRole(p))),
+	];
+}
+
+///
+/// Look up players on the server. Never throws.
+/// @users: The players' ids. One can be there twice
+/// → a Map from each id to the member, or to null if they aren't on the server. Someone who couldn't be looked up, as when Discord doesn't answer, isn't in it
+///
+async function findMembers(guild, users)
+{
+	const found = new Map();
+	for (const user of new Set(users))
+	{
+		try
+		{
+			found.set(user, await guild.members.fetch(user));
+		}
+		catch (error)
+		{
+			// The second is for an account that was deleted
+			if ([RESTJSONErrorCodes.UnknownMember, RESTJSONErrorCodes.UnknownUser].includes(error?.code))
+				found.set(user, null);
+			else
+				console.error(`${user} can't be looked up:`, error);
+		}
+	}
+	return found;
+}
+
+///
+/// Work out the issues about each character again, after an edit: merging, splitting and changing characters or players changes them. Only the players
+/// whose entries changed are looked up, so an edit never changes what is said about the others. The issues about the closing stay too. A scene that was
+/// closed before issues were kept has no closure, and gets none.
+/// @guild: The server, to look up the players
+/// @before: The award's characters before the edit
+/// @award: The edited award. It isn't changed. → a copy with the new list
+///
+async function updateIssues(guild, before, award)
+{
+	if (!award.closure)
+		return award;
+	const { participants } = award;
+	// Everything of one player, as a text to compare. The order doesn't matter
+	const describe = (list, player) => JSON.stringify(list.filter(({ user }) => user === player).map(({ char, level, names }) => JSON.stringify([char, level, names])).sort());
+	const isChanged = ({ user }) => describe(before, user) !== describe(participants, user);
+	// Nobody is left out: a player who has no entry any more was in it before, so they changed
+	const kept = (award.issues ?? []).filter(({ code, data }) =>
+		!EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
+	return setIssues({ ...award }, [...kept, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
+}
+
+/// Give an award its list of issues. An award without any has no list. → the same award
+function setIssues(award, issues)
+{
+	delete award.issues;
+	if (issues.length > 0)
+		award.issues = issues;
+	return award;
 }
 
 ///
@@ -123,7 +270,8 @@ function getSceneFromAward(award)
 
 ///
 /// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
-/// the characters on its post. These posts don't need the Data links, and get the Note button, and in DEV a second row of buttons.
+/// the characters on its post. What is about the whole scene, such as a warning on how it was closed, is on every post.
+/// These posts don't need the Data links, and get the Note button, and in DEV a second row of buttons.
 /// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
 /// @award: The award for the whole scene, from createSceneAward
 /// → for each post { post, award }: the post to send with its file, and the award in it
@@ -136,14 +284,18 @@ function attachAwardFiles(posts, award)
 		// The characters are on the posts in the same order as in the award
 		const { fields = [], ...page } = embed.toJSON();
 		const count = fields.filter(field => !METADATA_FIELDS.includes(field.name)).length;
-		const own = { ...award, participants: award.participants.slice(next, next + count) };
+		const participants = award.participants.slice(next, next + count);
 		next += count;
+		const isOwn = ({ data }) => !data.char || participants.some(({ user, char }) => user === data.user && char === data.char);
+		const own = setIssues({ ...award, participants }, (award.issues ?? []).filter(isOwn));
 
 		// Note goes right after Edit, so that Travel, if the scene has it, stays last
 		const row = buttons.toJSON();
 		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
 		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON) }, ...DEV_ROWS];
-		return { award: own, post: { ...rest, embeds: [new EmbedBuilder({ ...page, fields: removeDataLinks(fields) })], components, files: [createJsonAttachment(own)] } };
+		// Without the links there is room for the issues
+		const shown = placeIssues(new EmbedBuilder({ ...page, fields: removeDataLinks(fields) }), own);
+		return { award: own, post: { ...rest, embeds: [shown], components, files: [createJsonAttachment(own)] } };
 	});
 }
 
@@ -174,4 +326,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };

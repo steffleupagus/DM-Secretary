@@ -29,6 +29,10 @@ function createAward({ type, sources = [] })
 		sources,
 		meta: {},					// Extras that only some types have (duels: the number of rounds, who was left out, and draw: true for a draw)
 		participants: [],			// From createDuelCharacter, or createSceneCharacter for a scene
+		// The award.js of each type adds:
+		//   closure   who closed it, and from where: { mode: 'command' or 'menu', by }. For a scene that closed by itself: { mode: 'archive', by: null }.
+		//             A scene can also have guesses, the names that the bot chose a character for (findCharacterIssues in types/scene/award.js)
+		//   issues    the warnings and notes for DMs, if there are any: [{ code, data }], see ISSUE in constants.js
 	};
 }
 
@@ -89,6 +93,12 @@ function getRewardBeforeCap(p, kind)
 {
 	const { calc, override } = p.reward[kind];
 	return override ?? calc;
+}
+
+/// Whether anyone in a duel's award would get something, before the daily limit. Only exp counts: gold is worked out too, but not paid yet
+function hasDuelRewards(award)
+{
+	return award.participants.some(p => getRewardBeforeCap(p, 'xp') > 0);
 }
 
 ///
@@ -157,6 +167,12 @@ function checkAward(award)
 		// Only one note
 		expect(comments.length <= 1, 'notes', award.comments);
 	}
+	// The warnings and notes for DMs (issues.js): { code, data }. Missing while there are none
+	if (award.issues !== undefined)
+	{
+		const isIssue = (issue) => typeof issue?.code === 'string' && issue.data !== null && typeof issue.data === 'object';
+		expect(Array.isArray(award.issues) && award.issues.every(isIssue), 'issues', award.issues);
+	}
 	// What was changed by hand, oldest first (edit.js): { user, at, field, from, to, reason }. Missing while nothing was
 	if (award.corrections !== undefined)
 	{
@@ -170,4 +186,4 @@ function checkAward(award)
 	return award;
 }
 
-module.exports = { createAward, createDuelCharacter, createSceneCharacter, getRewardBeforeCap, checkAward };
+module.exports = { createAward, createDuelCharacter, createSceneCharacter, getRewardBeforeCap, hasDuelRewards, checkAward };

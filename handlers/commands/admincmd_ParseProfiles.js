@@ -28,15 +28,12 @@ async function processBatchProfiles(interaction) {
 	const charRecords = []
 	const charErrors  = []
 	const charsByUser = {}
-	const chaffPosts  = []
 
 	const allowAll     = interaction.options.getBoolean('batch') ?? false;
 	const targetMember = allowAll ? null : (interaction.options.getMember('user') ?? interaction.member);
 	const content = (allowAll?"Batch ":"") + "Processing" + (targetMember?` <@${targetMember.id}>`:"")
 	await interaction.editReply({content: content, ephemeral: true})
 
-	let last = null;
-	let pcProfile = null;
 	let allMessages = null;
 	let totalPosts = 0
 	//Loop through the profile channels
@@ -59,50 +56,19 @@ async function processBatchProfiles(interaction) {
 		const output= `${channel}: ${count} messages.\n${allMessages.first().url}\n${allMessages.last().url}`
 		await interaction.followUp({ content: output, ephemeral: true });
 
-		last = null;
-		//Loop over all the profiles and process them
-		await Utils.asyncCollectionForEach(allMessages, async (message) => {
-			if (targetMember && targetMember.id != message.author.id)
-			{
-				last = null;
-				chaffPosts.push(message.id);
-				return;
-			}
-
-			const type = message.channel.id == config.chan.pcProfile ? "PC" : "NPC"
-			const followup = last?.user == message.author.id
-			//Parse the profile
-			const profile = Profile.parseProfile(message, !followup);
-
-			//If we have a name, push it
-			if (profile?.name)
-			{
-				charRecords.push(profile);
-				charsByUser[profile.user] = charsByUser[profile.user] || [];
-				charsByUser[profile.user].push(profile);
-			}
-			else
-			{
-				chaffPosts.push(message.id);
-				if (profile)
-				{
-					const lastIndex = charsByUser[profile.user].length - 1;
-					const lastType  = charsByUser[profile.user][lastIndex].type || ""
-					const lastUrl = charsByUser[profile.user][lastIndex].url || ""
-					// console.log("\n\n\n",profile,"\n",followup," | ",type," == ",lastType)
-					if (profile?.url && followup && type == lastType)
-						charsByUser[profile.user][lastIndex].url = (lastUrl + "\n" + profile.url).trim()
-					else if (!followup) charErrors.push(profile)
-				}
-			}
-			last = profile
+		//Read all the profiles, and sort them by player
+		const { profiles, unnamed } = Profile.readProfiles(allMessages.values(), targetMember?.id);
+		charRecords.push(...profiles);
+		charErrors.push(...unnamed);
+		profiles.forEach(profile => {
+			charsByUser[profile.user] = charsByUser[profile.user] || [];
+			charsByUser[profile.user].push(profile);
 		});
 
 		allMessages = null;
 	});
 
-	const total = charRecords.length + chaffPosts.length
-	console.log(`${charRecords.length} chars + ${chaffPosts.length} chaff = ${total} posts (expected ${totalPosts})`)
+	console.log(`${charRecords.length} chars and ${charErrors.length} posts without a name, in ${totalPosts} posts`)
 
 	//Output the data.
 	const userCount = Object.keys(charsByUser).length
@@ -131,17 +97,17 @@ async function processProfiles(interaction, charRecords, charsByUser, charErrors
 
 		const sheetRecords = CharUtils.charCache.filter(item => item.user == memberID);
 		const sheetNames = sheetRecords.map(item => item.name);
-		const profileRecords = charsByUser[memberID]
+		const profileRecords = charsByUser[memberID] ?? []
 		const profileNames = profileRecords.map(item => item.name)
 		const slotInfo = getMemberSlotInfo(member)
 		console.log(slotInfo)
 		let errors = charErrors.filter(item => item.user == memberID)
 		let desc = `\`${' '.repeat(69)}\`\n${memberPing} ${slotInfo.pcRole}${slotInfo.npcRole}\n`
 
-		generateDBRecords(interaction, sheetRecords, profileRecords)
+		await generateDBRecords(profileRecords)
 
-		const {embed:sheetEmbed, errors:sheetErrors} = generateRecordEmbed(member, sheetRecords, profileRecords, true)
-		const {embed:profEmbed, errors:profErrors} = generateRecordEmbed(member, profileRecords, sheetRecords, false)
+		const {embed:sheetEmbed, errors:sheetErrors} = generateRecordEmbed(member, memberName, sheetRecords, profileRecords, true)
+		const {embed:profEmbed, errors:profErrors} = generateRecordEmbed(member, memberName, profileRecords, sheetRecords, false)
 		console.log("Sheet:",sheetErrors,"Prof:",profErrors)
 		errors = [...errors, ...sheetErrors, ...profErrors]
 		let content = (showErrors && errors.length) ? "** **\n\n\n** **" : null;
@@ -199,43 +165,38 @@ async function processProfiles(interaction, charRecords, charsByUser, charErrors
 }
 
 ///
-function generateDBRecords(interaction, sheetRecords, profileRecords)
+/// Save a player's profiles in the database, one record for each profile post. A post that was saved before is updated, also if its name changed
+///
+async function generateDBRecords(profileRecords)
 {
-	// sheetRecords = sheetRecords.map(item => item);
-	// profileRecords = profileRecords.map(item => item);
-	// let sheetNames = sheetRecords.map(item => item.name);
-	// let profileNames = profileRecords.map(item => item.name)
-	// let sheetMatches = []
-	// let profileMatches = []
+	//The database refuses an empty list
+	if (profileRecords.length == 0)
+		return
 
-	const dbRecords = []
 	//Profiles should get added as NPCs by default, and we override the level if we have a sheet that matches
 	profileRecords = profileRecords.map(char => ({
 		user: char.user,
 		name: char.name,
-		profile: char.id,
+		profileId: char.profileId,
 		level: __NPC,
 		update: Date.now()
 	}));
-		//		dbRecords.add(record)
 	const bulkOps = profileRecords.map(char => ({
 		updateOne: {
-			filter: { 'profileName': char.profileName, 'user': char.user },
+			filter: { 'profileId': char.profileId },
 			update: { $set: char },
 			upsert: true
 		}
 	}));
-	const result = CharMeta.collection.bulkWrite(bulkOps);
-	// throw "DONE"
+	//If this fails, the player's records are still shown
+	try { await CharMeta.collection.bulkWrite(bulkOps); }
+	catch (error) { console.error("Saving the profiles failed:", error); }
 
 // The objects in each list contain different fields, but both contain a name field. Items from list P should be added to the destination list. Items from list S should only be added if the name field is similar to a name in list P and its data merged with that object in the destination list. Please present simple pseudocode for this function
 }
 
-/// Generate the embed with record matches
-function generateRecordEmbed(member, records, compareRecords, isSheet, includeDesc = true) {
-	const memberID   = member?.user?.id || "MISSING ID";
-	const memberName = member?.displayName || member?.user?.username || user
-	const memberPing = `<@${memberID}>`
+/// Generate the embed with record matches. member is null for someone who left the server, so memberName is given separately
+function generateRecordEmbed(member, memberName, records, compareRecords, isSheet, includeDesc = true) {
 	const slotInfo   = getMemberSlotInfo(member)
 	const slotCount  = isSheet ? slotInfo.pcSlots : slotInfo.totalSlots;
 	const dataType   = isSheet ? "Sheet" : "Profile"

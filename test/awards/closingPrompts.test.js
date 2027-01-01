@@ -8,7 +8,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { postQuestion, askWinner, askAbort } = require('../../utilities/awards/closingPrompts.js');
+const { postQuestion, askWinner, askCloseType, askAbort } = require('../../utilities/awards/closingPrompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
 /// Someone who isn't in the duel
@@ -37,6 +37,18 @@ function makeInteraction({ isPrivate, deleteFails = null })
 		},
 	};
 }
+
+// ── How to close it ─────────────────────────────────────────────────────
+
+/// On live, a scene has no Send Approval, because closing one officially from the message menu already posts nothing in its channel. DEV has it, for
+/// testing. No answer comes here, so nothing is chosen
+test('the last question for a scene has Cancel, and only DEV has Send Approval', async () => {
+	const interaction = makeInteraction({ isPrivate: true });
+	assert.equal(await askCloseType(interaction, 'scene'), null);
+	const { components: [row] } = interaction.calls.find(([kind]) => kind === 'ask')[1];
+	assert.deepEqual(row.components.map(({ data }) => data.label),
+		['Close Officially', ...(config.DEV ? ['Send Approval'] : []), 'Close as Test', 'Cancel']);
+});
 
 // ── Asking ──────────────────────────────────────────────────────────────
 
@@ -217,11 +229,11 @@ test('only the players and staff can abort a duel', async () => {
 	assert.equal((await abort([{ id: OUTSIDER, value: 'abort' }])).result, null);
 });
 
-/// Each character is listed with their level and HP, then Cancel and Abort Duel. Picking one gives their place in the list, and the question
-/// is removed.
+/// Each character is listed with their level and HP, then Cancel and Abort Duel. Picking one gives their place in the list and who
+/// picked it, and the question is removed.
 test('the winner is picked from a menu', async () => {
 	const { result, post, calls } = await pickWinner({ choices: [{ id: ALDER, value: '1' }] });
-	assert.deepEqual(result, { index: 1 });
+	assert.deepEqual(result, { index: 1, by: ALDER });
 	assert.deepEqual(calls.at(-1), ['delete', QUESTION]);
 
 	const { options } = JSON.parse(JSON.stringify(post.components[0])).components[0];
@@ -261,10 +273,10 @@ test('aborting says who did it', async () => {
 /// Someone who isn't in the duel is told so, and their choice doesn't count. Staff may answer for the players.
 test('only the players and staff can pick the winner', async () => {
 	const { result, told } = await pickWinner({ choices: [{ id: OUTSIDER, value: '0' }, { id: CORIN, value: '1' }] });
-	assert.deepEqual([result, told], [{ index: 1 }, [OUTSIDER]]);
+	assert.deepEqual([result, told], [{ index: 1, by: CORIN }, [OUTSIDER]]);
 
 	const byStaff = await pickWinner({ choices: [{ id: OUTSIDER, value: '0', isStaff: true }] });
-	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0 }, []]);
+	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0, by: OUTSIDER }, []]);
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

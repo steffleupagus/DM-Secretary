@@ -91,7 +91,7 @@ function buildAnswerFilter(users)
 /// @players: Ids of the people who may answer. Staff and Moderators always may
 /// @characters: [{ char, user, level, hp, maxHp }], in the order to list them. `user` is the player's id
 /// → one of three:
-///   { index }      the winner's place in @characters
+///   { index, by }  the winner's place in @characters, and the id of whoever picked it
 ///   { aborted }    the id of whoever chose to end the duel without a winner
 ///   { canceled }   why nobody was picked, in plain words. The duel stays as it was
 ///
@@ -126,7 +126,7 @@ async function askWinner(interaction, players, characters)
 			return { canceled: 'Winner selection was canceled.' };
 		if (value === 'abort')
 			return { aborted: choice.user.id };
-		return { index: Number(value) };
+		return { index: Number(value), by: choice.user.id };
 	}
 	catch (error)
 	{
@@ -139,42 +139,50 @@ async function askWinner(interaction, players, characters)
 	}
 }
 
-/// How askCloseType words each kind of session: the small picture, and what the two ways to close it do
+/// How askCloseType words each kind of session: the small picture, and what each way to close it does
 const CLOSE_TYPE_TEXT =
 {
 	duel: { thumb: THUMB.DUEL, official: 'posts the transcript and the scene breaks, and sends it to the DMs.',
-			test: 'shows the result and transcript only to you. The duel stays open.' },
+			test: 'shows the result and transcript only to you. The duel stays open.',
+			approval: { label: 'Send Approval', text: 'only sends it to the DMs. Nothing is posted in the channel, so a duel that is going on there isn\'t interrupted. '
+				+ 'If this duel was approved before, approving it again gives the exp twice.' } },
 	// No scene break, because another scene may be going on in the channel
 	scene: { thumb: THUMB.SCENE, official: 'sends it to the DMs. Nothing is posted in the channel.',
-			 test: 'shows the result only to you. The scene stays open.' },
+			 test: 'shows the result only to you. The scene stays open.',
+			 // DEV only: on the live bot, Close Officially already posts nothing in the channel
+			 ...(config.DEV && { approval: { label: 'Send Approval', text: 'as a test, but the DMs get the approval post, to try approving.' } }) },
 };
 
 ///
-/// Ask the moderator who concludes a duel or scene from the message menu whether to close it for real or only as a test. Asked last,
+/// Ask the moderator who concludes a duel or scene from the message menu how to close it. Asked last,
 /// right before anything is posted.
 /// @interaction: The command, already deferred. Its reply is private, so only the moderator sees the question
 /// @type: 'duel' or 'scene'
-/// → 'official', 'test', 'testApproval' (DEV only), or null if there was no answer
+/// @isClosed: Whether a scene break or another finished duel comes after this duel. Close Officially is then greyed out, because its own scene break
+///   would end whatever is there now
+/// @isAbort: Whether the duel ends without a winner. There is nothing to approve then
+/// → 'official', 'test', 'approval' (only sent to the DMs), or null if it was canceled or there was no answer
 ///
-async function askCloseType(interaction, type = 'duel')
+async function askCloseType(interaction, type = 'duel', { isClosed = false, isAbort = false } = {})
 {
-	const { thumb, official, test } = CLOSE_TYPE_TEXT[type];
+	const { thumb, official, test, approval } = CLOSE_TYPE_TEXT[type];
+	const canSend = approval && !isAbort;
 	// The ids have no dot, so that interactionCreate doesn't take them for a command's buttons
 	const buttons = Prompt.createButtonRow([
-		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official' },
+		{ style: ButtonStyle.Success, emoji: config.emoji.yes, label: 'Close Officially', custom_id: 'official', disabled: isClosed },
+		...(canSend ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: approval.label, custom_id: 'approval' }] : []),
 		{ style: ButtonStyle.Secondary, emoji: '🧪', label: 'Close as Test', custom_id: 'test' },
-		// DEV only: on the live bot, a DM could approve a test and give real exp
-		...(config.DEV ? [{ style: ButtonStyle.Secondary, emoji: '📨', label: 'Test with Approval', custom_id: 'testApproval' }] : []),
+		{ style: ButtonStyle.Secondary, emoji: '❌', label: 'Cancel', custom_id: 'cancel' },
 	]);
 	const choice = await askWithButtons(interaction, [], {
 		title: `Close this ${type} for real?`,
-		description: `**Officially:** ${official}\n**As a test:** ${test}`
-			+ (config.DEV ? '\n**Test with approval:** as a test, but the DMs get the approval post, to try approving.' : '')
-			+ `\n${LAYOUT.SPACER}`,
+		description: `**Close Officially:** ${isClosed ? 'not possible, because a scene break or another duel comes after this one.' : official}`
+			+ (canSend ? `\n**${approval.label}:** ${approval.text}` : '')
+			+ `\n**Close as Test:** ${test}\n${LAYOUT.SPACER}`,
 		thumbnail: { url: thumb },
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, buttons);
-	return choice?.customId ?? null;
+	return !choice || choice.customId === 'cancel' ? null : choice.customId;
 }
 
 ///

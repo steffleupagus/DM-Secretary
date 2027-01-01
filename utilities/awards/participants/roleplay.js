@@ -5,10 +5,15 @@
 /// consolidateData (mergeSceneCharacters in types/scene/award.js).
 ///
 /// A character is { name, char, user, level, rp: { length, posts, days }, daily, xp, rpp }. name is what they posted as and char who
-/// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier.
+/// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier. isGuess is only there,
+/// and true, if the name wasn't clear and nobody picked who it is, so that the bot chose. isOnly is
+/// the same, if it chose the player's only character. isPartial is the same, if nobody had to be asked because the name has the same words. other goes
+/// with isGuess: another character it could have been, if only the percentages decided between them.
 ///
 const { LEVEL, ROLEPLAY } = require('../constants.js');
 const { assignUnknownUser, assignUnknownCharacter } = require('./prompts.js');
+// Called through the file, so that tests can say who a name is
+const NameMatch = require('./nameMatch.js');
 const CharUtils = require('../../charUtils.js');
 const ExpUtils = require('../../expUtils.js');
 
@@ -72,10 +77,12 @@ function pickName({ name, char })
 }
 
 ///
-/// Find out which player and character a name belongs to, asking if it isn't clear.
+/// Find out which player and character a name belongs to, asking if it isn't clear. Which name is clear, and who it is without an answer, is in
+/// nameMatch.js.
 /// @interaction: As for processData
 /// @charRPData: The name and its roleplay, or a character that is being changed. It is changed in place
-/// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign XP buttons
+/// @forcePrompt: Ask even if the name matches exactly, for the Edit and Assign XP buttons of posts without a file. They still go by the closest
+///   name of findClosestMatch, until Scene 10 removes them
 /// @npcAssign: Whether an NPC's exp is being assigned, which can't be skipped
 /// @options: As for assignUnknownCharacter in prompts.js. Nothing uses this any more, and Scene 10 removes it
 /// Returns: the character, or 'reset'. Throws if someone cancels
@@ -83,6 +90,11 @@ function pickName({ name, char })
 async function processCharData(interaction, charRPData, forcePrompt = false, npcAssign = false, options = {})
 {
 	const ownName = pickName(charRPData);
+	//An old post's Edit has them from the closing, and asks again
+	delete charRPData.isGuess;
+	delete charRPData.isOnly;
+	delete charRPData.isPartial;
+	delete charRPData.other;
 
 	//Prompt the players to identify the user who played an unknown character
 	if (interaction && !charRPData.user)
@@ -93,9 +105,25 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	//Find a match for this character based on the user
 	if (charRPData.user)
 	{
-		const charDBData = await CharUtils.findClosestMatch(ownName, charRPData.user, forcePrompt);
-		charRPData.match =  charDBData?.match;
-		charRPData.matches = charDBData?.matches;
+		let isSure = false, other = null;
+		if (forcePrompt)
+		{
+			const charDBData = await CharUtils.findClosestMatch(ownName, charRPData.user, true);
+			charRPData.match =  charDBData?.match;
+			charRPData.matches = charDBData?.matches;
+		}
+		else
+		{
+			const found = NameMatch.matchCharacter(ownName, CharUtils.getCharacters(charRPData.user));
+			isSure = found.isSure;
+			other = found.other;
+			//The DMs see that it was only part of the name (PART.PARTIAL_MATCH)
+			if (found.isPartial)
+				charRPData.isPartial = true;
+			charRPData.match = found.match;
+			//The question shows the closest few
+			charRPData.matches = found.ranked.slice(0, ROLEPLAY.MAX_CHOICES);
+		}
 
 		if (charRPData.sameUser)
 		{
@@ -110,8 +138,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 
 		console.log(charRPData)
 
-		const matchRating = charRPData.match?.rating || 0;
-		if (matchRating < ROLEPLAY.MIN_NAME_MATCH || forcePrompt)
+		if (!isSure)
 		{
 			const numChars = charRPData.matches?.length || 0;
 			if (numChars > 0 || options.canReset)
@@ -122,6 +149,9 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 				catch (err) { throw err; }
 				if (charRPData.match === "reset")
 					return charRPData.match;
+				//If someone picked, there is no doubt to tell the DMs about
+				if (charRPData.isGuess && other)
+					charRPData.other = other;
 			}
 			else
 			{
@@ -144,7 +174,7 @@ async function processCharData(interaction, charRPData, forcePrompt = false, npc
 	}
 	else
 	{
-		charRPData.user = "Unknown";
+		charRPData.user = ROLEPLAY.UNKNOWN_PLAYER;
 	}
 
 	if (!charRPData.char)

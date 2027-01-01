@@ -243,7 +243,7 @@ reminds the player to run `!xp`.
 |---|---|
 | `posts.js`: `changeReaction` | A failed reaction is only logged, and an archived thread is opened first |
 | `approval.js`: `askDuelRejection`, `applyDuelDecision` | Reject asks before it locks the post, so an open pop-up holds up nobody |
-| `funcsDuel.js`: `postApprovedExp` | A rejection has no "Log Your Rewards", and "Daily Cap" comes last |
+| `funcsDuel.js`: `postApprovedExp` | A rejection has no "Log Your Rewards". That field also says when the daily cap resets |
 | `edit.js`: `canEarnDuelExp` | Set Exp is refused for levels that can't earn exp |
 | `constants.js`: the exp table | The level 19 loser's exp is 1,225 (Duel 13 replaced the table with a sum) |
 
@@ -485,7 +485,7 @@ Questions go through the command's interaction, so a private command asks privat
 
 | Name | Purpose | Used by |
 |---|---|---|
-| `FIELDS_BELOW_NOTE` | The fields the note goes above: "Log Your Rewards" in a duel's exp log post, and "Scene" in a scene's posts. Without either, the note goes last | This file |
+| `FIELDS_BELOW_NOTE` | The fields the note goes above: "Log Your Rewards" in a duel's exp log post, and "Scene" in a scene's posts. A scene's exp log post has both, and the note goes above "Scene". Without either, the note goes last | This file |
 | `editNote(interaction)` | The Note button: shows the note in a pop-up, then saves what is sent | `cmd_EndDuel.js` (`duelButtonActions`) |
 | `saveNoteToPost(click, answer, text, seenAt)` | Saves the note on the approval post and the exp log post. Refuses if someone else changed it meanwhile | This file |
 | `getNote(award)` | The note, or `undefined` | `approval.js`, this file |
@@ -867,7 +867,7 @@ Run on Replit with `node --test test/awards/*.test.js`. Discord and the database
 | `hasBreak(posts)` | Whether a scene break was posted |
 | `awardOf(post)` | The award file on a post |
 | `logField(log, name)`, `expLines(log)` | One field, or both exp lines, of the exp log post |
-| `lateCapField(loggedAt)` | The Daily Cap field expected for a late approval |
+| `lateRewardsField(loggedAt)` | The "Log Your Rewards" field expected for a late approval |
 | `buttonIds(edit)` | Ids of the buttons on a post |
 | `noteText(embed)` | The note shown in an embed |
 | `REASON_BACK` | The message that gives a rejection's typed reason back |

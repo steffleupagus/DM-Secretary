@@ -48,6 +48,11 @@ class CharacterData
 		return result;
 	}
 
+	//A player's characters that were !setup, as [{ name, level }]
+	getCharacters(user) {
+		return this.charCache.filter(char => char.user == user).map(({ name, level }) => ({ name, level }));
+	}
+
 	findClosestMatch(char, user = null, forceAll = false, npcs = [], threshold = MIN_THRESHOLD) {
 		//Get a list of all characters - character:{level,player}
 		let options = this.charCache;

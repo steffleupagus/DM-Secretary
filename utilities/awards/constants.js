@@ -1,7 +1,7 @@
 ///
 /// Fixed values: the numbers the duel and scene reward maths is based on, the daily cap record's settings and clock, an award's statuses,
 /// how the players in a session's roleplay are recognized, the progress texts, what DMs are asked when deciding or changing an award,
-/// the Note and Edit buttons, and the picture and spacer on every duel post.
+/// the Note and Edit buttons, the warnings on an approval post, and the picture and spacer on every duel post.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
@@ -88,14 +88,20 @@ const ASSIGN =
 /// Recognizing who took part in a session's roleplay (participants/)
 const ROLEPLAY =
 {
-	/// How alike a name and a character's name must be to skip the question. 1 is exactly the same
-	MIN_NAME_MATCH: 0.9,
+	/// How alike a name and a character's name must be. 1 is exactly the same. SURE: it is that character, and nobody is asked. LIKELY: it is that
+	/// character if nobody answers, and the default. Names with the same words, such as "Corin" and "Corin Vale", don't need either,
+	/// and neither does part of a name, such as "Des" for "Desdemona" (participants/nameMatch.js)
+	NAME_MATCH: { SURE: 0.9, LIKELY: 0.75 },
+	/// The most characters to choose from in the question who a name is
+	MAX_CHOICES: 10,
 	/// The fewest characters of text a name must have written, in all its posts together, to be listed at all
 	MIN_TOTAL_LENGTH: 100,
 	/// The RPP an NPC earns for a multiplier of 1
 	RPP_MULT: 1000,
 	/// The invisible character between the names of someone who posted under several (consolidateData in participants/roleplay.js)
 	NAME_SEPARATOR: '\u200B',
+	/// What stands instead of a player's id, if nobody knows who played someone
+	UNKNOWN_PLAYER: 'Unknown',
 };
 
 /// The error when someone cancels a question while a scene is being closed
@@ -147,8 +153,9 @@ const NOTE =
 	POPUP_LABEL: 'For DMs and players. Empty removes it',
 	/// The name of the field that shows the note, on the approval post and in the exp log post
 	FIELD: '📝 Note',
-	/// The fields of a duel's approval post that the note goes after. Only posts from before Duel 13 have a Data link, after the transcript
-	FIELDS_ABOVE: ['Transcript', 'Data'],
+	/// The fields of a duel's approval post that the note goes after. Posts from before Duel 14 part 4 have the transcript in a field of its own, and
+	/// those from before Duel 13 also a Data link after it
+	FIELDS_ABOVE: ['Links', 'Transcript', 'Data'],
 };
 
 /// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askDuelEditDetails in approvalPrompts.js)
@@ -233,6 +240,8 @@ const SCENE_EDIT =
 		+ '\n*If a character is missing, they may not have been `!setup`.*',
 	/// The buttons below that menu. row is the row they are in: first what the entry can become, with Cancel behind it, then what else can be done.
 	/// Split Merged and Change Player have no description, because each asks something next, which says what it is for
+	/// @character: The closest one, as in the menu
+	DEFAULT: (character) => ({ label: 'Default', description: `\`${character}\`, the closest match`, emoji: '☑️', row: 1 }),
 	/// @hasCharacters: Whether the player has a character who could get the exp
 	NPC: (hasCharacters) => ({ label: 'NPC', description: hasCharacters ? 'No level. The player chooses who gets the exp' : 'No level. The player gets RPP', emoji: '👥', row: 1 }),
 	SKIP: { label: 'Skip', description: 'Leave them out of the scene\'s awards', emoji: '⏭️', row: 1 },
@@ -264,6 +273,85 @@ const PLAYER_PROMPT =
 	ANSWER_SHOWN: 60 * 1000,
 };
 
+///
+/// The warnings and notes that DMs can see on an approval post (issues.js). The award file only has a code, such as 'CLOSE.UNINVOLVED', and data.
+///   isWarning    true for a warning, which turns the post orange. false for a note, which is only worth knowing
+///   isPersonal   true if it is about one character: data then has their user and char, and it is shown in their field
+///   lines        only if it is about one character: what the line in their field can start with that it goes behind. Without that line, it gets its own
+///   text         what it says, from the data. As short as possible, because an embed has limited room. It goes in one of the
+///                two lists in the description, or in the field
+///   field        only if it has a field of its own, below the characters: the field's name
+/// Don't rename a code, because files that were saved before have the old one
+///
+const ISSUE =
+{
+	/// How the session was closed. @user: Whoever closed it
+	CLOSE:
+	{
+		/// Only for the commands: from the message menu it is staff, who usually weren't in it
+		UNINVOLVED: { isWarning: true, isPersonal: false, text: ({ user }) => `Closed by non-participant <@${user}>` },
+		FORCED: { isWarning: false, isPersonal: false, text: ({ user }) => `Force close by <@${user}>` },
+	},
+	/// What was read
+	SOURCE:
+	{
+		/// Only from the message menu: /duel refuses it
+		ACTIVE_INIT: { isWarning: true, isPersonal: false, text: () => 'Initiative still pinned' },
+		/// The combat ended, but Avrae never marked its post, as when the player who ended it has their DMs closed. Only from the message menu
+		UNMARKED_END: { isWarning: true, isPersonal: false, text: () => 'Initiative not marked as ended' },
+		/// Too many messages to read them all. @parts: What wasn't read to the end: 'RP', 'duel' or both
+		TRUNCATED: { isWarning: true, isPersonal: false, text: ({ parts }) => `Only partly read: ${parts.join(', ')}` },
+	},
+	/// How much was written
+	RP:
+	{
+		/// The line with the posts and characters starts with the first on a duel's post, and with the second on a scene's
+		INSUFFICIENT: { isWarning: true, isPersonal: true, lines: ['RP: ', '**Days:** '], text: () => 'Low RP' },
+	},
+	/// Who took part
+	PART:
+	{
+		/// Only for scenes
+		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
+		/// Nobody knows who played them, so they get nothing. Edit can set the player
+		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },
+		/// The player left the server, or their account was deleted
+		NOT_IN_SERVER: { isWarning: false, isPersonal: true, text: () => 'Not in server' },
+		/// The bot chose who someone is, because the name wasn't clear and nobody picked. @names: What a character was posted as. Without it, it became
+		/// an NPC, because no character's name is close. @isOnly: true if the player has only one character.
+		/// @others: For each of names, another character it could be, or null. Left out if there is none for any
+		LOW_MATCH: { isWarning: false, isPersonal: true, text: ({ names, isOnly, others }) => isOnly ? 'Matched user\'s only character' :
+			(names ? `Unsure match: ${names.slice(0, 3).map((name, i) =>
+				`\`${name.slice(0, 50)}\`${others?.[i] ? ` (or \`${others[i].slice(0, 50)}\`)` : ''}`).join(', ')}` : 'No close match') },
+		/// Nobody was asked who someone is, because the name has the same words as the character's, such as "Corin" and "Corin Vale".
+		/// @names: What they were posted as
+		PARTIAL_MATCH: { isWarning: false, isPersonal: true, text: ({ names }) =>
+			`Partial Match: ${names.slice(0, 3).map(name => `\`${name.slice(0, 50)}\``).join(', ')}` },
+		/// An NPC whose player has none of the roles for playing one (npcRoles and legacyRoles in the config)
+		NO_NPC_ROLE: { isWarning: true, isPersonal: true, text: () => 'No NPC role' },
+	},
+	DUEL:
+	{
+		/// @user: Whoever picked the winner
+		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner manually selected by <@${user}>` },
+		/// @names: Everyone in the initiative without a level, each on a line of their own. Only the first 5 are listed
+		LEFT_OUT: { isWarning: false, isPersonal: false, field: '🚫 Omitted (No Level)', text: ({ names }) =>
+			[...names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``), ...(names.length > 5 ? [`+${names.length - 5}`] : [])].map(line => `${ISSUE_STYLE.ITEM}${line}`).join('\n') },
+	},
+};
+
+/// How issues look on a post
+const ISSUE_STYLE =
+{
+	/// What is above the warnings and above the notes, in the description. Edit goes by them to see that the lists are there. The notes matter less, so
+	/// theirs is only bold. "Info", because "Note" is the DMs' own (NOTE.FIELD)
+	WARNING_TITLE: '### ⚠️ Warnings', NOTE_TITLE: '**ℹ️ Info**',
+	/// What a line starts with: in a list, and in a character's field, where nothing else says it is a warning
+	ITEM: '- ', PERSONAL: { WARNING: '⚠️ ', NOTE: 'ℹ️ ' },
+	/// The orange of a post with a warning
+	WARNING_COLOR: 0xE67E22,
+};
+
 /// What the id of every button on an approval post starts with. The part before the dot is the command that gets the click
 const PREFIX = { DUEL: 'duel.', SCENE: 'scene.' };
 
@@ -278,5 +366,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

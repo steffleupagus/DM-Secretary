@@ -21,6 +21,7 @@ const DuelUtils = require('../funcsDuel.js');
 const Utils = require('../utilFuncs.js');
 const { CAP, EDIT, LAYOUT, STATUS } = require('./constants.js');
 const { askDuelEditDetails } = require('./approvalPrompts.js');
+const { placeIssues } = require('./issues.js');
 const { sendClickReply } = require('./posts.js');
 const { getRewardBeforeCap } = require('./record.js');
 const { CLICK_REPLY } = require('./replies.js');
@@ -96,8 +97,9 @@ async function editDuel(interaction)
 
 			if (!applyDuelEdit(award, answer, amount, user.id))
 				return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.ALREADY_SET);
-			// The file and the post's text in one edit. The buttons stay as they are
-			await saveAwardToPost(message, award, { embeds: [buildEditedDuelEmbed(message.embeds[0], award)] });
+			// The file, the post's text and its buttons in one edit. Approve is greyed out if nobody gets anything now
+			await saveAwardToPost(message, award, { embeds: [buildEditedDuelEmbed(message.embeds[0], award)],
+				components: DuelUtils.getApprovalButtons(award) });
 		}
 		finally
 		{
@@ -309,8 +311,8 @@ function addCorrection(award, correction)
 }
 
 ///
-/// The approval post after a change: the winner's and the loser's fields written again, which are its first two, and the
-/// "Manually updated" line. The rest stays.
+/// The approval post after a change: the winner's and the loser's fields written again, which are its first two, with
+/// too little roleplay put back (issues.js), and the "Manually updated" line. The rest stays, also the warnings and notes in the description.
 /// @embed: The post's embed as it is
 ///
 function buildEditedDuelEmbed(embed, award)
@@ -324,7 +326,7 @@ function buildEditedDuelEmbed(embed, award)
 	};
 	const json = embed.toJSON();
 	const fields = [...DuelUtils.buildDuelResultFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
-	return placeEditedMark(new EmbedBuilder({ ...json, fields }), award);
+	return placeEditedMark(placeIssues(new EmbedBuilder({ ...json, fields }), award), award);
 }
 
 ///

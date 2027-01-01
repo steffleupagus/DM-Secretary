@@ -21,7 +21,7 @@ const { readAwardForDisplay, readAwardForChange, saveAwardToPost } = require('./
 
 /// The fields that the note goes above:
 ///   Log Your Rewards   in a duel's exp log post (postApprovedExp in funcsDuel.js). A rejection's doesn't have it, so the note goes last
-///   Scene              the link to the scene, below the characters in both of a scene's posts
+///   Scene              the link to the scene, below the characters in both of a scene's posts. The exp log post has both, and the note goes above this one
 const FIELDS_BELOW_NOTE = ['Log Your Rewards', 'Scene'];
 
 /// The kind of award a Note button is for, 'duel' or 'scene': the first part of its id
@@ -138,7 +138,7 @@ function setNote(award, note)
 /// Mentions in an embed never ping anyone.
 /// @embed: The embed: one being built, or one already posted. It isn't changed
 /// @after: For a duel's approval post, NOTE.FIELDS_ABOVE: the names of the fields the note goes after, whichever of them is last. Without it,
-///   the note goes before one of FIELDS_BELOW_NOTE
+///   the note goes before the first of FIELDS_BELOW_NOTE
 /// → a new embed, as an EmbedBuilder
 ///
 function placeNote(embed, award, after = null)
@@ -148,7 +148,8 @@ function placeNote(embed, award, after = null)
 	if (note)
 	{
 		// Next to the field it goes by, or last if that isn't there
-		const anchor = fields.findLastIndex(field => (after ?? FIELDS_BELOW_NOTE).includes(field.name));
+		const isAnchor = (field) => (after ?? FIELDS_BELOW_NOTE).includes(field.name);
+		const anchor = after ? fields.findLastIndex(isAnchor) : fields.findIndex(isAnchor);
 		const at = anchor < 0 ? fields.length : (after ? anchor + 1 : anchor);
 		// The note fits in one field: TEXT_LIMIT.NOTE leaves room for the writer and the date
 		const field = { name: NOTE.FIELD, value: `<@${note.user}> <t:${Math.floor(note.at / 1000)}:d>\n${note.text}` };

@@ -150,6 +150,8 @@ async function getMessageRange(channel, start_id = null, end_id = null, limit = 
 ///
 /// Find messages and stop at a given regex.
 /// By default: searches backwards from a given endpoint (most recent messages)
+/// → { id, messages, truncated }: the break's id (null if there is none), the messages up to and with it, and whether the search stopped
+///   at the limit without finding one, so that there may be more messages
 ///
 async function findRegexBreak(channel, regex, limit = 500, bookend = null, forward = false)
 {
@@ -203,7 +205,7 @@ async function findRegexBreak(channel, regex, limit = 500, bookend = null, forwa
 			await Utils.slowdown(limit / 5);
 	}
 
-	return { id: breakId, messages: retMsgs };
+	return { id: breakId, messages: retMsgs, truncated: !breakId && retMsgs.length >= limit };
 }
 
 //Find the most recent scene break (optionally most recent before a given message)
@@ -217,11 +219,13 @@ async function findLastBreak(channel, message = null, limit = 500)
 	return data;
 }
 
-//Find the next scene break forward from a given message
+//Find the next scene break forward from a given message. nextBreak is that break's message, or null if there is none
 async function findNextBreak(channel, message, limit = 500)
 {
 	console.log(`findNextBreak (${message.id})`)
 	let data = await findRegexBreak(channel, BreakRegex, limit, message.id, true);
+
+	data.nextBreak = data.id ? data.messages.at(-1) : null;
 
 	//Include the starting point for this one
 	{
@@ -246,7 +250,9 @@ async function findFenceposts(channel, message, limit = 500)
 		before.id = before.messages[0].id
 	console.log(`findFenceposts: ${before.id}->${after.id} | ${messages.length} total messages`)
 
-	return { start: before.id, end: after.id, messages: messages };
+	//Truncated if either side was. nextBreak is the message of the break that ends it, which can be the given message, or null
+	return { nextBreak: isSceneBreak(message) ? message : after.nextBreak,
+			  start: before.id, end: after.id, messages: messages, truncated: before.truncated || after.truncated };
 }
 
 function isSceneBreak(message)
@@ -277,6 +283,8 @@ async function getRoleplayData(rpChan, message = null)
 		//The last message, for a report if closing the scene fails (funcsScene.js)
 		rpData.end = roleplay.messages.at(-1).url
 		rpData.timestamp = roleplay.messages[0].createdAt;
+		//True if there were too many messages to read them all, for a warning to the DMs (funcsDuel.js)
+		rpData.truncated = roleplay.truncated;
 	}
 	return rpData;
 }

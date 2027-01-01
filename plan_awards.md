@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2026-12-28 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 parts 1, 2, 5 and 6 (scene files are `"on"`) · **Now:** Scene 7 part 7 (on `scene_edit_buttons`) · **Next:** Duel 14 with Scene 8
+**Updated:** 2026-12-29 · **On `main`:** Duels 1-13, Scenes 1-6, Scene 7 (scene files are `"on"`) · **Now:** Duel 14 with Scene 8, part 4 (on `award_warnings`) · **Next:** its other parts
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -48,7 +48,7 @@ publish → watch it live → next piece.
 | **Duel 12** | DMs can correct a character's level | **Live on `main`** (PR 272, 2026-12-21) |
 | **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
-| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | |
+| **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | With Scene 8, in [parts](#duel-14-with-scene-8-the-parts). Parts 1 and 2 built on `award_warnings` |
 | **Duel 15** | DMs can see how an award was worked out, and its history | |
 | **Duel 16** | Duel approval posts get the Travel button | |
 | **Duel 17** | Duels are closed when their thread is archived | |
@@ -59,7 +59,7 @@ publish → watch it live → next piece.
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
 | **Duel 24** | Staff can let one award go past the daily cap | |
 | *More that DMs can change* | | |
-| **Duel 25** | DMs can leave a character out, or add a missing one | |
+| **Duel 25** | DMs can leave a character out, or add a missing one, such as one from the Omitted list | |
 | *Everything else* | | |
 | **Scene 1** | Fixes a fault in auto-closing. New code then checks every scene and reports to the debug channel | **Live on `main`** (PRs 277 and 278). 10 scenes without differences by 2026-12-23 |
 | **Scene 2** | Scene approval posts keep their data in a file, and staff can close a scene as a test | **Live on `main`** (PR 279). `FEATURES.AWARDS.SCENE` is `"on"` |
@@ -67,10 +67,10 @@ publish → watch it live → next piece.
 | **Scene 4** | RPP is paid when a DM approves, and Undo takes it back | **On `main`** (PR 283, 2026-12-25). Not confirmed yet: the first real payment on live |
 | **Scene 5** | Players choose what happens to NPC and Level 20 awards, once each. Staff can change or reset a choice | **On `main`** (PRs 284 and 285, 2026-12-26). Tests pass on Replit, and the owner did basic testing of the Level 20s in DEV |
 | **Scene 6** | Awards that nobody chose for become RPP after 30 days | **Live on `main`** (PR 286, 2026-12-27). Tests pass on Replit and in DEV |
-| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap | Parts 1, 2 and 5: **live on `main`** (PRs 287 and 288, 2026-12-27). All tests pass (owner). Part 6: built on `scene_cap_rpp` |
+| **Scene 7** | DMs can change who an entry belongs to (part 1), and split merged characters (part 2). Parts 3 and 4 were dropped. Part 5 changes the player. Part 6 pays RPP for exp over the daily cap. Part 7 puts buttons in Edit | **On `main`** (PRs 287 to 290, 2026-12-28) |
 | **Scene 8** | DMs see warnings on scenes | Together with Duel 14 |
 | **Scenes 9-10** | Archived scenes are closed by the new rules, and the old scene code is removed | |
-| **Scenes 11-13** | One scene across paired channels | Placed later |
+| **Scenes 11-13** | One scene across paired channels | |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
@@ -85,15 +85,15 @@ the table above isn't in building order. This is:
 1. **Scenes 1 to 4.**
 2. **Scenes 5 and 6:** the NPC and Level 20 choices, and their deadline.
 3. **Scene 7, all seven parts in order:** everything today's Edit button does, then splitting merged characters, Change Player, and
-   RPP for exp over the daily cap (all live), then part 7, buttons in Edit (decision 93). Parts 3 and 4 were dropped (decisions 88 and 89).
+   RPP for exp over the daily cap, then buttons in Edit (decision 93). All on `main`. Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
-6. **Duels 15 to 25.**
-7. **Tables 1 to 4,** then **Finish 1 to 6.**
+6. **Scenes 11 to 13:** paired channels (owner, 2026-12-29, decision 104). Scene 11 needs the owner's `getPairedRPChannel`.
+7. **Duels 15 to 25.**
+8. **Tables 1 to 4,** then **Finish 1 to 6.**
 
-**Not placed yet; the owner says when:** Scenes 11 to 13
-(paired channels). Nothing scenes do today depends on them. If group duels are wanted sooner, the first good place for a break is after step 3:
-by then everything on a scene's approval post has been replaced.
+If group duels are wanted sooner, the first good place for a break is after step 3: by then everything on a scene's approval post has been
+replaced.
 
 **What can't be swapped:**
 - Duel 2 before 3 and 4, which ask their questions its way.
@@ -313,7 +313,7 @@ From a review of Duels 1-12 (2026-12-21). Its four bugs are fixed. Merged and de
 - **Fixed: a failed reaction can't hold up a decision or an undo.** By then the exp is saved, so it is only logged. An archived thread is
   opened first, so that the reaction works.
 - **Changed (owner, 2026-12-21):** a rejected duel's exp log post no longer has "Log Your Rewards". On an approved one, "Daily Cap" now comes
-  after it, as the last field. A rejection also no longer says "Exp reduced to 0% pre-cap".
+  after it, as the last field (a line inside it since 2026-12-31). A rejection also no longer says "Exp reduced to 0% pre-cap".
 - **Fixed: closing Reject's pop-up no longer blocks the post.** Reject asks first and locks only to save, as Edit does. If another DM
   decided the duel or changed the note meanwhile, nothing is rejected, and the typed reason is given back to copy.
 - **Fixed: the same duel can't be closed twice.** A `/duel` that is refused no longer releases the lock of another one.
@@ -375,6 +375,173 @@ Their own steps and tests are written here just before each is built.
 | **Duel 16: Travel button** | The button scenes already have, on duel approval posts too |
 | **Duel 17: Archived threads** | Archiving a duel's thread closes it and posts it for approval, marked "auto-closed". If the winner isn't clear, a DM must pick one first |
 
+#### Duel 14 with Scene 8: the parts
+
+Proposed on 2026-12-28, with the owner's changes. Too much for one review, so each part can go live by itself. Duels come first, because they are simpler, and scenes then use the same code.
+
+| Part | What it is about | Status |
+|---|---|---|
+| **1** | Warnings on duels: closed by someone else, from the message menu, too little roleplay, winner picked by hand, who was left out. The post turns orange. Has the shared code | Built 2026-12-28. Tests pass on Replit and in DEV |
+| **2** | Closing a duel from the message menu when the initiative is still pinned or nobody wrote anything: a warning instead of a refusal. Also a warning when there were too many messages to read | Built 2026-12-28. Works in DEV (owner, 2026-12-29) |
+| **3** | More on the duel's post: the number of rounds, the closing time in each reader's time zone, and Approve greyed out when there is nothing to award | Built 2026-12-29. The time of the decision moved to its own line in part 4 (owner) |
+| **4** | Warnings on how a scene was closed: by someone else (only with `/scene`), from the message menu (only a note), too little roleplay, only one player (a warning), too many messages to read. Also the closing time in each reader's time zone on the DMs' post, as duels have it (owner, 2026-12-29) | Built 2026-12-29. Works in DEV (owner, 2026-12-30) |
+| **5** | Who is who in a scene. How sure a name match is decides between the character, the character with a note, and an NPC with a note. Warnings for an unknown player, and for an NPC whose player has none of the NPC or legacy roles (decisions 98 to 100). In two steps: first the two warnings, then the name matching | Steps 1 and 2 built 2026-12-30. Both work in DEV (owner, 2026-12-30). Step 3 built 2026-12-30, to be run on Replit and in DEV |
+
+#### Duel 14, part 1: warnings on duels (built 2026-12-28; to be tried in DEV)
+
+- **What DMs notice:** at the top of the post, in its description, a heading "⚠️ Warnings" with a list, and an orange post. Below the warnings, also in the description, a bold line "ℹ️ Info" with a list of what is only worth knowing (owner, 2026-12-30; it was a field below the characters). Too little roleplay is said in the character's own field.
+  - Warnings: Closed by non-participant @name · Winner manually selected by @name. In the character's field, behind the posts and characters: ⚠️ Low RP
+  - Info: Force close by @name
+  - A field "🚫 Omitted (No Level)" below the characters, each name on its own line (owner, 2026-12-30; it was part of Info)
+  - The warnings were a field above the characters at first, but weren't visible enough (owner, 2026-12-28).
+  - Short on purpose (owner, 2026-12-28).
+- **Nothing is blocked,** and no exp changes. Approve works as before. The exp log post for players says nothing about it.
+- **Closing from the message menu is only a note,** with who did it (owner, 2026-12-28, decision 94). "Closed by non-participant" is only for `/duel`.
+- **The warnings stay** through Edit, Note, Approve and Undo.
+- **In the file:** `closure` (who closed it, and from where) and `issues` (codes, not texts). Posts from before this have neither, and show nothing.
+- **Way back:** revert the pull request. The older version ignores both.
+- **Test in DEV:**
+  1. Close a duel with `/duel` as one of its players, with a clear winner: no warning, and no orange. With a companion or summon in the initiative, there is a note with its name.
+  2. Close one with `/duel` as someone who wasn't in it: "Closed by non-participant", in orange.
+  3. Close one with both characters standing and pick the winner: "Winner manually selected by" and who picked.
+  4. Close one from the message menu, with a clear winner: "Force close by" and who did it, under "Info" in the description. The post isn't orange.
+  5. On an orange post: change the winner with Edit, add a note, approve, then undo. Every warning is still there once, and the characters are right.
+  6. "Low RP" only shows in DEV for a player who wrote nothing (part 2), because any other amount is enough there.
+
+#### Duel 14, part 2: closing a duel that /duel refuses (built 2026-12-28; works in DEV, owner, 2026-12-29)
+
+- **What staff notice:** from the message menu they can now close a duel while an initiative is still pinned in the mechanics channel, and one where nobody wrote anything. `/duel` still refuses both.
+- **Only initiative posts count as pinned** (owner, 2026-12-28), whether their combat has ended or not. Before, any pinned message stopped `/duel`.
+- **The last question** from the message menu now has four buttons, on live too (owner, 2026-12-28, decision 101): Close Officially, **Send Approval**, Close as Test and **Cancel**.
+  - Send Approval only sends the DMs their post, marked "Approval only, nothing was closed". Nothing is posted in the duel's channels, so an older duel can be sent again. The transcript is only shown to the staff member.
+  - **It can give exp twice:** the bot doesn't know that a duel was approved before. The question says so.
+  - Scenes get Cancel too, but not Send Approval on live, because Close Officially from the message menu already posts nothing in the scene's channel. DEV has it for them, for testing. It was called Test with Approval until 2026-12-30 (owner).
+- **While an initiative is pinned,** `/duel` is refused. Only the pin counts, because that is how Avrae tracks an active initiative (owner, 2026-12-28).
+- **Close Officially is greyed out only if the duel has a break on both ends** (owner, 2026-12-29): its own initiative post, and a scene break or another finished duel after it. It can't be aborted then either. So the most recent duel can always be closed officially, also if a new one has started below it. That puts a scene break in the new one, so use Send Approval then.
+- **The roleplay goes by the last scene break** from the message menu too, as with `/duel` (2026-12-29). Before, it was read both ways from the clicked message, so what was written before a later `!br` still counted. For a duel that was closed before, it is what was there at the time.
+- **What DMs notice:** more warnings, all in orange.
+  - Initiative still pinned
+  - Initiative not marked as ended (below)
+  - Low RP for both characters if nobody wrote anything. "Links" then says "No roleplay".
+  - Only partly read: RP (or duel, or both). Also with `/duel`. The bot reads up to 500 roleplay messages in each direction, and 1000 of a duel from its initiative post.
+- **A duel that ended without the mark** (owner, 2026-12-29). Avrae only marks its initiative post as ended, and unpins it, after sending a private report to the player who ran `!i end`. If their DMs are closed, it does neither. Staff can close such a duel from the message menu, by any of its messages, because the bot then goes by Avrae's "Combat ended." message. The bot doesn't take the pin off, so staff have to, or `/duel` stays refused in that channel.
+- **The combat must have ended.** Until then Avrae's post doesn't have the final HP, and the bot can't read the duel. Staff are told to end it with `!i end`.
+- **Aborting** a duel without roleplay is only offered with `/duel`, because from the message menu it can now be closed.
+- **Way back:** revert the pull request. The older version passes over the new warnings.
+- **Test in DEV:**
+  1. Finish a duel, then pin its initiative post again. `/duel` refuses it. From the message menu it closes, with "Initiative still pinned". With another message pinned instead, `/duel` closes it as usual.
+  2. Start a duel and don't end it. From the message menu it is refused, with "No finished duel found".
+  3. Finish a duel without writing any roleplay since the last scene break. `/duel` refuses it. From the message menu it closes, with "Low RP" for both and "No roleplay".
+  4. A normal duel with `/duel`: none of these.
+  5. Close and approve a duel. Start a new one in the same channel and don't end it. From the message menu on the older duel: Close Officially is greyed out. Send Approval gives the DMs a post, and nothing appears in the duel's channels. `/duel` is refused. Then end the new duel and close it with `/duel`, as usual.
+  6. Close your DMs for the server (Privacy Settings), finish a duel with `!i end`, and check that its post is still pinned without "COMBAT ENDED". `/duel` refuses it. From the message menu it closes, with "Initiative not marked as ended". Then unpin the post.
+  7. Cancel, on a duel and on a scene: nothing is posted.
+  8. "Only partly read" needs more than 500 messages, so only the tests cover it.
+
+#### Duel 14, part 3: more on the duel's post (built 2026-12-29; works in DEV, owner, 2026-12-30)
+
+- **What DMs notice** on the approval post:
+  - The number of rounds, behind the link to the duel.
+  - One field "Links" with the roleplay, the duel and the transcript (owner, 2026-12-29). Without a transcript, as with Send Approval, its line is left out. Posts from before this keep "Start Links" and "Transcript".
+  - When the duel was closed, in the footer, in their own time zone. Before, it was the server's time.
+  - Once decided, the decision's field says when, also in their own time zone, and who on the line below it (owner, 2026-12-29). The footer no longer has the DM's id.
+  - Approve is greyed out while nobody would get any exp: the loser is below Level 3, or a DM set both to 0. It can be clicked again once an edit gives someone exp. Such a duel is finished with Reject.
+- **Only duels.** Scenes get the closing time in part 4 (owner, 2026-12-29). Approve isn't greyed out for them, because a scene without exp can still have NPCs or Level 20s whose players choose.
+- **Exp and closing stay the same.** Players notice nothing: the Duel Complete summary still shows the server's time.
+- **Way back:** revert the pull request. Posts made meanwhile keep working.
+- **Test in DEV:**
+  1. Close a duel. The post shows the rounds, and "Closed" with your own time.
+  2. Set both characters' exp to 0 with Edit: Approve is greyed out. Set one to 100: it can be clicked again.
+  3. Approve. The footer only says when it was closed, and "Duel Approved" says who, when, and has the link. Undo: the footer explains the buttons again.
+  4. Approve a duel whose post was made before this part. It works, and gets the new footer.
+
+#### Scene 8, part 4: warnings on how a scene was closed (built 2026-12-29; works in DEV, owner, 2026-12-30)
+
+- **What DMs notice** on a scene's approval post, shown as on duels: the warnings at the top, an orange post, and "ℹ️ Info" below the warnings (owner, 2026-12-30).
+  - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one player. In a character's field, behind the length: ⚠️ Low RP
+  - Info: Force close by @name (from the message menu)
+  - The footer ends with when the scene was closed, in their own time zone, instead of the server's time.
+- **What players notice on an approved scene's exp log post:** the field "Log Your Rewards", as on duels (owner, 2026-12-30). It comes last, below the link to the scene. A rejected scene doesn't have it.
+- **When the daily cap resets** is now a line in that field, "**Daily Cap Reset**" with the time, on duels and scenes (owner, 2026-12-31). It was a field of its own, "Daily Cap". Posts sent before keep it.
+- **Low RP** is for a character who wrote too little to earn anything. They already showed as "Skip", the same as someone who was left out on purpose. Edit works it out again, because merging or splitting changes it.
+- **Only one player** counts everyone on the post, also who is skipped. An unknown player counts as another one.
+- **Only partly read** comes from 500 messages on (in each direction, from the message menu).
+- **A long scene** has several posts, which DMs decide one by one. What is about the whole scene is on each of them.
+- **Nothing is blocked,** no exp changes, and players see none of it.
+- **What players notice: one answer is enough** (owner, 2026-12-29, decision 102). After `/scene`, one 👍 closes the scene and one 👎 cancels it, from any of its players, whoever ran the command, or Staff. Before, every player had to press 👍, and whoever ran it couldn't answer if they weren't in it. Without an answer it still goes on after 30 seconds. Duels still need both players.
+- **Anyone may close a scene** with `/scene`, whatever their role and whether or not they took part. That is intended (owner, 2026-12-29, decision 103). "Closed by non-participant" stays a warning, and bystanders can't answer someone else's `/scene`.
+- **Closed by itself** isn't a warning yet, but the title says it. That comes with Scene 9.
+- **Way back:** revert the pull request. The older version ignores the warnings.
+- **Test in DEV:**
+  1. A normal `/scene` that you took part in, with a second player: no warnings, and "Closed" with your own time.
+  2. `/scene` by someone who wrote nothing: "Closed by non-participant".
+  3. Close a scene from the message menu: only "Force close" in Info, and the post isn't orange for it.
+  4. A scene with only your own characters, one of whom wrote about 300 characters: "Only one player", and "Low RP" on that character. Then use Edit to merge them into another: "Low RP" goes. Reset brings it back.
+  5. Note, Approve and Undo on such a post: the warnings stay. The exp log post has none.
+  6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
+  7. `/scene` with two players: one 👍 is enough. Again, run by a Helper who isn't in the scene and has no Staff or Moderator role: their 👍 counts.
+
+#### Scene 8, part 5, step 1: an unknown player, and an NPC without a role (built 2026-12-30; works in DEV, owner, 2026-12-30)
+
+- **What DMs notice** on a scene's approval post, on a line of its own below what the character wrote (owner, 2026-12-30). A warning turns the post orange:
+  - ⚠️ Unknown player: nobody knows who played them, so they get nothing. Edit's Change Player sets the player.
+  - ⚠️ No NPC role: the NPC's player has none of the NPC or legacy roles (`npcRoles` and `legacyRoles` in the config). A character that was never `!setup` is an NPC too, so they get it as well.
+  - ℹ️ Not in server: the player left, or their account was deleted (owner, 2026-12-30). Only worth knowing, so it doesn't turn the post orange. It is about any player, not only of NPCs. Nothing is said about their roles then.
+- **If a player can't be looked up,** as when Discord doesn't answer, neither is shown.
+- **Edit works them out again** for the players whose entries it changed (owner, 2026-12-30). What is said about the others stays as it is.
+- **Nothing is blocked,** no exp changes, and players see none of it.
+- **Way back:** revert the pull request. The older version ignores the warnings.
+- **Test in DEV:**
+  1. A scene with an NPC whose player has none of the roles: "No NPC role" on them. Give the player one of the roles and close another: no warning.
+  2. On the first post, use Edit to make the NPC one of the player's characters: the warning goes. Reset brings it back.
+  3. The button "Unknown (DEV)" on an entry: "Unknown player". Change Player takes it away.
+  4. If you have a scene with someone who left the server: "Not in server" on them, and the post isn't orange for it.
+  5. In Edit, pick an entry: the text above the menu says who Default is. Click it, and the entry becomes that character.
+  6. Approve a post with such warnings: it works, and the exp log post has none of them.
+
+#### Scene 8, part 5, step 2: how sure a name match is (built 2026-12-30; works in DEV, owner, 2026-12-30)
+
+This part can change who gets the exp (decision 98). When nobody answers, when Default is clicked, or when a scene closes by itself, a name becomes:
+
+| Name | Who it is |
+|---|---|
+| 90% or more like a character's name | That character. Nobody is asked, and there is no note |
+| All words of one name are in the other ("Corin" and "Corin Vale"), for just one character | That character. Nobody is asked, and the note is "Partial Match" (owner, 2026-12-31, decision 108) |
+| The same, but the character's name is a single word and the posted one has more ("Ash" and "Ash Golem"). Titles don't count as more | That character, with a note. `/scene` asks, because it may be someone else (owner, 2026-12-31) |
+| The same, for several characters | The one with the highest percentage, with a note. `/scene` asks. If it is a draw, this rule is passed over |
+| The same, but they only share a title ("Lady" and "Lady Vale") | That character, with a note |
+| The name is the start or end of a word in a character's name ("Des" or "Mona" and "Desdemona"), but not from the middle ("Ash" and "Natasha") | That character, with a note (owner, 2026-12-31, decision 108). With several, the highest percentage, as above |
+| 75% or more | That character, with a note |
+| Less, and the player has only one character | That character, with a note |
+| Less, and the player has several | An NPC, with a note. The player chooses later with Assign XP |
+
+- **`/scene` still asks** about anything below 90%, unless just one character has the same words. The question says who Default is, and its list shows the new percentages.
+- **Upper and lower case, accents and punctuation don't count** any more, so "corin vale" isn't asked about. Titles do count: "Sir Aldric" is 77% like "Aldric", but has the same words.
+- **What a player writes without Tupperbox** goes by the same rules. Before, a name like none of theirs was skipped.
+- **What DMs notice:** in the character's field, only as information: "ℹ️ Unsure match: `Corin Bale`" with the name that wasn't clear, or "ℹ️ No close match" on an NPC. If the player has only one character, it is "ℹ️ Matched user's only character" instead (owner, 2026-12-30). Not if someone picked the character in the question. If only the percentage decided between several, the next one is named too: "ℹ️ Unsure match: `Des` (or `Desdemona`)" (owner, 2026-12-31). "ℹ️ Partial Match: `Corin`" is for a name that nobody was asked about because of its words (owner, 2026-12-31). An edit of that entry takes it away, and Reset brings it back.
+- **Default in Edit** goes by the same rules (owner, 2026-12-30, decision 106). Without a character by the first eight rows, there is no Default button. The percentages in Edit's menu are still the old ones, which count upper and lower case.
+- **Not changed:** profiles, tables, Assign XP and the menu in Edit still use the old matching.
+- **Way back:** revert the pull request. The older version ignores what is new in the file.
+- **Test in DEV,** as a player with several characters:
+  1. Post under a slightly misspelled name of one of them, and close with `/scene`. The question says that Default is that character. Pick the character in the menu: no note. In another scene, let the time run out: "Unsure match".
+  2. Post as someone who is like none of them, and let the time run out: an NPC with "No close match". Approve, and Assign XP works.
+  3. Post under a character's name in lower case: no question and no note. Under only the first name: no question, and "Partial Match".
+  4. "Conclude Scene (Auto)" on a scene with both kinds: the same as without an answer.
+     Also as a player with only one character, under another name: "Matched user's only character".
+  5. Edit the entry from 1: Default is that character. Give it to another one: the note goes. Reset brings it back.
+
+#### Scene 8, part 5, step 3: the new rules in `/testnames` (built 2026-12-30; to be run on Replit and in DEV)
+
+- `/testnames` shows for each Tupper name on record who it would become by the rules of step 2, and which note the approval post would have about it (owner, 2026-12-31): "Unsure match", "Matched user's only character", "No close match" for an NPC, "Partial Match", or none.
+- **Why:** to see what the 75% and 90% limits do with real names before step 2 goes live. Nothing about awards changes.
+- **For one player:** each name has a line "Closing a scene" above the two older ways of matching, and the note below it. The top counts each note. They are in this order: unsure, only character, NPC, partial, no note. Warnings that need the server, such as "No NPC role", aren't shown. At most 25 names are shown.
+- **With `file: True`** (owner, 2026-12-30; only for Staff, Moderators and Builders, which is Claude's proposal): the reply has the counts and a file `names.json`, of every player, or of one if a user is picked. It has every name, also the ones that are 90% or more alike, with `closing` (the new rules), `note` (empty if there is none) and `closestMatch` (`findClosestMatch`, which everything else still uses). It is attached to the reply and not saved in the project. The file has real names, so it must not be committed.
+- **Players without characters aren't listed,** as before. Their names always become an NPC.
+- **DEV has its own characters,** so only the live bot can show what the limits do with all real characters. Step 2 is live by then, so run it straight after the merge.
+- **Way back:** revert the pull request.
+- **Test in DEV:** deploy the commands again first, because the option is new. Run `/testnames` for a player with several characters. Then with `file: True`, with and without a user. A Helper gets a refusal instead of the file.
+- **Not part of it:** the thorough test that compares ways of matching. That stays with the later plan for the whole bot.
+
 ### Group duels
 
 | Piece | What it does |
@@ -422,7 +589,15 @@ Staff can let one character's award past the daily cap, fully or in part, withou
 Staff, Moderators and Builders can leave a character out and bring them back. Builders can add a missing one. Moved here from
 Duel 12 (owner, 2026-12-21, decision 57), because it only makes sense once a duel can have more than two characters.
 
-- **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo.
+- **Bringing back who was omitted** (owner's idea, 2026-12-30, decision 107). The approval post lists everyone without a level under "🚫 Omitted (No Level)". Edit lets a DM pick one of them and add them to the duel, such as a character who was
+  never `!setup`, or whose name in the initiative isn't their character's. The proposal (Claude's):
+  - They stay a short list on the post, not a field each as skipped characters in a scene. Most are companions, summons and monsters, who belong there.
+  - The bot looks up their level again, so a player can run `!setup` after the duel was closed. If it still finds none, the DM picks the player and one of their characters.
+  - Everyone who may edit can do it, because the character really was in the duel. Adding someone who wasn't in it at all stays for Builders.
+  - Once added, they leave the list and get a field like the others. Skip takes them out again.
+- **Not earlier than group duels:** a duel between two needs both characters to have a level before it can be closed at all, so there is nobody to bring back.
+- **Test in DEV:** in a group duel, skip a character and bring them back; add a missing character, then approve and undo. Close one with a character who isn't `!setup` yet, run `!setup`, and add them from the Omitted list. Do the same with one whose name in the
+  initiative is different, by picking the character.
 
 ## Scenes
 
@@ -490,7 +665,7 @@ Scenes closed by archiving get it too. RPP is still paid, and the old daily cap 
      DM, until the scene is undone. A failed click on either is reported in the debug channel, and no longer leaves the post locked. That also goes
      for posts without a file, so it changes the live bot.
   4. **Closing safely (built; tests and DEV checks pass, 2026-12-23).** The Data link goes from posts with a file. A scene whose approval post can't be sent stays open, and the debug channel gets a link
-     to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Test with Approval and
+     to the channel and to the scene's last message. Staff get "officially or as a test" from the message menu, and DEV gets Send Approval and
      the `private` option of `/scene`, all as duels have them. Without that option, `/scene` in DEV is now public and posts the scene break, as on live.
      If a later post of a long scene, or the scene break, can't be sent, the approval posts are deleted again, so that nothing can be awarded twice.
      Failures of `/scene` are reported, but not refusals. All this also works, and is live, with the setting on `"shadow"`; only the file isn't there then.
@@ -527,7 +702,7 @@ doesn't take it back. That is Scene 4.
 - **Before it goes live:** `FEATURES.AWARDS.SCENE` has been `"on"` on live, and some real scenes were approved without errors in the debug channel.
   Only posts with a file use the record. Posts without one keep using the old cap.
 - **What players notice:** a scene counts on the day it was closed, not the day its approval post was sent. NPC exp given to a character counts
-  on the scene's day too, not the day the exp log was posted. The exp log post shows the "Daily Cap" field with the reset, as for duels.
+  on the scene's day too, not the day the exp log was posted. The exp log post shows when it resets, as for duels.
 - **Three parts,** reviewed one at a time, on a fresh branch from `main`:
   1. **Approving uses the record (built 2026-12-24; tests pass on Replit).** The daily cap for scenes is 3. The cap is counted before the exp log post is made, and the
      post shows the result. So for posts with a file, making the post no longer changes the cap. It still pays RPP.
@@ -667,7 +842,7 @@ An NPC or Level 20 that nobody chose for becomes RPP 30 days after the scene was
 
 #### Scene 7: the parts
 
-Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. Parts 5 to 7 come before Duel 14 with Scene 8, one after the other. Parts 5 and 6 are live, and part 7 is being built. The details are under Scene 7 in
+Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its own. Parts 3 and 4 were dropped. All others are on `main`. The details are under Scene 7 in
 `plan_awards_details.md`.
 
 | Part | What it is about | Status |
@@ -678,7 +853,7 @@ Agreed with the owner on 2026-12-27 (decision 86). Each part is a piece of its o
 | **4** | Reversing a single change, as duels can. Scenes have Reset, which undoes every edit of an entry | Dropped by the owner (2026-12-27, decision 89) |
 | **5** | Change Player: a DM corrects whose entry it is, and `/scene` asks for an unknown player with the same menu. No Raw | Live (PR 288, 2026-12-27), see below (decision 90) |
 | **6** | RPP for a scene's exp over the daily cap. Setting a scene's exp by hand was dropped | Live (PR 289, 2026-12-28), see below (decisions 91 and 92) |
-| **7** | Edit's menu only has characters, and the other options are buttons below it | Built on `scene_edit_buttons`, see below (decision 93) |
+| **7** | Edit's menu only has characters, and the other options are buttons below it | On `main` (PR 290, 2026-12-28), see below (decision 93) |
 
 The first two commits, "7.1 - Edits (part 1)" and "7.2 - Edits (Part 2)", are the two steps of part 1. "7.2 - Splitting merged characters" is part 2.
 
@@ -777,7 +952,7 @@ One step. Edit's second menu has **Split Merged** for an entry that was merged f
 The menu "Who should ... be?" has up to six options that aren't characters, more than most players have characters. They are buttons now, as `/scene` and Assign XP already have.
 
 - **Menu:** only the player's characters, up to 25 instead of 19.
-- **First row, what they become:** NPC, Skip, and Cancel.
+- **First row, what they become:** Default, NPC, Skip, and Cancel. Default is the character whose name is closest, or the player's only one. The text above says who that is. It is missing if no name is close enough. It got lost when Edit got its own menu, and came back on 2026-12-30 (owner).
 - **Second row, other actions:** Split Merged, Change Player, Reset. Split Merged and Reset only if they apply, as before. NPC isn't there if nobody knows who the player is.
 - **Descriptions:** buttons have none, so the text above the menu says what NPC means for this player, and what Skip and Reset do. Split Merged and Change Player aren't explained there, because each asks something next.
 - **No characters:** only the buttons, because Discord refuses an empty menu.
@@ -805,7 +980,7 @@ The menu "Who should ... be?" has up to six options that aren't characters, more
 | **Scene 8: Warnings for DMs** | As Duel 14, plus unknown players, poor name matches, missing levels and solo scenes |
 | **Scene 9: Auto-close with the new rules** | Archived scenes are closed without asking anyone, and what the bot had to guess is shown as a warning |
 | **Scene 10: Remove the old scene code** | Only deletions, after a week live. Except that the Assign NPC XP buttons of old posts then answer that the scene is too old. Players need no cutoff date: the past scenes have all been given RPP already (owner, 2026-12-27, decision 78) |
-| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel` |
+| **Scene 11: Paired channels** | RP from every paired channel counts as one scene. Needs the owner's `getPairedRPChannel`. From then on, a scene with only one player is refused automatically (decision 96) |
 | **Scene 12: Closing paired channels** | Every paired channel gets the summary and the scene break |
 | **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
 
@@ -896,11 +1071,7 @@ the old code goes.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
-- **Looking up a Tupper post's player automatically** (owner, 2026-12-22). A post the bot has no record of can now be recorded by hand, with
-  "Process message" on the post. One post per character is enough for a scene. Should closing a scene do that by itself? Revisit with Scene 8,
-  once it is known how often live scenes have such posts (see Scene 8 in `plan_awards_details.md`).
-- **Make a poor name match an NPC** (owner's idea, 2026-12-27; not decided). If nobody says who a name is, the bot takes the closest character, even a poor match. As an NPC instead, the
-  player could give the exp to the right character. Decide with Scenes 8 and 9 (see Scene 8 in `plan_awards_details.md`).
+- **More robust name matching for the whole bot** (owner, 2026-12-28 and 2026-12-30). Later, outside the award pieces (decision 105): matching as a black box whose methods can be swapped, and a thorough test in `/testnames` to compare them. It also revisits `characterMeta`, the saved profiles, which no matching uses today (owner, 2026-12-31). Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100). See "Later: name matching for the whole bot" in `plan_awards_details.md` §14.
 - **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
   isn't needed any more, at the latest with Finish 6.
 
@@ -922,7 +1093,7 @@ the old code goes.
 | Duel 7 | `approval.js` | 342 |
 | Duel 9 | `notes.js` | 155 |
 | Duel 10 | `ask.js`, `edits.js` | 256 |
-| Duel 14 | `issues.js` | 115 |
+| Duel 14 with Scene 8 | `issues.js` (part 1 has taken what it needs) | 115 |
 | Duel 15 | `details.js` | 133 |
 | Duel 22 | `render.js` | 332 |
 | Duel 23 | `payout.js` | 128 |

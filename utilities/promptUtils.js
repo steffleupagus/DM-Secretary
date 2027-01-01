@@ -489,15 +489,13 @@ async function collectComponents(prompt, args = defaultArgs) {
 // @defaultOption	- the result returned if the collector times out
 // @callbackMap     -
 // @time 			- time (in seconds) to wait for the user input
+// @returnFirst 		- return after the first reaction if true, if false, wait for all @users to react
 
 // @options			- react options to attach to the given message
 // @failOptions		- early-exit options will return immediately if any are selected
-// @returnFirst 		- return after the first reaction if true, if false, wait for all @users to react
 ////
 async function collectMultiUserButton(prompt, users=[], defaultOption=null, failOptions=[],
-									  callbackMap={}, time=PROMPT_TIME) {
-	const returnFirst = false // make this a param?
-
+									  callbackMap={}, time=PROMPT_TIME, returnFirst=false) {
 	//Sort the users so we can compare the lists easily later
 	users.sort();
 	if (!Array.isArray(failOptions)) failOptions = [failOptions];
@@ -557,7 +555,8 @@ async function collectMultiUserButton(prompt, users=[], defaultOption=null, fail
 	});
 }
 
-async function confirmDialog(prompt, users=[]) {
+// @returnFirst		- the first answer decides if true, if false, all @users have to approve
+async function confirmDialog(prompt, users=[], returnFirst=false) {
 	const options = [
 		{style:ButtonStyle.Success, emoji:"👍", label:'Approve', custom_id:"👍"},
 		{style:ButtonStyle.Danger, emoji:"👎", label:'Decline', custom_id:"👎"}
@@ -577,7 +576,7 @@ async function confirmDialog(prompt, users=[]) {
 		await prompt.edit({components:[buttons]});
 	}
 	const callbacks = { "*": {func:callbackFunc, args:null}};
-	let confirm = await collectMultiUserButton(prompt, users, "👍", "👎", callbacks)
+	let confirm = await collectMultiUserButton(prompt, users, "👍", "👎", callbacks, PROMPT_TIME, returnFirst)
 						.catch(async error => { console.error(error) });
 
 	console.log("Confirm: "+confirm)

@@ -21,7 +21,10 @@ const Utils = require('../../../utilFuncs.js');
 const { askSceneEditDetails } = require('../../approvalPrompts.js');
 const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
 const { EDITOR_ROLES } = require('../../edit.js');
+const { placeIssues } = require('../../issues.js');
 const { placeNote } = require('../../notes.js');
+// Called through the file, so that tests can say who a name is
+const NameMatch = require('../../participants/nameMatch.js');
 const { pickName } = require('../../participants/roleplay.js');
 const { createSceneCharacter } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
@@ -30,11 +33,11 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
 const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned } = require('./award.js');
+const { removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
-const UNKNOWN_PLAYER = 'Unknown';
+const { UNKNOWN_PLAYER } = ROLEPLAY;
 
 ///
 /// Change one entry of a scene.
@@ -82,7 +85,7 @@ async function editScene(interaction, ask = askSceneEdit, apply = applyChange)
 		if (JSON.stringify(award.participants) !== JSON.stringify(before))
 			return CLICK_REPLY.SCENE_EDIT.CHANGED_MEANWHILE;
 
-		const edited = { ...award, participants: apply(before, change) };
+		const edited = await updateIssues(interaction.guild, before, { ...award, participants: apply(before, change) });
 		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
 		return await tellEveryone(interaction, `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`);
 	});
@@ -192,7 +195,7 @@ function getTargetMenu(name, names, targets)
 const getOwnName = ({ names, char }) => pickName({ name: names.join(ROLEPLAY.NAME_SEPARATOR), char });
 
 ///
-/// What an entry can become: one of the player's characters, someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
+/// What an entry can become: one of the player's characters (Default is the closest one), someone else of theirs in the scene, an NPC, or skipped. Also Split Merged, if it was merged
 /// from several names, Change Player, and Reset, if there is something to undo.
 /// → [{ label, description, emoji, row, change }]: a menu option, or a button if it has a row, and the change it makes, as askSceneEdit gives it back.
 ///   Split Merged has isSplit: true instead of a change, and Change Player isPlayer: true, because more has to be asked first
@@ -212,12 +215,15 @@ async function getTargets(participants, index)
 		change: { char: name, level, takesRpp },
 	}));
 
+	// Default is who the name would be if the scene was closed now. If no name is close enough, there is no Default
+	const { match: closest } = NameMatch.matchCharacter(ownName, CharUtils.getCharacters(user));
+	const standard = closest ? [{ ...SCENE_EDIT.DEFAULT(describeCharacter({ char: closest.name, level: closest.level })), change: { char: closest.name, level: closest.level } }] : [];
 	// As when a scene is closed, a player without characters gets RPP for an NPC. If nobody knows who the player is, nobody can get anything
 	const npc = user === UNKNOWN_PLAYER ? [] : [{ ...SCENE_EDIT.NPC(registered.length > 0), change: { char: ownName, level: LEVEL.NPC, takesRpp: !registered.length } }];
 	const skip = { ...SCENE_EDIT.SKIP, change: { char: ownName, level: LEVEL.SKIP } };
 	const split = entry.parts ? [{ ...SCENE_EDIT.SPLIT, isSplit: true }] : [];
 	const reset = canReset(entry) ? [{ ...SCENE_EDIT.RESET, change: { isReset: true } }] : [];
-	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...npc, skip, ...split, { ...SCENE_EDIT.PLAYER, isPlayer: true }, ...reset];
+	return [...characters.slice(0, SCENE_EDIT.MAX_CHARACTERS), ...standard, ...npc, skip, ...split, { ...SCENE_EDIT.PLAYER, isPlayer: true }, ...reset];
 }
 
 /// What an entry can become once someone else played it: the same as any entry of that player. @user: The new player's id
@@ -407,13 +413,14 @@ async function getSceneEditRefusal(message, award)
 	return await StatusRecordDB.awardStatusDB().loadStatus(message.id) ? CLICK_REPLY.SCENE_EDIT.APPROVAL_CUT_OFF : null;
 }
 
-/// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay
+/// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay. The issues are put on
+/// again (issues.js). So is the orange, which goes if the edit took away the last warning
 function buildEditedSceneEmbed(message, award)
 {
-	const embed = message.embeds[0].toJSON();
+	const { color, ...embed } = message.embeds[0].toJSON();
 	const scene = embed.fields.find(field => field.name === 'Scene');
 	const fields = [...removeDataLinks(SceneUtils.buildSceneCharacterFields(getSceneFromAward(award))), scene, embed.fields.at(-1)];
-	return placeNote(placeAssigned(new EmbedBuilder({ ...embed, fields }), award), award);
+	return placeNote(placeAssigned(placeIssues(new EmbedBuilder({ ...embed, fields }), award), award), award);
 }
 
 module.exports = { editScene, forgetPlayer };
