@@ -7,7 +7,7 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 LevelUtils.findLevelData = async () => [];
 
 const config = require(`../../config/${process.env.mod || ''}_config.json`);
-const { parseProfile, readProfiles } = require('../../utilities/profileUtils.js');
+const { parseProfile, readProfiles, fetchProfiles } = require('../../utilities/profileUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const CharUtils = require('../../utilities/charUtils.js');
 const Utils = require('../../utilities/utilFuncs.js');
@@ -90,6 +90,8 @@ test('posts in a row belong to one profile, and a post without a name is listed 
 /// → { reply, sent, saved }: the last answer, what was posted in the debug channel, and what the database got
 async function runCommand(t, command, { posts, options = {}, members = {} })
 {
+	//The commands keep what they read, which would be the posts of another test
+	options = { refresh: true, ...options };
 	const sent = [], saved = [];
 	let reply = null;
 	t.mock.method(MsgUtils, 'fetchAll', async ({ id }) =>
@@ -122,7 +124,7 @@ const POSTS = {
 test('the file has the profiles of both channels, and nothing is saved', async (t) =>
 {
 	const { reply, sent, saved } = await runCommand(t, exportCommand, { posts: POSTS });
-	assert.equal(reply.content, 'Read 4 posts:\n- PC profiles: 2\n- NPC profiles: 1\n- Posts without a name: 1');
+	assert.equal(reply.content.replace(/<t:\d+:R>/, 'NOW'), 'Read 4 posts NOW:\n- PC profiles: 2\n- NPC profiles: 1\n- Posts without a name: 1');
 	const [{ name, attachment }] = reply.files;
 	assert.equal(name, 'profiles.json');
 	const { profiles, unnamed } = JSON.parse(attachment);
@@ -147,7 +149,7 @@ const PEOPLE = {
 test('races, classes and genders are counted for PCs and NPCs', async (t) =>
 {
 	const { reply, sent, saved } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options: { mergelimit: 0, logunknown: true, logprofiles: false } });
-	assert.equal(reply.content, 'Counted 4 profiles');
+	assert.equal(reply.content.replace(/<t:\d+:R>/, 'NOW'), 'Counted 4 profiles, read NOW');
 	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json']);
 	assert.deepEqual(JSON.parse(reply.files[0].attachment), {
 		PC: { race: { elf: 2, 'other/unknown': 1 }, class: { bard: 1, fighter: 2, wizard: 1 }, gender: { female: 1, male: 1 } },
@@ -155,6 +157,30 @@ test('races, classes and genders are counted for PCs and NPCs', async (t) =>
 		unknown: { PC: { race: { 'url/2': 'Teapot' } }, NPC: {} },
 	});
 	assert.deepEqual([sent, saved], [[], []]);
+});
+
+// Both commands share what was read, also for one player
+test('the channels are only read again with refresh', async (t) =>
+{
+	const getNames = ({ reply }) => JSON.parse(reply.files.at(-1).attachment).profiles.map(({ name }) => name);
+	const before = { [config.chan.pcProfile]: [makePost('Name: Corin'), makePost('Name: Brann', { id: '2', user: ALDER })] };
+	const after = { [config.chan.pcProfile]: [makePost('Name: Dessa')] };
+
+	assert.deepEqual(getNames(await runCommand(t, demographicsCommand, { posts: before })), ['Corin', 'Brann']);
+	assert.deepEqual(getNames(await runCommand(t, demographicsCommand, { posts: after, options: { refresh: null } })), ['Corin', 'Brann']);
+	assert.deepEqual(getNames(await runCommand(t, exportCommand, { posts: after, options: { refresh: null, user: { id: ALDER } } })), ['Brann']);
+	assert.deepEqual(getNames(await runCommand(t, exportCommand, { posts: after })), ['Dessa']);
+});
+
+// A fault while reading again must not lose or half replace what was kept
+test('what was read is kept if reading again fails', async (t) =>
+{
+	const guild = { channels: { fetch: async (id) => ({ id }) } };
+	t.mock.method(MsgUtils, 'fetchAll', async () => new Map([['1', makePost('Name: Corin')]]));
+	await fetchProfiles(guild, { refresh: true });
+	t.mock.method(MsgUtils, 'fetchAll', async () => { throw new Error('Discord is down'); });
+	await assert.rejects(fetchProfiles(guild, { refresh: true }), /Discord is down/);
+	assert.equal((await fetchProfiles(guild)).profiles[0].name, 'Corin');
 });
 
 // "Half-Elf" also has the word "elf" in it. Several classes are still counted each
@@ -172,7 +198,7 @@ test('a pie chart is attached for each field that has counts', async (t) =>
 {
 	const posts = { [config.chan.pcProfile]: [makePost('Name: Corin\nRace: Elf\nClass: Bard')], [config.chan.npcProfile]: [] };
 	const { reply } = await runCommand(t, demographicsCommand, { posts, options: { mergelimit: 0, logprofiles: false, piecharts: true } });
-	assert.equal(reply.content, 'Counted 1 profiles');
+	assert.match(reply.content, /^Counted 1 profiles, read <t:\d+:R>$/);
 	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'race.png', 'class.png']);
 	reply.files.slice(1).forEach(({ attachment }) => assert.equal(attachment.subarray(1, 4).toString(), 'PNG'));
 });

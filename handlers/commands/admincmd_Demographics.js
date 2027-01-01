@@ -132,15 +132,16 @@ async function execute(interaction)
 	const logProfiles = interaction.options.getBoolean('logprofiles') ?? true;
 	const logUnknown  = interaction.options.getBoolean('logunknown') ?? false;
 	const pieCharts   = interaction.options.getBoolean('piecharts') ?? false;
+	const refresh     = interaction.options.getBoolean('refresh') ?? false;
 
-	const { profiles, unnamed } = await Profile.fetchProfiles(interaction.guild);
+	const { profiles, unnamed, time } = await Profile.fetchProfiles(interaction.guild, { refresh });
 	const { demographics, unknown } = countDemographics(profiles, mergeLimit);
 
 	const files = [Profile.makeFile("demographics.json", logUnknown ? {...demographics, unknown} : demographics)];
 	if (logProfiles) files.push(Profile.makeFile("profiles.json", {profiles, unnamed}));
 
 	//If a chart can't be drawn, the counts are still given
-	let content = `Counted ${profiles.length} profiles`;
+	let content = `Counted ${profiles.length} profiles, read ${time}`;
 	try
 	{
 		if (pieCharts) files.push(...makePieCharts(demographics));
@@ -231,6 +232,10 @@ const data = new SlashCommandBuilder()
 	.addBooleanOption(option => option
 		.setName('piecharts').setRequired(false)
 		.setDescription('Attach a pie chart of the races, classes and genders (default false)')
+	)
+	.addBooleanOption(option => option
+		.setName('refresh').setRequired(false)
+		.setDescription('Read the channels again, for new and edited profiles (default false)')
 	)
 
 const userPermissions = [	PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages	];
