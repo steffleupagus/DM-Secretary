@@ -137,25 +137,43 @@ function readProfiles(messages, user = null)
 	return { profiles, unnamed };
 }
 
+/// What fetchProfiles read last, for everyone. It is only in memory, so it is gone when the bot restarts
+let profileCache = null;
+
 ///
-/// Read the profiles of both profile channels. It takes a while, because Discord gives only 100 posts at a time
+/// Get the profiles of both profile channels. Reading them takes a while, because Discord gives only 100 posts at a time, so they are kept
+/// and given again the next time. What was posted, edited or deleted since then is only seen with refresh
 /// @guild: The server
-/// @user: Only read this player's posts. null for everyone's
-/// Returns: { profiles, unnamed, count }: as readProfiles, the PC channel first, and how many posts the channels have
+/// @user: Only this player's profiles. null for everyone's
+/// @refresh: Read the channels again
+/// Returns: { profiles, unnamed, count, time }: as readProfiles, the PC channel first, how many posts the channels have, and when they
+///          were read, as text that Discord shows as "5 minutes ago"
 ///
-async function fetchProfiles(guild, user = null)
+async function fetchProfiles(guild, { user = null, refresh = false } = {})
 {
-	const profiles = [], unnamed = [];
+	//Only kept once both channels are read, so a fault halfway leaves what was there
+	if (refresh || !profileCache)
+		profileCache = await readChannels(guild);
+
+	const { profiles, unnamed, count, time } = profileCache;
+	const isWanted = (profile) => !user || profile.user == user;
+	return { profiles: profiles.filter(isWanted), unnamed: unnamed.filter(isWanted), count, time: `<t:${Math.floor(time / 1000)}:R>` };
+}
+
+/// Read both profile channels, for fetchProfiles. time is in milliseconds here
+async function readChannels(guild)
+{
+	const time = Date.now(), profiles = [], unnamed = [];
 	let count = 0;
 	for (const id of [config.chan.pcProfile, config.chan.npcProfile])
 	{
 		const messages = await MsgUtils.fetchAll(await guild.channels.fetch(id), { reverseArray: true, userOnly: true });
-		const found = readProfiles(messages.values(), user);
+		const found = readProfiles(messages.values());
 		profiles.push(...found.profiles);
 		unnamed.push(...found.unnamed);
 		count += messages.size;
 	}
-	return { profiles, unnamed, count };
+	return { profiles, unnamed, count, time };
 }
 
 ///
