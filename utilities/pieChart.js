@@ -1,15 +1,19 @@
 ///
-/// Draws pie charts as a PNG. The two packages it draws with are only loaded when a chart is made, so the bot starts without them
+/// Draws a pie chart as a PNG, with a label for every slice. The two packages it draws with are only loaded when a chart is made, so the
+/// bot starts without them
 ///
 
-/// The colours of the slices, biggest first. The order keeps neighbours apart, also for people who are colour-blind
+/// The colours of the slices. With more slices they are used again, first lighter and then darker. The labels say what a slice is, so the
+/// colours only have to keep neighbours apart
 const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+const SHADES = [{ MIX:0, AMOUNT:0 }, { MIX:255, AMOUNT:0.5 }, { MIX:0, AMOUNT:0.4 }];
 const OTHER  = { NAME:"other/unknown", COLOR:"#a6a6a6" };
-const INK    = { BACKGROUND:"#ffffff", TITLE:"#191919", TEXT:"#666666" };
+const REST   = { COLOR:"#737373" };
+const INK    = { BACKGROUND:"#ffffff", TITLE:"#191919", TEXT:"#666666", LINE:"#a6a6a6" };
 
-/// Sizes in pixels. PIE.WIDTH is the space for one pie with its labels, and TABLE is the list under the pies
-const PIE    = { WIDTH:620, RADIUS:170, TOP:130, LABEL_GAP:16, MIN_LABELED:0.05 };
-const TABLE  = { ROW:34, NAME:200, COLUMN:150, SWATCH:18, MARGIN:40 };
+/// Sizes in pixels. LABEL.GAP is from the pie to the labels, and LABEL.ROW is the least space from one label to the next
+const PIE    = { WIDTH:1500, HEIGHT:1060, RADIUS:420, TOP:100, BOTTOM:40 };
+const LABEL  = { GAP:70, ROW:24, SIZE:17 };
 const FONT   = "DejaVu Sans";
 
 /// Load the drawing package and the font. The font comes from a package, because the server may not have any
@@ -20,103 +24,131 @@ function loadCanvas()
 	return createCanvas;
 }
 
-///
-/// Choose the slices: the most common names get a colour, and everything else goes into OTHER. All pies share them, so a name has
-/// the same colour in each
-/// @pies: { title: { name: count } }
-/// → [{ name, color, counts }], with a count for each pie
-///
-function chooseSlices(pies)
+/// The colour of the slice at a position
+function getColor(index)
 {
-	const counts = Object.values(pies);
-	const countsOf = (name) => counts.map(pie => pie[name] || 0);
-	const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
-
-	const names = [...new Set(counts.flatMap(Object.keys))].filter(name => name != OTHER.NAME)
-		.sort((a, b) => sum(countsOf(b)) - sum(countsOf(a)));
-	const slices = names.slice(0, COLORS.length).map((name, i) => ({ name, color: COLORS[i], counts: countsOf(name) }));
-
-	//What has no slice of its own
-	const rest = [OTHER.NAME, ...names.slice(COLORS.length)].map(countsOf);
-	const other = counts.map((_, i) => sum(rest.map(row => row[i])));
-	if (sum(other)) slices.push({ name: OTHER.NAME, color: OTHER.COLOR, counts: other });
-	return slices;
+	const { MIX, AMOUNT } = SHADES[Math.floor(index / COLORS.length) % SHADES.length];
+	const parts = COLORS[index % COLORS.length].match(/[0-9a-f]{2}/g).map(part => parseInt(part, 16));
+	return `rgb(${parts.map(part => Math.round(part + (MIX - part) * AMOUNT)).join(", ")})`;
 }
 
 ///
-/// Draw one or more pies next to each other, with a list of the numbers under them
+/// Work out the slices, clockwise from the top: by name, then the ones over the limit as one slice (REST), and OTHER last
+/// @counts: { name: count }
+/// @limit: How many names get their own slice, the biggest first. OTHER doesn't count as one
+/// → [{ name, count, share, start, end, middle, color }], with the angles in radians
+///
+function makeSlices(counts, limit = Infinity)
+{
+	const sum = (names) => names.reduce((total, name) => total + counts[name], 0);
+	const names = Object.keys(counts).filter(name => counts[name] > 0 && name != OTHER.NAME).sort((a, b) => counts[b] - counts[a]);
+	const rest = names.slice(limit);
+
+	const parts = names.slice(0, limit).sort().map((name, i) => ({ name, count: counts[name], color: getColor(i) }));
+	if (rest.length) parts.push({ name: `${rest.length} more`, count: sum(rest), color: REST.COLOR });
+	if (counts[OTHER.NAME]) parts.push({ name: OTHER.NAME, count: counts[OTHER.NAME], color: OTHER.COLOR });
+
+	//Where each slice is
+	const total = parts.reduce((total, { count }) => total + count, 0);
+	let start = -Math.PI / 2;
+	return parts.map((part) =>
+	{
+		const share = part.count / total, end = start + share * 2 * Math.PI;
+		const slice = { ...part, share, start, end, middle: (start + end) / 2 };
+		start = end;
+		return slice;
+	});
+}
+
+///
+/// Move labels apart so that none overlap, as close as possible to where they should be
+/// @heights: Where each should be, from top to bottom
+/// @top, @bottom: The space there is. It must be enough for all of them
+/// Returns: where each goes
+///
+function spreadLabels(heights, top, bottom)
+{
+	//Push them down from the one above, and then up again from the bottom
+	const spread = [];
+	heights.forEach((height, i) => spread.push(Math.max(height, i ? spread[i - 1] + LABEL.ROW : top)));
+	for (let i = spread.length - 1; i >= 0; i--)
+		spread[i] = Math.min(spread[i], i == spread.length - 1 ? bottom : spread[i + 1] - LABEL.ROW);
+	return spread;
+}
+
+///
+/// Draw a pie with the name, count and share of every slice next to it
 /// @title: What is written at the top
-/// @pies: { title: { name: count } }. Pies without counts are left out
+/// @counts, @limit: As for makeSlices
 /// Returns: the PNG as a Buffer, or null if there is nothing to draw
 ///
-function drawPies(title, pies)
+function drawPie(title, counts, limit)
 {
-	pies = Object.fromEntries(Object.entries(pies).filter(([, counts]) => Object.values(counts).some(count => count > 0)));
-	const titles = Object.keys(pies);
-	if (titles.length == 0) return null;
+	const slices = makeSlices(counts, limit);
+	if (slices.length == 0) return null;
 
-	const slices = chooseSlices(pies);
-	const totals = titles.map((_, i) => slices.reduce((total, slice) => total + slice.counts[i], 0));
-	const tableTop = PIE.TOP + 2 * PIE.RADIUS + 70;
-	const width = PIE.WIDTH * titles.length;
-	const canvas = loadCanvas()(width, tableTop + TABLE.ROW * slices.length + TABLE.MARGIN);
+	//The labels of each side, from top to bottom. The picture gets higher if they don't fit
+	const sides = [1, -1].map(side => ({ side, slices: slices.filter(({ middle }) => (Math.cos(middle) >= 0) == (side == 1))
+		.sort((a, b) => Math.sin(a.middle) - Math.sin(b.middle)) }));
+	const height = Math.max(PIE.HEIGHT, PIE.TOP + PIE.BOTTOM + LABEL.ROW * Math.max(...sides.map(({ slices }) => slices.length)));
+	const x = PIE.WIDTH / 2, y = (PIE.TOP + height - PIE.BOTTOM) / 2;
+
+	const canvas = loadCanvas()(PIE.WIDTH, height);
 	const ctx = canvas.getContext("2d");
-	const write = (text, x, y, size, color, align) =>
-	{
-		ctx.font = `${size}px "${FONT}"`;
-		ctx.fillStyle = color;
-		ctx.textAlign = align;
-		ctx.fillText(text, x, y);
-	}
-
 	ctx.fillStyle = INK.BACKGROUND;
-	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.fillRect(0, 0, PIE.WIDTH, height);
 	ctx.textBaseline = "middle";
-	write(title, width / 2, 36, 30, INK.TITLE, "center");
+	ctx.textAlign = "center";
+	ctx.font = `32px "${FONT}"`;
+	ctx.fillStyle = INK.TITLE;
+	ctx.fillText(title, x, 44);
 
-	titles.forEach((name, i) =>
+	//The slices, with a white line between them
+	slices.forEach(({ start, end, share, color }) =>
 	{
-		const x = PIE.WIDTH * (i + 0.5), y = PIE.TOP + PIE.RADIUS;
-		write(name, x, 84, 22, INK.TEXT, "center");
+		ctx.beginPath();
+		ctx.moveTo(x, y);
+		ctx.arc(x, y, PIE.RADIUS, start, end);
+		ctx.closePath();
+		ctx.fillStyle = color;
+		ctx.fill();
+		ctx.strokeStyle = INK.BACKGROUND;
+		ctx.lineWidth = 2;
+		if (share < 1) ctx.stroke();
+	});
 
-		//The slices clockwise from the top, with a white line between them
-		let start = -Math.PI / 2;
-		slices.filter(slice => slice.counts[i]).forEach(slice =>
+	//The labels, each with a line to its slice
+	ctx.font = `${LABEL.SIZE}px "${FONT}"`;
+	ctx.textAlign = "left";
+	sides.forEach(({ side, slices }) =>
+	{
+		const heights = spreadLabels(slices.map(({ middle }) => y + (PIE.RADIUS + 20) * Math.sin(middle)), PIE.TOP, height - PIE.BOTTOM);
+		slices.forEach(({ name, count, share, middle }, i) =>
 		{
-			const share = slice.counts[i] / totals[i], end = start + share * 2 * Math.PI, middle = (start + end) / 2;
+			const labelX = x + side * (PIE.RADIUS + LABEL.GAP), labelY = heights[i];
 			ctx.beginPath();
-			ctx.moveTo(x, y);
-			ctx.arc(x, y, PIE.RADIUS, start, end);
-			ctx.closePath();
-			ctx.fillStyle = slice.color;
-			ctx.fill();
-			ctx.strokeStyle = INK.BACKGROUND;
-			ctx.lineWidth = 2;
-			if (share < 1) ctx.stroke();
+			ctx.moveTo(x + PIE.RADIUS * Math.cos(middle), y + PIE.RADIUS * Math.sin(middle));
+			ctx.lineTo(labelX - side * 20, labelY);
+			ctx.lineTo(labelX - side * 6, labelY);
+			ctx.strokeStyle = INK.LINE;
+			ctx.lineWidth = 1;
+			ctx.stroke();
 
-			//The name next to the slice, if the slice is big enough. The small ones are only in the list
-			const distance = PIE.RADIUS + PIE.LABEL_GAP;
-			if (share >= PIE.MIN_LABELED)
-				write(slice.name, x + distance * Math.cos(middle), y + distance * Math.sin(middle), 16, INK.TITLE, Math.cos(middle) < 0 ? "right" : "left");
-			start = end;
-		})
-	})
-
-	//The list: a colour, the name, and the count and share in each pie
-	const left = (width - TABLE.NAME - TABLE.COLUMN * titles.length) / 2;
-	const column = (i) => left + TABLE.NAME + TABLE.COLUMN * (i + 1);
-	titles.forEach((name, i) => write(name, column(i), tableTop - 24, 16, INK.TEXT, "right"));
-	slices.forEach((slice, row) =>
-	{
-		const y = tableTop + TABLE.ROW * (row + 0.5);
-		ctx.fillStyle = slice.color;
-		ctx.fillRect(left, y - TABLE.SWATCH / 2, TABLE.SWATCH, TABLE.SWATCH);
-		write(slice.name, left + TABLE.SWATCH + 12, y, 16, INK.TITLE, "left");
-		slice.counts.forEach((count, i) => write(`${count} (${Math.round(100 * count / totals[i])}%)`, column(i), y, 16, INK.TITLE, "right"));
-	})
+			//The name, and then the numbers in grey. On the left side, the two end at the line
+			const numbers = ` ${count} (${(100 * share).toFixed(1)}%)`;
+			const nameWidth = ctx.measureText(name).width;
+			const left = side == 1 ? labelX : labelX - nameWidth - ctx.measureText(numbers).width;
+			ctx.fillStyle = INK.TITLE;
+			ctx.fillText(name, left, labelY);
+			ctx.fillStyle = INK.TEXT;
+			ctx.fillText(numbers, left + nameWidth, labelY);
+		});
+	});
 	return canvas.toBuffer("image/png");
 }
 
 module.exports = {
-	drawPies
+	makeSlices,
+	spreadLabels,
+	drawPie
 }

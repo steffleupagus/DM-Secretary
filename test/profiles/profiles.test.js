@@ -108,7 +108,7 @@ async function runCommand(t, command, { posts, options = {}, members = {} })
 	const fetchChannel = async (id) => ({ id, toString: () => id, send: async (view) => sent.push(view), messages: { fetch: async () => ({ first: () => ({ id: null }) }) } });
 	const fetchMember = async (id) => members[id] ?? Promise.reject(new Error('Unknown Member'));
 	await command.execute({
-		options: { getBoolean: (name) => options[name] ?? null, getInteger: (name) => options[name] ?? null, getUser: (name) => options[name] ?? null, getMember: () => null }, member: { id: CORIN, user: { id: CORIN } },
+		options: { getBoolean: (name) => options[name] ?? null, getInteger: (name) => options[name] ?? null, getString: (name) => options[name] ?? null, getUser: (name) => options[name] ?? null, getMember: () => null }, member: { id: CORIN, user: { id: CORIN } },
 		guild: { channels: { fetch: fetchChannel }, members: { fetch: fetchMember } },
 		deferReply: async () => {}, editReply: async (view) => reply = view, followUp: async () => {},
 	});
@@ -199,14 +199,56 @@ test('a pie chart is attached for each field that has counts', async (t) =>
 	const posts = { [config.chan.pcProfile]: [makePost('Name: Corin\nRace: Elf\nClass: Bard')], [config.chan.npcProfile]: [] };
 	const { reply } = await runCommand(t, demographicsCommand, { posts, options: { mergelimit: 0, logprofiles: false, piecharts: true } });
 	assert.match(reply.content, /^Counted 1 profiles, read <t:\d+:R>$/);
-	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'race.png', 'class.png']);
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'PC_race.png', 'PC_class.png']);
 	reply.files.slice(1).forEach(({ attachment }) => assert.equal(attachment.subarray(1, 4).toString(), 'PNG'));
+});
+
+test('only the picked field and group are counted and drawn', async (t) =>
+{
+	const { reply } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options: { field: 'race', group: 'NPC', mergelimit: 0, logprofiles: false, piecharts: true } });
+	assert.match(reply.content, /^Counted 1 profiles/);
+	assert.deepEqual(reply.files.map(({ name }) => name), ['demographics.json', 'NPC_race.png']);
+	assert.deepEqual(JSON.parse(reply.files[0].attachment), { NPC: { race: { lich: 1 } } });
+});
+
+// Nothing is merged, so the chart has the same numbers as the file
+test('a pie has a slice for every name, sorted, with other/unknown last', () =>
+{
+	const counts = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`race ${30 - i}`, i + 1]));
+	const slices = PieChart.makeSlices({ 'other/unknown': 5, ...counts });
+	assert.deepEqual(slices.map(({ name }) => name), [...Object.keys(counts).sort(), 'other/unknown']);
+	assert.equal(slices.reduce((sum, { count }) => sum + count, 0), 470);
+	slices.slice(1).forEach(({ color }, i) => assert.notEqual(color, slices[i].color));
+});
+
+// What is over the limit was recognized, so it isn't added to other/unknown
+test('with a limit, the biggest get a slice and the rest share one', () =>
+{
+	const getSlices = (limit) => PieChart.makeSlices({ dwarf: 2, elf: 9, 'other/unknown': 20, gnome: 1, human: 5 }, limit).map(({ name, count }) => [name, count]);
+	assert.deepEqual(getSlices(2), [['elf', 9], ['human', 5], ['2 more', 3], ['other/unknown', 20]]);
+	assert.deepEqual(getSlices(4), [['dwarf', 2], ['elf', 9], ['gnome', 1], ['human', 5], ['other/unknown', 20]]);
+});
+
+test('the slices option limits the charts and not the file', async (t) =>
+{
+	const drawPie = t.mock.method(PieChart, 'drawPie', () => Buffer.from('chart'));
+	const options = { field: 'class', group: 'PC', mergelimit: 0, piecharts: true, slices: 1 };
+	const { reply } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options });
+	assert.deepEqual(drawPie.mock.calls[0].arguments, ['PC class', { bard: 1, fighter: 2, wizard: 1 }, 1]);
+	assert.deepEqual(JSON.parse(reply.files[0].attachment), { PC: { class: { bard: 1, fighter: 2, wizard: 1 } } });
+});
+
+test('labels are moved apart and stay in the picture', () =>
+{
+	assert.deepEqual(PieChart.spreadLabels([100, 300], 50, 500), [100, 300]);
+	assert.deepEqual(PieChart.spreadLabels([10, 100, 101, 102], 50, 500), [50, 100, 124, 148]);
+	assert.deepEqual(PieChart.spreadLabels([490, 495, 499], 50, 500), [452, 476, 500]);
 });
 
 // The counts took a while to make, so they are given anyway
 test('the counts are given even if the pie charts fail', async (t) =>
 {
-	t.mock.method(PieChart, 'drawPies', () => { throw new Error('No font'); });
+	t.mock.method(PieChart, 'drawPie', () => { throw new Error('No font'); });
 	t.mock.method(console, 'error', () => {});
 	const { reply } = await runCommand(t, demographicsCommand, { posts: PEOPLE, options: { logprofiles: false, piecharts: true } });
 	assert.match(reply.content, /pie charts failed: No font/);
