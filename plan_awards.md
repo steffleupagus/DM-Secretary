@@ -1071,7 +1071,7 @@ the old code goes.
 - **Table gold and loot per level** (11), and whether loot is in whole numbers or has one decimal (19). Needed for Table 3.
 - **Tidier mults in `award.json`.** They are kept exact for now, so some have repeating digits. Rounding them later is still wanted, if the daily
   cap can be kept exact (see the tidy-ups in `plan_awards_details.md` §14).
-- **More robust name matching for the whole bot** (owner, 2026-12-28 and 2026-12-30). Later, outside the award pieces (decision 105): matching as a black box whose methods can be swapped, and a thorough test in `/testnames` to compare them. Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100). See "Later: name matching for the whole bot" in `plan_awards_details.md` §14.
+- **More robust name matching for the whole bot** (owner, 2026-12-28 and 2026-12-30). Later, outside the award pieces (decision 105): matching as a black box whose methods can be swapped, and a thorough test in `/testnames` to compare them. It also revisits `characterMeta`, the saved profiles, which no matching uses today (owner, 2026-12-31). Part 5 of the warnings only adds what it needs, in `utilities/charMatchUtils.js` (decision 100). See "Later: name matching for the whole bot" in `plan_awards_details.md` §14.
 - **Stop saving `rp.days` in scene files.** Since Scene 7 part 1 nothing reads it: the days are counted from `dates`. It is still saved, so that reverting that pull request leaves every file readable. It can go once that
   isn't needed any more, at the latest with Finish 6.
 

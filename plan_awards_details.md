@@ -2251,6 +2251,17 @@ Not an award piece, and not placed yet (decision 105). Don't build any of it wit
 - **What it can't show by itself:** which method is right. A name without a character can be an NPC. Names whose right answer is known, written down or taken from scenes a DM approved, would allow counting mistakes.
 - **Player ids and names are real,** so the result must not be committed. DEV has its own characters (`levelData_dev`) but the same Tupper names, so a full comparison needs the live characters.
 
+**Revisit `characterMeta` (owner, 2026-12-31).** What it is for, and whether name matching should use it.
+
+- **Today:** Parse Profiles (`admincmd_ParseProfiles.js`) saves one record for each profile post: the player, the character's name, the post's id, and always the NPC level. Nothing reads the records back. All name matching uses `levelData`, which only has
+  characters with a level.
+- **Unused fields:** `sheetName` and `sheetId` in `charMetaSchema.js` are never filled in, and `tupper`, a list of Tupper names, is commented out.
+- **The name is misleading:** `/charmeta` changes `levelData`, not `characterMeta`.
+- **To settle (Claude's questions):**
+  - Should a name also be compared with the player's profiles? An NPC with a profile could then be recognized, instead of becoming "No close match".
+  - Should a character keep the Tupper names and nicknames that were confirmed for them? That would help where the letters have little in common.
+  - Should the unused fields be filled in or removed?
+
 **Start fresh (owner, 2026-12-30).** The version that was built and taken out isn't kept. These are only its findings, to try against real names, not decisions:
 
 - The share of letter pairs works better on names without case, accents and punctuation. Letters of every alphabet have to be kept, and no name may become empty.
