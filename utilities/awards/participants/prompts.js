@@ -134,19 +134,17 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 		desc += ` • \`Skip\` - Exclude character from Scene awards\n`
 	}
 	if (options.canReset)
-		desc += npcAssign ? ` • \`Reset\` Take it back, and let the player choose again\n`
-						  : ` • \`Reset\` Undo all edits of this character, and forget who the exp was assigned to\n`
+		desc += ` • \`Reset\` Take it back, and let the player choose again\n`
 	desc += "*If a character is missing from the list, they may not have been `!setup`.*\n" + LAYOUT.SPACER
 
-	let defaultOption = "Will `skip` this character."
+	let defaultOption;
 	if (options.canKeep)
 		defaultOption = `Will \`Keep\` the exp on \`${charRPData.char}\`.`;
 	else if (charRPData.match)
 	 	defaultOption = `Will choose \`${charRPData.match.name}\``;
 	else if (charRPData.matches?.length == 1)
 		defaultOption = `Will choose the only registered PC (\`${charRPData.matches?.[0]?.name}\`)`;
-	//While a scene is being closed, the character isn't known yet
-	else if (charRPData.t || !charRPData.char)
+	else
 		defaultOption = npcAssign ? "Will give `RPP`." : "Will treat this character as an `NPC`.";
 	defaultOption = {name:"`☑️` Default",value:defaultOption}
 
@@ -160,7 +158,7 @@ function constructLevelQuery(charRPData, showPctMatch=true, npcAssign=false, opt
 
 ///
 /// Ask which of the player's characters a name is. Without an answer, or with nobody to ask, it is the one in match, else the player's
-/// only character, else an NPC. An old post's Edit skips it instead of making it an NPC. When exp is assigned, only the Default button picks
+/// only character, else an NPC. When exp is assigned, only the Default button picks
 /// those, or Keep for a Level 20: no answer is the same as Cancel, because a player can choose only once.
 /// @interaction: The command or click to ask through, or null if there is nobody to ask
 /// @charRPData: The name, with the characters it could be in matches, and the one that Default picks in match. One in matches can have a note, shown
@@ -246,7 +244,7 @@ async function assignUnknownCharacter(interaction, charRPData, npcAssign = false
 			return charRPData.match;
 		else if (charRPData.matches?.length == 1)
 			return charRPData.matches[0]
-		response = (charRPData.t || !charRPData.char) ? 'npc' : 'skip'
+		response = 'npc'
 	}
 
 	if (response === "reset" || response === "keep")

@@ -104,7 +104,6 @@ async function close(t, { fromMenu = false, choice = 'official', isPrivate = fal
 		followUp: async (view) => { if (view.flags) seen.push(view.content); return question; },
 	};
 
-	config.FEATURES.AWARDS.SCENE = 'on';
 	t.mock.method(console, 'log', () => {});	// The live code logs every character
 	t.mock.method(console, 'error', () => {});	// Faults are logged too
 	t.mock.method(ChanUtils, 'isDuelRPChannel', () => false);
@@ -259,3 +258,13 @@ for (const [breaks, link] of [['dm', END], ['break', END], ['read', null]])
 		assert.deepEqual(closed.debug.at(-1).embeds[0].fields.map(field => field.value), [`<#${CHANNEL}>`, ...(link ? [link] : []), 'close']);
 	});
 }
+
+// Its buttons would do nothing without the award. createSceneAward reports why, so there is no second report
+test('a scene whose award can\'t be made stays open, and is reported once', async (t) =>
+{
+	t.mock.method(ExpUtils, 'calculateRoleplayExp', () => 1);
+	const closed = await close(t);
+	assert.deepEqual([titleOf(closed), closed.error, closed.active], ['Scene Not Closed', null, false]);
+	assert.deepEqual([closed.dm, closed.channel, closed.debug.length], [[], [], 1]);
+	assert.match(closed.debug[0].embeds[0].description, /stays open/);
+});

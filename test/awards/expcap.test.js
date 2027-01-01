@@ -26,7 +26,6 @@ const ALDER = '100000000000000001';
 /// Run /expcap for Alder (level 5, a duel cap of 500), and give back the line for each type.
 ///   daily     the old cap's records (dailyExp)
 ///   store     the cap record
-///   scenes    the setting for scenes. Only "on" uses the cap record
 ///   click     if given, this button is clicked on the view instead, such as a day button
 ///   pick      with click, this is picked in the menu with that id. A list picks several
 ///   on        with click, the view that it is clicked on, as an earlier call gave it back. A pick in the second reset menu needs it
@@ -37,9 +36,8 @@ const ALDER = '100000000000000001';
 ///   asks what to reset (null when it isn't shown), the ids of the buttons that ask whether to remove, and the whole embed and rows of
 ///   buttons and menus
 ///
-async function expcap(t, { daily = [], store = memoryStore(), scenes = 'off', click = null, pick = null, on = null, staff = true, name = 'Alder', chars = null } = {})
+async function expcap(t, { daily = [], store = memoryStore(), click = null, pick = null, on = null, staff = true, name = 'Alder', chars = null } = {})
 {
-	config.FEATURES.AWARDS.SCENE = scenes;
 	t.mock.method(Level, 'find', async () => chars ?? [{ name, user: ALDER, level: 5 }]);
 	t.mock.method(Daily, 'find', async () => daily);
 	t.mock.method(CapRecordDB, 'awardCapDB', () => store);
@@ -110,7 +108,7 @@ test('duels come from the cap record', async (t) => {
 /// The reset is above the characters, once for both types, and not under each line
 test('the reset is shown once', async (t) => {
 	const store = await recordWith(0.9, 0, await recordWith(2, 0, memoryStore(), 'scene'));
-	const { duel, scene, description } = await expcap(t, { store, scenes: 'on', staff: false });
+	const { duel, scene, description } = await expcap(t, { store, staff: false });
 	assert.equal(description, above(0, false));
 	assert.ok(!duel.includes('<t:') && !scene.includes('<t:'), `${duel}\n${scene}`);
 });
@@ -123,24 +121,24 @@ test('a reached cap shows a lock', async (t) => {
 	assert.ok(!part.duel.includes('🔒'), part.duel);
 });
 
-/// Without award files, scenes come from the old cap, which has a reset of its own. A duel in there doesn't count
-test('the old cap is only read for scenes', async (t) => {
+/// What is left in there from before the cap record doesn't count
+test('the old cap is read for neither duels nor scenes', async (t) => {
 	const reset = new Date(Date.now() + 3600 * 1000);
 	const daily = [{ name: 'Alder', type: 'duel', exp: 100, cap: 500, reset }, { name: 'Alder', type: 'scene', exp: 300, cap: 1500, reset }];
 	const { duel, scene } = await expcap(t, { daily });
 	assert.ok(duel.includes('No Exp Today'), duel);
-	assert.ok(scene.includes('[`300` / `1500`]') && scene.includes(`<t:${reset / 1000}:R>`), scene);
+	assert.ok(scene.includes('No Exp Today'), scene);
 });
 
-/// With award files, scenes come from the cap record too: 2 of a level 5 limit is 1000 of the 1500 for a day. One in the old cap doesn't count
-test('scenes with award files come from the cap record, also on past days', async (t) => {
+/// 2 of a level 5 limit is 1000 of the 1500 for a day. One in the old cap doesn't count
+test('scenes come from the cap record, also on past days', async (t) => {
 	const reset = new Date(Date.now() + 3600 * 1000);
 	const daily = [{ name: 'Alder', type: 'scene', exp: 300, cap: 1500, reset }];
 	const store = await recordWith(3, 1, await recordWith(2, 0, memoryStore(), 'scene'), 'scene');
-	const today = await expcap(t, { daily, store, scenes: 'on' });
+	const today = await expcap(t, { daily, store });
 	assert.ok(today.scene.includes('[`1000` / `1500`]'), today.scene);
 	assert.ok(today.duel.includes('No Exp Today'), today.duel);
-	const before = await expcap(t, { store, scenes: 'on', click: id('prev.1') });
+	const before = await expcap(t, { store, click: id('prev.1') });
 	assert.ok(before.scene.includes('[`1500` / `1500`] 🔒'), before.scene);
 });
 
@@ -158,7 +156,7 @@ const shownFor = (view, name) => view.embed.fields.find(field => field.name.star
 
 /// Only characters with exp today are listed, with a Cancel, and several can be picked. Picking changes nothing yet, and the picked ones stay marked
 test('a reset asks for the characters, and then what to reset', async (t) => {
-	const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+	const setup = { store: await threeRecords(), chars: three };
 	const first = await expcap(t, { ...setup, click: id('reset') });
 	assert.deepEqual([first.menu, first.types, first.description], [['Alder', 'Birch', '❌ Cancel'], null, above(0)]);
 	const second = await expcap(t, { ...setup, click: id('resetchar'), pick: ['Alder', 'Birch'], on: first });
@@ -172,7 +170,7 @@ test('a reset asks for the characters, and then what to reset', async (t) => {
 
 /// Only the types that a picked character has exp for are offered, and Both only with both
 test('the second menu leaves out types without exp', async (t) => {
-	const { types } = await expcap(t, { store: await threeRecords(), scenes: 'on', chars: three, click: id('resetchar'), pick: 'Birch' });
+	const { types } = await expcap(t, { store: await threeRecords(), chars: three, click: id('resetchar'), pick: 'Birch' });
 	assert.deepEqual(types, ['duel', '❌ Cancel']);
 });
 
@@ -180,7 +178,7 @@ test('the second menu leaves out types without exp', async (t) => {
 for (const [choice, picked] of [['duel', ['duel']], ['scene', ['scene']], ['both', ['duel', 'scene']]])
 {
 	test(`a reset gives back only what was picked: ${choice}`, async (t) => {
-		const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+		const setup = { store: await threeRecords(), chars: three };
 		const on = await expcap(t, { ...setup, click: id('resetchar'), pick: ['Alder', 'Birch'] });
 		const after = await expcap(t, { ...setup, click: id('resettype'), pick: choice, on });
 		for (const type of ['duel', 'scene'])
@@ -193,7 +191,7 @@ for (const [choice, picked] of [['duel', ['duel']], ['scene', ['scene']], ['both
 
 /// Characters who weren't picked keep their cap used
 test('a reset leaves the other characters alone', async (t) => {
-	const setup = { store: await threeRecords(), scenes: 'on', chars: three };
+	const setup = { store: await threeRecords(), chars: three };
 	const on = await expcap(t, { ...setup, click: id('resetchar'), pick: 'Birch' });
 	const after = await expcap(t, { ...setup, click: id('resettype'), pick: 'duel', on });
 	assert.ok(shownFor(after, 'Alder').includes('[`500` / `500`]'));
@@ -291,7 +289,7 @@ test('30 characters with long names fit in every step', async (t) => {
 	const store = memoryStore();
 	for (const { name } of chars)
 		await recordWith(3, 0, await recordWith(1, 0, store, 'duel', name), 'scene', name);
-	const all = { chars, store, scenes: 'on' };
+	const all = { chars, store };
 	for (const step of [{}, { click: id('reset') }, { click: id('delete') }, { click: id('resetchar'), pick: chars.slice(0, 24).map(({ name }) => name) }, { click: id('deletechar'), pick: chars[0].name }])
 	{
 		const view = await expcap(t, { ...all, ...step });
@@ -332,12 +330,12 @@ test('Staff see today with the day buttons', async (t) => {
 	assert.deepEqual(dayRow, { [id('prev.1')]: false, [id('today')]: true, [id('next.0')]: true });
 });
 
-/// Prev shows yesterday from the cap record. Scenes without award files aren't in the record, so they have no past days
+/// Prev shows yesterday from the cap record
 test('Prev shows the day before from the cap record', async (t) => {
 	const store = await recordWith(0.5, 1, await recordWith(0.9));
 	const { duel, scene, description, dayRow } = await expcap(t, { store, click: id('prev.1') });
 	assert.ok(duel.includes('[`250` / `500`]'), duel);
-	assert.ok(scene.includes('Not kept for past days'), scene);
+	assert.ok(scene.includes('No Exp That Day'), scene);
 	assert.equal(description, above(1));
 	assert.deepEqual(dayRow, { [id('prev.2')]: false, [id('today')]: false, [id('next.0')]: false });
 });

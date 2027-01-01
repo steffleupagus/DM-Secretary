@@ -4,11 +4,13 @@ const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
 const Activity  = require(`../../utilities/activityUtils.js`)
 const { hasAwardFile } = require(`../../utilities/awards/awardFile.js`)
+const { CLICK_REPLY } = require(`../../utilities/awards/replies.js`)
 
 ///
-/// What the buttons on an approval post with an award file do, by customId. Loaded on the click, so that a problem in it can't stop /scene
+/// What the buttons on an approval post do, by customId. They work from its award file. Loaded on the click, so that a problem in it can't stop /scene
 /// from loading. popup is for one that opens with a pop-up, which Discord allows only as a click's first answer, so the action answers
-/// the click itself. dev is for DEV only: the live bot ignores the click. Travel and Assign XP aren't here, because they work the same with and without a file.
+/// the click itself. dev is for DEV only: the live bot ignores the click. Travel isn't here, because it is another
+/// command's, nor Assign XP, because it is on the exp log post.
 ///
 const loadSceneApproval = () => require(`../../utilities/awards/types/scene/approval.js`)
 const sceneButtonActions = {
@@ -61,34 +63,23 @@ async function button(interaction) {
 	const subCommand = interaction.customId;
 	console.log(subCommand)
 
-	const action = hasAwardFile(interaction.message) ? sceneButtonActions[subCommand] : null;
-	if (action) {
-		if (action.dev && !config.DEV) return;
-		//Answered first, and privately, so that only the DM who clicked sees what it says
-		if (!action.popup) await interaction.deferReply({flags:MessageFlags.Ephemeral});
-		await action.run(interaction);
+	//On the exp log post, which has no file itself
+	if (subCommand === "scene.npc") {
+		await SceneUtils.handleNPC(interaction);
 		return;
 	}
 
-	//A post without a file, or a button that works the same either way
-	switch(subCommand) {
-		case "scene.approve":
-			await SceneUtils.handleApprove(interaction);
-			return;
-		case "scene.decline":
-			await SceneUtils.handleReject(interaction);
-			return;
-		case "scene.npc":
-			await SceneUtils.handleNPC(interaction);
-			return;
-		case "scene.edit":
-			await SceneUtils.handleEdit(interaction);
-			return;
-		case "scene.undo":
-			await SceneUtils.handleUndo(interaction);
-			return;
+	//A button that isn't in the list does nothing, so that it can't decide a scene by accident
+	const action = sceneButtonActions[subCommand];
+	if (!action || (action.dev && !config.DEV)) return;
+	//Only posts from before Scene 2 have no file
+	if (!hasAwardFile(interaction.message)) {
+		await interaction.reply({embeds:[{description:CLICK_REPLY.COMMON.BUTTONS_EXPIRED}], flags:MessageFlags.Ephemeral});
+		return;
 	}
-	return;
+	//Answered first, and privately, so that only the DM who clicked sees what it says
+	if (!action.popup) await interaction.deferReply({flags:MessageFlags.Ephemeral});
+	await action.run(interaction);
 }
 
 async function select(interaction) {

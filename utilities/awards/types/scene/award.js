@@ -1,9 +1,9 @@
 ///
 /// Makes the award for a scene that is being closed, and puts it in a file on the DMs' approval posts. Used by funcsScene.js, for
-/// /scene and for auto-closing, when config.FEATURES.AWARDS.SCENE is "on".
+/// /scene and for auto-closing.
 ///
-/// Who played whom is taken over from the live bot, which has asked the players by then. The buttons work from the file (approval.js, edit.js,
-/// and handleNPC in funcsScene.js). They must give what the post says, so there is no file if the new code gets another result.
+/// Who played whom is taken over from funcsScene.js, which has asked the players by then. The buttons work from the file (approval.js, edit.js and
+/// assignExp.js). They must give what the post says, so there is no award if the two differ.
 ///
 const { ButtonStyle, ComponentType, EmbedBuilder, RESTJSONErrorCodes } = require('discord.js');
 const mod = process.env.mod || "";
@@ -17,13 +17,10 @@ const { reportFault } = require('../../report.js');
 const { createJsonAttachment } = require('../../awardFile.js');
 const { calcSceneRewards } = require('./calc.js');
 const { getReceiverName, wentToCharacter } = require('./choices.js');
-const { compareSceneRewards, postSceneComparison } = require('./shadow.js');
+const { compareSceneRewards, postSceneComparison } = require('./awardCheck.js');
 
 /// The fields at the end of an approval post. Every other field is a character
 const METADATA_FIELDS = ['Scene', 'Approval'];
-
-/// The link at the end of a character's field (generateDMEmbed in funcsScene.js)
-const DATA_LINK_REGEX = / \| \[Data\]\(.*\)$/;
 
 /// The line under an NPC or Level 20 whose exp was given to someone before the scene was undone (placeAssigned)
 const ASSIGNED_REGEX = /\nAssigned: .*$/;
@@ -45,16 +42,20 @@ const DEV_ROWS = config.DEV ? [{ type: ComponentType.ActionRow, components: [
 	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '❓' }, label: 'Unknown (DEV)', custom_id: 'scene.unknown' },
 	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '💥' }, label: 'Break (DEV)', custom_id: 'scene.break' }] }] : [];
 
-/// The first line of the debug channel's post when the two results differ
-const MISMATCH_TEXT = 'The approval post has no award file, and works from its Data link.';
+/// The line at the top of the debug channel's post when the two results differ
+const MISMATCH_TEXT = 'The scene stays open, because its award would say something else than the approval post.';
 
 ///
-/// Make the award. Never throws: whatever goes wrong is posted in the debug channel, and the approval post then goes out without a file.
-/// Works in three steps: work out the exp and compare it with the live bot's, put everyone in an award, then find what the DMs should know. If one
+/// Make the award. Never throws: whatever goes wrong is posted in the debug channel, and the scene then stays open.
+/// Works in three steps: work out the exp and compare it with what the approval post will say, put everyone in an award, then find what the DMs should know. If one
 /// breaks, the error post says which it was.
 /// @client: The Discord client
 /// @guild: The server, to see who left it and who may play an NPC
-/// @scene: The scene, as for shadowScene in shadow.js: { channel, start, live, characters }. characters is used up
+/// @scene: The scene that is being closed:
+///     channel      the id of its channel
+///     start        the link to its first message
+///     live         the characters as the approval post shows them, merged and with their multiplier
+///     characters   a copy of the same characters from before they were merged. It is used up
 /// @closing: How it was closed, see findSceneIssues
 /// → the award, or null if there is none
 ///
@@ -72,7 +73,7 @@ async function createSceneAward(client, guild, scene, closing)
 		if (!comparison.same)
 		{
 			step = 'post';
-			await postSceneComparison(client, scene, comparison, { live: scene.live, new: result }, MISMATCH_TEXT);
+			await postSceneComparison(client, scene, comparison.lines, { live: scene.live, new: result }, MISMATCH_TEXT);
 			return null;
 		}
 
@@ -246,7 +247,7 @@ function buildSceneCharacters(characters, result)
 	return characters.map((character, i) => buildSceneCharacter(character, result[i]));
 }
 
-/// One character for the award: who they are and what they wrote from the live bot, and what that earns from calcSceneRewards
+/// One character for the award: who they are and what they wrote, and what that earns from calcSceneRewards
 function buildSceneCharacter({ name, rp, daily, parts }, { user, char, level, mult, xp, rpp })
 {
 	const p = createSceneCharacter({ user, char, level, names: name.split(ROLEPLAY.NAME_SEPARATOR),
@@ -260,7 +261,7 @@ function buildSceneCharacter({ name, rp, daily, parts }, { user, char, level, mu
 	return p;
 }
 
-/// The scene from its award: a list of its characters, in the shape that the live bot's code works with, the same as in the post's Data links
+/// The scene from its award: a list of its characters, in the shape that funcsScene.js and consolidateData in participants/roleplay.js work with
 function getSceneFromAward(award)
 {
 	return award.participants.map(({ user, char, names, level, rp: { posts, length, dates }, mult, reward }) => ({
@@ -273,7 +274,7 @@ function getSceneFromAward(award)
 ///
 /// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
 /// the characters on its post. What is about the whole scene, such as a warning on how it was closed, is on every post.
-/// These posts don't need the Data links, and get the Note button, and in DEV a second row of buttons.
+/// They also get the warnings, the Note button, and in DEV a second row of buttons.
 /// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
 /// @award: The award for the whole scene, from createSceneAward
 /// → for each post { post, award }: the post to send with its file, and the award in it
@@ -295,16 +296,9 @@ function attachAwardFiles(posts, award)
 		const row = buttons.toJSON();
 		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
 		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON) }, ...DEV_ROWS];
-		// Without the links there is room for the issues
-		const shown = placeIssues(new EmbedBuilder({ ...page, fields: removeDataLinks(fields) }), own);
+		const shown = placeIssues(new EmbedBuilder({ ...page, fields }), own);
 		return { award: own, post: { ...rest, embeds: [shown], components, files: [createJsonAttachment(own)] } };
 	});
-}
-
-/// An approval post's fields without the Data links that a post without a file works from
-function removeDataLinks(fields)
-{
-	return fields.map(field => ({ ...field, value: field.value.replace(DATA_LINK_REGEX, '') }));
 }
 
 ///
@@ -328,4 +322,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, removeDataLinks, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };

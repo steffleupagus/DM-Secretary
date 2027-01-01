@@ -2,12 +2,17 @@
 /// What a DM is told when a button on an approval post didn't do what they clicked: it was refused, something broke, or something else was
 /// done instead. Only text: posts.js shows it (sendClickReply). Grouped by button, so that each text has a name that is found with one search.
 ///
+const mod = process.env.mod || "";
+const config = require(`../../config/${mod}_config.json`);
+
 const CLICK_REPLY =
 {
 	/// For more than one button. `type` is the award's kind, 'duel' or 'scene'
 	COMMON:
 	{
 		BUSY: 'Another click on this post is being handled. Try again in a moment.',
+		/// The post is from before its buttons worked as they do now: it has no award file, or no choices in it. Players see this too, on Assign XP
+		BUTTONS_EXPIRED: `These buttons have expired. Please ask a <@&${config.role.Staff}> member for assistance.`,
 		FAILED: 'Something went wrong, and the debug channel has the details.',
 		ALREADY_DECIDED: (type) => `This ${type} has already been decided.`,
 		/// Reject was cancelled or not answered

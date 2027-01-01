@@ -1,18 +1,13 @@
 ///
-/// Shadow mode for scenes: after a scene is closed, works out everyone's exp again with the new code, and posts how the two compare in
-/// the scene debug channel. It saves and pays nothing, and players and DMs don't notice. Called by runShadowIfEnabled in funcsScene.js.
-/// award.js compares and posts with the same functions, before it puts an award file on a scene's approval post.
-///
-/// Who played whom is taken over from the live bot, not worked out again, because that would ask the players twice.
+/// Checks that a scene's new award says the same as its approval post will: works out how the two compare, and posts it in the scene debug channel if
+/// they differ. Used by createSceneAward in award.js, which then makes no award, so that the scene stays open.
+/// "live" is what the post says (makeSceneAward in funcsScene.js), and "new" what the award says (calcSceneRewards in calc.js).
 ///
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
 const ExpUtils = require('../../../expUtils.js');
 const { LEVEL } = require('../../constants.js');
-const { consolidateData } = require('../../participants/roleplay.js');
-const { reportFault } = require('../../report.js');
 const { DEBUG_FILE_NAME, createJsonAttachment } = require('../../awardFile.js');
-const { calcSceneRewards } = require('./calc.js');
 
 /// Most text to put in the post. Discord allows 4096 characters, and the rest is left spare for the line that says who was left out
 const MAX_COMPARISON_LENGTH = 4000;
@@ -26,33 +21,7 @@ const COMPARED_VALUES = [
 ];
 
 ///
-/// Compare a scene that has been closed, and post the result. Never throws: whatever goes wrong is posted in the debug channel.
-/// Works in two steps: work out and compare the exp, then post it. If one breaks, the error post says which it was.
-/// @client: The Discord client
-/// @scene: The closed scene:
-///     channel      the id of the channel it was in
-///     start        the link to its first message
-///     live         the live bot's characters, merged and with their multiplier
-///     characters   a copy of the same characters from before they were merged. It is used up
-///
-async function shadowScene(client, scene)
-{
-	let step = 'score';
-	try
-	{
-		const result = calcSceneRewards(consolidateData(scene.characters));
-		const comparison = compareSceneRewards(scene.live, result);
-		step = 'post';
-		await postSceneComparison(client, scene, comparison, { live: scene.live, new: result });
-	}
-	catch (error)
-	{
-		await reportFault(error, { client, type: 'scene', channel: scene.channel, step, data: scene });
-	}
-}
-
-///
-/// One of the live bot's characters, in the same terms as calcSceneRewards gives them. The exp and RPP are what it would pay on approval, before the
+/// A character as the approval post shows it, in the same terms as calcSceneRewards gives them. The exp and RPP are what that is worth on approval, before the
 /// daily cap. An NPC without RPP is waiting for the player's choice, and so earns nothing yet.
 ///
 function calcOldReward({ user, char, level, xp: mult, rpp })
@@ -67,7 +36,7 @@ function calcOldReward({ user, char, level, xp: mult, rpp })
 ///
 /// Compare every character's level, multiplier, exp and RPP. The same character means the same player and the same name, so another
 /// player shows as a character that only one side has.
-/// @live: The live bot's characters, merged and with their multiplier
+/// @live: The characters as the approval post shows them, merged and with their multiplier
 /// @result: The new code's, from calcSceneRewards
 /// → { same, lines }: whether everything matched, and a line of text for each character, those that differ first
 ///
@@ -118,14 +87,15 @@ function getLevelName(level)
 }
 
 ///
-/// Post the comparison. If something differs, both sides' data goes with it as a file.
+/// Post a comparison in which something differs, with both sides' data as a file.
+/// @scene: { channel, start }: the id of the scene's channel, and the link to its first message
 /// @data: Both sides' characters, for that file
-/// @note: Optionally, a line to add at the top
+/// @note: A line to add at the top
 ///
-async function postSceneComparison(client, { channel, start }, { same, lines }, data, note = null)
+async function postSceneComparison(client, { channel, start }, lines, data, note)
 {
 	// Add lines while they fit. Those that differ come first, so they are the last to be left out
-	let description = `<#${channel}> · [Scene start](${start})\n${note ? `${note}\n` : ''}`, shown = 0;
+	let description = `<#${channel}> · [Scene start](${start})\n${note}\n`, shown = 0;
 	while (shown < lines.length && description.length + lines[shown].length < MAX_COMPARISON_LENGTH)
 		description += `\n${lines[shown++]}`;
 	if (shown < lines.length)
@@ -133,10 +103,10 @@ async function postSceneComparison(client, { channel, start }, { same, lines }, 
 
 	const debugChannel = await client.channels.fetch(config.debug.scene);
 	await debugChannel.send({
-		embeds: [{ title: `Scene shadow: ${same ? 'no differences' : 'different'}`, description }],
-		files: same ? [] : [createJsonAttachment(data, DEBUG_FILE_NAME)],
+		embeds: [{ title: 'Scene not closed: two different results', description }],
+		files: [createJsonAttachment(data, DEBUG_FILE_NAME)],
 		allowedMentions: { parse: [] },		// Names are for reading: never ping anyone
 	});
 }
 
-module.exports = { shadowScene, compareSceneRewards, postSceneComparison };
+module.exports = { compareSceneRewards, postSceneComparison };

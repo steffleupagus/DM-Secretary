@@ -3,7 +3,6 @@ const { ActionRowBuilder,
 		ButtonStyle,
 		ComponentType,
 		InteractionType,
-		MessageMentions,
 		ModalBuilder,
 		StringSelectMenuBuilder,
 		StringSelectMenuOptionBuilder,
@@ -26,74 +25,6 @@ const Time = {
 const PROMPT_TIME = Time.Std;
 const INTERACT_TIME = Time.Std;
 const MODAL_INPUT_TIME = Time.Extended;
-
-////
-// Prompt the user to ping another user
-//@channel			- the prompt should be sent to
-//@prompt			- displayed to the users
-//@users			- array of user IDs that can respond to this prompt
-//@time 			- time (in seconds) to wait for the user input
-async function promptUserPing(channel, prompt, users=[], time=PROMPT_TIME)
-{
-	var response = null;
-	var responses = ["cancel","c","skip","s"];
-
-	const validUserFilter = (m) =>
-	{
-		const member = m.member;
-		const modDM = Utils.hasAnyRole(member, dmRoles);
-		const validUser = !users || users.includes(m.author.id) || modDM;
-		return validUser;
-	}
-
-	const validResponseFilter = (m) =>
-	{
-		const userMentions = m.mentions.users.size > 0;
-		const regex = new RegExp(MessageMentions.UsersPattern,"gi")
-		const regexMentions = ([...m.content.matchAll(regex)]).length > 0;
-		const alternate = responses.includes(m.content.toLowerCase());
-		const validResponse = (userMentions || regexMentions || alternate);
-		return validResponse;
-	}
-
-	const filter = (m) =>
-	{
-		const validUser = validUserFilter(m);
-		const validResponse = validResponseFilter(m);
-		return validUser && validResponse;
-	};
-
-	await channel.awaitMessages({ filter, max: 1, time: time, errors: ['time'] })
-	.then(collected =>
-	{
-		collected = collected.first();
-		if (!responses.includes(collected.content.toLowerCase()))
-		{
-			const userMentions = collected.mentions.users;
-			if (userMentions.size > 0)
-				response = userMentions.first().id;
-			else
-			{
-				const regex = new RegExp(MessageMentions.UsersPattern,"gi")
-				const regexMentions = [...collected.content.matchAll(regex)];
-				if (regexMentions.length > 0)
-					response = regexMentions[0][1];
-			}
-		}
-		else
-		{
-			response = collected.content.toLowerCase();
-		}
-		collected.delete();
-	})
-	.catch(collected =>
-	{
-		channel.send('Timeout waiting for response.')
-		.then(msg => { setTimeout(() => { if (msg && !msg.deleted){ msg.delete() } }, 30000) });
-	});
-
-	return response;
-}
 
 ////
 // Prompt users with a series of button options
@@ -702,7 +633,6 @@ async function promptModal(interaction, title="Modal", customId="modal", inputs 
 }
 
 module.exports = {
-	promptUserPing,				//Nothing uses this any more, and Scene 10 of the awards plan removes it
 	promptUserButton,			//<-- funcsDuels: Use buttons for confirming a duel
 	promptModal,				//<-- cmdGuild: Prompt for character name
 	collectSelectInteractions,	//<-- cmdGuild: Prompt for character from list in main interaction reply

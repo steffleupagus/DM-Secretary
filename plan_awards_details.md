@@ -1412,7 +1412,7 @@ Three parts, each its own pull request.
     refused as not a 1v1. A character on record for another player than was confirmed is refused as `DUEL_CHANGED`.
   - **`onClosed` and `makeAward` are gone,** as only shadow mode and the setting needed them.
   - **The setting is still in both configs, unread.** `/expcap` always takes duels from the cap record.
-  - **Posts without a file:** any button answers privately that the post is too old (`NO_AWARD_FILE` in `cmd_EndDuel.js`).
+  - **Posts without a file:** any button answers privately that it has expired (`COMMON.BUTTONS_EXPIRED` in `replies.js`).
   - **The four old buttons are gone everywhere,** also from `getDuelDecisionLabel` (decided 2026-12-25): no old post that matters still needs them.
     The code for waiting posts with old buttons, and for a decision with one that was cut off, was removed on 2026-12-25: no such posts are left (owner).
     A button that `duelButtonActions` in `cmd_EndDuel.js` doesn't list now does nothing.
@@ -2097,7 +2097,7 @@ combined RP and one cap charge.
 
 §10.
 
-**Part 1, built on 2026-12-31 (tests pass on Replit and in DEV, owner, 2026-12-31), smaller than planned below.** Scenes 2 and 8 had done most of it.
+**Part 1, live since 2026-12-31 (PR 296), smaller than planned below.** Scenes 2 and 8 had done most of it.
 
 - `autoCloseScene` in `funcsScene.js` stays, and `threadUpdate.js` still calls it through the command's `autoClose`. There is no `triggers.js` or `Awards.close`: with one caller they would only add a layer. Table 2 decides what tables need.
 - `CLOSE.AUTO` comes from `findSceneIssues`, if `closure.mode` is 'archive'. It has no data. Scenes that closed by themselves before this don't get it.
@@ -2113,7 +2113,7 @@ As planned:
   Replaces `autoCloseScene`. *Done when:* archiving a thread on the live bot posts an auto-closed DM approval and the thread
   ends archived (decision 110).
 
-**Part 2, Avrae's `!br`, built on 2026-12-31 (decision 111; to be run on Replit).**
+**Part 2, Avrae's `!br`, live since 2026-12-31 (PR 296, decision 111).**
 
 - `handlers/message/avraeBreakMsg.js` acts if the author is `config.bots.avrae`, the message is a break and nothing else (`isOnlySceneBreak` in `messageUtils.js`, because `BreakRegex` also finds six dashes inside a longer post), and the channel awards scene exp: an RP channel or thread
   with `isRPExpEligible`, but not a duel's RP channel or a table's RP thread. Its `build` is `config.PRODUCTION`.
@@ -2125,10 +2125,21 @@ As planned:
 
 ### Scene 10 — Remove the old scene code
 
-- **Delete old scene approval code.** `retrieveData`, `generateDMEmbed`, `generatePlayerXPField`, `handle*`,
-  tinyurl constants. Pure deletion PR, after a week `on`. Also `askCharacterReassignment` with its `canReset`, the `options` of `processCharData`, and the Reset text for Edit in
-  `constructLevelQuery` (`participants/prompts.js`), which nothing uses since Scene 7 part 1, and `promptUserPing` (`promptUtils.js`), unused since part 5.
-- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that the scene is too old and to ask a DM. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
+**Built 2026-12-31 on `award_scene_cleanup`; to be run on Replit and in DEV.** How it turned out:
+
+- **Gone from `funcsScene.js`:** `retrieveData`, `handleApprove`, `handleReject`, `handleUndo`, `handleUndoExp`, `handleEdit`, `askCharacterReassignment`, `generatePlayerXPField`, `generateXPEmbed`, the Data links with the
+  tinyurl constants, and the old way in `assignNPC`. So it no longer uses `dailyExp` or the RPP service. Nothing uses `updateDailyExp` any more; it goes in Finish 2.
+- **Gone elsewhere:** `countNPCAgainstCap` and `payNPCRpp` (`assignExp.js`), `removeDataLinks` (`award.js`), `promptUserPing` (`promptUtils.js`), `forcePrompt`, `npcAssign`, `options` and `sameUser` of `processCharData`, and
+  the Reset and Skip texts for the old Edit in `prompts.js`.
+- **`generateDMEmbed` stays,** because it builds the approval posts. Its characters come from `buildSceneCharacterFields`, which Edit uses too.
+- **How much goes on a post** is now in `APPROVAL_POST`: 12 characters, with room for a note and the warnings. The Data links limited it to about that before, and without them there would have been more than the 25 fields Discord allows.
+- **`sendPlayerAwardLog` gives nothing.** For an approval, the characters come from `buildSceneLogPost`, as they did after a choice, and for a rejection from `buildRejectedFields` (both in `logPost.js`). `giveSceneRewards` only gives back the award.
+- **Without an award the scene stays open (decision 113).** `createSceneAward` still reports by itself and gives null. `makeSceneAward` in `funcsScene.js` then throws `ERROR_NO_AWARD`, which `reportCloseFault` doesn't report a second time.
+- **The setting is still in both configs, unread,** as for duels. `runShadowIfEnabled` and `shadowScene` went with it. `shadow.js` is now `awardCheck.js`, and keeps `compareSceneRewards` and `postSceneComparison`, which `createSceneAward` uses as a check. Finish 1 decides what
+  becomes of that.
+- **Posts without a file:** the buttons answer privately that they have expired (`COMMON.BUTTONS_EXPIRED` in `replies.js`, also used for duels and Assign XP). While an approval isn't finished, Assign XP says to try again once the scene is approved (`UNDONE`). A button that isn't in `sceneButtonActions` does nothing.
+- Tests: the exp log posts of an approval and a rejection are written out in `sceneApproval.test.js`. Those texts were also run against the old code, and were the same.
+- **The one exception (decision 78):** Assign NPC XP on an entry without the waiting mark, with or without a file, answers that it has expired and to ask Staff. Players need no cutoff date, because the past scenes have all been given RPP already (owner, 2026-12-27).
 
 ### Scene 11 — Paired channels: one award
 
@@ -2189,7 +2200,7 @@ With everything duels and scenes already have: cap record, Undo, RPP, choices, e
 
 ### Finish 1 — Remove the settings and shadow mode
 
-- **Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers. For duels only the unread flag is left (Duel 13).
+- **Remove flags and shadow mode.** The `FEATURES.AWARDS` flags, shadow runner and tinyurl leftovers. For duels only the unread flag is left (Duel 13), and for scenes the flag and the check in `types/scene/awardCheck.js` (Scene 10).
 
 ### Finish 2 — Remove the old cap store
 
@@ -2762,6 +2773,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     `config.PRODUCTION` check.
 111. **Avrae's `!br` doesn't close a scene — decided (2026-12-31).** The break is deleted, and the players are told to use `/scene`. Closing the scene instead was considered: but a break doesn't say that everyone is finished, and closing by itself asks nobody who is who
     or whether the levels are right. Scene 9 part 2.
+112. **Scene 10 doesn't wait for a week after Scene 9 — decided (2026-12-31).** Old code goes a week after its replacement is live. Award files replaced the old scene code, and are on for the live bot since 2026-12-24.
+113. **A scene without an award file stays open — decided (2026-12-31).** As for duels (61). The old buttons, which worked without a file, are gone. Nothing is posted, the reason is in the debug channel, and the scene can be closed again.
 
 ## 17. Risks
 
