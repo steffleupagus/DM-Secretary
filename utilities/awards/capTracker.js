@@ -56,6 +56,24 @@ const hasWaitingNote = (day) => day.awards.some(c => c.waiting);
 /// Whether a contribution is only the note of RPP that was paid, or was taken back (0)
 const isRppNote = (c) => c.rppPaid !== undefined && c.appliedMult === 0;
 
+///
+/// What an award counted for a character before, for example before a restart, or undefined. A waiting note or a note of RPP isn't exp that was counted.
+/// They can have the same pid, for a Level 20 who keeps their exp, or if an NPC has the name of the character who gets its exp
+///
+const findCountedExp = (rec, awardId, pid) =>
+	Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid && !c.waiting && !isRppNote(c));
+
+///
+/// How much of what someone earned fits in what is left of a day. Never less than nothing, even if the day is already over the cap.
+/// @day: The day in the character's record, or undefined if nothing was counted on it
+/// → { prevMult, appliedMult }, as countAwardAgainstCap gives them
+///
+function calcWhatFits(day, type, earned)
+{
+	const prevMult = sumDayCapUsed(day, type);
+	return { prevMult, appliedMult: tidyFloat(Math.min(earned, Math.max(0, getDailyCapMult(type) - prevMult))) };
+}
+
 /// Take days that are too old out of a record (not saved yet). `keep` is the day being written, which stays however old
 function removeExpiredDays(rec, now, keep)
 {
@@ -128,24 +146,39 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		{
 			results.push(await updateCapRecord(user, char, (rec) =>
 			{
-				// Counted already, for example before a restart: give back the same as then. A waiting note or a note of RPP isn't exp that was counted.
-				// They can have the same pid, for a Level 20 who keeps their exp, or if an NPC has the name of the character who gets its exp
-				const old = Object.values(rec.days).flatMap(day => day.awards).find(c => c.awardId === awardId && c.pid === pid && !c.waiting && !isRppNote(c));
+				// Counted already: give back the same as then
+				const old = findCountedExp(rec, awardId, pid);
 				if (old)
 					return { save: false, prevMult: old.prevMult, appliedMult: old.appliedMult };
 
 				// Clear out old days on the way
 				removeExpiredDays(rec, clock(), key);
 				const day = rec.days[key] ??= { awards: [] };
-				// What fits in what is left of the day. Never less than nothing, even if the day is already over the cap
-				const prevMult = sumDayCapUsed(day, type);
-				const appliedMult = tidyFloat(Math.min(earned, Math.max(0, getDailyCapMult(type) - prevMult)));
+				const { prevMult, appliedMult } = calcWhatFits(day, type, earned);
 				day.awards.push({ awardId, pid, ledger: type, appliedMult, prevMult, forgiven: false, at: clock() });
 				return { prevMult, appliedMult };
 			}));
 		}
 		// Only the amounts go back to the caller
 		return results.map(({ prevMult, appliedMult }) => ({ prevMult, appliedMult }));
+	}
+
+	///
+	/// What countAwardAgainstCap would give back, without counting or saving anything (Calcs on a duel, types/duel/details.js).
+	/// @award: As for countAwardAgainstCap, with { user, char, earned } as entries
+	/// → for each entry, in the same order: { prevMult, appliedMult, isCounted }. isCounted says that the award was counted for them already, and the
+	///   amounts are from then
+	///
+	async function previewAwardCap({ awardId, type, closedAt, entries })
+	{
+		const key = time.getDayKey(closedAt);
+		return await Promise.all(entries.map(async ({ user, char, earned }) =>
+		{
+			const rec = await store.loadCapRecord(user, char);
+			const old = findCountedExp(rec, awardId, `${user}:${char}`);
+			const { prevMult, appliedMult } = old ?? calcWhatFits(rec.days[key], type, earned);
+			return { prevMult, appliedMult, isCounted: old !== undefined };
+		}));
 	}
 
 	///
@@ -342,7 +375,7 @@ function createLedger({ store = CapRecordDB.awardCapDB(), clock = Date.now } = {
 		}
 	}
 
-	return { countAwardAgainstCap, refundAwardCap, refundEntryCap, saveWaitingNotes, removeWaitingNote, getExpiredWaitingNotes, saveRppPaid, getRppPaid,
+	return { countAwardAgainstCap, previewAwardCap, refundAwardCap, refundEntryCap, saveWaitingNotes, removeWaitingNote, getExpiredWaitingNotes, saveRppPaid, getRppPaid,
 		getCharCapUsed, resetDayCap, clearOldDays };
 }
 

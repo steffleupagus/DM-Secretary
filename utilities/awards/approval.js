@@ -5,12 +5,13 @@
 ///              progress kept in a rewardStatus record (statusRecordDB.js) until the file is saved. What the DM is told is in replies.js
 ///   testing    DEV only: the Day Back button moves a waiting duel back a day, for trying a late approval, and the Break button
 ///              breaks on purpose, for trying the error report
-/// Undo and Reopen, which take a decision back, are in undo.js, the Note button in notes.js, and the Edit button in edit.js.
+/// Undo and Reopen, which take a decision back, are in undo.js, the Note button in notes.js, the Edit button in edit.js, and Calcs and
+/// Inspect, which only show something, in types/duel/details.js.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 const Mutex = require('../mutexUtils.js');
 const DuelUtils = require('../funcsDuel.js');
-const { CAP, NOTE, PREFIX, STATUS } = require('./constants.js');
+const { CAP, DUEL_DETAILS_ROW, NOTE, PREFIX, STATUS } = require('./constants.js');
 const { askRejectionReason } = require('./approvalPrompts.js');
 const { placeEditedMark, placeLevelReminder } = require('./edit.js');
 const { createLedger } = require('./capTracker.js');
@@ -22,13 +23,14 @@ const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('./statusRecordDB.js');
 const { createJsonAttachment, hasAwardFile, readAwardForChange, saveAwardToPost } = require('./awardFile.js');
+const { calcCappedDuelExp, calcDuelMult } = require('./types/duel/calc.js');
 const time = require('./time.js');
 
 /// The Reject button. The other button that decides a duel is Approve
 const REJECT_BUTTON = `${PREFIX.DUEL}decline`;
 
 /// The buttons a decided duel's post gets: one to take the decision back (undo.js), Undo for an approved duel and Reopen for a
-/// rejected one, and Note (notes.js)
+/// rejected one, and Note (notes.js). Below them are Calcs and Inspect, as before the decision
 const DUEL_UNDO_ROW = buildDecidedRow('Undo', 'duel.undo');
 const DUEL_REOPEN_ROW = buildDecidedRow('Reopen', 'duel.reopen');
 
@@ -331,19 +333,12 @@ async function countDuelAgainstCap(award, awardId, button, sides)
 {
 	if (button === REJECT_BUTTON)
 		return sides;
-	// The cap record counts in parts of the per-duel limit. Levels 0-2 have a limit of 0, and earn nothing
-	const limitOf = (level) => CAP.DUEL.EXP[level] ?? 0;
-	const entries = sides.map(s => ({ user: s.uid, char: s.char, earned: limitOf(s.level) > 0 ? s.xp.xp / limitOf(s.level) : 0 }));
+	// The cap record counts in parts of the per-duel limit
+	const entries = sides.map(s => ({ user: s.uid, char: s.char, earned: calcDuelMult(s.level, s.xp.xp) }));
 	const counted = await createLedger().countAwardAgainstCap({ awardId, type: 'duel', closedAt: award.loggedAt, entries });
 
 	const reset = Math.floor(time.getNextCapReset(award.loggedAt) / 1000);
-	return sides.map((side, i) =>
-	{
-		const { earned } = entries[i], { prevMult, appliedMult } = counted[i], limit = limitOf(side.level);
-		// Exp in whole numbers, scaled by how much of what they earned fitted under the cap
-		const xp = earned > 0 ? Math.round(side.xp.xp * appliedMult / earned) : 0;
-		return { ...side, xp: { xp, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT, reset } };
-	});
+	return sides.map((side, i) => ({ ...side, xp: { ...calcCappedDuelExp(side.level, side.xp.xp, counted[i]), reset } }));
 }
 
 ///
@@ -368,6 +363,7 @@ function getDuelFromAward(award)
 ///
 /// The approval post's last edit when a duel is decided: its new text, with the decision saved in its file in the same edit, so
 /// the two can't disagree. An approved duel gets the Undo button, and a rejected one the Reopen button (both in undo.js).
+/// Calcs and Inspect stay.
 /// The note is put on the post again, because a rejection's reason may just have changed it.
 /// @message: The DM approval post
 /// @award: The award, still waiting, with its note as it should be saved
@@ -378,7 +374,7 @@ function getDuelFromAward(award)
 async function saveDuelDecisionToPost(message, award, click, view, result)
 {
 	const decided = buildDecidedDuel(award, click, result);
-	const components = decided.status === STATUS.APPROVED ? [DUEL_UNDO_ROW] : [DUEL_REOPEN_ROW];
+	const components = [decided.status === STATUS.APPROVED ? DUEL_UNDO_ROW : DUEL_REOPEN_ROW, DUEL_DETAILS_ROW];
 	return await saveAwardToPost(message, decided, { embeds: [placeNote(view.embeds[0], decided, NOTE.FIELDS_ABOVE)], components });
 }
 

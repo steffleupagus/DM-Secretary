@@ -68,6 +68,8 @@ const duelButtonActions = {
 	"duel.reopen":   { run: () => require(`../../utilities/awards/undo.js`).reopenDuel },		// take back a rejection (Duel 8)
 	"duel.note":     { run: () => require(`../../utilities/awards/notes.js`).editNote, popup: true },	// add, edit or remove the note (Duel 9)
 	"duel.edit":     { run: () => require(`../../utilities/awards/edit.js`).editDuel },		// change the winner or the exp by hand (Duel 10)
+	"duel.calcs":    { run: () => require(`../../utilities/awards/types/duel/details.js`).showDuelCalcs },		// how each amount was worked out (Duel 15)
+	"duel.inspect":  { run: () => require(`../../utilities/awards/types/duel/details.js`).showDuelInspect },	// who did what, and why (Duel 15)
 	// Move the duel back a day in its file, to try a late approval
 	"duel.backdate": { run: () => require(`../../utilities/awards/approval.js`).backdateDuel, dev: true },
 	// Break on purpose, to try the error report

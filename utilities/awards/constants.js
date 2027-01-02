@@ -1,7 +1,7 @@
 ///
 /// Fixed values: the numbers the duel and scene reward maths is based on, the daily cap record's settings and clock, an award's statuses,
 /// how the players in a session's roleplay are recognized, the progress texts, what DMs are asked when deciding or changing an award,
-/// the Note and Edit buttons, the warnings on an approval post, and the picture and spacer on every duel post.
+/// the Note, Edit, Calcs and Inspect buttons, the warnings on an approval post, and the picture and spacer on every duel post.
 ///
 const { ButtonStyle, ComponentType } = require('discord.js');
 
@@ -158,6 +158,14 @@ const NOTE =
 	FIELDS_ABOVE: ['Links', 'Transcript', 'Data'],
 };
 
+/// The Calcs and Inspect buttons (types/duel/details.js), in a row of their own on every approval post of a duel, whatever its status. In Discord's own
+/// shape, as NOTE.BUTTON
+const DUEL_DETAILS_ROW = { type: ComponentType.ActionRow, components:
+[
+	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '🧮' }, label: 'Calcs', custom_id: 'duel.calcs' },
+	{ type: ComponentType.Button, style: ButtonStyle.Secondary, emoji: { name: '🔍' }, label: 'Inspect', custom_id: 'duel.inspect' },
+] };
+
 /// The Edit button, what it asks, and the line that shows a duel was changed by hand (edit.js, reverse.js, askDuelEditDetails in approvalPrompts.js)
 const EDIT =
 {
@@ -218,7 +226,7 @@ const EDIT =
 	POPUP_TITLE: 'Edit the duel',
 	EXP_LABEL: (calc) => `New exp (empty: as calculated, ${calc})`,
 	LEVEL_LABEL: (max) => `Correct level (1 to ${max})`,
-	REASON_LABEL: 'Why? Only DMs see it, in the award file',
+	REASON_LABEL: 'Why? Only DMs see it, with Inspect',
 	/// Above the spacer on the approval post and in the exp log post. It never says why, so that the posts stay short
 	EDITED_MARK: '✏️ *Manually updated by a DM*',
 	/// In the exp log post, under the exp of a character whose level was corrected.
@@ -372,5 +380,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, DUEL_DETAILS_ROW, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

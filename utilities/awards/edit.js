@@ -11,7 +11,7 @@
 ///   placeLevelReminder  adds a line to the exp log post for a character whose level was corrected: run !xp
 /// Taking changes back, also in Edit's menu, is in reverse.js.
 /// Every change is kept in the award's corrections, with its reason: { user, at, field, from, to, reason }. The reason is only in
-/// the file, for DMs. The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
+/// the file, and DMs see it with Inspect (types/duel/details.js). The posts just say that the duel was changed, in one line however many changes there are, so they stay short.
 ///
 const { EmbedBuilder } = require('discord.js');
 const mod = process.env.mod || "";

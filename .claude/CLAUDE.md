@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (done), Scene 11 (with 12, in progress), Scene 13, Duels 15-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (done), Scene 11 with 12 (done), Scene 13 (dropped), Duel 15 (in progress), Duel 16 (dropped), Duels 17-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -42,7 +42,8 @@ RPP awards that DMs approve.
 - **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3) and pays RPP (Scene 4).
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
-  - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`.
+  - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`, and what of it fits under the daily cap.
+  - `types/duel/details.js` is the Calcs and Inspect buttons on a duel's post: two private views that change nothing.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `issues.js` shows the warnings and notes about a duel's closing on the approval post. Their texts are `ISSUE` in `constants.js`, and `findDuelIssues` in `types/duel/award.js` works out which a duel has, and `findSceneIssues` in `types/scene/award.js` which a scene has.
   - `payout.js` pays the RPP of an award and takes it back. Each payment is noted in the cap record (`capTracker.js`), so it is made once. Undo reads the amounts from

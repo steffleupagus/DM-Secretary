@@ -673,7 +673,7 @@ test('a test doesn\'t offer to abort', async (t) => {
 ///   channel, which should only be exp log posts, what each clicking DM was told, the private menus they were shown, the award file
 ///   afterwards, the debug channel's posts, the edits to the DMs' post, the cap record, the approvals in progress, the ids of deleted
 ///   posts, the bot's reactions on the initiative post, the DMs' post's text afterwards, the edits to the exp log post, and the text
-///   each pop-up, Note's, Explain's or Edit's, started with (null for an empty box)
+///   each pop-up, Note's, Explain's or Edit's, started with (null for an empty box). Also shown: each of those replies as a whole embed
 ///
 async function approve(t, { button = 'duel.approve', closing = {}, change = null, clicks = 1, then = null, fails = null,
 	rejectAs = 'explain', logCutOff = false, store = memoryStore(), postId = '600000000000000001', first = [],
@@ -834,7 +834,7 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 	};
 	// Each DM's click, answered privately. A reply with a menu is kept in `asked`; of the others, only the words are kept,
 	// without the spacer that ends every duel embed. Taking the menu off afterwards changes no words, so it isn't kept
-	const replies = [], asked = [];
+	const replies = [], asked = [], shown = [];
 	const editReply = async (reply) =>
 	{
 		if (reply.components?.length)
@@ -843,7 +843,9 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 			return menu;
 		}
 		if (reply.embeds)
-			replies.push(reply.embeds[0].description.replace(`\n${LAYOUT.SPACER}`, ''));
+			shown.push(JSON.parse(JSON.stringify(reply.embeds[0])));
+		if (reply.embeds)
+			replies.push(shown.at(-1).description.replace(`\n${LAYOUT.SPACER}`, ''));
 	};
 	///
 	/// One DM's click on a button. Note's pop-up opens on the click itself: what it started with is kept in `popups`, and it is
@@ -888,7 +890,7 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 	if (then)
 		await click(then);
 	return { log, replies, asked, file: JSON.parse(file), debug, edits, store, status, deleted, reactions, embed, logEdits,
-			 popups };
+			 popups, shown };
 }
 
 /// The id every exp log post gets in approve(), and the bot's own user id
@@ -999,8 +1001,8 @@ test('Break does nothing on the live bot', async (t) => {
 	assert.deepEqual([debug.length, replies.length], [0, 0]);
 });
 
-/// A waiting post has one row of buttons, and in DEV a second one for testing, which live doesn't have
-test('a waiting post has one row of buttons, and DEV has a second', async (t) => {
+/// A waiting post has two rows of buttons, and in DEV a third one for testing, which live doesn't have
+test('a waiting post has two rows of buttons, and DEV has a third', async (t) => {
 	const { dm: [post] } = await closeDuel(t, { dev: LOADED_IN_DEV });
 	assert.deepEqual(buttonIds(post), WAITING_BUTTONS);
 });
@@ -1149,10 +1151,10 @@ test('an approved duel gets the Undo button, in the same edit as its file', asyn
 	const last = approved.edits.at(-1);
 	assert.ok(last.embeds && last.files, 'the text and the file in one edit');
 	assert.equal(JSON.parse(last.files[0].attachment.toString()).status, 'approved');
-	assert.deepEqual(last.components.map(row => row.components.map(button => button.custom_id)), [['duel.undo', 'duel.note']]);
+	assert.deepEqual(last.components.map(row => row.components.map(button => button.custom_id)), [['duel.undo', 'duel.note'], DETAIL_BUTTONS]);
 
 	const rejected = await approve(t, { button: 'duel.decline' });
-	assert.deepEqual(rejected.edits.at(-1).components.map(row => row.components.map(button => button.custom_id)), [['duel.reopen', 'duel.note']]);
+	assert.deepEqual(rejected.edits.at(-1).components.map(row => row.components.map(button => button.custom_id)), [['duel.reopen', 'duel.note'], DETAIL_BUTTONS]);
 });
 
 /// A duel can only be decided once: a click on a decided one, or two clicks at once, give one exp log post.
@@ -1345,8 +1347,11 @@ test('a rejection cut off after its exp log post keeps its reason', async (t) =>
 /// The buttons on the DMs' post, by id, row by row. Builders turn into plain data as JSON
 const buttonIds = (edit) => JSON.parse(JSON.stringify(edit.components)).map(row => row.components.map(button => button.custom_id));
 
+/// The row with Calcs and Inspect, which every post has
+const DETAIL_BUTTONS = ['duel.calcs', 'duel.inspect'];
+
 /// A waiting post's buttons, as buttonIds gives them
-const WAITING_BUTTONS = [['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])];
+const WAITING_BUTTONS = [['duel.approve', 'duel.decline', 'duel.edit', 'duel.note'], DETAIL_BUTTONS, ...(LOADED_IN_DEV ? [['duel.backdate', 'duel.break']] : [])];
 
 /// Whether Approve can be clicked on a waiting post
 const canApprove = (post) => !JSON.parse(JSON.stringify(post.components))[0].components.find(button => button.custom_id === 'duel.approve').disabled;
@@ -2125,6 +2130,150 @@ test('Edit notices another change even if there are as many as before', async (t
 	assert.equal(edits.length, 1);
 });
 
+// ── Calcs and Inspect ───────────────────────────────────────────────────
+
+/// The embed that the last click showed privately, with its fields as [name, value]
+const lastShown = ({ shown }) => ({ ...shown.at(-1), fields: (shown.at(-1).fields ?? []).map(({ name, value }) => [name, value]) });
+
+/// The lines of the winner's and the loser's fields in Calcs
+const calcLines = (result) => lastShown(result).fields.map(([, value]) => value.split('\n'));
+
+/// Alder (level 5) beat Corin Vale (level 6). There are 600 exp and 24 gold for level 6
+test('Calcs shows how a waiting duel\'s amounts were worked out', async (t) => {
+	const result = await approve(t, { button: 'duel.calcs' });
+	const { title, description, fields, footer } = lastShown(result);
+	assert.deepEqual([title, description, footer.text],
+		['🧮 Calcs', `**To share** (level 6): \`600\` exp, \`24\` gold\n${LAYOUT.SPACER}`, 'If approved now. Gold isn\'t given yet']);
+	// Three quarters of 24 gold is 18, but level 5 can only get 16
+	assert.deepEqual(fields, [
+		['👑 Win: Alder (Level 5)', 'Exp: `600` × 75% = `450`\nGold: `24` × 75% = `16` (level 5 limit)\nDaily cap: `0` + `450` = `450` / `500`\n**Gets `450` exp**'],
+		['💀 Loss: Corin Vale (Level 6)', 'Exp: `600` × 25% = `150`\nGold: `24` × 25% = `6`\nDaily cap: `0` + `150` = `150` / `600`\n**Gets `150` exp**'],
+	]);
+});
+
+/// Looking changes nothing: not the post, the file, the cap record, or the exp log. It works on a decided duel too
+test('Calcs and Inspect change nothing', async (t) => {
+	for (const button of ['duel.calcs', 'duel.inspect'])
+		for (const first of [[], ['duel.approve'], ['duel.decline']])
+		{
+			const before = await approve(t, { first, button: 'duel.winOnly' });
+			const after = await approve(t, { first, button });
+			assert.equal(after.shown.length, before.shown.length + 1);
+			assert.deepEqual([after.edits.length, after.log.length, after.debug.length], [before.edits.length, before.log.length, 0]);
+			// The two duels weren't closed and decided in the same millisecond
+			const withoutTimes = (file) => JSON.stringify(file).replace(/"(at|loggedAt)":\d+/g, '');
+			assert.equal(withoutTimes(after.file), withoutTimes(before.file));
+			assert.equal(after.store.records.size, before.store.records.size);
+		}
+});
+
+/// The exp that Calcs promises is the exp that Approve gives, also when the cap is nearly used up, and Calcs still says the same afterwards
+test('Calcs says what Approve gives, before and after it', async (t) => {
+	const store = memoryStore();
+	await approve(t, { store });
+	const next = { store, postId: '600000000000000002' };
+	const before = await approve(t, { ...next, button: 'duel.calcs' });
+	assert.deepEqual(calcLines(before)[0].slice(2), ['Daily cap: `450` + `50` = `500` / `500`', 'Over the cap: `400` (not given)', '**Gets `50` exp**']);
+	const after = await approve(t, { ...next, first: ['duel.approve'], button: 'duel.calcs' });
+	assert.deepEqual(after.file.participants.map(p => p.reward.xp.applied), [50, 150]);
+	assert.deepEqual(calcLines(after), calcLines(before));
+	assert.equal(lastShown(after).footer.text, 'Gold isn\'t given yet');
+	// A duel approved after it doesn't change what it says
+	await approve(t, { store, postId: '600000000000000003' });
+	const again = await approve(t, { ...next, change: (award) => Object.assign(award, after.file), button: 'duel.calcs' });
+	assert.deepEqual(calcLines(again), calcLines(before));
+});
+
+/// The cap record only keeps the last days. After that, only the file says what was given
+test('Calcs leaves out the daily cap once its record was cleared', async (t) => {
+	const { file } = await approve(t);
+	const result = await approve(t, { change: (award) => Object.assign(award, file), button: 'duel.calcs' });
+	assert.deepEqual(calcLines(result)[0].slice(2), ['**Gets `450` exp**']);
+});
+
+/// A rejected duel gives nothing, and uses none of the cap
+test('Calcs on a rejected duel', async (t) => {
+	const result = await approve(t, { first: ['duel.decline'], button: 'duel.calcs' });
+	assert.deepEqual(calcLines(result).map(lines => lines.slice(2)), [['**Gets `0` exp** (rejected)'], ['**Gets `0` exp** (rejected)']]);
+});
+
+/// A draw shares the loser's level in halves, and exp set by hand is shown next to the calculated amount
+test('Calcs shows a draw and exp set by hand', async (t) => {
+	const result = await approve(t, { first: ['duel.edit', 'duel.edit'], button: 'duel.calcs', editAs: ['outcome-draw', 'xp-1'], amountAs: '100' });
+	assert.deepEqual(lastShown(result).fields.map(([name]) => name), ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)']);
+	const [alder, corin] = calcLines(result);
+	assert.equal(alder[0], 'Exp: `600` × 50% = `300`');
+	assert.deepEqual([corin[0], ...corin.slice(2)], ['Exp: `600` × 50% = `300`', '✏️ Exp set by a DM: `100`', 'Daily cap: `0` + `100` = `100` / `600`', '**Gets `100` exp**']);
+});
+
+/// A level that earns nothing has no daily cap to show
+test('Calcs on a level that can\'t earn exp', async (t) => {
+	const result = await approve(t, { first: ['duel.edit'], button: 'duel.calcs', editAs: 'level-0', amountAs: '2' });
+	const [alder] = calcLines(result);
+	assert.deepEqual(alder, ['Exp: `600` × 75% = `0` (level 2 limit)', 'Gold: `24` × 75% = `0` (level 2 limit)', '**Gets `0` exp**']);
+});
+
+/// If the rules changed after a duel was closed, the steps no longer lead to its amounts. Calcs then says so, and goes on with the saved ones
+test('Calcs says so if the rules have changed', async (t) => {
+	const result = await approve(t, { button: 'duel.calcs', change: (award) => { award.participants.find(p => p.win).reward.xp.calc = 400; } });
+	assert.match(lastShown(result).description, /^⚠️ The rules changed since\. The saved amounts count\n/);
+	const [alder, corin] = calcLines(result);
+	assert.deepEqual([alder[0], ...alder.slice(2)], ['Exp: `600` × 75% = `450`', '⚠️ Saved: `400` exp, `16` gold', 'Daily cap: `0` + `400` = `400` / `500`', '**Gets `400` exp**']);
+	assert.ok(!corin.some(line => line.includes('Saved')));
+});
+
+/// Who closed the duel, each change with its reason, and the decision, oldest first
+test('Inspect shows who did what, and why', async (t) => {
+	const waiting = lastShown(await approve(t, { button: 'duel.inspect' }));
+	assert.deepEqual([waiting.title, waiting.fields.map(([name]) => name), waiting.fields[1][1]], ['🔍 Inspect', ['Closed', 'Approval'], '*Pending*']);
+
+	const result = await approve(t, { first: ['duel.edit', 'duel.edit', 'duel.edit', 'duel.edit', 'duel.approve'], button: 'duel.inspect',
+		editAs: ['xp-0', 'outcome-1', 'level-0', 'xp-recalculate'], amountAs: ['400', '6'] });
+	const { fields } = lastShown(result);
+	const text = fields.map(([name, value]) => [name, value.replace(/<t:\d+:f>/g, 'TIME')]);
+	const by = `TIME <@${ALDER}>`, why = '>>> HP was late';
+	assert.deepEqual(text, [
+		['Closed', `${by}\nWith \`/duel\``],
+		['✏️ Set Exp', `${by}\nAlder: \`450\` (calculated) → \`400\`\n${why}`],
+		['✏️ Change Outcome', `${by}\n\`Alder\` → \`Corin Vale\`\nCleared exp: Alder \`400\`\n${why}`],
+		['✏️ Level Correction', `${by}\nAlder: \`5\` → \`6\`\n${why}`],
+		['✏️ Recalculate', `${by}\n\`Corin Vale\` → \`Alder\`\n${why}`],
+		['✅ Duel Approved', by],
+	]);
+});
+
+/// The message menu, and a rejection that the players weren't told about
+test('Inspect shows a duel closed from the message menu, and a silent rejection', async (t) => {
+	const { fields } = lastShown(await approve(t, { closing: UNUSUAL, first: ['duel.decline'], rejectAs: 'silent', button: 'duel.inspect' }));
+	assert.match(fields[0][1], new RegExp(`<@${OUTSIDER}>\nFrom the message menu$`));
+	assert.equal(fields.at(-1)[0], '❌ Duel Rejected');
+	assert.match(fields.at(-1)[1], /\nSilent$/);
+});
+
+/// Discord refuses an embed of more than 6000 characters or 25 fields, and a field of more than 1024. The latest changes are kept
+test('many changes with long reasons still fit in Inspect', async (t) => {
+	for (const [length, count] of [[850, 30], [5, 30]])
+	{
+		const corrections = Array.from({ length: count }, (_, i) => ({ user: ALDER, at: 1.8e12 + i, field: 'level', char: 'x'.repeat(300), from: i, to: i + 1, reason: 'r'.repeat(length) }));
+		const result = await approve(t, { button: 'duel.inspect', change: (award) => { award.corrections = corrections; } });
+		const { title, description, fields } = lastShown(result);
+		assert.ok([title, description, ...fields.flat()].join('').length <= 6000 && fields.length <= 25 && fields.every(([, value]) => value.length <= 1024));
+		const shownChanges = fields.slice(2, -1);
+		assert.deepEqual(fields[1], ['✏️ Changes', `+${count - shownChanges.length} earlier`]);
+		assert.ok(shownChanges.at(-1)[1].includes('`29` → `30`'));
+	}
+});
+
+/// A file that can't be read is a fault: the debug channel gets it, and the DM is told
+test('Calcs and Inspect report a file that can\'t be read', async (t) => {
+	for (const button of ['duel.calcs', 'duel.inspect'])
+	{
+		const { replies, debug } = await approve(t, { button, change: (award) => { award.status = 'lost'; } });
+		assert.deepEqual([replies.length, debug.length], [1, 1]);
+		assert.match(replies[0], /^Something went wrong/);
+	}
+});
+
 // ── Which action a click runs ───────────────────────────────────────────
 
 ///
@@ -2161,7 +2310,7 @@ async function route(t, customId, { withFile = true, extra = {} } = {})
 
 /// Each button runs its own action, and is answered privately first
 test('each button on an approval post runs its own action, answered privately', async (t) => {
-	for (const customId of ['duel.approve', 'duel.decline', 'duel.undo', 'duel.reopen', 'duel.edit'])
+	for (const customId of ['duel.approve', 'duel.decline', 'duel.undo', 'duel.reopen', 'duel.edit', 'duel.calcs', 'duel.inspect'])
 	{
 		const { ran, deferred } = await route(t, customId);
 		assert.deepEqual(ran, [customId]);
