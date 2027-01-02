@@ -145,8 +145,9 @@ function buildCalcsLines(award, p, { fresh, pool, share, counted })
 function buildDuelInspect(award)
 {
 	const { closure, decision, corrections = [], loggedAt } = award;
-	// Files from before Duel 14 may not say who closed it
-	const closed = closure ? `${formatTime(loggedAt)} <@${closure.by}>\n${closure.mode === 'menu' ? 'From the message menu' : 'With `/duel`'}` : formatTime(loggedAt);
+	// Files from before Duel 14 may not say who closed it. Nobody did if it closed by itself
+	const how = { command: 'With `/duel`', menu: 'From the message menu', archive: 'Auto-closed' }[closure?.mode];
+	const closed = [`${formatTime(loggedAt)}${closure?.by ? ` <@${closure.by}>` : ''}`, how].filter(Boolean).join('\n');
 
 	// From the latest back, as many as fit
 	const changes = [];

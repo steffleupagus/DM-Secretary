@@ -10,6 +10,8 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const ChanUtils = require('../../utilities/channelUtils.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const command = require('../../handlers/commands/cmd_EndDuel.js');
+const menuAuto = require('../../handlers/commands/menuConcludeAuto.js');
+const threadUpdate = require('../../handlers/events/threadUpdate.js');
 const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
@@ -70,12 +72,17 @@ const PINNED = { message: { author: { id: config.bots.avrae }, content: log.mess
 ///   newer       messages in the mechanics channel after the duel
 ///   nextBreak   the scene break after the duel, if it was closed before. Only the message menu finds it
 ///   whileAsking  run while the 👍 / 👎 question is open. It gets closeAgain(channelId), which runs /duel once more in that channel
+///   auto        close it as when its thread is archived, without a command. Nobody can be asked then
+///   isArchived  whether the thread is archived by then. A post in it opens it, as on Discord
+///   noArchive   whether the thread can't be archived again
 /// → { reply, rp, mech, dm, debug, followUps, progress, isClosed }: the command's reply, the posts in each channel, what was sent
-///   through the command, what the reply said meanwhile, and whether it went through to the DMs
+///   through the command, what the reply said meanwhile, and whether it went through to the DMs. With auto, only the posts, isClosed, and isArchived:
+///   whether the thread is archived afterwards
 ///
 async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
 	rp = { posts: 10, length: 5000 }, tooLong = false, isEnded = true, isMarked = isEnded, unknown = null, newLevel = 5, wolfPlayer = null, noFiles = false,
-	noBreak = false, deleted = [], pins = [], newer = [], nextBreak = null, whileAsking = null, instead = 'leave' })
+	noBreak = false, deleted = [], pins = [], newer = [], nextBreak = null, whileAsking = null, instead = 'leave',
+	auto = false, isArchived = true, noArchive = false })
 {
 	// Put the setting back afterwards: every test shares the config
 	const before = config.DEV;
@@ -93,12 +100,21 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 			if (noBreak && id === MECH && hasBreak([post]))
 				throw new Error('No scene break');
 			posts[id].push(post);
+			channels[id].archived = false;
 			return { id: `${id}-${posts[id].length}`, url: 'https://example.com/post', delete: async () => { deleted.push(id); } };
 		},
 	});
 	const channels = Object.fromEntries(Object.keys(posts).map(id => [id, makeChannel(id)]));
 	const guild = { channels: { resolve: (id) => channels[id] }, client: { channels: { fetch: async (id) => channels[id] } } };
 	Object.values(channels).forEach(channel => { channel.guild = guild; });
+
+	// For auto: what a thread has
+	Object.assign(channels[MECH], { parent: channels[RP], client: guild.client, archived: auto && isArchived, setArchived: async (value) =>
+	{
+		if (noArchive)
+			throw new Error('Can\'t archive');
+		channels[MECH].archived = value;
+	} });
 
 	// The sample duel's messages, with the parts of a Discord message that the reader uses
 	const messages = log.messages.map(({ id, author, content, embed }) => ({
@@ -155,6 +171,12 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 				return { customId: button, user: { id: ALDER } };
 			} }; },
 	};
+	if (auto)
+	{
+		const isClosed = await command.autoClose(channels[MECH]);
+		assert.equal(Mutex.test(MECH), false);
+		return { rp: posts[RP], mech: posts[MECH], dm: posts[DM_PING], debug: posts[config.debug.duel], isClosed, isArchived: channels[MECH].archived };
+	}
 	const reply = await DuelUtils.processDuel(interaction, message);
 	// Only a duel that went through is answered with the summary
 	const isClosed = reply.embeds[0].data.title.endsWith('Duel Complete');
@@ -243,6 +265,133 @@ test('a /duel without a mechanics channel leaves the RP channel\'s lock', async 
 		pair.mock.restore();
 	} });
 	assert.equal(Mutex.test(RP), true);
+});
+
+// ── Closing by itself, when the thread is archived ──────────────────────
+
+/// The title and text of the one post in the debug channel
+const debugText = ({ debug: [post, ...more] }) => { assert.equal(more.length, 0); return `${post.embeds[0].title}\n${post.embeds[0].description}`; };
+
+/// The same posts as with /duel. The DMs see that nobody confirmed it, and the summary says so in its footer
+test('an archived duel is closed without asking, and archived again', async (t) => {
+	const closed = await closeDuel(t, { dev: false, auto: true });
+	const { rp, mech, dm: [post], debug } = closed;
+	assert.deepEqual([closed.isClosed, closed.isArchived, debug.length], [true, true, 0]);
+	assert.ok(JSON.parse(JSON.stringify(mech[0].embeds[0])).title === 'Duel Transcript' && hasBreak(mech));
+	assert.equal(rp[0].embeds[0].data.title, `${config.emoji.xp} Duel Complete`);
+	assert.match(rp[0].embeds[0].data.footer.text, /\nDuel auto-closed$/);
+	assert.ok(hasBreak(rp));
+	assert.ok(post.embeds[0].toJSON().description.startsWith(warningsOf('Auto-closed (unconfirmed)')));
+	const award = awardOf(post);
+	assert.deepEqual(award.closure, { mode: 'archive', by: null });
+	// The same amounts as with /duel
+	assert.deepEqual(award.participants.map(p => [p.char, p.win, p.reward.xp.calc]), awardOf((await closeDuel(t, { dev: false })).dm[0]).participants
+		.map(p => [p.char, p.win, p.reward.xp.calc]));
+});
+
+/// As with the DEV menu command, where the thread is open
+test('a thread that wasn\'t archived stays open after its duel is closed', async (t) => {
+	const { isClosed, isArchived } = await closeDuel(t, { dev: false, auto: true, isArchived: false });
+	assert.deepEqual([isClosed, isArchived], [true, false]);
+});
+
+/// Nobody can be told to write more, so the DMs decide
+test('an archived duel without roleplay is closed with a warning', async (t) => {
+	const { isClosed, dm: [post] } = await closeDuel(t, { dev: false, auto: true, rp: null });
+	assert.equal(isClosed, true);
+	assert.deepEqual(post.embeds[0].toJSON().fields.slice(0, 2).map(countRpWarnings), [1, 1]);
+});
+
+/// A duel that can't be closed this way stays open. Nothing is posted in it, so its thread isn't opened, and staff are told why
+test('an archived duel that can\'t be closed is posted in the debug channel', async (t) => {
+	const cases = [
+		[{ pins: [{ message: { ...ACTIVE, url: 'https://example.com/pin' } }] }, /DUEL_ACTIVE[^]*https:\/\/example.com\/pin/],
+		// Three characters, each with a player, and then only one
+		[{ wolfPlayer: OUTSIDER }, /DUEL_PARTICIPANTS[^]*Not a 1v1[^]*Found \(3\)/],
+		[{ unknown: 'Alder' }, /DUEL_PARTICIPANTS[^]*Found \(1\)[^]*Alder/],
+		// Both are standing
+		[{ corinHp: 12 }, /DUEL_WINNER/],
+	];
+	for (const [options, expected] of cases)
+	{
+		const result = await closeDuel(t, { dev: false, auto: true, ...options });
+		assert.deepEqual([result.rp.length, result.mech.length, result.dm.length, result.isClosed, result.isArchived], [0, 0, 0, false, true]);
+		assert.match(debugText(result), expected);
+		assert.doesNotMatch(debugText(result), /!setup/);
+		assert.equal(result.debug[0].content, `<@&${config.role.Builder}>`);
+	}
+});
+
+/// After a closed duel, the last thing in the thread is the bot's scene break. That is also how it looks when the bot archives the thread again
+test('an archived thread without an open duel does nothing', async (t) => {
+	// What is read starts at the latest break, so there is no duel in it
+	const { isClosed, rp, mech, dm, debug } = await closeDuel(t, { dev: false, auto: true, isMarked: false });
+	assert.deepEqual([isClosed, rp, mech, dm, debug], [false, [], [], [], []]);
+});
+
+/// A pin that Avrae left on a duel that has ended is only a warning, as from the message menu
+test('an archived duel with its ended initiative still pinned is closed', async (t) => {
+	const { isClosed, dm: [post] } = await closeDuel(t, { dev: false, auto: true, pins: [PINNED] });
+	assert.equal(isClosed, true);
+	assert.ok(post.embeds[0].toJSON().description.startsWith(warningsOf('Auto-closed (unconfirmed)', 'Initiative still pinned')));
+});
+
+/// While /duel is asking something, archiving leaves the duel to it
+test('an archived duel that is being closed already is left alone', async (t) => {
+	let closed = null;
+	const { dm } = await closeDuel(t, { dev: false, whileAsking: async () => { closed = await command.autoClose({ id: MECH }); } });
+	assert.deepEqual([closed, dm.length], [false, 1]);
+});
+
+/// A failure is reported, the duel stays open, and the thread is archived again, because the transcript opened it
+test('a duel that fails to close by itself stays open and is reported', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const deleted = [];
+	const noPost = await closeDuel(t, { dev: false, auto: true, noFiles: true });
+	const noBreak = await closeDuel(t, { dev: false, auto: true, noBreak: true, deleted });
+	for (const { isClosed, isArchived, debug, mech } of [noPost, noBreak])
+		assert.deepEqual([isClosed, isArchived, debug.length, hasBreak(mech)], [false, true, 1, false]);
+	// Its approval post is gone again, so it can't be awarded twice
+	assert.deepEqual(deleted, [DM_PING]);
+});
+
+/// The duel is closed by then, so nothing is taken back
+test('a duel\'s thread that can\'t be archived again is only reported', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const { isClosed, debug } = await closeDuel(t, { dev: false, auto: true, noArchive: true });
+	assert.deepEqual([isClosed, debug.length], [true, 1]);
+});
+
+/// A duel's mechanics thread, as handlers see it
+const makeDuelThread = (parent = config.duelChannels[0].RP, name = '⚙colosseum_mechanics') =>
+	({ id: MECH, name, archived: true, isThread: () => true, parent: { id: parent, name: '🗣colosseum_rp' } });
+
+/// Only on the live bot, because DEV is on the same server, and only for the mechanics thread of a duel channel
+test('only the live bot closes the duel of an archived thread', async (t) => {
+	t.after(((before) => () => { config.PRODUCTION = before; })(config.PRODUCTION));
+	const cases = [[true, makeDuelThread(), 1], [false, makeDuelThread(), 0], [true, makeDuelThread('1'), 0], [true, { ...makeDuelThread(), archived: false }, 0]];
+	for (const [isLive, thread, expected] of cases)
+	{
+		config.PRODUCTION = isLive;
+		const closed = [], duel = { autoClose: async (one) => { closed.push(one); } };
+		const client = { users: { fetch: async () => null }, commands: new Map([[`duel${config.DEV ? 'dev' : ''}`, duel]]) };
+		await threadUpdate.execute(client, { archived: !thread.archived }, thread);
+		assert.deepEqual(closed, Array(expected).fill(thread));
+	}
+	// A roleplay thread in the same channel is a scene's
+	assert.equal(ChanUtils.isDuelMechanicsThread(makeDuelThread(undefined, '🗣 talk')), false);
+});
+
+/// "Conclude (Auto)", the DEV menu command for trying this. In a duel's thread it closes the duel, and elsewhere a scene (closeScene.test.js)
+test('Conclude (Auto) closes a duel in its thread', async () => {
+	for (const [isClosed, expected] of [[true, /^Duel closed/], [false, /^No duel was closed/]])
+	{
+		const closed = [], replies = [], channel = { ...makeDuelThread(), messages: { fetch: async () => ({}) } };
+		await menuAuto.execute({ targetId: '1', channel, deferReply: async () => {}, editReply: async ({ content }) => { replies.push(content); },
+			client: { commands: new Map([[`duel${config.DEV ? 'dev' : ''}`, { autoClose: async (one) => { closed.push(one); return isClosed; } }]]) } });
+		assert.deepEqual(closed, [channel]);
+		assert.match(replies[0], expected);
+	}
 });
 
 // ── The message menu: for real or as a test ─────────────────────────────
@@ -2256,6 +2405,13 @@ test('Inspect shows a duel closed from the message menu, and a silent rejection'
 	assert.match(fields[0][1], new RegExp(`<@${OUTSIDER}>\nFrom the message menu$`));
 	assert.equal(fields.at(-1)[0], '❌ Duel Rejected');
 	assert.match(fields.at(-1)[1], /\nSilent$/);
+});
+
+/// Nobody closed it, so there is nobody to name
+test('Inspect shows a duel that closed by itself', async (t) => {
+	const { fields } = lastShown(await approve(t, { closing: { auto: true }, button: 'duel.inspect' }));
+	assert.match(fields[0][1], /\nAuto-closed$/);
+	assert.doesNotMatch(fields[0][1], /<@/);
 });
 
 /// Discord refuses an embed of more than 6000 characters or 25 fields, and a field of more than 1024. The latest changes are kept

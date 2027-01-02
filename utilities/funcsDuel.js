@@ -14,8 +14,9 @@ const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCl
 const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
 const { hasDuelRewards } = require(`./awards/record.js`);
+const { reportFault } = require(`./awards/report.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
-const { createDuelAward } = require(`./awards/types/duel/award.js`);
+const { createDuelAward, postDuelRefusal } = require(`./awards/types/duel/award.js`);
 const { getDuelData, isInitiative, isActiveInitiative, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
 
 const DEBUG = config.DEV;
@@ -44,6 +45,10 @@ const REFRESH_INSTRUCTIONS = `• Go to <#704307298407022622> and run \`!xp\`\n�
 const WRONG_WINNER_INSTRUCTIONS = `__If the winner or HP looks wrong__: \n• React with 👎 and tell a DM on Duty`
 const NO_CLOSE_TYPE = "Nobody chose how to close it."
 const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\nWill auto-confirm after 30 seconds.`
+/// Why a duel stays open when its thread is archived, and what staff can do about it. For the debug channel
+const AUTO_ACTIVE = (url) => `The thread was archived, but [an initiative](${url}) is still pinned.\nEnd it with \`!i end\` and run \`/duel\`, or close it from the message menu and unpin it.`
+const AUTO_NOT_1V1 = (list) => `${ERROR_PARTICIPANTS}\n${list}\n\nRun \`/duel\` in the thread to abort it.`
+const AUTO_NO_WINNER = "The HP left doesn't show who won.\nRun `/duel` in the thread to pick the winner."
 /// 
 
 const Debug = config.DEV;
@@ -127,7 +132,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
 	//Noted now, because verifyParticipants removes everyone who isn't a character: all combatants for the award, and who was left out
-	const combatants = Object.values(duelData.characters).map(({name, user, hp, maxHp}) => ({name, user, hp, maxHp}));
+	const combatants = listEveryone(duelData);
 	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
 	
 	//Verify that there were exactly two participants. Even a mod can't force anything else, because only a 1v1 can be awarded
@@ -175,6 +180,39 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 	if (isTest && !withApproval) return await showDuelTestResult(interaction, duelData, cleanedData);
 	await showProgress(interaction, STAGE.CLOSE);
 
+	const closing = {mode:message ? "menu" : "command", by:interaction.user.id, pickedBy:outcome.pickedBy ?? null, isPinned:isPinned && !isActivePinned};
+	//Without posting in the channels, only the person who ran it sees the transcript
+	const sendPage = post => isTest ? sendPrivately(interaction, post) : mechChan.send(post);
+	const {summary, changed, problem} = await postFinishedDuel({guild, rpChan, mechChan, duelData, cleanedData, combatants, rpData, closing, isTest, sendPage});
+	//A level was updated since the players confirmed: they only have to run the command again and confirm the new one
+	if (changed) return buildDuelCanceledReply(changed);
+	if (problem) return await offerAbort(problem) ?? buildDuelNotClosedReply(problem);
+
+	//The empty content clears what showProgress wrote
+	return {content:"", embeds:[summary]}
+}
+
+/// Everyone in the initiative, as the award needs them. Before verifyParticipants, which removes those who aren't characters
+const listEveryone = (duelData) => Object.values(duelData.characters).map(({name, user, hp, maxHp}) => ({name, user, hp, maxHp}));
+
+///
+/// The last steps of closing a duel, once it has a winner and nobody has to be asked anything more: make the award, then post the transcript, the
+/// DMs' approval post, the scene breaks and the players' summary. Used by /duel, the message menu and archiving
+/// @rpChan, @mechChan: The duel's two channels
+/// @duelData: The duel, with its events and characters
+/// @cleanedData: Its winner and loser, from cleanData. The rest that the posts need is added to it
+/// @combatants: Everyone in the initiative, from listEveryone
+/// @rpData: The roleplay, or null if nobody wrote any
+/// @closing: How it was closed, for the warnings on the DMs' post: { mode, by, pickedBy, isPinned }, see findDuelIssues in awards/types/duel/award.js
+/// @isTest: True if it is only sent for approval, and nothing is posted in the duel's channels
+/// @sendPage: Sends one page of the transcript and returns the message
+/// → one of these three. With the last two, the duel is still open:
+///     { summary }   the players' summary, which is in the RP channel already unless this is a test
+///     { changed }   a level changed meanwhile
+///     { problem }   why it couldn't be closed. The debug channel has been told
+///
+async function postFinishedDuel({guild, rpChan, mechChan, duelData, cleanedData, combatants, rpData, closing, isTest, sendPage})
+{
 	cleanedData.channel = mechChan.id
 	cleanedData.id = duelData.startId
 	cleanedData.rounds = duelData.rounds
@@ -189,46 +227,115 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 	const {award, changed, problem} = await createDuelAward(guild.client, cleanedData, {
 		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
 		roleplay:rpData ? {channel:rpChan.id, start:rpData.startId} : null,
-		//How it was closed, for the warnings on the DMs' post
 		closing:{
-			by:interaction.user.id, fromMenu:Boolean(message), pickedBy:outcome.pickedBy ?? null,
-			isPinned:isPinned && !isActivePinned, isUnmarked:duelData.isUnmarked,
+			...closing,
+			isUnmarked:duelData.isUnmarked,
 			//Nothing at all is always too little, also in DEV
 			minRp:{posts:Math.max(MIN_POSTS, 1), length:MIN_CHARS},
 			partlyRead:[...(rpData?.truncated ? ["RP"] : []), ...(duelData.truncated ? ["duel"] : [])]
 		}
 	});
-	//A level was updated since the players confirmed: they only have to run the command again and confirm the new one
-	if (changed) return buildDuelCanceledReply(changed);
-	if (problem) return await offerAbort(problem) ?? buildDuelNotClosedReply(problem);
+	if (!award) return {changed, problem};
 
-	//Without posting in the channels, only the person who ran it sees the transcript, so the DMs' post has no link to it
-	const transcriptLink = await sendTranscript(duelData, post => isTest ? sendPrivately(interaction, post) : mechChan.send(post));
+	const transcriptLink = await sendTranscript(duelData, sendPage);
+	//The link to a private transcript would work for nobody else, so the DMs' post doesn't get it
 	if (!isTest)
 	{
 		cleanedData.transcript = transcriptLink?.url
 		award.sources[0].transcript = transcriptLink?.id ?? null;
 	}
 	const dmPost = await sendApprovalMessage(cleanedData, guild, duelData.characters, award, isTest);
-	if (!dmPost) return await offerAbort(ERROR_APPROVAL_NOT_SENT) ?? buildDuelNotClosedReply(ERROR_APPROVAL_NOT_SENT);
+	if (!dmPost) return {problem:ERROR_APPROVAL_NOT_SENT};
 
 	//The scene break that marks the duel as closed. Only sent now, so that a duel is never closed without an approval post
 	if (!isTest)
 		await sendDuelBreak(mechChan, dmPost);
 
 	cleanedData.link = dmPost.url;
-	const playerEmbed = await closeScene(cleanedData, duelData.characters);
+	const summary = await closeScene(cleanedData, duelData.characters, closing.mode == "archive");
 
 	//The summary, and the scene break with the Start New Duel button
 	if (!isTest)
 	{
 		if (mechChan.isThread)
-			await rpChan.send({embeds:[playerEmbed]})
+			await rpChan.send({embeds:[summary]})
 		await resetDuelButton(rpChan)
 	}
+	return {summary};
+}
 
-	//The empty content clears what showProgress wrote
-	return {content:"", embeds:[playerEmbed]}
+///
+/// Close the latest duel in a thread without asking anyone, because the thread was archived. Never throws: what goes wrong is reported in the debug
+/// channel. Does nothing while the duel is being closed already, for example by /duel
+/// @thread: The duel's mechanics thread
+/// → whether a duel was closed
+///
+async function autoCloseDuel(thread)
+{
+	if (Mutex.test(thread)) return false;
+	Mutex.lock(thread);
+	try { return await processAutoClose(thread); }
+	catch (error)
+	{
+		await reportFault(error, {client:thread.client, type:"duel", channel:thread.id, step:"auto-close"});
+		return false;
+	}
+	finally { Mutex.unlock(thread); }
+}
+
+///
+/// Does the work of autoCloseDuel. A duel that can't be closed this way stays open, and staff are told in the debug channel: one that is still being
+/// fought, isn't a 1v1, or has no clear winner. Nothing is said if there is no duel, or the latest one is closed already
+///
+async function processAutoClose(thread)
+{
+	const rpChan = thread.parent;
+	//Noted first, because posting in an archived thread opens it
+	const wasArchived = thread.archived;
+	const leaveOpen = async (code, message) => {
+		await postDuelRefusal(thread.client, {channel:thread.id}, {code, message});
+		return false;
+	};
+
+	//Avrae pins the initiative while a duel is going on
+	const pins = (await thread.messages.fetchPins()).items.map(pin => pin.message);
+	const active = pins.find(isActiveInitiative);
+	if (active) return await leaveOpen("DUEL_ACTIVE", AUTO_ACTIVE(active.url));
+
+	let duelData = await getDuelData(thread);
+	if (!duelData) return false;
+	//Too little roleplay, or none, doesn't stop it: the DMs see a warning
+	const rpData = await MsgUtils.getRoleplayData(rpChan, null);
+	duelData = await consolidateData(duelData, rpData);
+	const combatants = listEveryone(duelData);
+	if (verifyParticipants(duelData) !== true)
+		return await leaveOpen("DUEL_PARTICIPANTS", AUTO_NOT_1V1(listCombatants(Object.values(duelData.characters), "")));
+
+	duelData.outcome = findWinnerByHP(duelData);
+	if (!duelData.outcome) return await leaveOpen("DUEL_WINNER", AUTO_NO_WINNER);
+	duelData = calculateExp(duelData);
+
+	const closing = {mode:"archive", by:null, pickedBy:null, isPinned:pins.some(isInitiative)};
+	try
+	{
+		const {summary, changed} = await postFinishedDuel({guild:thread.guild, rpChan, mechChan:thread, duelData, cleanedData:cleanData(duelData),
+			combatants, rpData, closing, isTest:false, sendPage:post => thread.send(post)});
+		//Only possible if someone runs !xp at this very moment. Any other problem has been reported by then
+		if (changed) return await leaveOpen("DUEL_CHANGED", changed);
+		return Boolean(summary);
+	}
+	finally
+	{
+		//Also if it failed, because something may have been posted by then
+		if (wasArchived) await archiveAgain(thread);
+	}
+}
+
+/// Archive a duel's thread again, after the bot's own posts opened it. Never throws: the duel is closed by then, so a failure is only reported
+async function archiveAgain(thread)
+{
+	try { await thread.setArchived(true); }
+	catch (error) { await reportFault(error, {client:thread.client, type:"duel", channel:thread.id, step:"archive"}); }
 }
 
 ///
@@ -462,8 +569,9 @@ function verifyParticipants(duelData)
 ///
 /// List who was in the initiative, for a refusal: first the characters with a known level, then everyone without one
 /// @chars: The duel's characters, from consolidateData
+/// @help: What a player can do about those without a level. Left out of a post for staff
 ///
-function listCombatants(chars)
+function listCombatants(chars, help = ERROR_SETUP)
 {
 	//Only the first 10 of each, because a message has limited room
 	const toList = (chars) => chars.slice(0, 10).map(toLine).join("\n")
@@ -476,7 +584,7 @@ function listCombatants(chars)
 
 	let list = `**Found (${known.length}):**\n${toList(known) || "- nobody"}`;
 	if (unknown.length > 0)
-		list += `\n**No level on record (${unknown.length}):**\n${toList(unknown)}${ERROR_SETUP}`;
+		list += `\n**No level on record (${unknown.length}):**\n${toList(unknown)}${help}`;
 	return list;
 }
 
@@ -511,6 +619,17 @@ function verifyRoleplay(duelData)
 ///
 async function determineWinner(duelData, interaction)
 {
+	//If we can't figure out the winner, prompt the player to select them
+	return findWinnerByHP(duelData) ?? await promptWinner(duelData, interaction);
+}
+
+///
+/// Find the winner by the HP left: the only character still standing
+/// @duelData: The duel, with the characters in it
+/// → { winner, loser }, or null if both or neither are standing
+///
+function findWinnerByHP(duelData)
+{
 	let outcome = {winner:0,loser:0};
 	const chars = Object.keys(duelData.characters)
 						.filter(c=>duelData.characters[c].pc)	
@@ -526,12 +645,8 @@ async function determineWinner(duelData, interaction)
 			outcome = {winner: -1, loser: -1};
 	})
 
-	//If we can't figure out the winner, prompt the player to select them
 	if ((outcome.winner <= 0)||(outcome.loser <= 0))
-	{
-		outcome = await promptWinner(duelData, interaction)
-	};
-
+		return null;
 	return outcome;
 }
 
@@ -765,9 +880,10 @@ function setDuelApprovalFooter(embed, closedAt, isDecided = false)
 /// Build the Duel Complete summary, for the RP channel and the command's reply
 /// @duelData: The finished duel, with a winner, a loser and the link to the approval post
 /// @characters: The duel's characters by name, for their HP
+/// @isAuto: Whether it closed by itself, because its thread was archived. The footer then says so
 /// → the embed
 ///
-async function closeScene(duelData, characters)
+async function closeScene(duelData, characters, isAuto = false)
 {
 	const date     = new Date(duelData.logDate);
 	const fullDate = Utils.formatDate(date, "DD MMMM YYYY [ hh:mmpm ]")
@@ -782,7 +898,7 @@ async function closeScene(duelData, characters)
 			{name:`💀 Loss: ${duelData.loser.char} (Level ${duelData.loser.level})`, value:loss},
 			{name:`Awards`, value:`Awards will be posted in <#${config.chan.xpLog}> once the duel has been reviewed by the DM staff.`}			
 		]);
-	playerEmbed.setFooter({text:"Logged at (Server Time): " + fullDate});
+	playerEmbed.setFooter({text:"Logged at (Server Time): " + fullDate + (isAuto ? "\nDuel auto-closed" : "")});
 
 	return playerEmbed;
 }
@@ -964,6 +1080,7 @@ async function postApprovedExp(message, duelData, user, saveDecision, progress)
 
 module.exports = {
 	processDuel,
+	autoCloseDuel,
 	approveDuel,			// For awards/approval.js
 	setDuelApprovalFooter,	// For Undo and Reopen in awards/undo.js, which put the approval post back as it was
 	getApprovalButtons,		// The same, and for awards/edit.js

@@ -71,6 +71,12 @@ function getDuelChannelPair(channel) {
 }
 //TODO - Remove duelChannels from config; make it a field in the channel meta database.
 
+/// Whether a channel is the mechanics thread of a duel: a thread in a duel's RP channel, but not one for roleplay
+function isDuelMechanicsThread(channel) {
+	if (!channel.isThread()) return false;
+	return config.duelChannels.some(({ RP }) => RP == channel.parent?.id) && !isRoleplayThread(channel);
+}
+
 function isDuelRPChannel(channel) {
 	const pair = getDuelChannelPair(channel)
 	if (!pair) return false;
@@ -168,6 +174,7 @@ module.exports =
 	isTableMechanicsThread,
 	isTrackedChannel,
 	isDuelRPChannel,
+	isDuelMechanicsThread,
 	getChannelOwner,
 	getDuelChannelPair,
 	getPairedRPChannel,

@@ -27,7 +27,7 @@ const { LAYOUT, TEXT_LIMIT } = require('../../utilities/awards/constants.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const command = require('../../handlers/commands/cmd_EndScene.js');
-const menu = require('../../handlers/commands/menuEndSceneAuto.js');
+const menu = require('../../handlers/commands/menuConcludeAuto.js');
 const threadUpdate = require('../../handlers/events/threadUpdate.js');
 
 const DM_PING = config.DEV ? config.debug.dmPing : config.chan.dmPing;
@@ -229,7 +229,7 @@ test('an archived thread is archived again after the scene break', async (t) =>
 	assert.deepEqual([channel.archived, archivings], [true, [thread.length]]);
 });
 
-// As with "Conclude Scene (Auto)", where players may still be writing
+// As with "Conclude (Auto)", where players may still be writing
 test('a thread that wasn\'t archived stays open', async (t) =>
 {
 	const { channel, archivings } = await closeScene(t, { names: TWO_NAMES });
@@ -590,7 +590,7 @@ test('if the scene break can\'t be sent, the approval post is deleted again', as
 	assert.deepEqual([dm.length, debug.length], [0, 1]);
 });
 
-// "Conclude Scene (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in
+// "Conclude (Auto)", the menu command for trying this in DEV. Closing needs the message, not its channel. The steps are kept in
 // order: Discord wants an answer before the closing starts
 test('the DEV menu command forces a close, and answers privately', async () =>
 {
@@ -598,7 +598,7 @@ test('the DEV menu command forces a close, and answers privately', async () =>
 	const scene = { autoClose: async (...given) => { steps.push(given); } };
 	await menu.execute({
 		targetId: message.id,
-		channel: { messages: { fetch: async (id) => (id === message.id ? message : null) } },
+		channel: { isThread: () => false, messages: { fetch: async (id) => (id === message.id ? message : null) } },
 		client: { commands: new Map([[`scene${config.DEV ? 'dev' : ''}`, scene]]) },
 		deferReply: async ({ flags }) => { steps.push(flags ? 'private' : 'public'); },
 		editReply: async ({ content }) => { steps.push(content); },

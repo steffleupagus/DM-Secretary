@@ -319,7 +319,7 @@ const ISSUE =
 	/// What was read
 	SOURCE:
 	{
-		/// Only from the message menu: /duel refuses it
+		/// From the message menu, or if the duel closed by itself: /duel refuses it
 		ACTIVE_INIT: { isWarning: true, isPersonal: false, text: () => 'Initiative still pinned' },
 		/// The combat ended, but Avrae never marked its post, as when the player who ended it has their DMs closed. Only from the message menu
 		UNMARKED_END: { isWarning: true, isPersonal: false, text: () => 'Initiative not marked as ended' },

@@ -1,6 +1,6 @@
 # Award details: how everything is meant to work
 
-**Updated:** 2026-12-28 · **Goes with:** `plan_awards.md`
+**Updated:** 2027-01-01 · **Goes with:** `plan_awards.md`
 
 This is the reference for `plan_awards.md`. That file says **what is built next**. This one says **how each feature works**, in
 full, so nothing agreed earlier is lost. You don't need to read it from start to finish: look up the piece you are working
@@ -1479,7 +1479,7 @@ Two private views, both in §9 and decisions 29 and 30.
 - **Inspect** shows how the duel was closed, and who did what and when, with each correction's reason (decision 49).
 - *Done when:* both open without changing the award, and Calcs says so if the rules would now give other amounts.
 
-**Built 2027-01-01 on `duel_calcs_inspect`; to be run on Replit and in DEV.**
+**Live since 2027-01-01 (PR 299).**
 
 - **Buttons:** `DUEL_DETAILS_ROW` in `constants.js`, a row of its own on every approval post, waiting or decided. Everyone who sees the post can use them.
 - **`types/duel/details.js`** has both. They only read: no lock, and no record is saved.
@@ -1525,6 +1525,23 @@ What is decided automatically is in §10.
   Approve disabled until `edit:outcome` sets the winner.
 - **Calcs (Duel 15)** expects a winner, which every duel has until this piece. It then has to say that nobody won yet.
 
+**Part 1, built 2027-01-01 on `duel_archive`, smaller than planned above.**
+
+- There is no `Awards.close`, as for Scene 9. `threadUpdate.js` calls the duel command's `autoClose`, which calls `autoCloseDuel` in `funcsDuel.js`. It doesn't look at who wrote the last message, because after a duel that is usually Avrae. `getDuelData` finds no duel once there is a scene break.
+- `isDuelMechanicsThread` in `channelUtils.js`: a thread in a duel's RP channel that isn't a roleplay thread.
+- `postFinishedDuel` has the last steps of closing, for `/duel`, the message menu and archiving. It was part of `processLockedDuel` before.
+- `closing.mode` takes the place of `closing.fromMenu`: 'command', 'menu' or 'archive'. `CLOSE.AUTO` comes from `findDuelIssues`.
+- **Left open (decision 126):** `postDuelRefusal` posts `DUEL_ACTIVE`, `DUEL_PARTICIPANTS` or `DUEL_WINNER`. Nothing is posted in the thread, so it stays archived. `DUEL_WINNER` goes with part 2.
+- `DUEL_ACTIVE` goes by the pin. So it also comes for a pin that Avrae left without the mark, as when the DMs of whoever ended the combat are closed.
+- Tests: in `closeDuel.test.js` ("Closing by itself") and `awardDuel.test.js`.
+
+**Part 2, not built: duels without a clear winner.** Every `win` stays null, with `DUEL.OUTCOME_UNRESOLVED` and Approve greyed out until Edit sets the outcome (decision 127). What expects a winner today:
+
+- the approval post's fields, and `cleanData` and `setOutcome` when closing
+- `changeOutcome` in `edit.js`: a draw marks nobody as the winner, and the exp is then 0. `buildEditedDuelEmbed`
+- `reverse.js`, which goes back to the earlier winner, and then has to go back to none
+- `buildDuelCalcs` in `details.js`
+
 ### Duel 18 — Group duels: reading them
 
 - The improved `INIT_REGEX`/`EVENT_REGEX` parser, checked against fixtures. Also fixes `GROUP_REGEX`, whose `g` flag can let
@@ -1549,6 +1566,8 @@ What is decided automatically is in §10.
     with a turn but no record is told about `!setup`, and nobody else gets the award; a character with one record and no turn is still found.
 
 ### Duel 19 — Group duels: teams and shares
+
+- **Archived group duels (decision 126).** Until group duels can be awarded, an archived one stays open with `DUEL_PARTICIPANTS` in the debug channel. From then on it must close like any other.
 
 On the shelf: D1b (see "Finished on the shelf").
 
@@ -1652,7 +1671,7 @@ On the shelf: 0b and 1c (see "Finished on the shelf").
   array to `sendDMApprovalMessage` and then to `generatePlayerConfirmEmbed`, which reads `x.level` of that row and throws, before the scene
   break is sent. Give the summary a consolidated copy with `assignExperience`, as `processScene` does. The copy is made before the DMs' post,
   which also cuts `daily` to three days. The scene break is sent in a `finally`, so a failed summary can't leave it out. Also await the summary posts, so that
-  the scene break always comes last. `menuEndSceneAuto.js` (DEV only) passes the channel where
+  the scene break always comes last. `menuConcludeAuto.js` (DEV only) passes the channel where
   `autoCloseScene` expects a message, so it failed: pass the message it already fetched. It also
   passes `force` (owner, 2026-12-22), which skips the owned channel check; `threadUpdate.js` doesn't. Tests: `closeScene.test.js`.
 - **Part 2, the move (merged, PR 278).** `processData`, `processCharData`, `consolidateData` and `assignExperience` go to `participants/roleplay.js`;
@@ -2176,7 +2195,7 @@ As planned:
 - Travel stays a single button, for the channel where the scene was closed.
 - **Same names (119):** the list of names in `scrapeMessages` keeps more players for a name (`others`), and `processData` makes a character for each. Tupper posts go by their own record (`getTupperPlayers`, one look in the database for all), so it doesn't matter whether two players' Tuppers can look the same to the bot (without a picture, for example).
   A post without a record is taken to be by whoever used that name and picture last, or else by the first player with the name.
-- The DEV menu "Conclude Scene (Auto)" stands for archiving, so it only closes its own channel.
+- The DEV menu "Conclude (Auto)" stands for archiving, so it only closes its own channel.
 - Tests: `test/awards/pairedScene.test.js`.
 - *Done when:* a character who wrote in both channels is one entry, both channels get a summary and a break, a second `/scene` in the partner is refused meanwhile, and a channel without a partner works exactly as before.
 
@@ -2852,6 +2871,8 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 125. **A draw shares the average of both levels' limits — decided (2027-01-01).** For exp and gold, half to each, held to their own limit. Before, it was the limit for the level of whoever was marked as the loser, so the same draw could pay differently. Built with Duel 15.
     The rule is `DRAW.POOL` in `constants.js`: `'average'`, `'lower'`, `'higher'` or `'loser'` (the rule before), worked out in `rules/pool.js`. If half isn't whole exp, both are rounded up. A draw that was made before a change keeps its amounts, and Calcs says that the rules changed.
     With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw.
+126. **An archived duel that is still going on, or isn't a 1v1, is posted in the debug channel — decided (2027-01-01).** It stays open, and staff clean it up. Duels that aren't 1v1 must close properly once group duels are supported (Duel 19).
+127. **Edit keeps its roles for a duel without a winner — decided (2027-01-01).** Only Staff, Moderators and Builders set the winner of an auto-closed duel that has none. Helpers can't approve it until then.
 
 ## 17. Risks
 

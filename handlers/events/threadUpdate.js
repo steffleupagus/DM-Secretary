@@ -22,12 +22,17 @@ async function execute(client, oldThread, newThread)
 			}
 		}
 
+		//A duel's mechanics thread closes its duel. Only on the live bot, because DEV is on the same server and both would close it. Nothing happens if the duel is closed already, as when
+		//the bot archives the thread again after closing it
+		if (archived && config.PRODUCTION && ChanUtils.isDuelMechanicsThread(newThread))
+			await client.commands.get(`duel${config.DEV ? "dev" : ""}`)?.autoClose(newThread)
+
 		if (ChanUtils.isRoleplayThread(newThread) && newThread.archived)
 		{
 			const isExpChannel = await ChanUtils.isRPExpThread(newThread)
 			const isTableThread = await ChanUtils.isTableRPThread(newThread)
 			const log = `${newThread.name} ${newThread}\narchived: ${newThread.archived}\nExp Thread: ${isExpChannel}\nTable Thread: ${isTableThread}`
-			//Only the live bot closes archived scenes. DEV is on the same server, so both would close them. In DEV, "Conclude Scene (Auto)" does it
+			//Only the live bot closes archived scenes. DEV is on the same server, so both would close them. In DEV, "Conclude (Auto)" does it
 			if (isExpChannel && config.PRODUCTION)
 			{
 				const messages = await newThread.messages.fetch({limit:1});
