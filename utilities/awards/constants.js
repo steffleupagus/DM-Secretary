@@ -303,6 +303,10 @@ const ISSUE =
 		UNMARKED_END: { isWarning: true, isPersonal: false, text: () => 'Initiative not marked as ended' },
 		/// Too many messages to read them all. @parts: What wasn't read to the end: 'RP', 'duel' or both
 		TRUNCATED: { isWarning: true, isPersonal: false, text: ({ parts }) => `Only partly read: ${parts.join(', ')}` },
+		/// Only for scenes. @count: How many channels the roleplay is from
+		SPLIT: { isWarning: false, isPersonal: false, text: ({ count }) => `From ${count} paired channels` },
+		/// Only for scenes. The paired channel couldn't be read, so its roleplay isn't in the award
+		PAIR_MISSING: { isWarning: true, isPersonal: false, text: () => 'Paired channel not read' },
 	},
 	/// How much was written
 	RP:
@@ -313,8 +317,8 @@ const ISSUE =
 	/// Who took part
 	PART:
 	{
-		/// Only for scenes
-		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
+		/// Only for scenes, which can't be approved then (isSoloScene in types/scene/award.js)
+		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one participant' },
 		/// Nobody knows who played them, so they get nothing. Edit can set the player
 		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },
 		/// The player left the server, or their account was deleted

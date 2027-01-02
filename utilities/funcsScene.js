@@ -135,7 +135,8 @@ async function processAutoClose(message, force)
 	data = await MsgUtils.getRoleplayData(channel, force ? message : null);
 	//Nothing is posted, so the channel stays as it is
 	if (!data?.start) throw new Error(ERROR_NO_ROLEPLAY);
-	const start = data.start
+	//Only threads are archived, and they are never paired
+	const sources = [{ channel, start:data.start }];
 	const closing = { mode:"archive", by:null, isTruncated:data.truncated };
 	data = await processData(null, data)
 	//Everyone wrote too little to be counted, so the DMs would get a post without any characters
@@ -153,22 +154,17 @@ async function processAutoClose(message, force)
 
 	let endTime = performance.now()
 	//If this fails, nothing is posted in the thread, so the scene stays open
-	const posts = await sendDMApprovalMessage(message, start, data, closing, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");
+	const posts = await sendDMApprovalMessage(message, sources, data, closing, SCENE_COMMAND_TIME(startTime, endTime) + "\nScene auto-closed");
 
 	try
 	{
 		//Tell the players, one post at a time, so that the scene break comes last
-		const embeds = generatePlayerConfirmEmbed(pcData)
-		await Utils.asyncArrayForEach(embeds, async embed => {
-			embed.setTitle(SCENE_EMBED_TITLE_AUTO);
-			embed.setFooter({text: "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER })
-			await channel.send({embeds:[embed]})
-		})
+		await Utils.asyncArrayForEach(generateAutoCloseEmbed(pcData), async embed => { await channel.send({embeds:[embed]}) })
 	}
 	finally
 	{
 		//Even if the summary fails, the scene gets its break. Without one, the same RP could be awarded again
-		await sendSceneBreak(message.client, channel, posts)
+		await sendSceneBreaks(message.client, [channel], posts)
 	}
 }
 
@@ -176,17 +172,18 @@ async function processAutoClose(message, force)
 /// Make the award for a scene that is being closed (awards/types/scene/award.js). The buttons on the approval post work from it, so without one the
 /// scene isn't closed. Throws if it can't be made
 /// @interaction: The command that is closing the scene, or a message in its channel
-/// @start: The link to the scene's first message
+/// @sources: The channels the scene was in, and the links to its first message in each: [{ channel, start }]. More than one if they are paired
 /// @rpData: The characters, not merged yet. Only copies of it are used, so it stays as it is
-/// @closing: How the scene was closed, as for findSceneIssues in types/scene/award.js: { mode, by, isTruncated }
+/// @closing: How the scene was closed, as for findSceneIssues in types/scene/award.js: { mode, by, isTruncated, isPairMissing }
 /// Returns: the award
 ///
-async function makeSceneAward(interaction, start, rpData, closing)
+async function makeSceneAward(interaction, sources, rpData, closing)
 {
 	const copy = () => JSON.parse(JSON.stringify(rpData));
 	//What the approval post will say, which the award must agree with
 	const shown = assignExperience(consolidateData(copy()));
-	const award = await createSceneAward(interaction.client, interaction.guild, { channel: interaction.channel.id, start, live: shown, characters: copy() }, closing);
+	const ids = sources.map(({ channel, start }) => ({ channel: channel.id, start }));
+	const award = await createSceneAward(interaction.client, interaction.guild, { sources: ids, live: shown, characters: copy() }, closing);
 	if (!award) throw new Error(ERROR_NO_AWARD);
 	return award;
 }
@@ -213,7 +210,7 @@ async function processScene(interaction, message)
 	}
 }
 
-/// Checks the channel, and keeps it locked while the scene is closed. For the rest, see processScene
+/// Checks the channel, and keeps it locked while the scene is closed, with the channel it is paired with. For the rest, see processScene
 async function lockAndProcessScene(interaction, message, known)
 {
 	//Check to make sure it's an Exp eligible scene or early out.
@@ -221,18 +218,51 @@ async function lockAndProcessScene(interaction, message, known)
 	const validChannel = await CheckValidChannel(channel);
 	if (!validChannel && !Debug) return SCENE_BREAK_CLOSER;
 
-	//Lock the channel so additional attempts to end this scene will fail. Outside the try: another command's lock isn't ours to release
-	Mutex.lock(channel, ERROR_SCENE_LOCKED);
-	try { return await processLockedScene(interaction, message, known); }
-	finally { Mutex.unlock(channel); }
+	const pair = await findPartner(interaction.client, channel);
+
+	//Lock the channels so additional attempts to end this scene will fail, in either one. Both are checked before either is locked, and outside the try:
+	//another command's lock isn't ours to release
+	const channels = [channel, pair.partner].filter(Boolean);
+	if (channels.some(one => Mutex.test(one))) throw new Error(ERROR_SCENE_LOCKED);
+	channels.forEach(one => Mutex.lock(one));
+	try { return await processLockedScene(interaction, message, known, pair); }
+	finally { channels.forEach(one => Mutex.unlock(one)); }
+}
+
+///
+/// Find the channel that shares its scenes with a channel (pairChannels in the config). If there is one but it can't be used, the scene is closed
+/// without it: the DMs get a warning, and the debug channel the reason
+/// Returns: { partner, isMissing }: that channel or null, and whether there is one that can't be used
+///
+async function findPartner(client, channel)
+{
+	try
+	{
+		const [partner = null] = await ChanUtils.getPairedRPChannel(channel);
+		if (partner)
+		{
+			if (!await CheckValidChannel(partner) && !Debug) throw new Error(`Scenes in the paired channel ${partner} don't award exp`);
+			//Only to see whether its messages can be read
+			await partner.messages.fetch({limit:1});
+		}
+		return { partner, isMissing:false };
+	}
+	catch (error)
+	{
+		await reportCloseFault(error, { client, channel:channel.id, step:"paired channel" });
+		return { partner:null, isMissing:true };
+	}
 }
 
 ///
 /// The rest of processScene, once the channel is locked
 /// @known: Gets the link to the scene's last message, as end
+/// @pair: From findPartner. Whoever closes the scene may not know what went on in the partner, so that one is closed like an archived thread: nobody is
+///   asked or told about it here, and it gets its own summary and scene break. Only the DMs see both, as one scene. A partner without any roleplay is
+///   left alone
 /// Returns: what processScene gives back
 ///
-async function processLockedScene(interaction, message, known)
+async function processLockedScene(interaction, message, known, { partner, isMissing })
 {
 	const startTime = performance.now()
 	const channel = interaction.channel
@@ -246,19 +276,23 @@ async function processLockedScene(interaction, message, known)
 	//If no message specified, it will search for the moost recent scene break
 	//If message is specified, it will search for scene break book ends in both directions.
 	await updateStatus(interaction, STEP_MESSAGE_DATA)
-	let rpData = await MsgUtils.getRoleplayData(channel, message);
-	const start = rpData?.start;
-	if (!start) return buildNoRoleplayReply();
+	let rpData = partner ? await MsgUtils.getPairedRoleplayData(channel, partner, message)
+						 : await MsgUtils.getRoleplayData(channel, message);
+	if (!rpData?.start) return buildNoRoleplayReply();
+	const sources = rpData.sources ?? [{ channel, start:rpData.start }];
+	//Everywhere the scene is closed. The command's own channel comes first
+	const channels = sources.map(source => source.channel);
 	known.end = rpData.end ?? known.end;
 	//For the warnings on the DMs' post. Noted here, because reading the characters uses up the roleplay
-	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated };
+	const closing = { mode:message ? "menu" : "command", by:interaction.user.id, isTruncated:rpData.truncated, isPairMissing:isMissing };
 
 	//Take gathered stats & put them into a list of individual characters
 	await updateStatus(interaction, STEP_COLLECT_DATA)
-	rpData = await processData(interaction, rpData);
+	rpData = await processData(interaction, rpData, partner && channel.id);
 	if (null == rpData) throw new Error(ERROR_CMD_CANCELED);
-	//Everyone wrote too little to be counted
-	if (!rpData.length) return buildNoRoleplayReply();
+	//Nobody wrote enough in this channel to be counted. Then the partner isn't closed either, because nobody here would know that it was
+	const ownData = partner ? findCharactersIn(channel, rpData) : rpData;
+	if (!ownData.length) return buildNoRoleplayReply();
 
 	// Consolidate the data & combine into a single record
 	// Assign experience - This will just be a multiplier based on the RP associated with each character
@@ -269,7 +303,7 @@ async function processLockedScene(interaction, message, known)
 	//All processing is complete. Now we need to wait for the players to confirm their levels
 	const endTime = performance.now()
 	await updateStatus(interaction, STEP_CONFIRM_DATA)
-	const confirm = await awaitConfirmation(interaction, pcData);
+	const confirm = await awaitConfirmation(interaction, pcData, channels);
 	if (confirm !== true) throw new Error(ERROR_CMD_CANCELED);
 
 	//From the message menu, the staff member decides last whether this is for real. Nothing has been posted yet
@@ -281,12 +315,12 @@ async function processLockedScene(interaction, message, known)
 		isTest = choice != "official";
 		withApproval = choice == "approval";
 	}
-	if (isTest && !withApproval) return showSceneTestResult(pcData);
+	if (isTest && !withApproval) return showSceneTestResult(pcData, channels);
 
 	//Once confirmed, send this to the DM ping channel
 	const keys = { "user":SortOrder.ASC, "char":SortOrder.ASC, "level":SortOrder.DESC };
 	rpData.sort((a,b)=>{ return Utils.priorityCompare(a, b, keys) })
-	const posts = await sendDMApprovalMessage(interaction, start, rpData, closing, SCENE_COMMAND_TIME(startTime, endTime), isTest);
+	const posts = await sendDMApprovalMessage(interaction, sources, rpData, closing, SCENE_COMMAND_TIME(startTime, endTime), isTest);
 	if (isTest)
 		return buildSceneReply("Scene Test", `The DMs got the approval post: ${buildApprovalPostLinks(posts)}`, "Nothing was posted in the channel. The scene can still be closed officially.");
 
@@ -294,7 +328,7 @@ async function processLockedScene(interaction, message, known)
 	if (message)
 		await interaction.followUp({content:SCENE_BREAK_CLOSER, flags:MessageFlags.Ephemeral}).catch(console.error);
 	else
-		await sendSceneBreak(interaction.client, channel, posts);
+		await sendSceneBreaks(interaction.client, channels, posts, (one) => generateAutoCloseEmbed(findCharactersIn(one, pcData)));
 
 	return true;
 }
@@ -325,9 +359,10 @@ function buildSceneReply(title, text, footer)
 ///
 /// End a test: say what everyone in the scene would have earned. Nothing is posted or logged
 /// @characters: The merged characters, with their multiplier (assignExperience). They aren't changed
+/// @channels: The scene's channels. They are only named if there are several
 /// Returns: the command's reply
 ///
-function showSceneTestResult(characters)
+function showSceneTestResult(characters, channels)
 {
 	const lines = characters.map(({ char, user, level, xp, rpp }) =>
 	{
@@ -338,22 +373,35 @@ function showSceneTestResult(characters)
 		return `**${char}** (${level > 0 ? level : level == SKIP ? "Skip" : "NPC"}) <@${user}> - ${earns}`;
 	});
 	//Discord allows 4096 characters
-	const text = `This is what the scene would earn, before the daily cap.\n\n${lines.join("\n")}`.slice(0, 4000);
+	const from = channels.length > 1 ? `\nFrom ${channels.join(" and ")}.` : "";
+	const text = `This is what the scene would earn, before the daily cap.${from}\n\n${lines.join("\n")}`.slice(0, 4000);
 	return buildSceneReply("Scene Test", text, "Nothing was posted or logged. The scene can still be closed officially.");
 }
 
 ///
-/// Send the scene break that marks a scene as closed. If that fails, the scene is still open, so its approval posts are deleted again.
-/// Otherwise it could be closed a second time and awarded twice. The error is passed on
+/// Send the scene break that marks a scene as closed, in each of its channels. If one fails, the scene is still open, so everything that was sent for it is
+/// deleted again, with its approval posts. Otherwise it could be closed a second time and awarded twice. The error is passed on
 /// @client: The Discord client, for a report
+/// @channels: The scene's channels, first the one where it is being closed
 /// @posts: The scene's approval posts
+/// @makeSummary: Gives the embeds for the players in one of the other channels. The first channel has its own already
 ///
-async function sendSceneBreak(client, channel, posts)
+async function sendSceneBreaks(client, channels, posts, makeSummary = () => [])
 {
-	try { await channel.send(SCENE_BREAK_CLOSER); }
+	const sent = [];
+	try
+	{
+		for (const partner of channels.slice(1))
+		{
+			for (const embed of makeSummary(partner))
+				sent.push(await partner.send({embeds:[embed]}));
+		}
+		for (const channel of channels)
+			sent.push(await channel.send(SCENE_BREAK_CLOSER));
+	}
 	catch (error)
 	{
-		await deleteSceneApprovalPosts(client, posts);
+		await deleteScenePosts(client, [...sent, ...posts]);
 		throw error;
 	}
 }
@@ -478,16 +526,15 @@ function buildSceneCharacterFields(rpData)
 
 ///
 /// Build the DMs' approval post: a field for each character, then where the scene is and that it is waiting
-/// @interaction: The command that is closing the scene, or a message in its channel
-/// @start: The link to the scene's first message
+/// @sources: As for makeSceneAward. The post links to each
 /// @rpData: The characters. The list is changed
 /// @footer: More text for the bottom: how long closing took, and that the scene closed by itself, if it did. When it was closed comes behind
 ///   it, from the embed's timestamp (sendDMApprovalMessage)
 /// Returns: the embeds, as an EmbedPaginator. A long scene has more than one, each with the last two fields and the footer
 ///
-function generateDMEmbed(interaction, start, rpData, footer)
+function generateDMEmbed(sources, rpData, footer)
 {
-	start  = `${interaction.channel.name}\n${interaction.channel} [Start](${start})`;
+	const start = [sources[0].channel.name, ...sources.map(({ channel, start }) => `${channel} [Start](${start})`)].join("\n");
 
 	//The last line is what the time goes behind. "Scene auto-closed" is one already
 	const isAuto = footer.includes("auto-close");
@@ -538,25 +585,25 @@ function generateDMEmbed(interaction, start, rpData, footer)
 ///
 /// Send a scene to the DMs for approval. A long scene takes more than one post
 /// @interaction: The command that is closing the scene, or a message in its channel
-/// @start: The link to the scene's first message
+/// @sources: As for makeSceneAward. The Travel button leads to the first
 /// @rpData: The characters. The list is changed
 /// @closing: How the scene was closed, as for makeSceneAward
 /// @footer: More text for the bottom
 /// @isTest: True if the scene stays open (a test with approval). The post then says so
 /// Returns: the sent posts. Throws if the award can't be made or a post can't be sent. None of them is left then
 ///
-async function sendDMApprovalMessage(interaction, start, rpData, closing, footer="", isTest=false)
+async function sendDMApprovalMessage(interaction, sources, rpData, closing, footer="", isTest=false)
 {	
 	//Made first, because generating the embed changes the list
-	const award = await makeSceneAward(interaction, start, rpData, closing);
-	const embed = generateDMEmbed(interaction, start, rpData, footer)
+	const award = await makeSceneAward(interaction, sources, rpData, closing);
+	const embed = generateDMEmbed(sources, rpData, footer)
 	const dmPingChan = await interaction.guild.channels.resolve(dmPingChannel);
 	if (!dmPingChan) throw new Error("The DMs' channel wasn't found");
 	const buttonRow = getApprovalButtonRow(interaction)
 
 	//Handle the travel attachment	
 	let travel = interaction.client.commands.get(`travel${config.DEV ? "dev" : ""}`)
-		travel = await travel?.attach?.dmPing?.(interaction.channel)
+		travel = await travel?.attach?.dmPing?.(sources[0].channel)
 		travel = travel?.components[0]
 	if (travel)
 		buttonRow.addComponents(travel)
@@ -584,14 +631,14 @@ async function sendSceneApprovalPosts(client, dmChan, posts)
 	}
 	catch (error)
 	{
-		await deleteSceneApprovalPosts(client, sent);
+		await deleteScenePosts(client, sent);
 		throw error;
 	}
 	return sent;
 }
 
-/// Delete a scene's approval posts, because it stays open. One that can't be deleted is reported, so that a DM can do it by hand
-async function deleteSceneApprovalPosts(client, posts)
+/// Delete what was sent for a scene, because it stays open. A post that can't be deleted is reported, so that a DM can do it by hand
+async function deleteScenePosts(client, posts)
 {
 	for (const post of posts)
 	{
@@ -612,7 +659,24 @@ function getApprovalButtonRow(interaction)
 
 
 
-function generatePlayerConfirmEmbed(expData)
+/// The characters who wrote in a channel. In paired channels, the players only see who was in their own, and nothing about the other channel
+function findCharactersIn(channel, characters)
+{
+	return characters.filter(({ chan }) => chan?.includes(channel.id));
+}
+
+/// The players' summary of a scene that closed without asking them, such as an archived thread. @expData: As for generatePlayerConfirmEmbed
+/// Returns: a list of embeds. Empty if there is nobody to show
+function generateAutoCloseEmbed(expData)
+{
+	if (!expData.length) return [];
+	const footer = "This scene has been automatically closed\n" + SCENE_EMBED_FOOTER;
+	return generatePlayerConfirmEmbed(expData).map(embed => embed.setTitle(SCENE_EMBED_TITLE_AUTO).setFooter({text:footer}));
+}
+
+/// The players' summary: who took part, without what they earn. @channels: The scene's channels. They are only named if there are several
+/// Returns: a list of embeds
+function generatePlayerConfirmEmbed(expData, channels = [])
 {
 	let embed = new Embed();
 	embed.setTitle(SCENE_EMBED_TITLE);
@@ -632,6 +696,7 @@ function generatePlayerConfirmEmbed(expData)
 	if (npcs) embed.addField(`NPCs`, npcs)
 	if (skip) embed.addField(`Skipped`, skip)	
 	if (norp) embed.addField(`Insufficient RP`, norp);
+	if (channels.length > 1) embed.addField(`Channels`, channels.join('\n'));
 		
 	let embeds = embed.embeds();
 	return embeds
@@ -641,18 +706,27 @@ function generatePlayerConfirmEmbed(expData)
 
 ///
 /// Ask the players whether everything is right before continuing. The first answer counts, from any of them, from whoever ran the command, or
-/// from Staff and Moderators. Without an answer in 30 seconds, it goes on
-/// @interaction: The command. If its reply is private, nobody is asked
+/// from Staff and Moderators. Without an answer in 30 seconds, it goes on. In paired channels, only the players in the command's own channel are shown and
+/// asked, and the other one isn't mentioned
+/// @interaction: The command. If its reply is private, nobody is asked, and it shows everyone and both channels
 /// @expData: The characters, with their exp worked out
+/// @channels: The scene's channels, as for generatePlayerConfirmEmbed
 /// Returns: true to go on, false if someone cancelled
 ///
-async function awaitConfirmation(interaction, expData)
+async function awaitConfirmation(interaction, expData, channels)
 {	
-	const players = [];
-	expData.map(x => { if (!players.includes(x.user)) players.push(x.user); })
-	const pings = `<${PING_PREFIX}${players.join("> <"+PING_PREFIX)}>`;
+	//Only whoever ran the command can see a private reply, so there is nobody to confirm it
+	const isPrivate = interaction.isContextMenuCommand() || interaction.ephemeral;
+	if (channels.length > 1 && !isPrivate)
+	{
+		expData = findCharactersIn(interaction.channel, expData);
+		channels = [];
+	}
 
-	const embeds = generatePlayerConfirmEmbed(expData)
+	const players = [...new Set(expData.map(x => x.user))];
+	const pings = players.map(user => `<${PING_PREFIX}${user}>`).join(" ");
+
+	const embeds = generatePlayerConfirmEmbed(expData, channels)
 	let   embed  = embeds.shift();
 	
 	await interaction.editReply({content:pings, embeds:[embed], components:[]})
@@ -660,8 +734,7 @@ async function awaitConfirmation(interaction, expData)
 		await interaction.followUp({embeds:[embed], ...(interaction.ephemeral && {flags:MessageFlags.Ephemeral})})
 	})
 
-	//Only whoever ran the command can see a private reply, so there is nobody to confirm it
-	if (interaction.isContextMenuCommand() || interaction.ephemeral)
+	if (isPrivate)
 		return true;
 
 	const inst = REFRESH_INSTRUCTIONS;

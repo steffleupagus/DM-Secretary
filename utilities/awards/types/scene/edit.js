@@ -19,7 +19,7 @@ const CharUtils = require('../../../charUtils.js');
 const SceneUtils = require('../../../funcsScene.js');
 const Utils = require('../../../utilFuncs.js');
 const { askSceneEditDetails } = require('../../approvalPrompts.js');
-const { LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
+const { LAYOUT, LEVEL, ROLEPLAY, SCENE_EDIT, STATUS, THUMB } = require('../../constants.js');
 const { EDITOR_ROLES } = require('../../edit.js');
 const { placeIssues } = require('../../issues.js');
 const { placeNote } = require('../../notes.js');
@@ -32,8 +32,8 @@ const { reportFault } = require('../../report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { saveAwardToPost } = require('../../awardFile.js');
-const { runLocked, sendSceneClickReply } = require('./approval.js');
-const { getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
+const { buildSceneButtons, runLocked, sendSceneClickReply } = require('./approval.js');
+const { DEV_ROWS, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, placeAssigned, updateIssues } = require('./award.js');
 const { calcSceneRewards } = require('./calc.js');
 
 /// The player of an entry, if nobody knows who played it (record.js)
@@ -86,7 +86,8 @@ async function editScene(interaction, ask = askSceneEdit, apply = applyChange)
 			return CLICK_REPLY.SCENE_EDIT.CHANGED_MEANWHILE;
 
 		const edited = await updateIssues(interaction.guild, before, { ...award, participants: apply(before, change) });
-		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)] });
+		// The buttons too, because another player can make it possible to approve the scene, or no longer possible
+		await saveAwardToPost(message, edited, { embeds: [buildEditedSceneEmbed(message, edited)], components: [buildSceneButtons(message, edited), ...DEV_ROWS] });
 		return await tellEveryone(interaction, `**Edit Complete**\n${describeChange(before, change)}\n${CLICK_REPLY.COMMON.UPDATED_BY(message.url, interaction.user.id)}`);
 	});
 }
@@ -414,13 +415,15 @@ async function getSceneEditRefusal(message, award)
 }
 
 /// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay. The issues are put on
-/// again (issues.js). So is the orange, which goes if the edit took away the last warning
+/// again (issues.js), at the top too, because "Only one participant" can come or go. So is the orange, which goes if the edit took away the last warning
 function buildEditedSceneEmbed(message, award)
 {
 	const { color, ...embed } = message.embeds[0].toJSON();
 	const scene = embed.fields.find(field => field.name === 'Scene');
 	const fields = [...SceneUtils.buildSceneCharacterFields(getSceneFromAward(award)), scene, embed.fields.at(-1)];
-	return placeNote(placeAssigned(placeIssues(new EmbedBuilder({ ...embed, fields }), award), award), award);
+	// Without the issues, a scene's description is only this (generateDMEmbed in funcsScene.js)
+	const withoutIssues = new EmbedBuilder({ ...embed, description: LAYOUT.SPACER, fields });
+	return placeNote(placeAssigned(placeIssues(withoutIssues, award), award), award);
 }
 
 module.exports = { editScene, forgetPlayer };

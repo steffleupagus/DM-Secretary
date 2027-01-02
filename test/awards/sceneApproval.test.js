@@ -1028,23 +1028,101 @@ for (const [note, kind] of [['Unsure match', { isUnsure: true }], ['Partial Matc
 }
 
 // The warnings are about the closing, so they stay whatever is decided. The players don't see them
-test('the warnings stay through Note, Edit, Approve and Undo', async (t) =>
+test('the warnings stay through Note, Edit, Reject and Undo', async (t) =>
 {
 	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: CORIN }])));
 	const { post, award, logs, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann'] });
-	const hasWarning = () => post.embeds[0].data.description.split('Only one player').length === 2 && post.embeds[0].data.color === 0xE67E22;
+	const hasWarning = () => post.embeds[0].data.description.split('Only one participant').length === 2 && post.embeds[0].data.color === 0xE67E22;
 	assert.ok(hasWarning());
 	writeNote('Kept');
-	for (const button of ['scene.note', 'scene.edit', 'scene.approve'])
+	answerWith({ silent: false, reason: null });
+	for (const button of ['scene.note', 'scene.edit', 'scene.decline'])
 	{
 		await click(button);
 		assert.ok(hasWarning(), button);
 	}
 	const [log] = logs.values();
-	assert.ok(!JSON.stringify(log.embeds).includes('Only one player'));
+	assert.ok(!JSON.stringify(log.embeds).includes('Only one participant'));
 	await click('scene.undo');
 	assert.ok(hasWarning(), 'scene.undo');
 	assert.deepEqual([award().status, award().issues.map(({ code }) => code)], ['pending', ['CLOSE.AUTO', 'PART.SOLO']]);
+});
+
+/// Close SCENE with everyone played by the same player
+const makeSoloScene = async (t, options) =>
+{
+	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: CORIN }])));
+	return await makeScene(t, options);
+};
+/// The buttons that are greyed out
+const greyedOut = (post) => buttonsOf(post).filter(([, disabled]) => disabled).map(([id]) => id);
+
+// Nobody earns anything by playing alone, with however many characters. Also not by clicking a button that isn't greyed out yet
+test('a scene with only one player can\'t be approved, but it can be rejected and undone', async (t) =>
+{
+	const { post, award, logs, store, status, click } = await makeSoloScene(t);
+	assert.deepEqual(greyedOut(post), ['scene.approve']);
+	assert.match(await click('scene.approve'), /only one player/);
+	assert.deepEqual([award().status, logs.size, paid.length, store.records.size, await status.loadStatus(POST)], ['pending', 0, 0, 0, null]);
+
+	answerWith({ silent: false, reason: null });
+	assert.equal(await click('scene.decline'), null);
+	assert.deepEqual([award().status, greyedOut(post)], ['rejected', ['scene.approve', 'scene.decline', 'scene.edit']]);
+	await click('scene.undo');
+	assert.deepEqual(greyedOut(post), ['scene.approve']);
+});
+
+// The player may have been wrong. Once there are two, it is a scene like any other, until an edit leaves one player again
+test('a scene with one player can be approved once Edit gives it a second, and not after Reset', async (t) =>
+{
+	const { post, award, click } = await makeSoloScene(t, { answers: ['Corin Vale', 'Skip', 'Guard', 'Change Player', ALDER, 'Alder', 'Alder', 'Reset', 'Guard', 'Change Player', ALDER, 'Alder'] });
+	const before = buttonsOf(post), read = () => [greyedOut(post), award().issues.some(({ code }) => code === 'PART.SOLO'), post.embeds[0].data.description.includes('Only one participant')];
+	// Another character of the same player changes nothing
+	for (const expected of [[['scene.approve'], true, true], [[], false, false], [['scene.approve'], true, true], [[], false, false]])
+	{
+		await click('scene.edit');
+		assert.deepEqual(read(), expected);
+		// Nothing else about the buttons changes
+		assert.deepEqual(buttonsOf(post).map(([id]) => id), before.map(([id]) => id));
+	}
+	assert.equal(await click('scene.approve'), null);
+	assert.equal(award().status, 'approved');
+	await click('scene.undo');
+	assert.deepEqual(greyedOut(post), []);
+});
+
+// An unknown player counts as a second one, until a DM finds out that it was the same person. Another edit, or another player, changes nothing
+test('a scene with an unknown player can\'t be approved any more once Edit says it is the same player', async (t) =>
+{
+	t.mock.method(CharUtils, 'getCharacters', () => []);
+	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: name === 'Guard' ? 'Unknown' : CORIN }])));
+	const { post, award, click } = await makeScene(t, { answers: ['Innkeeper', 'Skip', 'Guard', 'Change Player', CORIN, 'NPC', 'Guard', 'Reset', 'Guard', 'Change Player', ALDER, 'NPC'] });
+	const read = () => [greyedOut(post), award().issues.some(({ code }) => code === 'PART.SOLO'), post.embeds[0].data.description?.includes('Only one participant') ?? false];
+	assert.deepEqual(read(), [[], false, false]);
+	for (const expected of [[[], false, false], [['scene.approve'], true, true], [[], false, false], [[], false, false]])
+	{
+		await click('scene.edit');
+		assert.deepEqual(read(), expected);
+	}
+});
+
+// A long scene has more than one post, and one of them can have just one of its players. So an edit alone never makes a scene one with one player
+test('an edit that leaves one player doesn\'t grey out Approve in a scene that had several', async (t) =>
+{
+	t.mock.method(CharUtils, 'getCharacters', () => []);
+	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: name === 'Guard' ? ALDER : CORIN }])));
+	const { post, award, click } = await makeScene(t, { answers: ['Guard', 'Change Player', CORIN, 'NPC'] });
+	await click('scene.edit');
+	assert.deepEqual([new Set(award().participants.map(p => p.user)).size, greyedOut(post)], [1, []]);
+});
+
+// It was approved before this rule, or before its button was greyed out. What was given already must not stay half done
+test('an approval of a scene with one player that was cut off can still be finished', async (t) =>
+{
+	const { award, status, click } = await makeSoloScene(t);
+	await status.startStatus({ awardId: POST, action: 'approve', by: DM, at: 1 });
+	assert.equal(await click('scene.approve'), null);
+	assert.equal(award().status, 'approved');
 });
 
 // A scene from before the warnings has nothing about its closing in the file. An edit adds nothing to it

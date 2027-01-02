@@ -8,6 +8,7 @@
 /// An approval keeps a rewardStatus record (statusRecordDB.js) while it runs. If it is cut off, the next click on Approve carries on, because nothing is
 /// counted or paid twice. Undo takes back the RPP and gives the cap back, and so does rejecting a scene whose approval was cut off.
 /// A rejection gives nothing, so it can simply be clicked again.
+/// A scene with only one player can't be approved (isSoloScene in award.js). Approve is greyed out on its post, until Edit gives a character to another player.
 /// Approving gives nothing yet for an NPC or a Level 20, whose player first chooses who gets the exp. It marks them in the file (reassign) and with a waiting note in the cap record.
 /// What the player then chooses, exp or RPP, is given in assignExp.js. Undo takes that back as well, but the choice stays in the file, and approving
 /// again gives it again (choices.js). A scene that is approved after the deadline for choosing gives RPP for them at once.
@@ -28,7 +29,7 @@ const { reportFault } = require('../../report.js');
 const StatusRecordDB = require('../../statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('../../awardFile.js');
 const time = require('../../time.js');
-const { DEV_ROWS, SCENE_NOTE_BUTTON, placeAssigned } = require('./award.js');
+const { DEV_ROWS, SCENE_NOTE_BUTTON, isSoloScene, placeAssigned } = require('./award.js');
 const { calcCappedExp, calcOverCapRpp } = require('./calc.js');
 const { getWaitingNote, giveKeptChoices, giveRppToWaiting, isAutomatic, isPastDeadline, isWaiting, needsChoice } = require('./choices.js');
 const { buildSceneLogPost, buildRejectedFields } = require('./logPost.js');
@@ -96,6 +97,10 @@ async function approveScene(interaction)
 		const record = await status.loadStatus(message.id);
 		if (record && await finishSceneDecision(interaction, award, record))
 			return CLICK_REPLY.SCENE_DECISION.APPROVAL_FINISHED;
+		// The button is greyed out, but not on a post from before that, or while Discord still shows the old one. An approval that was cut off may
+		// have given something already, so that one is finished
+		if (!record && isSoloScene(award))
+			return CLICK_REPLY.SCENE_DECISION.ONE_PLAYER;
 
 		// An approval that carries on is still the first DM's
 		const { by, at } = record ?? await status.startStatus({ awardId: message.id, action: APPROVE.id, by: user.id, at: Date.now() });
@@ -296,7 +301,7 @@ async function undoScene(interaction)
 			delete p.reward.xp.applied;
 			delete p.reward.rpp.paid;
 		}
-		await saveAwardToPost(message, award, buildSceneApprovalPost(message, award, PENDING_FIELD, [buildSceneButtons(message, false), ...DEV_ROWS]));
+		await saveAwardToPost(message, award, buildSceneApprovalPost(message, award, PENDING_FIELD, [buildSceneButtons(message, award), ...DEV_ROWS]));
 		// The file is saved, so the list of whose RPP was taken back isn't needed any more
 		await deleteSceneStatus(interaction, award, getRppUndoId(message.id));
 	}, CLICK_REPLY.COMMON.CLICK_UNDO_AGAIN);
@@ -351,7 +356,7 @@ async function saveSceneDecisionToPost(message, award, decision, click)
 	const decided = buildDecidedScene(award, decision, click);
 	const { by, log } = click;
 	const field = { name: decision.title, value: `<@${by}>${log ? ` [Link](${log.url})` : ''}` };
-	await saveAwardToPost(message, decided, buildSceneApprovalPost(message, decided, field, [buildSceneButtons(message, true), SCENE_UNDO_ROW]));
+	await saveAwardToPost(message, decided, buildSceneApprovalPost(message, decided, field, [buildSceneButtons(message, decided), SCENE_UNDO_ROW]));
 }
 
 ///
@@ -392,12 +397,14 @@ function buildSceneApprovalPost(message, award, lastField, components)
 	return { content: '', embeds: [placeNote(placeAssigned(changed, award), award)], components };
 }
 
-/// The post's first row of buttons, with Approve, Reject and Edit greyed out or not. Note and Travel always stay clickable
-function buildSceneButtons(message, disabled)
+/// The post's first row of buttons as they should be for an award. Once it is decided, Approve, Reject and Edit are greyed out. While it waits, only Approve is, if there was
+/// only one player. Note and Travel always stay clickable
+function buildSceneButtons(message, award)
 {
 	const row = message.components[0].toJSON();
 	const isDeciding = ({ custom_id: id }) => id.startsWith(PREFIX.SCENE) && id !== SCENE_NOTE_BUTTON.custom_id;
-	return { ...row, components: row.components.map(button => ({ ...button, disabled: disabled && isDeciding(button) })) };
+	const isDisabled = (button) => (award.status === STATUS.PENDING ? button.custom_id === PREFIX.SCENE + APPROVE.id && isSoloScene(award) : isDeciding(button));
+	return { ...row, components: row.components.map(button => ({ ...button, disabled: isDisabled(button) })) };
 }
 
-module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, runLocked, sendSceneClickReply };
+module.exports = { approveScene, rejectScene, undoScene, backdateScene, breakScene, buildSceneButtons, runLocked, sendSceneClickReply };

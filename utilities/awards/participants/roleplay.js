@@ -7,7 +7,7 @@
 /// that is, level is LEVEL.NPC or LEVEL.SKIP if they earn no exp, daily lists the days they posted on, and xp is the multiplier. isGuess is only there,
 /// and true, if the name wasn't clear and nobody picked who it is, so that the bot chose. isOnly is
 /// the same, if it chose the player's only character. isPartial is the same, if nobody had to be asked because the name has the same words. other goes
-/// with isGuess: another character it could have been, if only the percentages decided between them.
+/// with isGuess: another character it could have been, if only the percentages decided between them. chan lists the ids of the channels they wrote in.
 ///
 const { LEVEL, ROLEPLAY } = require('../constants.js');
 const { assignUnknownUser, assignUnknownCharacter } = require('./prompts.js');
@@ -19,12 +19,14 @@ const ExpUtils = require('../../expUtils.js');
 const { NPC, SKIP } = LEVEL;
 
 ///
-/// Turn the gathered roleplay into a list of characters, one for each name. Names with too little roleplay are left out.
+/// Turn the gathered roleplay into a list of characters, one for each name, or one for each player if several used the same name. Names with too little roleplay are left out.
 /// @interaction: The command that is closing the scene, for asking about unclear names. null if there is nobody to ask
 /// @stats: The roleplay, from getRoleplayData. It is used up: don't read it afterwards
+/// @askIn: Optionally, the id of a channel. Then only names that were used there are asked about, and the bot chooses for the others, as if there
+///   was nobody to ask. For paired channels: whoever closes the scene in one may not know who was in the other
 /// Returns: the characters, without xp yet. Throws if someone cancels
 ///
-async function processData(interaction, stats)
+async function processData(interaction, stats, askIn = null)
 {
 	let expData = [];
 	let allData = stats[0].char;
@@ -35,9 +37,9 @@ async function processData(interaction, stats)
 	//  - those with user IDs (users & identified Tuppers)
 	//  - those without uIds (unidentified tupper proxies)
 	// End Goal: identify USER, CHAR, & LEVEL of every scene participant
-	for (const char in allData)
+	const names = Object.keys(allData).flatMap(char => [allData[char].uId ?? null, ...(allData[char].others ?? [])].map(user => ({ char, user })));
+	for (const { char, user } of names)
 	{
-		let user = allData[char].uId ?? null;
 		let tup  = allData[char].t || false
 
 		// console.log(char, user)
@@ -55,7 +57,8 @@ async function processData(interaction, stats)
 		if (charRPData.length < ROLEPLAY.MIN_TOTAL_LENGTH)
 			continue;
 
-		charRPData = await processCharData(interaction, charRPData);
+		const canAsk = askIn === null || charRPData.chan.includes(askIn);
+		charRPData = await processCharData(canAsk ? interaction : null, charRPData);
 		expData.push(charRPData)
 	}
 
@@ -149,7 +152,7 @@ async function processCharData(interaction, charRPData)
 	}
 
 	//Cleanup
-	['chan','dates','posts','length','match','matches','t'].forEach( k => delete charRPData[k] );
+	['dates','posts','length','match','matches','t'].forEach( k => delete charRPData[k] );
 
 	return charRPData
 }
@@ -183,6 +186,9 @@ function consolidateData(expData)
 						if (!dataI.daily.includes(date))
 							dataI.daily.push(date)
 					})
+					//Only known while a scene is being closed
+					if (dataI.chan && dataJ.chan)
+						dataI.chan = [...new Set([...dataI.chan, ...dataJ.chan])];
 					expData[j] = undefined
 				}
 			}

@@ -52,8 +52,7 @@ const MISMATCH_TEXT = 'The scene stays open, because its award would say somethi
 /// @client: The Discord client
 /// @guild: The server, to see who left it and who may play an NPC
 /// @scene: The scene that is being closed:
-///     channel      the id of its channel
-///     start        the link to its first message
+///     sources      the channels it was in: [{ channel, start }], each with its id and the link to its first message there. More than one if they are paired
 ///     live         the characters as the approval post shows them, merged and with their multiplier
 ///     characters   a copy of the same characters from before they were merged. It is used up
 /// @closing: How it was closed, see findSceneIssues
@@ -62,6 +61,7 @@ const MISMATCH_TEXT = 'The scene stays open, because its award would say somethi
 async function createSceneAward(client, guild, scene, closing)
 {
 	let step = 'score';
+	const [first] = scene.sources;
 	try
 	{
 		// Noted first, because merging puts several names together
@@ -73,22 +73,25 @@ async function createSceneAward(client, guild, scene, closing)
 		if (!comparison.same)
 		{
 			step = 'post';
-			await postSceneComparison(client, scene, comparison.lines, { live: scene.live, new: result }, MISMATCH_TEXT);
+			await postSceneComparison(client, first, comparison.lines, { live: scene.live, new: result }, MISMATCH_TEXT);
 			return null;
 		}
 
 		step = 'characters';
 		// A message link ends with the message's id
-		const award = createAward({ type: 'scene', sources: [{ channel: scene.channel, start: scene.start.split('/').pop() }] });
+		const award = createAward({ type: 'scene', sources: scene.sources.map(({ channel, start }) => ({ channel, start: start.split('/').pop() })) });
 		award.participants = buildSceneCharacters(characters, result);
 		award.closure = { mode: closing.mode, by: closing.by, ...(guesses.length > 0 ? { guesses } : {}) };
 		step = 'issues';
 		const { participants } = award;
-		return checkAward(setIssues(award, [...findSceneIssues(participants, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
+		// An edit may show that an unknown player is the one that is known (updateIssues)
+		if (countKnownPlayers(participants) <= 1)
+			award.closure.mayBeSolo = true;
+		return checkAward(setIssues(award, [...findSceneIssues(award, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
 	}
 	catch (error)
 	{
-		await reportFault(error, { client, type: 'scene', channel: scene.channel, step, data: scene });
+		await reportFault(error, { client, type: 'scene', channel: first.channel, step, data: scene });
 		return null;
 	}
 }
@@ -96,14 +99,15 @@ async function createSceneAward(client, guild, scene, closing)
 ///
 /// What the DMs should know about how a scene was closed. It is shown on the approval post (issues.js), and changes no exp. What is about one
 /// character is in findMemberIssues and findCharacterIssues.
-/// @participants: The award's characters
-/// @closing: { mode, by, isTruncated }
+/// @award: The award, of which only the characters and sources are read
+/// @closing: { mode, by, isTruncated, isPairMissing }
 ///   mode         'command' for /scene, 'menu' for the message menu, or 'archive' if the scene closed by itself
 ///   by           the id of whoever closed it. null if it closed by itself
 ///   isTruncated  true if there were too many messages to read them all
+///   isPairMissing  true if the channel is paired, but the other one couldn't be read
 /// → a list of { code, data }. The codes are in ISSUE in constants.js
 ///
-function findSceneIssues(participants, { mode, by, isTruncated })
+function findSceneIssues({ participants, sources }, { mode, by, isTruncated, isPairMissing = false })
 {
 	const issues = [];
 	if (mode === 'archive')
@@ -113,13 +117,26 @@ function findSceneIssues(participants, { mode, by, isTruncated })
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
 	if (isTruncated)
 		issues.push({ code: 'SOURCE.TRUNCATED', data: { parts: ['RP'] } });
-	// Everyone on the post counts, also who is skipped. An unknown player counts as another one
-	if (new Set(participants.map(p => p.user)).size === 1)
+	if (isPairMissing)
+		issues.push({ code: 'SOURCE.PAIR_MISSING', data: {} });
+	if (sources.length > 1)
+		issues.push({ code: 'SOURCE.SPLIT', data: { count: sources.length } });
+	if (hasOnePlayer(participants))
 		issues.push({ code: 'PART.SOLO', data: {} });
 	if (mode === 'menu')
 		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
 	return issues;
 }
+
+/// Whether only one player took part, with however many characters. Everyone counts, also who is skipped. An unknown player counts as another one
+const hasOnePlayer = (participants) => new Set(participants.map(p => p.user)).size === 1;
+
+/// How many players took part that the bot knows
+const countKnownPlayers = (participants) => new Set(participants.map(p => p.user).filter(user => user !== ROLEPLAY.UNKNOWN_PLAYER)).size;
+
+/// Whether a scene can't be approved, because nobody earns anything by playing alone. It goes by the warning, not by who is on the post: a long scene has several
+/// posts, and one of them can have just one of its players
+const isSoloScene = ({ issues = [] }) => issues.some(({ code }) => code === 'PART.SOLO');
 
 /// The same issue for each of some characters, with whose character it is in data
 const listIssues = (code, characters) => characters.map(({ user, char }) => ({ code, data: { user, char } }));
@@ -198,6 +215,8 @@ async function findMembers(guild, users)
 /// Work out the issues about each character again, after an edit: merging, splitting and changing characters or players changes them. Only the players
 /// whose entries changed are looked up, so an edit never changes what is said about the others. The issues about the closing stay too. A scene that was
 /// closed before issues were kept has no closure, and gets none.
+/// "Only one participant" goes once there are two. It comes, or comes back, if an edit leaves one player: after Reset, or when an unknown player turns out to be the
+/// same person. That only goes for a scene that was closed with one known player at most (closure.mayBeSolo), because of scenes with several posts (isSoloScene).
 /// @guild: The server, to look up the players
 /// @before: The award's characters before the edit
 /// @award: The edited award. It isn't changed. → a copy with the new list
@@ -207,13 +226,17 @@ async function updateIssues(guild, before, award)
 	if (!award.closure)
 		return award;
 	const { participants } = award;
+	// A scene that was closed before the file noted this can still have the warning
+	const mayBeSolo = award.closure.mayBeSolo || isSoloScene(award);
 	// Everything of one player, as a text to compare. The order doesn't matter
 	const describe = (list, player) => JSON.stringify(list.filter(({ user }) => user === player).map(({ char, level, names }) => JSON.stringify([char, level, names])).sort());
 	const isChanged = ({ user }) => describe(before, user) !== describe(participants, user);
 	// Nobody is left out: a player who has no entry any more was in it before, so they changed
 	const kept = (award.issues ?? []).filter(({ code, data }) =>
-		!EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
-	return setIssues({ ...award }, [...kept, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
+		code !== 'PART.SOLO' && !EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
+	const solo = mayBeSolo && hasOnePlayer(participants) ? [{ code: 'PART.SOLO', data: {} }] : [];
+	const edited = { ...award, closure: { ...award.closure, ...(mayBeSolo ? { mayBeSolo } : {}) } };
+	return setIssues(edited, [...kept, ...solo, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
 }
 
 /// Give an award its list of issues. An award without any has no list. → the same award
@@ -274,7 +297,7 @@ function getSceneFromAward(award)
 ///
 /// Give each approval post its own award file. A long scene needs more than one post, and DMs decide each on its own, so a file has only
 /// the characters on its post. What is about the whole scene, such as a warning on how it was closed, is on every post.
-/// They also get the warnings, the Note button, and in DEV a second row of buttons.
+/// They also get the warnings, the Note button, and in DEV a second row of buttons. Approve is greyed out if there was only one player.
 /// @posts: The posts without files: { content, embeds: [one], components: [the row of buttons] }. They aren't changed
 /// @award: The award for the whole scene, from createSceneAward
 /// → for each post { post, award }: the post to send with its file, and the award in it
@@ -295,7 +318,9 @@ function attachAwardFiles(posts, award)
 		// Note goes right after Edit, so that Travel, if the scene has it, stays last
 		const row = buttons.toJSON();
 		const afterEdit = row.components.findIndex(button => button.custom_id === 'scene.edit') + 1;
-		const components = [{ ...row, components: row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON) }, ...DEV_ROWS];
+		const allButtons = row.components.toSpliced(afterEdit, 0, SCENE_NOTE_BUTTON)
+			.map(button => (button.custom_id === 'scene.approve' ? { ...button, disabled: isSoloScene(own) } : button));
+		const components = [{ ...row, components: allButtons }, ...DEV_ROWS];
 		const shown = placeIssues(new EmbedBuilder({ ...page, fields }), own);
 		return { award: own, post: { ...rest, embeds: [shown], components, files: [createJsonAttachment(own)] } };
 	});
@@ -322,4 +347,4 @@ function placeAssigned(embed, { status, participants })
 	return new EmbedBuilder({ ...embed.toJSON(), fields });
 }
 
-module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, placeAssigned, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };
+module.exports = { DEV_ROWS, SCENE_NOTE_BUTTON, attachAwardFiles, createSceneAward, findCharacterIssues, isSoloScene, placeAssigned, getSceneFromAward, mergeSceneCharacters, buildSceneCharacters, updateIssues };

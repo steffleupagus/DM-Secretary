@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (built), Scenes 11-13, Duels 15-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (done), Scene 11 (with 12, in progress), Scene 13, Duels 15-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -52,7 +52,7 @@ RPP awards that DMs approve.
   - `types/scene/awardCheck.js` checks that a scene's award says the same as its approval post, and posts in the scene debug channel if not. The scene then stays open.
   - `types/scene/award.js` makes a scene's award and puts it on the approval posts (used by `funcsScene.js`, which sends them).
     It also merges characters for closing and Edit, and keeps what was written under each name (`parts`).
-  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file, and `types/scene/edit.js` is Edit (Staff, Moderators and Builders).
+  - `types/scene/approval.js` is Approve, Reject and Undo on scene posts with a file (a scene with only one player can't be approved), and `types/scene/edit.js` is Edit (Staff, Moderators and Builders).
     Buttons on posts from before these files say that they have expired.
   - `types/scene/assignExp.js` is Assign XP, for NPCs and Level 20s: it asks the player, or Staff, who can also change or reset a choice. `types/scene/choices.js` gives the choice,
     saved in the file, and takes it back. `types/scene/logPost.js` makes the exp log post again from the file. An undecided one has a waiting note in the cap record (Scene 5). After the
@@ -73,6 +73,7 @@ RPP awards that DMs approve.
 - **Timers:** `handlers/timers/capReset.js` posts in the exp log channel at each reset of the daily caps (midnight UTC), and then and at start-up gives RPP for expired choices and clears old days out of the cap records. `bot.js` starts every file in that folder.
 - **Events:** `handlers/events/threadUpdate.js` (closes a scene when its thread is archived, with `autoCloseScene` in `funcsScene.js`; only the live bot, because DEV is on the same server), `interactionCreate.js`.
   `handlers/message/avraeBreakMsg.js` deletes a scene break by Avrae (`!br`) in a scene and points to `/scene` (also only live).
+- **Paired channels:** `getPairedRPChannel` in `channelUtils.js`. The pairs are `pairChannels` in both configs. `funcsScene.js` locks, reads (`getPairedRoleplayData` in `messageUtils.js`) and closes both as one scene, with one award. Threads have no pair, so closing by archiving ignores it.
 - **Database:** `database/dailyExpSchema.js` (daily cap), `levelSchema.js`, `tableSchema.js`.
 
 ## Conventions

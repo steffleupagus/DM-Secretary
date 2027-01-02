@@ -111,6 +111,14 @@ async function getTupperData(message)
 	return result;
 }
 
+/// Find out who made many posts, with a single look in the database. @messages: The posts. Returns: a Map from the id of each recorded post to its player's id
+async function getTupperPlayers(messages)
+{
+	if (!messages.length) return new Map();
+	const records = await tupperSchema.find({mId:{$in:messages.map(({ id }) => id)}});
+	return new Map(records.map(({ mId, aId }) => [mId, aId]));
+}
+
 ///
 /// Find Tupper's log message for a post, in the log channel. It is one request to Discord, for a post that was never recorded, such as
 /// one made while the bot was off.
@@ -146,6 +154,7 @@ module.exports = {
 	isTupperLogMessage,
 	logTupperMessage,
 	getTupperData,
+	getTupperPlayers,
 	findTupperLogMessage,
 	deleteTupperProxyMessage,
 	cleanTupperData
