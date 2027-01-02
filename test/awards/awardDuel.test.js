@@ -19,8 +19,7 @@ function makeDuel()
 {
 	return {
 		channel: MECH, id: '500000000000000001', logDate: time.toServerClock(CLOSED_AT),
-		winner: { uid: ALDER, char: 'Alder', level: 5 },
-		loser: { uid: CORIN, char: 'Corin Vale', level: 6 },
+		sides: [{ uid: ALDER, char: 'Alder', level: 5, win: true }, { uid: CORIN, char: 'Corin Vale', level: 6, win: false }],
 		// Everyone in the initiative, as parse.js gives them. The wolf never had a turn, so its player is unknown
 		rounds: '2', combatants: [{ name: 'Alder', user: ALDER, hp: '47', maxHp: '55' }, { name: 'Corin Vale', user: CORIN, hp: '0', maxHp: '47' },
 								  { name: 'Wolf', user: 0, hp: '3', maxHp: '11', group: 'Pack' }],
@@ -117,8 +116,8 @@ test('the award says what was unusual about closing the duel', async (t) => {
 
 /// Whoever was confirmed as the winner wins, here Corin Vale, who was picked from the menu. The characters stay in the initiative's order
 test('the confirmed winner wins', async (t) => {
-	const { winner, loser, ...rest } = makeDuel();
-	const { award } = await makeAward(t, { duel: { ...rest, winner: loser, loser: winner } });
+	const { sides: [alder, corin], ...rest } = makeDuel();
+	const { award } = await makeAward(t, { duel: { ...rest, sides: [{ ...corin, win: true }, { ...alder, win: false }] } });
 	assert.deepEqual(award.participants.map(p => [p.char, p.win, p.reward.xp.calc]), [['Alder', false, 125], ['Corin Vale', true, 375]]);
 });
 

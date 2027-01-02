@@ -12,7 +12,7 @@ const { ISSUE, ISSUE_STYLE } = require('./constants.js');
 ///
 /// Put an award's issues on its approval post: the warnings at the top of the description, the notes right below them, what is about one
 /// character inside that character's field, and what has a field of its own, such as who was omitted, below the characters.
-/// @embed: The post. Its first fields are the characters, a duel's winner first, and none has an issue on it yet. The warnings, the
+/// @embed: The post. Its first fields are the characters, a duel's winning side first, and none has an issue on it yet. The warnings, the
 ///   notes and the fields of their own may be there already, as after Edit of a duel: they are about the closing, so they never change. The embed itself isn't changed
 /// → a new embed, as an EmbedBuilder
 ///

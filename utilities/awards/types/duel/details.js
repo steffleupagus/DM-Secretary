@@ -73,10 +73,13 @@ async function showDetails(interaction, step, build)
 ///
 function buildDuelCalcs(award, caps)
 {
-	const { winner, loser, draw, isUndecided } = getDuelSides(award);
+	const { sides, winner, loser, draw, isUndecided } = getDuelSides(award);
 	// There is nothing to work out yet
 	if (isUndecided)
 		return new EmbedBuilder().setTitle('🧮 Calcs').setThumbnail(THUMB.DUEL).setDescription(`**No winner set**\n${LAYOUT.SPACER}`);
+	// The steps below are those of a 1v1. Duel 20 adds the ones for more characters
+	if (sides.length > 2)
+		return new EmbedBuilder().setTitle('🧮 Calcs').setThumbnail(THUMB.DUEL).setDescription(`**Not available for group duels yet**\n${LAYOUT.SPACER}`);
 
 	// A copy, so that the amounts in the file stay as they are
 	const fresh = structuredClone(award);
@@ -91,7 +94,7 @@ function buildDuelCalcs(award, caps)
 	// One line if it is the same for both, and otherwise one for each, with whose it is
 	const poolLines = pools[0].source === pools[1].source ? [describePool(pools[0])]
 		: [winner, loser].map((p, i) => `${p.char} · ${describePool(pools[i])}`);
-	const titles = DuelUtils.getDuelResultTitles(winner, loser, { draw });
+	const titles = DuelUtils.getDuelResultTitles([winner, loser], draw);
 	const fields = [winner, loser].map((p, i) =>
 	{
 		const at = award.participants.indexOf(p);

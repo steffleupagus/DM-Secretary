@@ -196,7 +196,7 @@ async function applyDuelDecision(interaction, { answer = null, seenAt = null } =
 		};
 		// The post names the DM whose decision it is, as the file does, also when someone else's click finishes it
 		await DuelUtils.approveDuel(message, { id: record.by }, button, getDuelFromAward(award),
-			(winner, loser) => countDuelAgainstCap(award, message.id, button, [winner, loser]),
+			(sides) => countDuelAgainstCap(award, message.id, button, sides),
 			(view, duelData, logPost) => saveDuelDecisionToPost(message, award, { button, by: record.by, at: record.at }, view,
 				{ duelData, logPost }),
 			progress);
@@ -320,15 +320,15 @@ async function breakDuel(interaction)
 }
 
 ///
-/// The daily cap for both sides of a duel, from the cap record. Each is counted on the day the duel was closed, and only once
+/// The daily cap for everyone in a duel, from the cap record. Each is counted on the day the duel was closed, and only once
 /// however often this runs for the same post.
 /// A rejected duel uses none of the cap, so a duel that is rejected and later reopened is counted when it is approved.
 /// Exp set by hand (edit.js) counts like any other: 0 exp uses none of the cap, and more than is left of it is cut to what is left.
 /// @award: The award, for the day it was closed
 /// @awardId: Its DM approval post, which the record keeps it under
 /// @button: The DM's button
-/// @sides: [winner, loser] after the button, as approveDuel has them: { uid, char, level, xp: { xp, cap } }
-/// → both sides after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, xp.reset when the
+/// @sides: Everyone after the button, as approveDuel has them: { uid, char, level, xp: { xp, cap } }
+/// → the same list after the cap. xp.xp is what they get, xp.total how much of the day's cap is used with it, xp.reset when the
 ///   cap resets, in seconds for Discord's countdown. The reset is in the past when a duel is approved after its day has ended,
 ///   and the exp log says so
 ///
@@ -346,16 +346,16 @@ async function countDuelAgainstCap(award, awardId, button, sides)
 
 ///
 /// The duel from its award, in the shape approveDuel in funcsDuel.js takes, with the exp set by hand where there is one
-/// → { winner, loser, draw, isUndecided, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true for a
-///   draw, and isUndecided if nobody has won, which can only be rejected. closedAt is when the duel was closed, and logDate the same on the server clock,
+/// → { sides, draw, logDate, closedAt, channel, id }. sides is everyone, the winning side first: { uid, char, level, win, xp: { xp, cap } }. win is null
+///   if nobody has won, which can only be rejected, and draw is true for a draw. closedAt is when the duel was closed, and logDate the same on the server clock,
 ///   as funcsDuel.js keeps it, for the date in the exp log post's title
 ///
 function getDuelFromAward(award)
 {
-	const side = (p) => ({ uid: p.user, char: p.char, level: p.level, xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
-	const { winner, loser, draw, isUndecided } = getDuelSides(award);
+	const describe = (p) => ({ uid: p.user, char: p.char, level: p.level, win: p.win, xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
+	const { sides, draw } = getDuelSides(award);
 	const [{ channel, start }] = award.sources;
-	return { winner: side(winner), loser: side(loser), draw, isUndecided, logDate: time.toServerClock(award.loggedAt),
+	return { sides: sides.map(describe), draw, logDate: time.toServerClock(award.loggedAt),
 			 closedAt: award.loggedAt, channel, id: start };
 }
 
@@ -394,10 +394,10 @@ function buildDecidedDuel(award, { button, by, at }, { duelData, logPost })
 	const decided = structuredClone(award);
 	decided.status = button === REJECT_BUTTON ? STATUS.REJECTED : STATUS.APPROVED;
 	decided.decision = { button, by, at, log: logPost ? { channel: logPost.channelId, id: logPost.id } : null };
-	// The winner is first here, but not always in the file, so each character is found by name
+	// The winning side is first here, but not always in the file, so each character is found by name
 	for (const p of decided.participants)
 	{
-		const side = [duelData.winner, duelData.loser].find(s => s.uid === p.user && s.char === p.char);
+		const side = duelData.sides.find(s => s.uid === p.user && s.char === p.char);
 		p.reward.xp.applied = side?.xp.xp ?? 0;
 	}
 	return decided;

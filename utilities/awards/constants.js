@@ -63,6 +63,14 @@ const TIME =
 	OFFSET: 0,
 };
 
+/// What a duel must be to get an award
+const DUEL =
+{
+	/// The most characters it can have, both sides together. A duel with more is refused. It can be lowered freely, but 21 is the most that fits on the
+	/// DMs' post: Discord allows 25 fields, and the links, the omitted characters, the note and the decision need one each
+	MAX_CHARACTERS: 20,
+};
+
 /// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out, or with more than two characters, the
 /// limits of everyone who lost. PARTIAL takes the place of the other two for a partial victory
 const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };
@@ -426,5 +434,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, DRAW, DUEL_DETAILS_ROW, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PARTIAL_VICTORY, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, DRAW, DUEL, DUEL_DETAILS_ROW, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PARTIAL_VICTORY, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

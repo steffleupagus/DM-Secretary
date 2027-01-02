@@ -314,19 +314,19 @@ function addCorrection(award, correction)
 }
 
 ///
-/// The approval post after a change: the winner's and the loser's fields written again, which are its first two, with
+/// The approval post after a change: the characters' fields written again, which are its first ones, and the title, with
 /// too little roleplay put back (issues.js), and the "Manually updated" line. The rest stays, also the warnings and notes in the description.
 /// @embed: The post's embed as it is
 ///
 function buildEditedDuelEmbed(embed, award)
 {
-	// The side in the shape buildDuelResultFields in funcsDuel.js needs
-	const describe = (p) => ({ uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
+	// A character in the shape buildDuelResultFields in funcsDuel.js needs
+	const describe = (p) => ({ uid: p.user, char: p.char, level: p.level, win: p.win, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
 							   xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
-	const { winner, loser, ...result } = getDuelSides(award);
+	const { sides, draw } = getDuelSides(award);
 	const json = embed.toJSON();
-	const fields = [...DuelUtils.buildDuelResultFields(describe(winner), describe(loser), result), ...json.fields.slice(2)];
-	return placeEditedMark(placeIssues(new EmbedBuilder({ ...json, fields }), award), award);
+	const fields = [...DuelUtils.buildDuelResultFields(sides.map(describe), draw), ...json.fields.slice(sides.length)];
+	return placeEditedMark(placeIssues(new EmbedBuilder({ ...json, title: DuelUtils.getDuelTitle(sides), fields }), award), award);
 }
 
 ///
@@ -352,15 +352,17 @@ function placeEditedMark(embed, award)
 /// Remind a player whose character's level was corrected to run !xp, in a line under that character's exp in the exp log post. A
 /// correction only changes this duel, and the bot takes the level for the next one, and for /expcap, from its own record, which
 /// Avrae's answer to !xp updates. There is no line if the level ended up as it was when the duel was closed.
-/// @embed: The exp log post's embed. Its first two fields are the winner's and the loser's. It isn't changed
+/// @embed: The exp log post's embed. Its first fields are the characters', in the order of getDuelSides. It isn't changed
 /// → a new embed, as an EmbedBuilder
 ///
 function placeLevelReminder(embed, award)
 {
 	const json = embed.toJSON();
+	const { sides } = getDuelSides(award);
 	const fields = json.fields.map((field, i) =>
 	{
-		const p = i < 2 ? award.participants.find(one => one.win === (i === 0)) : null;
+		// Nobody for the fields below the characters
+		const p = sides[i];
 		// The first correction of a character's level says what it was when the duel was closed
 		const first = p && award.corrections?.find(c => c.field === 'level' && c.char === p.char);
 		return first && first.from !== p.level ? { ...field, value: `${field.value}\n${EDIT.LEVEL_REMINDER(config.chan.xpSpam)}` } : field;

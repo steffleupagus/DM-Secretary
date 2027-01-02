@@ -1577,7 +1577,7 @@ What is decided automatically is in §10.
 - `meta.leftOut` is now a list of `{ name, user, hp, maxHp, group, rp }`, with null for what isn't known. There are no teams yet, so it has the Avrae group. In older files it has only names.
 - **Draws (decisions 128 and 129), added 2027-01-01.** `askWinner` offers `EDIT.DRAW_OPTION` if everyone is at 0 HP. `getOutcomeWithoutWinner` in `funcsDuel.js` gives a draw then, and otherwise an undecided duel, which only archiving uses. `setOutcome` in `award.js` marks `meta.draw`, with the first character as the winner underneath.
   Such a draw has no correction, so `restoreOutcome` in `reverse.js` takes the first character when going back to it. Edit's Recalculate still doesn't make it a draw: with both at 0 HP it stays unavailable, and Draw can be picked.
-- **Room (decision 47), measured:** the exp log post with a full note fits up to 23 characters, which is Discord's limit of 25 fields, also with names of 100 letters (5475 of 6000). Duel 19 has to refuse more than 23. The approval post has more in it and wasn't measured: check it there.
+- **Room (decision 47), measured:** the exp log post with a full note fits up to 23 characters, which is Discord's limit of 25 fields, also with names of 100 letters (5475 of 6000). The approval post has more fields and fits 21 (Duel 19 part 2).
 
 ### Duel 19 — Group duels: teams and shares
 
@@ -1598,7 +1598,16 @@ On the shelf: D1b (see "Finished on the shelf").
 - **Draws (decision 131):** `getPoolLevels` and `calcTeamDrawPool` in `rules/pool.js` give a pool for each side, which are only different with `DRAW.POOL` 'opponent'. Calcs then has a line for each.
 - **Part 2** has to keep Calcs from breaking on a group duel until Duel 20: `buildDuelCalcs` needs one winner and one loser.
 - **Part 3** has to decide what a draw is if nobody was marked as a winner yet, because the maths needs two sides.
-- **Part 4** has to refuse more than 23 characters, and measure the approval post.
+- **Part 4** has to refuse more than `DUEL.MAX_CHARACTERS` in `constants.js`, which is 20 (owner, 2027-01-02). 21 would fit, see part 2. Until then nothing reads it, because more than two are refused anyway.
+
+**Part 2, built 2027-01-02 on `duel_teams`: posts and decisions.**
+
+- Everything that passes a duel on has `sides` in place of `winner` and `loser`: a list of everyone, the winning side first, each with `win` (null while nobody has won). `cleanData` in `funcsDuel.js` makes it when closing, and `getDuelSides` from the award. `getDuelSides` still gives the first winner and loser too, for Calcs and Change Outcome.
+- `getDuelTitle` and `getMatchup` in `funcsDuel.js` put "(2 v 1)" in the titles of the summary, the approval post, the exp log post and a test, only with more than two characters.
+- **"Who defeated whom" isn't shown.** With one winning side against everyone else, every winner defeated every loser, and the fields say who is which. To be confirmed by the owner.
+- **Room, measured:** the approval post fits up to 21 characters, because of Discord's 25 fields: Links, Omitted, the note and the decision are fields too. With names of 30 letters and a full note, that is 5206 of 6000. Only with names of 100 letters and low RP for everyone is it 18.
+- Closing still hands over one winner and one loser (`duelData.outcome`). Part 4 changes that.
+- Tests: "Deciding a duel with more than two characters" in `closeDuel.test.js` turns the sample duel's file into a 2 v 1.
 
 ### Duel 20 — Group duels: Calcs
 

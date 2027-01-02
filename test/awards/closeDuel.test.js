@@ -16,11 +16,12 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { DRAW, EDIT, ISSUE, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { DRAW, DUEL, EDIT, ISSUE, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const { placeNote } = require('../../utilities/awards/notes.js');
 const { checkAward } = require('../../utilities/awards/record.js');
 const StatusRecordDB = require('../../utilities/awards/statusRecordDB.js');
+const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
 const time = require('../../utilities/awards/time.js');
 const { memoryStore, memoryStatus } = require('./memoryStore.js');
 const log = require('../../data/tests/duelMessages.json');
@@ -2368,6 +2369,88 @@ test('Edit notices another change even if there are as many as before', async (t
 	const { replies, edits } = await approve(t, { ...editTimes(2), editAs: 'xp-0', amountAs: ['600', '700'], meanwhile });
 	assert.ok(replies[0].startsWith('Someone else changed this duel'), replies[0]);
 	assert.equal(edits.length, 1);
+});
+
+// ── Deciding a duel with more than two characters ───────────────────────
+
+///
+/// Turns the sample duel's file into a 2 v 1, for approve's `change`: Bran, a level 6 who was knocked out, wins together with Alder. Bran is last in the
+/// file, so the order of the posts isn't the order of the file. Closing such a duel is still refused, so the file is the only way to try it
+/// @user: Bran's player
+/// @win: Alder's and Bran's win, and Corin Vale's is the opposite. null while nobody has won
+///
+const makeTeamDuel = ({ user = OUTSIDER, win = true } = {}) => (award) =>
+{
+	const [alder, corin] = award.participants;
+	const bran = { ...structuredClone(corin), user, char: 'Bran', hp: 0 };
+	award.participants.push(bran);
+	[alder.win, corin.win, bran.win] = [win, win === null ? null : !win, win];
+	populateDuelRewards(award);
+};
+const TEAM_TITLES = ['👑 Win: Alder (Level 5)', '👑 Win: Bran (Level 6)', '💀 Loss: Corin Vale (Level 6)'];
+/// Each character's exp in the file: [name, calculated, given]
+const teamExpOf = ({ participants }) => participants.map(p => [p.char, p.reward.xp.calc, p.reward.xp.applied]);
+
+/// Everyone is in the exp log post, winners first, and pinged. The file says what each got. Undo takes the post away and frees the cap for all three
+test('a duel between teams can be approved and undone', async (t) => {
+	const { file, log: [reward] } = await approve(t, { change: makeTeamDuel() });
+	const embed = reward.embeds[0].data;
+	assert.match(embed.title, / Duel \(2 v 1\) - /);
+	assert.deepEqual(embed.fields.slice(0, 3).map(field => field.name), TEAM_TITLES);
+	// The pool is Corin Vale's 600. Alder has 500 of the winners' 1100, and Bran 600 at 50%, because they were knocked out. Bran's 600 is as much as Corin
+	// Vale's, so that is a partial victory: 50% of it
+	assert.deepEqual(teamExpOf(file), [['Alder', 205, 205], ['Corin Vale', 300, 300], ['Bran', 164, 164]]);
+	assert.deepEqual(embed.fields.slice(0, 3).map(({ value }) => value.match(/Gain: `(\d+)`xp/)[1]), ['205', '164', '300']);
+	assert.deepEqual(reward.content.match(/\d+/g), [ALDER, OUTSIDER, CORIN]);
+
+	// Approved again after Undo, everyone gets the same, so nothing was left in the cap record
+	const again = await approve(t, { change: makeTeamDuel(), first: ['duel.approve', 'duel.undo'], postId: '600000000000000002' });
+	assert.deepEqual([again.file.status, teamExpOf(again.file), again.deleted.length], ['approved', teamExpOf(file), 1]);
+});
+
+/// Someone with two characters in it is pinged once. A rejected duel gives nobody anything, and pings nobody
+test('a duel between teams pings each player once, and nobody if rejected', async (t) => {
+	const { log: [reward] } = await approve(t, { change: makeTeamDuel({ user: ALDER }) });
+	assert.deepEqual(reward.content.match(/\d+/g), [ALDER, CORIN]);
+	const rejected = await approve(t, { change: makeTeamDuel(), button: 'duel.decline' });
+	assert.deepEqual(teamExpOf(rejected.file).map(([, , given]) => given), [0, 0, 0]);
+	assert.equal(rejected.log[0].content, '');
+});
+
+/// Edit writes all three fields again, with the matchup in the title, and leaves the fields below them. The exp log reminds only the player whose level
+/// was corrected, here Corin Vale's, whose field is the third
+test('editing a duel between teams rewrites every character\'s field', async (t) => {
+	const { file, embed, log: [reward] } = await approve(t, { change: makeTeamDuel(), first: ['duel.edit'], editAs: 'level-1', amountAs: '5' });
+	assert.match(embed.title, / Duel Complete \(2 v 1\)$/);
+	assert.deepEqual(embed.fields.slice(0, 5).map(field => field.name), [...TEAM_TITLES.slice(0, 2), '💀 Loss: Corin Vale (Level 5)', OMITTED, 'Links']);
+	assert.deepEqual(teamExpOf(file).map(([, calc]) => calc), [170, 300, 136]);
+	assert.deepEqual(reward.embeds[0].data.fields.slice(0, 3).map(({ value }) => value.includes('!xp')), [false, false, true]);
+});
+
+/// Calcs only has the steps of a 1v1 so far, so it says that instead of showing wrong ones. Inspect doesn't depend on who fought
+test('Calcs says that it can\'t show a duel between teams', async (t) => {
+	const { shown } = await approve(t, { change: makeTeamDuel(), button: 'duel.calcs', then: 'duel.inspect' });
+	assert.ok(shown[0].description.includes('Not available for group duels yet'), shown[0].description);
+	assert.equal(shown[1].title, '🔍 Inspect');
+});
+
+/// Without a winner there is nothing to approve, as in a 1v1
+test('an undecided duel between teams can\'t be approved', async (t) => {
+	const { file, log: posts, shown } = await approve(t, { change: makeTeamDuel({ win: null }) });
+	assert.deepEqual([file.status, posts.length, shown.length], ['pending', 0, 1]);
+});
+
+/// The title says how many fought on each side, only with more than two, and only if someone won
+test('the title of a duel between teams shows the matchup', () => {
+	const titleOf = (...wins) => DuelUtils.getDuelTitle(wins.map(win => ({ win }))).replace(/^.*Duel/, 'Duel');
+	assert.deepEqual([titleOf(true, false), titleOf(true, true, false), titleOf(true, false, false, false), titleOf(null, null, null)],
+		['Duel Complete', 'Duel Complete (2 v 1)', 'Duel Complete (1 v 3)', 'Duel Complete']);
+});
+
+/// The most characters a duel can have must fit on the DMs' post, next to the links, the omitted characters, the note and the decision. So the
+/// limit can't be raised too far unnoticed
+test('the largest duel fits on the approval post', () => {
+	assert.ok(DUEL.MAX_CHARACTERS >= 2 && DUEL.MAX_CHARACTERS + 4 <= 25, String(DUEL.MAX_CHARACTERS));
 });
 
 // ── A duel that closed by itself without a clear winner ────────────────

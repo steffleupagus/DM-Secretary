@@ -21,10 +21,10 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// Make the award. Nothing has been posted in the duel's channels yet. Never throws: whatever goes wrong is posted in the debug channel.
 /// Works in two steps: put the characters in an award, then work out the exp and gold. If one breaks, the error post says which it was.
 /// @client: The Discord client
-/// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
+/// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, sides }. id is its initiative post, and
 ///   combatants is everyone in the initiative: [{ name, user, hp, maxHp, group }]. user is 0 if nobody knows the player, and group is missing for
-///   someone who isn't in one. With draw: true nobody won, and with isUndecided: true nobody knows who did. winner and loser are then
-///   only its two characters
+///   someone who isn't in one. sides is everyone who fought: [{ uid, char, level, win }]. win is null for everyone if nobody knows who won. With
+///   draw: true nobody won, and win only says who is on which side
 /// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
 ///     { award }
@@ -104,19 +104,18 @@ function checkParticipants(award)
 }
 
 ///
-/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. A draw is marked in meta.draw,
-/// and its two characters are still marked as the winner and the loser, as when a DM makes it one (changeOutcome in edit.js). Refuses the duel if one of them isn't in the award with the same player, rather than give the
-/// exp to someone else.
+/// Mark who was confirmed as winning and losing, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. A draw is marked in
+/// meta.draw, and its characters are still marked as winning and losing, as when a DM makes it one (changeOutcome in edit.js). Refuses the duel if one of
+/// them isn't in the award with the same player, rather than give the exp to someone else.
 ///
-function setOutcome(award, { winner, loser, draw = false, isUndecided = false })
+function setOutcome(award, { sides, draw = false })
 {
-	for (const [side, win] of [[winner, true], [loser, false]])
+	for (const side of sides)
 	{
 		const found = award.participants.find(p => p.user === side.uid && p.char === side.char);
 		if (!found)
 			throw new Refusal('DUEL_CHANGED', `${side.char} isn't on record for <@${side.uid}> any more.`, award);
-		if (!isUndecided)
-			found.win = win;
+		found.win = side.win;
 	}
 	if (draw)
 		award.meta.draw = true;
@@ -125,16 +124,16 @@ function setOutcome(award, { winner, loser, draw = false, isUndecided = false })
 ///
 /// Find levels that changed since the players confirmed. The levels are looked up again for the award, so one that was updated with
 /// !xp while the players were being asked would give other exp than the one they saw.
-/// @award: The award, with the levels as they are now. setOutcome has made sure that it has both characters
-/// @duel: What was confirmed, with a winner and a loser
-/// → what changed, in plain words, or null if both levels are the same
+/// @award: The award, with the levels as they are now. setOutcome has made sure that it has all characters
+/// @duel: What was confirmed, with its sides
+/// → what changed, in plain words, or null if all levels are the same
 ///
-function findNewLevels(award, { winner, loser })
+function findNewLevels(award, { sides })
 {
 	const changes = [];
-	for (const side of [winner, loser])
+	for (const side of sides)
 	{
-		const { level } = award.participants.find(p => p.user === side.uid);
+		const { level } = award.participants.find(p => p.user === side.uid && p.char === side.char);
 		if (level !== side.level)
 			changes.push(`- ${side.char}: level \`${side.level}\` → \`${level}\``);
 	}

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, 17 and 18, Scenes 1-11 · **Now:** Duel 19 (teams) on `duel_teams`. Part 1 of 4 is built, to be run on Replit · **Next:** Duel 19 part 2
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, 17 and 18, Scenes 1-11 · **Now:** Duel 19 (teams) on `duel_teams`. Part 2 of 4 is built, to be run on Replit and in DEV · **Next:** Duel 19 part 3
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -613,10 +613,10 @@ One pull request on `duel_teams`, in four parts. Duels with more than two charac
 
 | Part | What | Status |
 |---|---|---|
-| **1** | The exp and gold for teams, partial victory, and the setting to turn it off | Built 2027-01-01, to be run on Replit |
-| **2** | Every post, Approve and Undo work with any number of characters | |
+| **1** | The exp and gold for teams, partial victory, and the setting to turn it off | Done 2027-01-02 |
+| **2** | Every post, Approve and Undo work with any number of characters | Built 2027-01-02, to be run on Replit and in DEV |
 | **3** | Edit's Change Outcome can pick several winners | |
-| **4** | Closing asks for the winning side, archived duels go by HP, and group duels are switched on | |
+| **4** | Closing asks for the winning side, archived duels go by HP, more than 20 characters are refused (`DUEL.MAX_CHARACTERS` in `constants.js`), and group duels are switched on | |
 
 - **Partial victory** is `PARTIAL_VICTORY` in `constants.js`: `true` or `false`. The comment there says what each does, with examples.
 - **Draws change, for 1v1 too** (owner, 2027-01-02, decision 131): each side gets half of the other side's limit, or with teams, of their limits added up. Nobody gets more than their own limit. Before, both got half of the lower level's.
@@ -624,6 +624,16 @@ One pull request on `duel_teams`, in four parts. Duels with more than two charac
   - `DRAW.POOL` in `constants.js` is the setting: `'opponent'` now, and `'lower'` to go back. Draws on posts from before keep their exp, and Calcs says that the rules changed.
   - Calcs shows a pool for each side if they differ.
   - **Test in DEV:** make a duel between two different levels a draw with Edit. Look at the exp and at Calcs, then approve it.
+
+**Part 2: posts and decisions.**
+
+- **Nothing changes for a 1v1.** With more characters, every post has a field for each, the winning side first, and the matchup in the title: "Duel Complete (2 v 1)". Calcs says "Not available for group duels yet" until Duel 20.
+- **Test in DEV:** only 1v1s, because closing a group duel is still refused. Everything that posts or decides a duel was touched, so try each once:
+  1. `/duel` to the end, and `/duel` with `private`. Look at the confirmation, the summary and the DMs' post.
+  2. Approve, Undo, and approve again. Then Reject and Reopen another one.
+  3. Edit: change the winner, set exp, and correct a level. Approve it: the exp log has the `!xp` reminder under the right character.
+  4. "Conclude (Auto)" with both standing: both are "❔ Undecided", and Approve is greyed out.
+  5. Calcs and Inspect.
 
 #### Duel 22: Gold
 

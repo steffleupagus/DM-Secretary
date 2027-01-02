@@ -52,18 +52,20 @@ function populateDuelRewards(award)
 }
 
 ///
-/// Both characters of a duel, in the order its posts show them, and how it ended.
-/// → { winner, loser, draw, isUndecided }. In a draw one is still marked as the winner (setOutcome in award.js, changeOutcome in edit.js). isUndecided is true while nobody
-///   knows who won: winner and loser are then only the first and the second character. Only a duel that closed by itself can be undecided
+/// Everyone in a duel, in the order its posts show them, and how it ended.
+/// → { sides, winner, loser, draw, isUndecided }. sides has every character: the winning side first, then the others, each in the order of the file. winner
+///   and loser are the first of each, which for a 1v1 is both characters. In a draw one is still marked as the winner (setOutcome in award.js, changeOutcome in edit.js). isUndecided is true while nobody
+///   knows who won: winner and loser are then only the first two characters. Only a duel that closed by itself can be undecided
 ///
 function getDuelSides({ participants, meta })
 {
-	const winner = participants.find(p => p.win === true), loser = participants.find(p => p.win === false);
+	const sides = participants.toSorted((a, b) => Number(b.win) - Number(a.win));
+	const winner = sides.find(p => p.win === true), loser = sides.find(p => p.win === false);
 	const isUndecided = participants.every(p => p.win === null);
 	// Edit, Reverse and closing always set both, so this would be a bug
-	if (participants.length !== 2 || (!isUndecided && !(winner && loser)))
+	if (sides.length < 2 || (!isUndecided && !(winner && loser)))
 		throw new Error('The award has no winner and loser');
-	return { winner: winner ?? participants[0], loser: loser ?? participants[1], draw: meta?.draw === true, isUndecided };
+	return { sides, winner: winner ?? sides[0], loser: loser ?? sides[1], draw: meta?.draw === true, isUndecided };
 }
 
 /// An amount of exp as a part of the limit for a level, which is what the cap record counts in. Levels 0-2 have a limit of 0, and earn nothing
