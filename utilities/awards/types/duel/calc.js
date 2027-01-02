@@ -1,7 +1,8 @@
 ///
-/// Scores a duel: works out what each character earns and writes it on the award.
+/// Scores a duel: works out what each character earns and writes it on the award, and what they get of it under the daily cap.
 /// Only maths: it reads nothing but the award.
 ///
+const { CAP } = require('../../constants.js');
 const { calcDuelExp } = require('../../rules/exp.js');
 const { calcDuelGold } = require('../../rules/gold.js');
 
@@ -33,12 +34,32 @@ function populateDuelRewards(award)
 	if (!winner || !loser)
 		return;
 
-	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
+	// Both levels go in: the loser's level decides the amounts, or for a draw DRAW.POOL in constants.js, and each side's own level sets their limit
 	const draw = award.meta?.draw === true;
 	const exp = calcDuelExp(winner.level, loser.level, draw), gold = calcDuelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award
 	setCalcReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);
 	setCalcReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
+}
+
+/// An amount of exp as a part of the limit for a level, which is what the cap record counts in. Levels 0-2 have a limit of 0, and earn nothing
+function calcDuelMult(level, xp)
+{
+	const limit = CAP.DUEL.EXP[level] ?? 0;
+	return limit > 0 ? xp / limit : 0;
+}
+
+///
+/// What someone gets of the exp they earned in a duel. Used when it is approved (approval.js), and by Calcs (details.js), so the two can't differ.
+/// @xp: The exp they earned before the daily cap
+/// @counted: What countAwardAgainstCap (capTracker.js) gave back for it: { prevMult, appliedMult }
+/// → { xp, total, cap }: what they get, what their day comes to with it, and the most a day can give
+///
+function calcCappedDuelExp(level, xp, { prevMult, appliedMult })
+{
+	const limit = CAP.DUEL.EXP[level] ?? 0, earned = calcDuelMult(level, xp);
+	// Exp in whole numbers, scaled by how much of what they earned fitted under the cap
+	return { xp: earned > 0 ? Math.round(xp * appliedMult / earned) : 0, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT };
 }
 
 /// The winner by the standard rule: the only character still standing. Used by Edit's Recalculate
@@ -60,4 +81,4 @@ function setCalcReward(p, mult, xp, gp)
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { populateDuelRewards, findLastStanding };
+module.exports = { populateDuelRewards, calcDuelMult, calcCappedDuelExp, findLastStanding };

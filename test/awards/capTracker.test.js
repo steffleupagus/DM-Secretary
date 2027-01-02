@@ -58,6 +58,17 @@ test('fractions of the cap add up to exactly the cap', async () => {
 	assert.equal(await alderToday(ledger), 1);
 });
 
+/// Looking beforehand gives what counting would, and saves nothing. Once counted, it gives what was counted then, also after another award
+test('a preview of the cap counts nothing', async () => {
+	const { ledger, store } = makeLedger();
+	assert.deepEqual(await ledger.previewAwardCap(duel('A', 0.75)), [{ prevMult: 0, appliedMult: 0.75, isCounted: false }]);
+	assert.equal(store.records.size, 0);
+	await ledger.countAwardAgainstCap(duel('A', 0.75));
+	assert.deepEqual(await ledger.previewAwardCap(duel('B', 0.75)), [{ prevMult: 0.75, appliedMult: 0.25, isCounted: false }]);
+	assert.deepEqual(await ledger.previewAwardCap(duel('A', 0.75)), [{ prevMult: 0, appliedMult: 0.75, isCounted: true }]);
+	assert.equal(await alderToday(ledger), 0.75);
+});
+
 /// Counting the same award again, as after a restart, gives back the first result and uses nothing more
 test('counting the same award twice changes nothing', async () => {
 	const { ledger, store } = makeLedger();

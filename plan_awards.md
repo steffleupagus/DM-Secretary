@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-14, Scenes 1-10 · **Now:** Scene 11 (paired channels), on `scene_paired_channels`: parts 1 and 2 are committed, part 3 is built, to be run on Replit and in DEV · **Next:** merge it, then Scene 13
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-14, Scenes 1-11 · **Now:** Duel 15 (Calcs and Inspect), built on `duel_calcs_inspect`, to be run on Replit and in DEV. Scene 13 was dropped, so the scenes are finished · **Next:** Duel 17 (Duel 16 was dropped)
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -49,8 +49,8 @@ publish → watch it live → next piece.
 | **Duel 13** | Nothing new: the old duel approval code is removed | **Live on `main`** (PRs 275 and 276, 2026-12-22) |
 | *What DMs can see* | | |
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | **Live on `main`** (PR 295, 2026-12-31), with Scene 8, in [parts](#duel-14-with-scene-8-the-parts) |
-| **Duel 15** | DMs can see how an award was worked out, and its history | |
-| **Duel 16** | Duel approval posts get the Travel button | |
+| **Duel 15** | DMs can see how an award was worked out, and its history | Built on `duel_calcs_inspect` (2027-01-01). To be run on Replit and in DEV |
+| **Duel 16** | Duel approval posts get the Travel button | Dropped (decision 124) |
 | **Duel 17** | Duels are closed when their thread is archived | |
 | *Group duels* | | |
 | **Duels 18-21** | Reading them, teams, the maths view, the team editor | |
@@ -71,8 +71,8 @@ publish → watch it live → next piece.
 | **Scene 8** | DMs see warnings on scenes | **Live on `main`** (PR 295, 2026-12-31), with Duel 14 |
 | **Scene 9** | Archived scenes are closed by the new rules, with a warning (part 1). Avrae's `!br` can't hide a scene any more (part 2) | **Live on `main`** (PR 296, 2026-12-31). An archived scene and a `!br` are still to be seen on the live bot |
 | **Scene 10** | The old scene code is removed, and a scene that can't get its award file stays open | On `main` since 2026-12-31 (PR 297) |
-| **Scene 11** | One scene across two paired channels, closed in both (with the old Scene 12). A scene with only one player can't be approved | In progress on `scene_paired_channels`. All 3 parts are built |
-| **Scene 13** | A log post for each player of such a scene | |
+| **Scene 11** | One scene across two paired channels, closed in both (with the old Scene 12). A scene with only one player can't be approved | On `main` (PR 298, 2027-01-01). Not confirmed yet: part 3 (one player) on Replit and in DEV |
+| **Scene 13** | A log post for each player of such a scene | Dropped (decision 123) |
 | **Tables 1-4** | Table awards work, then gold and loot | |
 | **Finish 1-6** | Old settings and the old cap store are removed, and `award.json` is made smaller | |
 
@@ -90,8 +90,8 @@ the table above isn't in building order. This is:
    RPP for exp over the daily cap, then buttons in Edit (decision 93). All on `main`. Parts 3 and 4 were dropped (decisions 88 and 89).
 4. **Duel 14 with Scene 8:** warnings, the same for both.
 5. **Scenes 9 and 10:** auto-closing by the new rules, then the old scene code goes.
-6. **Scenes 11 and 13:** paired channels (owner, 2026-12-29, decision 104). Scene 12 is part of Scene 11 (decision 115).
-7. **Duels 15 to 25.**
+6. **Scene 11:** paired channels (owner, 2026-12-29, decision 104). Scene 12 is part of Scene 11 (decision 115), and Scene 13 was dropped (decision 123).
+7. **Duels 15 to 25,** without 16, which was dropped (decision 124).
 8. **Tables 1 to 4,** then **Finish 1 to 6.**
 
 If group duels are wanted sooner, the first good place for a break is after step 3: by then everything on a scene's approval post has been
@@ -259,7 +259,7 @@ Staff, Moderators and Builders can pick the other winner or set an amount by han
   once part 3 removes those. That is intended (owner, 2026-12-19).
 
 - **The reason is only in the file (owner, 2026-12-19, decision 49),** so that corrections take no room in the posts. The approval post and
-  the exp log post only get one line, "Manually updated by a DM". DMs read the reasons in `award.json`, and from Duel 15 in Inspect.
+  the exp log post only get one line, "Manually updated by a DM". DMs read the reasons with Inspect (Duel 15).
 - **Three parts,** reviewed one at a time and merged together, on `duel_interaction`: 1. the Edit button and changing the winner (`edit.js`,
   built); 2. setting an exp amount by hand (built); 3. removing the four old buttons (built), last, so that DMs always have a way to correct a duel.
 
@@ -373,8 +373,8 @@ Their own steps and tests are written here just before each is built.
 | Piece | What it does |
 |---|---|
 | **Duel 14: Warnings for DMs** | Shows problems on the approval post: closed by someone who wasn't in it, initiative still active, too little RP, characters left out, a winner picked by hand. Serious ones block Approve. Also adds HP left and the number of rounds to the post, and turns it orange when there is a warning |
-| **Duel 15: Calcs and Inspect** | Two private views: how each amount was worked out, and who did what, with the reason for each correction |
-| **Duel 16: Travel button** | The button scenes already have, on duel approval posts too |
+| **Duel 15: Calcs and Inspect** | Two private views, with a button each in a second row on every approval post of a duel: how each amount was worked out, and who did what, with the reason for each correction. Decisions that were undone aren't shown, because the file doesn't keep them. Duels that were posted before this get the buttons at their next change (Approve, Edit, Undo) |
+| **Duel 16: Travel button** | Dropped (decision 124). Only scenes have the button |
 | **Duel 17: Archived threads** | Archiving a duel's thread closes it and posts it for approval, marked "auto-closed". If the winner isn't clear, a DM must pick one first |
 
 #### Duel 14 with Scene 8: the parts
@@ -1068,7 +1068,7 @@ Things to know:
 | **Scene 10: Remove the old scene code** | Mostly deletions, after a week live. Assign NPC XP on old posts then answers that it has expired. A scene that can't get its award file stays open (decisions 78 and 113) |
 | **Scene 11: Paired channels** | RP from two paired channels counts as one scene, and both get the summary and the scene break. A scene with only one player is closed, but can't be approved (decisions 114 to 116) |
 | **Scene 12** | Part of Scene 11 (decision 115) |
-| **Scene 13: A log post per player** | Split scenes post each player's rewards separately |
+| **Scene 13: A log post per player** | Dropped (decision 123). A paired scene has one exp log post for everyone, like any other scene |
 
 ## Tables
 
@@ -1146,7 +1146,7 @@ Settled with the owner since 2026-12-10. This is the short version. All of them 
 - There is no Assign button on the approval post. (76)
 - A moved award is worked out again at the new character's level. (13)
 - Tables have cap and exp settings of their own, and the table DM earns like a player. (1, 14)
-- Travel stays on scenes. Duels get it too, as a piece of its own. (24)
+- Travel stays on scenes. Duels don't get it. (24, 124)
 - A scene whose approval post can't be sent stays open, and the debug channel gets links to it. (64)
 - Scenes get the same test and debug features as duels. (65)
 - Closing a scene from the message menu posts no scene break in the channel. That is intended. (66)

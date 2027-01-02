@@ -9,7 +9,7 @@ const ChanUtils = require(`./channelUtils.js`);
 const LevelUtils = require(`./levelUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
-const { CAP, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
+const { CAP, DUEL_DETAILS_ROW, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
 const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
 const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
@@ -737,7 +737,7 @@ function buildDuelResultFields(winner, loser, draw = false)
 }
 
 ///
-/// The names of the winner's and the loser's fields, on the approval post and the exp log post
+/// The names of the winner's and the loser's fields, on the approval post, the exp log post and in Calcs
 /// @draw: Whether a DM made it a draw (awards/edit.js)
 /// → [winner's, loser's]
 ///
@@ -822,10 +822,10 @@ function getExpField(record, includeXP = true, includeRP = false, ownLine = fals
 
 ///
 /// The buttons of an approval post that is waiting for a DM: Approve, Reject (awards/approval.js), Edit (awards/edit.js) and Note
-/// (awards/notes.js). Also used by Undo and Reopen (awards/undo.js), and after an edit (awards/edit.js).
+/// (awards/notes.js), and below them Calcs and Inspect (awards/types/duel/details.js). Also used by Undo and Reopen (awards/undo.js), and after an edit (awards/edit.js).
 /// Approve is greyed out if nobody would get anything, for example because the loser is below Level 3 or a DM set both to 0. Reject still works
 /// @award: The award, for what its characters would get
-/// → the rows. DEV has a second one, for testing, which the live bot never has
+/// → the rows. DEV has one more, for testing, which the live bot never has
 ///
 function getApprovalButtons(award)
 {
@@ -834,7 +834,7 @@ function getApprovalButtons(award)
 		{style:ButtonStyle.Danger, emoji:"❌", label:"Reject", custom_id:"duel.decline"},
 		EDIT.BUTTON,
 		NOTE.BUTTON
-	])]
+	]), DUEL_DETAILS_ROW]
 	//DEV only, on a row of their own (awards/approval.js):
 	//  Day Back  moves the duel's close time back a day, to try a late approval without waiting for the reset (backdateDuel)
 	//  Break     breaks on purpose, to try the error report (breakDuel)
@@ -969,5 +969,6 @@ module.exports = {
 	getApprovalButtons,		// The same, and for awards/edit.js
 	getDuelDecisionLabel,	// For Undo and Reopen
 	buildDuelResultFields,	// For awards/edit.js, which writes the winner and the loser again
+	getDuelResultTitles,	// For Calcs in awards/types/duel/details.js
 	resetDuelButton
 }

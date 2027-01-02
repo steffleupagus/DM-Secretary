@@ -87,7 +87,7 @@ function reverseAllEdits(award)
 
 ///
 /// Put an earlier outcome back, and work out both sides' exp for it.
-/// In a draw, one side is still marked as the winner, because the loser's level decides the exp (changeOutcome in edit.js). That is
+/// In a draw, one side is still marked as the winner, because the loser's level can decide the exp (changeOutcome in edit.js). That is
 /// whoever was winning when the draw was made, so the change that made it says who. It is the latest change of outcome left.
 /// @outcome: The winner's name, or Draw, as a change of outcome keeps it in `from`
 ///

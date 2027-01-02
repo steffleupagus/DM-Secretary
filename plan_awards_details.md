@@ -42,7 +42,7 @@ Success criteria
 | R3 | **On hold since 2026-12-14 (§16.35).** For all three types, anything past the daily cap is paid as RPP: `1000 × mult`, where mult is the excess multiplier. The cap is a mult budget that limits exp, gold and loot together (§16.12) | §8.2 |
 | R4 | Level 20 entries wait for the player's choice, like NPC entries: keep the exp, assign it to another of the player's characters (level 3–20), or take RPP (every reward kind is recalculated at the target's level; scenes and tables only) | §8.3 |
 | R5 | Scene and Table get an issue list for DMs like the duel's. It includes "auto-closed by archive" and "closed manually by someone who was not involved" | §11 |
-| R6 | Paired RP channels or threads come from `ChanUtils.getPairedRPChannel`. `/scene` or `/table` in one runs in all of them. A split scene posts rewards per player instead of one combined post | §12 |
+| R6 | Paired RP channels or threads come from `ChanUtils.getPairedRPChannel`. `/scene` or `/table` in one runs in all of them. The rewards are in one exp log post, as for any scene (123) | §12 |
 | R7 | Rewards include **gold for duels** and **gold and loot points for tables** (as well as exp and RPP) | §8.4 |
 | NF | Modular, debuggable, maintainable, reusable; Scene and Table need only small edits | §4, §15 |
 
@@ -275,7 +275,7 @@ module.exports = {
   edits?: { [id]: { label, emoji, roles, run: async (ctx) => award } },  // duel outcome/teams, scene reassign
   reassignable?: (p) => boolean,          // scene/table: p.npc || p.level >= LEVEL.MAX; duel: () => false (§8.3)
   onApproved?(ctx), onReverted?(ctx),     // reactions etc. (RPP is handled by payout.js, not here)
-  travelChannel?(award),                  // scene, duel: id of the channel the Travel button leads to (Duel 16)
+  travelChannel?(award),                  // scene: id of the channel the Travel button leads to. Duels have no button (124)
   render?: { participantExtras(p, award), sourceLines(award), poolShare(p, award), extraComponents(ctx) },
 };
 ```
@@ -297,7 +297,7 @@ the maths can be unit tested from fixtures.
 | `CALCULATE` | type | pure |
 | `PREVIEW` | pipeline | `ledger.preview` → projected cap/overflow, shown to DMs as "projected" |
 | `CONFIRM` | pipeline | `confirm.js`; skipped when `ctx.auto` or no interaction |
-| `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons, including Travel for scenes and duels (Duel 16) **with `award.json` in the same send**. The DM message id becomes the award id. Its text pings Helper and Staff (`<~&id>` instead of `<@&id>` in DEV and dry runs, so nobody is pinged). `ctx.dryRun` → ephemeral or debug channel |
+| `POST_DM` | pipeline | `status:'pending'`; DM embed + buttons, including Travel for scenes (not duels, 124) **with `award.json` in the same send**. The DM message id becomes the award id. Its text pings Helper and Staff (`<~&id>` instead of `<@&id>` in DEV and dry runs, so nobody is pinged). `ctx.dryRun` → ephemeral or debug channel |
 | `POST_PLAYER` | pipeline | "pending review" summary in **every** source channel (who took part; no amounts, caps or pending choices) |
 | `CLOSE` | type (opt) | per source; after an archive trigger, re-archive (and re-lock tables) |
 
@@ -500,8 +500,7 @@ reactions. What it has done so far is kept in a small Mongo record, one per appr
                                   // (Duel 8), and it becomes the note (decision 48)
   silent?,                        // a rejection that sends no exp log post (Duel 8)
 }
-// log and reason are missing until the post is sent. Added when a piece needs them: `type` (Scene 2), and `log` as a list
-// (one log post per player, Scene 13)
+// log and reason are missing until the post is sent. Added when a piece needs them: `type` (Scene 2)
 ```
 
 - **Made first.** The first write of the action, before the cap, payouts or any post. The per-message mutex (§6) still
@@ -698,7 +697,7 @@ player's one assign per entry, or a staff assign, which applies immediately.
 
 | Action | Effect |
 |---|---|
-| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → log post(s) to xpLog (combined, or per player with more than one source; §12), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
+| `approve` | Disabled while any `block` issue exists. `ledger.apply` (mult cap → xp, gp, lp applied + overflow rpp) → `payout.pay` (RPP only) → one log post to xpLog, also with more than one source (123), whose text pings every player who got a reward or has an NPC or Level 20 entry waiting for a choice (`<~id>` in DEV; no ping on a rejection or a later edit) → Approval field with a link to the log post + Undo → react ✅ on each source start → `status:'approved'` |
 | `reject` | Reason menu (Explain → modal, saved as the note / None / Silent / Cancel) → optional log post, linked from the DM message → `status:'rejected'`. The rejected message keeps a **Reopen** button |
 | `reopen` | DM only, on a rejected award (§16.17). Re-`calculate` (existing overrides and edits are kept) → clear the result field (the reject reason stays, as the note, decision 48) → delete the reject log post, if any → `status:'pending'` with all buttons back. The RP isn't re-gathered (the scene break is already posted); the DM fixes the award with `override` / `edit` / `assign` and approves |
 | `note` | One note per award (decision 47): a pop-up with the note as it is (max 850 characters) → the one `comments` entry, replaced, or removed when sent empty. A rejection's reason is this note too (decision 48). Shown as a field on the DM message and in the log embeds. Any DM can add, edit or remove it, in every status; posts already there are edited (Duel 9) |
@@ -761,7 +760,7 @@ participants, or is the table DM for tables.
 | CLOSE.UNINVOLVED | all | warn | Closed by `<@user>`, who did not take part. Not from the message menu, which has CLOSE.FORCED (decision 94) |
 | CLOSE.FORCED | all | info | Closed by `<@user>` from a context-menu message range (RP checks relaxed) |
 | SOURCE.PAIR_MISSING | scene/table | warn | A paired channel couldn't be resolved or read |
-| SOURCE.SPLIT | scene/table | info | Combined from N paired channels; rewards posted per player |
+| SOURCE.SPLIT | scene/table | info | Combined from N paired channels |
 | SOURCE.UNMARKED_END | duel | warn | The combat ended, but Avrae never marked its post. Only from the message menu |
 | SOURCE.TRUNCATED | all | warn | Hit the message fetch limit. data: `{ parts }`, 'RP', 'duel' or both |
 | SOURCE.ACTIVE_INIT | duel | warn | An initiative still pinned in the mechanics channel. Only from the message menu |
@@ -793,9 +792,7 @@ participants, or is the table DM for tables.
   across sources (`consolidateData`), so each character gets one cap application and one DM approval.
 - Locks cover every source id. A second `/scene` in the partner channel gets "already processing".
 - `POST_PLAYER` and `CLOSE` run **per source**: summary + scene break in each channel. Only threads are archived, and they have no pair (114).
-- **Split (`sources.length > 1`):** on approve, the XP log posts **one message per player** (their characters,
-  xp, RPP and pending assigns, each with a pointer) instead of one combined post. `messages.log` holds every id,
-  so undo deletes them all.
+- **One exp log post (123):** also with more than one source, approving sends one combined post for all players.
 - Tables: `sources` = the table's RP thread + any pairs. The OOC thread is used only for `!vsheet` lookup.
 
 ## 13. Constants (structured, per the project convention)
@@ -1249,8 +1246,8 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
 - **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason. Refused for levels 0-2, which can't earn exp from duels.
   - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
     several winners.
-  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
-    winner and the loser stay marked underneath, because that level is needed. Both posts then say "⚖️ Draw" for both (`getDuelResultTitles` in
+  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the average of both levels' limits (125; before, of the limit for the loser's level). The
+    winner and the loser stay marked underneath, because the rule can be set back to the loser's level. Both posts then say "⚖️ Draw" for both (`getDuelResultTitles` in
     `funcsDuel.js`). In `corrections` its name is "Draw".
   - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `getRewardBeforeCap` in `record.js`
     gives the one that counts. It stays through Undo and Reopen, but a new winner clears it for everyone (decision 53). The winner's
@@ -1482,7 +1479,22 @@ Two private views, both in §9 and decisions 29 and 30.
 - **Inspect** shows how the duel was closed, and who did what and when, with each correction's reason (decision 49).
 - *Done when:* both open without changing the award, and Calcs says so if the rules would now give other amounts.
 
-### Duel 16 — Travel button
+**Built 2027-01-01 on `duel_calcs_inspect`; to be run on Replit and in DEV.**
+
+- **Buttons:** `DUEL_DETAILS_ROW` in `constants.js`, a row of its own on every approval post, waiting or decided. Everyone who sees the post can use them.
+- **`types/duel/details.js`** has both. They only read: no lock, and no record is saved.
+- **Calcs:** the exp and gold to share, each side's share, the limit of their own level, exp set by hand, the daily cap in exp, and what they get. Before approval it says what Approve would give now. It uses the same function as Approve (`calcCappedDuelExp` in `types/duel/calc.js`), so the two can't differ.
+  - `previewAwardCap` in `capTracker.js` looks at the cap without counting anything. For an approved duel it gives what was counted then. Once the record has cleared that day, the line about the cap is left out.
+  - Exp over the cap is shown as not given, because RPP for it is on hold (Duel 23). Gold is shown as not given yet (Duel 22). Both pieces have to change these lines.
+  - A change of winner or level isn't named here. The amounts already go by it, and Inspect lists it.
+- **Inspect:** who closed the duel and from where, each correction with its reason, and the decision, oldest first. If not everything fits, the oldest corrections are left out, with how many.
+  - Not shown, because the file doesn't keep it: decisions that were undone or reopened, and corrections that were taken back. Keeping a history in the file was not built.
+- Posts from before this get the two buttons at their next change.
+- Tests: in `test/awards/closeDuel.test.js` ("Calcs and Inspect") and `capTracker.test.js`.
+
+### Duel 16 — Travel button (dropped)
+
+**Dropped on 2027-01-01 (decision 124).** Duels don't get this button. The rules below are kept because Scene 2 built the scenes' button by them. The number isn't used again.
 
 Decision 24. Scenes already have this button and keep it in Scene 2.
 
@@ -1511,6 +1523,7 @@ What is decided automatically is in §10.
 - **Duel archive trigger.** New for duels: archive of a mechanics thread runs `Awards.close('duel',
   {auto:true})`; auto outcome or `DUEL.OUTCOME_UNRESOLVED` (block). *Done when:* an unresolved auto-closed duel has
   Approve disabled until `edit:outcome` sets the winner.
+- **Calcs (Duel 15)** expects a winner, which every duel has until this piece. It then has to say that nobody won yet.
 
 ### Duel 18 — Group duels: reading them
 
@@ -1694,7 +1707,7 @@ As Duel 5, with the data model in §5. **Four parts, as in `plan_awards.md` (202
 
 - Teach `record.js` about scenes: no winner or HP, and characters who are NPCs or skipped (moved here from Scene 1 part 3).
 - It must also cover scenes that are closed by archiving the thread, which the bot already does. Otherwise those would stay on the old flow.
-- The Travel button stays, and is always clickable (decision 24). It is built here, by the rules under Duel 16, which comes later (decision 63).
+- The Travel button stays, and is always clickable (decision 24). It is built here, by the rules under Duel 16, which was dropped later (decision 124).
 - **Assign NPC XP and Edit must keep working on posts with a file (decision 63).** Today `handleNPC` and `handleEdit` read the data link
   (`retrieveData`), which this piece removes, and their replacements only come with Scene 5 and Scene 7 part 1. How to bridge that is to be
   worked out in this piece's steps, for the owner to review. *Done when:* on a new post, a DM can change an entry's character, make it an NPC
@@ -2140,7 +2153,7 @@ As planned:
 
 ### Scene 11 — Paired channels
 
-**Started 2026-12-31 on `scene_paired_channels`.** Includes the old Scene 12 (decision 115). On the shelf: `findSources` and `lock` in `utilities/awards/pipeline.js`, to copy from. §12 and decisions 4, 114, 115 and 116.
+**On `main` since 2027-01-01 (PR 298).** Started 2026-12-31. Includes the old Scene 12 (decision 115). On the shelf: `findSources` and `lock` in `utilities/awards/pipeline.js`, to copy from. §12 and decisions 4, 114, 115 and 116.
 
 **Part 1, finding the partner. Built 2027-01-01; tests pass on Replit.**
 
@@ -2180,10 +2193,9 @@ As planned:
 
 Closing every paired channel moved into Scene 11 (decision 115). The number isn't used again.
 
-### Scene 13 — Paired channels: a log post per player
+### Scene 13 — Paired channels: a log post per player (dropped)
 
-- **Split log posts.** More than one source → one xpLog post per player; `messages.log` holds every id;
-  undo deletes them all; `SOURCE.SPLIT`. *Done when:* approve → undo on a split award leaves no log posts behind.
+Dropped (decision 123). A paired scene keeps the one exp log post that every scene has. The number isn't used again.
 
 ### Table 1 — Table awards in the debug channel
 
@@ -2532,7 +2544,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 2. **Scene cap and overflow — decided.** The scene daily cap stays at 3 × `getRPExpCap`. Overflow RPP = 1000 ×
    excess mult, measured in `getRPExpCap` units (§8.2). **The RPP part is open again (35).**
 3. **L20 reassignment for duels — decided: no.** Scenes and tables only; duels set `reassignable: () => false`.
-4. **Split scenes — decided.** One DM approval for the whole paired session, with per-player log posts (§12).
+4. **Split scenes — decided.** One DM approval for the whole paired session, and one exp log post (§12). Per-player log posts were planned, and dropped (123).
 5. **Pair archive — decided.** Archiving one channel closes its partners in the same run (§12). **No longer happens (2026-12-31):** only threads are archived, and they have no pair (114).
 6. **Old pending DM messages — decided.** DMs clear the queue (approve or reject everything pending) before each
    type is switched on (Duel 5, Scene 2). **Revised 2026-12-13:** only before the old code is removed (Duel 13, Scene 10). No legacy reader or converter is built.
@@ -2589,7 +2601,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     was rejected: it would also free the cap for the player's other sessions that day, undo couldn't put it back, and it
     wouldn't change excess already paid as RPP. `/expcap` keeps its own reset for today (Duel 6).
 24. **Travel button — decided (2026-12-12).** Scene and duel approval posts have the Travel button, and clicking
-    it works exactly as today. It stays clickable after approve and reject (today it is greyed out). Tables don't get it (Duel 16).
+    it works exactly as today. It stays clickable after approve and reject (today it is greyed out). Tables don't get it. **Changed by 124:** duels don't either.
 25. **Scene and table edits — decided (2026-12-12).** DMs keep full control of who an entry belongs to while the award is
     pending: another of the player's characters, merged with an entry already there, NPC, or Skip (Scene 7). This is separate
     from `assign` (§8.3), which is the player's choice of where an NPC or Level 20 award goes.
@@ -2599,7 +2611,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     menu's daily reset (Duel 6 and Duel 24 cover it) and the debug change log (Inspect). Copy is DEV only (§16.28).
 27. **Order and merging — decided (2026-12-12).** **Order revised by 63.** Duels, then scenes, then tables, each finished and live before the next
     starts, so the live bot doesn't carry unused code. The cap waiver (Duel 24)
-    and Travel button (Duel 16) therefore come after duels go live, instead of before. ~~RPP for exp past the cap **is** on when duels go
+    and Travel button (Duel 16, dropped since, 124) therefore come after duels go live, instead of before. ~~RPP for exp past the cap **is** on when duels go
     live (§8.2).~~ Open again (35). The duel exp caps stay as they are, so that shadow mode can match today's results.
 28. **Copy — decided (2026-12-12): DEV only.** It was a testing tool and never meant for the live bot. On hold since 2026-12-12 (see "Only for testing" in §14).
 29. **Mult in duels — decided (2026-12-12): not shown or changed by hand.** The DM post leaves out the "`0.75x` cap" of each duelist
@@ -2703,7 +2715,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
     outcome; Raw, if scenes get it (59), still keeps them.
 54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
-    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit. Replaces 16 for draws;
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125:** the average of both limits). Replaces 16 for draws;
     the old buttons themselves still go.
 55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
     everyone's exp worked out from that, with exp set by hand cleared.
@@ -2802,7 +2814,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     and whoever ran `/duel` can't answer for them. (`awaitConfirmation` in `funcsScene.js`)
 103. **Anyone may close a scene — decided (2026-12-29).** `/scene` checks neither roles nor who took part, on purpose. The DMs' post still warns with `CLOSE.UNINVOLVED`. Someone who neither took part nor ran the command can't answer the confirmation, unless
     they are Staff or a Moderator, so that a bystander can't cancel it.
-104. **Paired channels come right after Scene 10 — decided (2026-12-29).** Scenes 11-13 are built before Duels 15-25. This completes the order in decision 63. Scene 11 needs the owner's `getPairedRPChannel`.
+104. **Paired channels come right after Scene 10 — decided (2026-12-29).** Scenes 11-13 are built before Duels 15-25. This completes the order in decision 63. Scene 13 was dropped later (123). Scene 11 needs the owner's `getPairedRPChannel`.
 105. **The whole bot's name matching waits — decided (2026-12-30).** It was built early, also in `findClosestMatch`, and taken out again the same day, so as not to hold up Scene 8 part 5. Decision 100 stands. When it is built, the matching is a black box: the methods
     inside can be swapped with little change to the code that calls it. `/testnames` gets a thorough test that compares methods. See [Later: name matching for the whole bot](#later-name-matching-for-the-whole-bot) in §14.
 106. **Edit's Default goes by the new name matching — decided (2026-12-30).** From Scene 8 part 5 step 2 on, by the rules of decision 98. A name that is less alike gets no Default if the player has several characters. Until then it is the closest name from 15% on.
@@ -2826,7 +2838,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 112. **Scene 10 doesn't wait for a week after Scene 9 — decided (2026-12-31).** Old code goes a week after its replacement is live. Award files replaced the old scene code, and are on for the live bot since 2026-12-24.
 113. **A scene without an award file stays open — decided (2026-12-31).** As for duels (61). The old buttons, which worked without a file, are gone. Nothing is posted, the reason is in the debug channel, and the scene can be closed again.
 114. **Paired channels are fixed pairs — decided (2026-12-31).** Listed in the configs for now (118). Linking two channels for just one scene was offered and not chosen. Threads have no pair, because nothing says which thread belongs to which (Claude's reading, as this was part of the choice).
-115. **Scene 12 is part of Scene 11 — decided (2026-12-31).** Otherwise the partner channel would have had no scene break in between, and its roleplay could have been awarded twice. Scene 13 keeps its number.
+115. **Scene 12 is part of Scene 11 — decided (2026-12-31).** Otherwise the partner channel would have had no scene break in between, and its roleplay could have been awarded twice. Scene 13 kept its number, and was dropped later (123).
 116. **A scene with only one player is closed, but can't be approved — decided (2026-12-31).** Approve is greyed out, and the warning says why. Players in paired channels are counted together. Archived threads are closed with the warning. The same for `/scene` and the message menu. Replaces 96.
 117. **The location menus wait until the awards are finished — decided (2027-01-01).** They came up with `/chanmeta` in Scene 11, but are out of its scope and not urgent. See "Later: one location menu" in §14.
 118. **Paired channels are listed in the configs for now — decided (2027-01-01).** `pairChannels`, like `duelChannels`. Setting them in `/chanmeta` waits for the location menus (117), so that the command is changed once.
@@ -2835,6 +2847,11 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 121. **In paired channels, the other channel is closed like an auto-closed scene — decided (2027-01-01).** Whoever closes the scene may not know what went on there. So its names aren't asked about, it gets the auto-closed summary and a scene break, and neither channel's summary mentions the other. The DMs still get one approval post for both.
 122. **An unknown player counts as a second player — decided (2027-01-01).** So a scene with one known and one unknown player can be approved. The DMs see the warning "Unknown player", and can set the player with Edit. If that turns out to be the same person, Approve is greyed out after all, with the warning "Only one participant" (owner, 2027-01-01).
    Claude's reading: a scene can't be closed from the channel where nobody wrote, and the DMs' post has no extra warning that one half wasn't confirmed, only the note about the paired channels and the notes about names.
+123. **No separate exp log post for each player of a paired scene — decided (2027-01-01).** Scene 13 is dropped. The one exp log post lists and pings everyone and links to both channels, so it shows who was in the other one. The channel summaries still don't (120, 121). Changes 4. Claude's reading: this goes for tables too.
+124. **No Travel button on duels — decided (2027-01-01).** Duel 16 is dropped. Scenes keep theirs. Changes 24.
+125. **A draw shares the average of both levels' limits — decided (2027-01-01).** For exp and gold, half to each, held to their own limit. Before, it was the limit for the level of whoever was marked as the loser, so the same draw could pay differently. Built with Duel 15.
+    The rule is `DRAW.POOL` in `constants.js`: `'average'`, `'lower'`, `'higher'` or `'loser'` (the rule before), worked out in `rules/pool.js`. If half isn't whole exp, both are rounded up. A draw that was made before a change keeps its amounts, and Calcs says that the rules changed.
+    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw.
 
 ## 17. Risks
 
@@ -2866,10 +2883,10 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 | D4a · D4b · D4c · D4d | Duel 18 · Duel 19 · Duel 20 · Duel 21 |
 | D5a · D5b · D5c · D5d · D5f | Duel 14 · Duel 17 · Duels 12 and 25 · Duels 9 and 11 · Duel 24 |
 | S0a, S0b, S1a, S1b | Scene 1 |
-| S2a · S2b · S2c · S2d | Scene 5 · Scene 6 · Duel 16 and Scene 2 · Scene 7 |
+| S2a · S2b · S2c · S2d | Scene 5 · Scene 6 · Scene 2 (Duel 16 was dropped) · Scene 7 |
 | S2e, S2f · S2g · S2h | Scene 8 · Scene 9 · Scene 2 |
 | S3a | Scene 10 |
-| S4a, S4d · S4b · S4c | Scene 11 · Scene 12 · Scene 13 |
+| S4a, S4d · S4b · S4c | Scene 11 · Scene 12 · Scene 13 (dropped) |
 | T1a · T2b · T2c · T3a | Table 1 · Table 3 · Table 2 · Table 4 |
 | Za · Zb · Zc · Zd · Ze | Finish 1 · 2 · 3 · 4 · 5 |
 | D5e, T2a, Copy (2k) | DEV testing only (end of §14) |
