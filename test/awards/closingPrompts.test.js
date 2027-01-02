@@ -8,7 +8,7 @@ const config = require(`../../config/${process.env.mod || ''}_config.json`);
 const command = require('../../handlers/commands/cmd_EndDuel.js');
 const DuelUtils = require('../../utilities/funcsDuel.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { postQuestion, askWinner, askCloseType, askAbort } = require('../../utilities/awards/closingPrompts.js');
+const { postQuestion, askWinner, askDuelPlayer, askCloseType, askAbort } = require('../../utilities/awards/closingPrompts.js');
 
 const ALDER = '100000000000000001', CORIN = '100000000000000002', STAFF = '100000000000000003';
 /// Someone who isn't in the duel
@@ -245,6 +245,21 @@ test('the winner is picked from a menu', async () => {
 	]);
 });
 
+/// A draw is only offered if both are at 0 HP, above Cancel. With one of them standing, or both, the menu has no Draw
+test('a draw can only be picked if both are down', async () => {
+	const ask = (hps, choices = []) => pickWinner({ choices, question: (interaction) =>
+		askWinner(interaction, [ALDER, CORIN], STANDING.map((character, i) => ({ ...character, hp: hps[i] }))) });
+	const labelsOf = ({ post }) => JSON.parse(JSON.stringify(post.components[0])).components[0].options.map(o => o.label);
+
+	const down = await ask([0, 0], [{ id: CORIN, value: 'draw' }]);
+	assert.deepEqual(labelsOf(down), ['Alder (5)', 'Corin Vale (6)', 'Draw', 'Cancel', 'Abort Duel']);
+	assert.deepEqual(down.result, { draw: true, by: CORIN });
+	// A winner can still be picked
+	assert.deepEqual((await ask([0, 0], [{ id: CORIN, value: '0' }])).result, { index: 0, by: CORIN });
+	for (const hps of [[12, 30], [12, 0], [0, 30]])
+		assert.equal(labelsOf(await ask(hps)).includes('Draw'), false, hps);
+});
+
 /// The question itself shows the same characters, with their players.
 test('the winner question shows each character, player and HP', async () => {
 	const { post } = await pickWinner({});
@@ -277,6 +292,36 @@ test('only the players and staff can pick the winner', async () => {
 
 	const byStaff = await pickWinner({ choices: [{ id: OUTSIDER, value: '0', isStaff: true }] });
 	assert.deepEqual([byStaff.result, byStaff.told], [{ index: 0, by: OUTSIDER }, []]);
+});
+
+// ── Whose character it is ──────────────────────────────────────────────
+
+/// Two players have a character with the same name. Gives what pickWinner does
+/// @members: The server's members by id, or null if they can't be looked up
+const pickPlayer = (choices, members = new Map([[CORIN, { displayName: 'Corin\'s player' }]])) => pickWinner({ choices, question: (interaction) =>
+{
+	interaction.guild = { members: { fetch: async () => { if (!members) throw new Error('No members'); return members; } } };
+	return askDuelPlayer(interaction, [ALDER], 'Corin Vale', [{ user: CORIN, level: 6 }, { user: OUTSIDER, level: 9 }]);
+} });
+
+/// The menu has everyone with the name, by their name on the server, then Nobody and Cancel. The answer is the player's id
+test('the player of a shared name is picked from a menu', async () => {
+	const { result, post, calls } = await pickPlayer([{ id: ALDER, value: OUTSIDER }]);
+	assert.deepEqual(result, { user: OUTSIDER });
+	assert.deepEqual(calls.at(-1), ['delete', QUESTION]);
+	assert.ok(post.embeds[0].description.includes('`Corin Vale`') && post.embeds[0].description.includes(`<@${CORIN}> (6)`));
+	const { options } = JSON.parse(JSON.stringify(post.components[0])).components[0];
+	// Someone who has left the server has no name there, so their id is shown
+	assert.deepEqual(options.map(o => [o.label, o.value]), [['Corin\'s player', CORIN], [OUTSIDER, OUTSIDER], ['Nobody', 'nobody'], ['Cancel', 'cancel']]);
+});
+
+/// A monster is nobody's. Canceling and not answering leave the duel open, with the reason. Without the players' names it still asks
+test('the player question can be answered with nobody, or canceled', async (t) => {
+	t.mock.method(console, 'error', () => {});	// The failed lookup is logged
+	assert.deepEqual((await pickPlayer([{ id: CORIN, value: 'nobody' }])).result, { user: null });
+	assert.match((await pickPlayer([{ id: CORIN, value: 'cancel' }])).result.canceled, /canceled/);
+	assert.match((await pickPlayer([])).result.canceled, /in time/);
+	assert.deepEqual((await pickPlayer([{ id: CORIN, value: CORIN }], null)).result, { user: CORIN });
 });
 
 // ── Clicks ──────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, Scenes 1-11 · **Now:** Duel 17 (archived threads) on `duel_archive`. Both parts are built. Part 1 was tested by the owner, and part 2 is to be run on Replit and in DEV · **Next:** Duel 18 (reading group duels)
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-15 and 17, Scenes 1-11 · **Now:** Duel 18 (reading group duels) on `duel_group_read`. Built, to be run on Replit and in DEV · **Next:** Duel 19 (teams)
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -51,9 +51,9 @@ publish → watch it live → next piece.
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | **Live on `main`** (PR 295, 2026-12-31), with Scene 8, in [parts](#duel-14-with-scene-8-the-parts) |
 | **Duel 15** | DMs can see how an award was worked out, and its history | **Live on `main`** (PR 299, 2027-01-01) |
 | **Duel 16** | Duel approval posts get the Travel button | Dropped (decision 124) |
-| **Duel 17** | Duels are closed when their thread is archived | On `duel_archive`, in [parts](#duel-17-the-parts). Both built (2027-01-01) |
+| **Duel 17** | Duels are closed when their thread is archived | On `main` (PR 300, 2027-01-01), in [parts](#duel-17-the-parts) |
 | *Group duels* | | |
-| **Duels 18-21** | Reading them, teams, the maths view, the team editor | |
+| **Duels 18-21** | Reading them, teams, the maths view, the team editor | Duel 18 is built on `duel_group_read` (2027-01-01) |
 | *Rewards* | | |
 | **Duel 22** | Duels award gold | |
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
@@ -397,6 +397,7 @@ Their own steps and tests are written here just before each is built.
 
 **Part 2: duels without a clear winner (built 2027-01-01, to be run on Replit and in DEV).**
 
+- **Since Duel 18, only if both are standing** (decision 128). With both at 0 HP, it is a draw.
 - **What players notice:** the duel is closed as in part 1. The summary says "❔ Undecided" for both.
 - **What DMs notice:** the post has the warning "No clear winner by HP", "❔ Undecided" for both, and 0 exp. Approve is greyed out until Staff, a Moderator or a Builder sets the winner, or a draw, with Edit (decision 127). Helpers can reject it. The warning stays afterwards.
 - **Edit** has no Set Exp until there is a winner, because picking one clears exp set by hand. Reverse can take the winner back, and Approve is then greyed out again.
@@ -584,6 +585,25 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 | **Duel 19: Teams** | Exp is shared out between teams, including partial victories. Gold for teams comes with Duel 22 |
 | **Duel 20: Group maths view** | Calcs for teams |
 | **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
+
+#### Duel 18 (built 2027-01-01; to be run on Replit and in DEV)
+
+Duels with more than two characters are still refused until Duel 19. What changes:
+
+- **A name that several players use** goes to the player whose turn it was. Without a turn, it goes to the only one who wrote in the roleplay. If that isn't clear either, a menu asks, also with Nobody (a companion or a monster) and Cancel.
+- **A player who never ran `!setup`** is told so, even if someone else has a character with that name.
+- **Group turns** are read: with one player in an Avrae group, everyone in it is theirs.
+- **Who was omitted** is saved with their player, HP, group and how much was written, for Duel 25.
+- **If both are at 0 HP, it can be a draw** (owner, 2027-01-01, decision 128). `/duel` and the message menu still ask who won, now with Draw in the menu. Picking a winner gives 75% and 25% as before. An archived duel is a draw, which DMs can approve. Before, it was undecided.
+- **A draw goes by the lower level** (decision 129): both get half of that level's limit. Also when a DM makes it one with Edit. Level 20 against 5 is 250 each. Draws on posts from before keep their exp, and Calcs says that the rules changed.
+- **Chosen while building, for the owner to confirm:** an archived duel with an unclear player stays open, and the debug channel is told. And nobody is asked about a shared name if none of its players wrote any roleplay: it is taken for a companion or a monster.
+- **Test in DEV:** a normal duel. Two players with a character of the same name, one of them in the duel without a turn: once where only one of them writes, and once where both do. Pick a player, Nobody and Cancel. Archive one that isn't clear (Conclude (Auto)). Let an Avrae group take a turn, with one player and with two.
+- **Test draws in DEV:** set both characters to 0 HP and end the combat.
+  1. `/duel`: the menu has Draw. Pick it: the confirmation, the summary and the DMs' post say "⚖️ Draw", both get the same, and the post has the warning "Draw manually selected by". Approve it.
+  2. Another one: pick a winner. It is 75% and 25%.
+  3. "Conclude (Auto)": a draw, and Approve isn't greyed out. Edit: pick a winner, then Reverse. It is the same draw again.
+  4. With both standing: the menu has no Draw.
+  5. Use two different levels at least once. Both get half of the lower level's limit.
 
 ### Rewards
 

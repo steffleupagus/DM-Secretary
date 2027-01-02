@@ -66,16 +66,16 @@ const TIME =
 /// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out
 const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
 
-/// A duel that a DM made a draw, for exp and for gold
+/// A duel that is a draw, for exp and for gold. Either both characters of a 1v1 were at 0 HP, or a DM made it one with Edit
 const DRAW =
 {
 	/// What there is to share (rules/pool.js). To change the rule, put another of these here:
-	///   'average'   the average of the limits for both levels
-	///   'lower'     the limit for the lower level
+	///   'average'   the average of the limits for both levels. With levels far apart, the higher one then gets more from a draw than from a win
+	///   'lower'     the limit for the lower level. A draw then never gives more than a win would
 	///   'higher'    the limit for the higher level
 	///   'loser'     the limit for the level of whoever was marked as the loser before it became a draw
 	/// A draw that was made before a change keeps its amounts
-	POOL: 'average',
+	POOL: 'lower',
 	/// What each side gets of it
 	SHARE: 0.5,
 };
@@ -361,11 +361,12 @@ const ISSUE =
 	},
 	DUEL:
 	{
-		/// Only if it closed by itself: both or neither were still standing, and nobody could be asked. Approve is greyed out until Edit sets the outcome.
+		/// Only if it closed by itself: both were still standing, and nobody could be asked. Approve is greyed out until Edit sets the outcome.
 		/// It stays on the post after that
 		OUTCOME_UNRESOLVED: { isWarning: true, isPersonal: false, text: () => 'No clear winner by HP' },
-		/// @user: Whoever picked the winner
-		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner manually selected by <@${user}>` },
+		/// @user: Whoever picked the winner, or that it was a draw
+		/// @draw: true if it was a draw
+		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user, draw }) => `${draw ? 'Draw' : 'Winner'} manually selected by <@${user}>` },
 		/// @names: Everyone in the initiative without a level, each on a line of their own. Only the first 5 are listed
 		LEFT_OUT: { isWarning: false, isPersonal: false, field: '🚫 Omitted (No Level)', text: ({ names }) =>
 			[...names.slice(0, 5).map(name => `\`${name.slice(0, 50)}\``), ...(names.length > 5 ? [`+${names.length - 5}`] : [])].map(line => `${ISSUE_STYLE.ITEM}${line}`).join('\n') },

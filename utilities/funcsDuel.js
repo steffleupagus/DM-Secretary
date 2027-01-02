@@ -6,11 +6,10 @@ const Utils = require(`./utilFuncs.js`)
 const Prompt = require(`./promptUtils.js`);
 const MsgUtils = require(`./messageUtils.js`);
 const ChanUtils = require(`./channelUtils.js`);
-const LevelUtils = require(`./levelUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, DUEL_DETAILS_ROW, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
-const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
+const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askDuelPlayer, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
 const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
 const { hasDuelRewards } = require(`./awards/record.js`);
@@ -18,6 +17,7 @@ const { reportFault } = require(`./awards/report.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
 const { createDuelAward, postDuelRefusal } = require(`./awards/types/duel/award.js`);
 const { getDuelData, isInitiative, isActiveInitiative, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
+const { findDuelCharacter } = require(`./awards/types/duel/players.js`);
 
 const DEBUG = config.DEV;
 const MIN_CHARS = DEBUG ? 0 : 750;
@@ -48,6 +48,7 @@ const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\
 /// Why a duel stays open when its thread is archived, and what staff can do about it. For the debug channel
 const AUTO_ACTIVE = (url) => `The thread was archived, but [an initiative](${url}) is still pinned.\nEnd it with \`!i end\` and run \`/duel\`, or close it from the message menu and unpin it.`
 const AUTO_NOT_1V1 = (list) => `${ERROR_PARTICIPANTS}\n${list}\n\nRun \`/duel\` in the thread to abort it.`
+const AUTO_UNCLEAR = (list) => `**Player unclear**\nSeveral players have a character with this name:\n${list}\n\nRun \`/duel\` in the thread to pick the player.`
 /// 
 
 const Debug = config.DEV;
@@ -130,6 +131,9 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
+	//Ask whose character someone is, if several players have one with that name
+	const canceled = await settleUnclear(interaction, duelData, rpData);
+	if (canceled) return buildDuelCanceledReply(canceled);
 	//Noted now, because verifyParticipants removes everyone who isn't a character: all combatants for the award, and who was left out
 	const combatants = listEveryone(duelData);
 	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
@@ -192,7 +196,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 }
 
 /// Everyone in the initiative, as the award needs them. Before verifyParticipants, which removes those who aren't characters
-const listEveryone = (duelData) => Object.values(duelData.characters).map(({name, user, hp, maxHp}) => ({name, user, hp, maxHp}));
+const listEveryone = (duelData) => Object.values(duelData.characters).map(({name, user, hp, maxHp, group}) => ({name, user, hp, maxHp, group}));
 
 ///
 /// The last steps of closing a duel, once it has a winner and nobody has to be asked anything more: make the award, then post the transcript, the
@@ -223,8 +227,11 @@ async function postFinishedDuel({guild, rpChan, mechChan, duelData, cleanedData,
 
 	//Make the award while nothing has been posted yet. Without one, the duel stays open and can be closed again later
 	const {winner, loser} = cleanedData;
+	//How much was written for everyone else whose player is known. It is kept in the file, also for those who were left out
+	const others = Object.fromEntries(combatants.filter(({user}) => rpData?.[user])
+							.map(({user}) => [user, {posts:rpData[user].posts, length:rpData[user].length}]));
 	const {award, changed, problem} = await createDuelAward(guild.client, cleanedData, {
-		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
+		rp:{...others, [winner.uid]:winner.rp, [loser.uid]:loser.rp},
 		roleplay:rpData ? {channel:rpChan.id, start:rpData.startId} : null,
 		closing:{
 			...closing,
@@ -284,7 +291,7 @@ async function autoCloseDuel(thread)
 
 ///
 /// Does the work of autoCloseDuel. A duel that can't be closed this way stays open, and staff are told in the debug channel: one that is still being
-/// fought, or isn't a 1v1. One without a clear winner is closed, and a DM has to set the winner with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
+/// fought, isn't a 1v1, or has a character who could be one of several players'. If both are at 0 HP, it is a draw. If both are standing, it is closed without a winner, and a DM has to set one with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
 ///
 async function processAutoClose(thread)
 {
@@ -306,11 +313,14 @@ async function processAutoClose(thread)
 	//Too little roleplay, or none, doesn't stop it: the DMs see a warning
 	const rpData = await MsgUtils.getRoleplayData(rpChan, null);
 	duelData = await consolidateData(duelData, rpData);
+	if (duelData.unclear.length > 0)
+		return await leaveOpen("DUEL_PLAYER", AUTO_UNCLEAR(duelData.unclear.map(({name, candidates}) =>
+			`- \`${name.slice(0, 50)}\`: ${candidates.slice(0, 10).map(({user}) => `<@${user}>`).join(", ")}`).join("\n")));
 	const combatants = listEveryone(duelData);
 	if (verifyParticipants(duelData) !== true)
 		return await leaveOpen("DUEL_PARTICIPANTS", AUTO_NOT_1V1(listCombatants(Object.values(duelData.characters), "")));
 
-	duelData.outcome = findWinnerByHP(duelData) ?? getUndecidedOutcome(duelData);
+	duelData.outcome = findWinnerByHP(duelData) ?? getOutcomeWithoutWinner(duelData);
 	duelData = calculateExp(duelData);
 
 	const closing = {mode:"archive", by:null, pickedBy:null, isPinned:pins.some(isInitiative)};
@@ -379,19 +389,21 @@ function sendPrivately(interaction, post)
 /// duel can still be closed for real.
 /// @interaction: The command
 /// @duelData: The duel, with its events
-/// @winner, @loser: The finished duel's two sides
+/// @cleanedData: The finished duel's two sides and how it ended, from cleanData
 /// → the command's reply
 ///
-async function showDuelTestResult(interaction, duelData, {winner, loser})
+async function showDuelTestResult(interaction, duelData, cleanedData)
 {
+	const {winner, loser} = cleanedData;
+	const [winTitle, lossTitle] = getDuelResultTitles(winner, loser, cleanedData);
 	await sendTranscript(duelData, post => sendPrivately(interaction, post));
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Test")
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(`This is what the duel would earn, before the daily cap.\n${LAYOUT.SPACER}`)
 		.addFields([
-			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
-			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
+			{name:winTitle, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
+			{name:lossTitle, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
 		])
 		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
 	//The empty content clears what showProgress wrote
@@ -493,41 +505,60 @@ async function resetDuelButton(rpChan)
 
 ///
 /// Consolidate the RP, duel, and level data into the duel data
+/// → the same duel, with unclear: [{ name, candidates }], everyone who could be the character of several players (findDuelCharacter in players.js).
+///   They don't count as characters, unless settleUnclear finds out who plays them
 ///
 async function consolidateData(duelData, rpData)
 {
 	duelData.players = duelData.players || {};	
+	duelData.unclear = [];
 	var chars = duelData.characters;
 	var charNames = Object.keys(chars)
 	await Utils.asyncArrayForEach(charNames, async (name)=>
 	{			
 		//Identify the levels of the characters
-		const char = chars[name];
-		const query = {name:char.name, user:char.user};
-		const charData = await LevelUtils.getLevelData(query);
-
-		//If the database doesn't have any level, bail
-		if (!charData||!charData.user||!charData.level)
-			return null;
-		
-		duelData.characters[name].user = charData.user;
-		duelData.characters[name].level = charData.level;
-		var user = charData.user;
-
-		//Organize the participants by player rather than character
-		duelData.players[user] = duelData.players[user] || {chars:[],rp:{}};
-		duelData.players[user].chars.push(name);
-		duelData.characters[name].pc = true;
-	});
-
-	//Bring in the RP data	
-	var players = Object.keys(duelData.players);
-	players.forEach( user => 
-	{
-		const record = rpData?.[user] || {posts:0, length:0};
-		duelData.players[user].rp = {posts:record.posts, length:record.length};
+		const {record, candidates} = await findDuelCharacter(chars[name], rpData);
+		if (candidates.length > 0)
+			duelData.unclear.push({name, candidates});
+		//Without a level on record, they don't count as a character
+		if (record)
+			addCharacter(duelData, name, record, rpData);
 	});
 	return duelData;
+}
+
+///
+/// Note in the duel data whose character someone is, with their level and how much the player wrote
+/// @record: Their level record: { user, level }
+///
+function addCharacter(duelData, name, {user, level}, rpData)
+{
+	Object.assign(duelData.characters[name], {user, level, pc:true});
+	//Organize the participants by player rather than character
+	const {posts, length} = rpData?.[user] || {posts:0, length:0};
+	duelData.players[user] = duelData.players[user] || {chars:[], rp:{posts, length}};
+	duelData.players[user].chars.push(name);
+}
+
+///
+/// Ask whose character each unclear name is, one after the other, and note the answers in the duel data
+/// @interaction: The command, for asking
+/// @duelData, @rpData: The duel, from consolidateData, and its roleplay
+/// → null, or why there is no answer, as text. The duel then stays open
+///
+async function settleUnclear(interaction, duelData, rpData)
+{
+	for (const {name, candidates} of duelData.unclear)
+	{
+		//Whoever ran the command may answer too
+		const users = [...Object.keys(duelData.players), interaction.user.id];
+		const {user, canceled} = await askDuelPlayer(interaction, users, name, candidates);
+		if (canceled) return canceled;
+		//Nobody's, so a companion or a monster: they are left out like any other
+		if (user)
+			addCharacter(duelData, name, candidates.find(record => record.user == user), rpData);
+	}
+	return null;
 }
 
 ///
@@ -650,20 +681,22 @@ function findWinnerByHP(duelData)
 
 
 ///
-/// The outcome of a duel whose winner nobody can be asked about: the two characters take the places of the winner and the loser, in the order of the
-/// initiative, which is also their order in the award
-/// → { winner, loser, isUndecided: true }
+/// The outcome of a duel without a winner: a draw, or one whose winner nobody can be asked about. The two characters take the places of the winner and
+/// the loser, in the order of the initiative, which is also their order in the award
+/// → { winner, loser, draw, isUndecided }. It is a draw if both are at 0 HP, and otherwise undecided
 ///
-function getUndecidedOutcome(duelData)
+function getOutcomeWithoutWinner(duelData)
 {
-	const [winner, loser] = Object.entries(duelData.characters).map(([char, {user}]) => ({uid:user, char}));
-	return {winner, loser, isUndecided:true};
+	const chars = Object.entries(duelData.characters);
+	const [winner, loser] = chars.map(([char, {user}]) => ({uid:user, char}));
+	const draw = chars.every(([, {hp}]) => hp <= 0);
+	return {winner, loser, draw, isUndecided:!draw};
 }
 
 ///
-/// If we couldn't find the winner automatically, ask with a menu
+/// If we couldn't find the winner automatically, ask with a menu. If both are at 0 HP, it also offers a draw
 /// @duelData, @interaction: as for determineWinner
-/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
+/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, the same with draw: true for a draw, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
 ///
 async function promptWinner(duelData, interaction)
 {
@@ -674,11 +707,13 @@ async function promptWinner(duelData, interaction)
 	//Whoever ran the command may answer too
 	const users = [...players, interaction.user.id];
 	const options = chars.map(char => ({...duelData.characters[char], char}));
-	const {index, by, aborted, canceled} = await askWinner(interaction, users, options);
+	const {index, draw, by, aborted, canceled} = await askWinner(interaction, users, options);
 	if (canceled)
 		return canceled;
 	if (aborted)
 		return {aborted};
+	if (draw)
+		return {...getOutcomeWithoutWinner(duelData), pickedBy:by};
 
 	const winName = chars[index];
 	const lossName = chars[1-index];
@@ -701,7 +736,7 @@ function calculateExp(duelData)
 {
 	const winner = duelData.characters[duelData.outcome.winner.char];
 	const loser  = duelData.characters[duelData.outcome.loser.char];
-	const exp    = duelData.outcome.isUndecided ? {winner:{xp:0}, loser:{xp:0}} : calcDuelExp(winner.level, loser.level);
+	const exp    = duelData.outcome.isUndecided ? {winner:{xp:0}, loser:{xp:0}} : calcDuelExp(winner.level, loser.level, duelData.outcome.draw);
 
 	winner.xp = { xp:exp.winner.xp, cap:CAP.DUEL.EXP[winner.level] };
 	loser.xp  = { xp:exp.loser.xp,  cap:CAP.DUEL.EXP[loser.level] };
@@ -741,6 +776,7 @@ function cleanData(duelData)
 		xp: char.xp
 	};
 
+	cleanData.draw = duelData.outcome.draw === true;
 	cleanData.isUndecided = duelData.outcome.isUndecided === true;
 	cleanData.logDate = duelData.logDate;
 	duelData = cleanData;
@@ -763,8 +799,7 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 	const title = "Confirmation";
 	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, WRONG_WINNER_INSTRUCTIONS, LAYOUT.SPACER].join('\n');
 	const footer = CONFIRM_FOOTER;
-	const win = `${winner.char} (Level ${winner.level})`;
-	const loss = `${loser.char} (Level ${loser.level})`;
+	const [winTitle, lossTitle] = getDuelResultTitles(winner, loser, duelData);
 
 	//Who was left out, with what to do about it. Only the first 10, because a field has limited room
 	const leftOutFields = [];
@@ -780,8 +815,8 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 	const getFields = (approved=[]) =>
 	{
 		const describe = ({uid, char}) => describePlayer(characters[char]) + (approved.includes(uid) ? " 👍" : "");
-		return [{name:`👑 Win: ${win}`, value:describe(winner)},
-				{name:`💀 Loss: ${loss}`, value:describe(loser)},
+		return [{name:winTitle, value:describe(winner)},
+				{name:lossTitle, value:describe(loser)},
 				...leftOutFields];
 	};
 
@@ -862,8 +897,9 @@ function buildDuelResultFields(winner, loser, result)
 }
 
 ///
-/// The names of the winner's and the loser's fields, on the approval post, the exp log post, the players' summary and in Calcs
-/// @draw: Whether a DM made it a draw (awards/edit.js)
+/// The names of the winner's and the loser's fields: in the players' confirmation and summary, on the approval post and the exp log post, for a test and in
+/// Calcs
+/// @draw: Whether it was a draw, from closing or from a DM (awards/edit.js)
 /// @isUndecided: Whether nobody knows who won yet. Only possible for a duel that closed by itself
 /// → [winner's, loser's]
 ///

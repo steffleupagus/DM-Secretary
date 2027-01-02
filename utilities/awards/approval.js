@@ -346,8 +346,8 @@ async function countDuelAgainstCap(award, awardId, button, sides)
 
 ///
 /// The duel from its award, in the shape approveDuel in funcsDuel.js takes, with the exp set by hand where there is one
-/// → { winner, loser, draw, isUndecided, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM made it a
-///   draw (edit.js), and isUndecided if nobody has won, which can only be rejected. closedAt is when the duel was closed, and logDate the same on the server clock,
+/// → { winner, loser, draw, isUndecided, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true for a
+///   draw, and isUndecided if nobody has won, which can only be rejected. closedAt is when the duel was closed, and logDate the same on the server clock,
 ///   as funcsDuel.js keeps it, for the date in the exp log post's title
 ///
 function getDuelFromAward(award)

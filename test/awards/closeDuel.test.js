@@ -58,6 +58,7 @@ const PINNED = { message: { author: { id: config.bots.avrae }, content: log.mess
 ///   closeAs     from the message menu: 'official', 'test', 'approval', 'cancel', or null for no answer
 ///   instead     if the duel can't be closed: 'abort', 'leave', or null for no answer
 ///   rp          how much each player wrote. null if nobody wrote anything
+///   writers     what other players wrote, or what the two wrote if it isn't the same: { id: { posts, length } }
 ///   tooLong     whether there were too many roleplay messages to read them all
 ///   isEnded     whether the duel's combat has ended
 ///   isMarked    whether its initiative post says so
@@ -65,6 +66,9 @@ const PINNED = { message: { author: { id: config.bots.avrae }, content: log.mess
 ///   newLevel    Alder's level once the players have confirmed, if it should differ from the one they saw. 0 means none on record.
 ///               null makes looking it up fail
 ///   wolfPlayer  the player of the wolf, if it is a third character with a level
+///   namesakes   more level records: { name: [{ user, level }] }, of other players' characters with the same name. They come first
+///   noTurn      a character who never had a turn, so that the messages don't show the player
+///   player      who is picked if a name could be several players' character: an id, 'nobody', 'cancel', or null for no answer
 ///   noFiles     whether the DMs' channel refuses posts with a file
 ///   noBreak     whether the mechanics channel refuses the scene break
 ///   deleted     collects the channel of each post that is deleted, for a run that ends in an error
@@ -80,9 +84,9 @@ const PINNED = { message: { author: { id: config.bots.avrae }, content: log.mess
 ///   whether the thread is archived afterwards
 ///
 async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null, answer = '👍', corinHp = 0, pick = '0', closeAs = 'official',
-	rp = { posts: 10, length: 5000 }, tooLong = false, isEnded = true, isMarked = isEnded, unknown = null, newLevel = 5, wolfPlayer = null, noFiles = false,
+	rp = { posts: 10, length: 5000 }, tooLong = false, isEnded = true, isMarked = isEnded, unknown = null, newLevel = 5, wolfPlayer = null, namesakes = {}, noTurn = null, player = null, noFiles = false,
 	noBreak = false, deleted = [], pins = [], newer = [], nextBreak = null, whileAsking = null, instead = 'leave',
-	auto = false, isArchived = true, noArchive = false })
+	writers = {}, auto = false, isArchived = true, noArchive = false })
 {
 	// Put the setting back afterwards: every test shares the config
 	const before = config.DEV;
@@ -105,7 +109,7 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 		},
 	});
 	const channels = Object.fromEntries(Object.keys(posts).map(id => [id, makeChannel(id)]));
-	const guild = { channels: { resolve: (id) => channels[id] }, client: { channels: { fetch: async (id) => channels[id] } } };
+	const guild = { members: { fetch: async () => new Map() }, channels: { resolve: (id) => channels[id] }, client: { channels: { fetch: async (id) => channels[id] } } };
 	Object.values(channels).forEach(channel => { channel.guild = guild; });
 
 	// For auto: what a thread has
@@ -124,6 +128,9 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 		author: { id: author === 'avrae' ? config.bots.avrae : author },
 		channel: { id: MECH, guild: { id: log.guild } },
 	}));
+	// Without a turn: the same message, but it no longer says whose turn it is
+	for (const message of messages.filter(one => noTurn && one.content.includes(`: ${noTurn} (<@`)))
+		message.content = message.content.replace(/ \(<@[0-9]+>\)/, '');
 	messages.push(...newer);
 	const people = { 'Alder': { user: ALDER, level: 5 }, 'Corin Vale': { user: CORIN, level: 6 } };
 	delete people[unknown];
@@ -133,16 +140,16 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 	let confirmed = false;
 
 	t.mock.method(ChanUtils, 'getDuelChannelPair', () => ({ RP, MECHANICS: MECH }));
-	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) =>
+	t.mock.method(LevelUtils, 'findLevelData', async ({ name }) =>
 	{
 		if (newLevel === null && confirmed)
 			throw new Error('No database');
 		if (name === 'Alder' && newLevel !== 5 && confirmed)
-			return newLevel ? { user: ALDER, level: newLevel } : null;
-		return people[name] ?? null;
+			return newLevel ? [{ user: ALDER, level: newLevel }] : [];
+		return [...(namesakes[name] ?? []), ...(people[name] ? [people[name]] : [])];
 	});
 	t.mock.method(MsgUtils, 'getRoleplayData', async (_, around) => (assert.equal(around, nextBreak), rp) &&
-		({ [ALDER]: rp, [CORIN]: rp, start: 'https://example.com/rp', startId: '9', truncated: tooLong }));
+		({ [ALDER]: rp, [CORIN]: rp, ...writers, start: 'https://example.com/rp', startId: '9', truncated: tooLong }));
 	// From the menu it searches around the message, and otherwise back to the last scene break. Only before the players are asked: the
 	// award is made from what was read then
 	const search = async () => { assert.equal(confirmed, false, 'The duel was read twice'); return { messages, nextBreak }; };
@@ -163,6 +170,10 @@ async function closeDuel(t, { dev, isPrivate = false, by = ALDER, message = null
 			// Answers the question it belongs to. Only the winner question has a menu instead of buttons
 			awaitMessageComponent: async () =>
 			{
+				if (post.embeds[0].title === 'Who played this character?' && player)
+					return { values: [player], user: { id: ALDER } };
+				if (post.embeds[0].title === 'Who played this character?')
+					throw new Error('time');
 				if (post.embeds[0].title === 'Who won the duel?')
 					return { values: [pick], user: { id: ALDER } };
 				const button = post.embeds[0].title === 'This duel can\'t be closed' ? instead : closeAs;
@@ -265,6 +276,81 @@ test('a /duel without a mechanics channel leaves the RP channel\'s lock', async 
 		pair.mock.restore();
 	} });
 	assert.equal(Mutex.test(RP), true);
+});
+
+// ── Names that several players use ──────────────────────────────────────
+
+/// Another player's character named Corin Vale, who is a higher level. Their record always comes first
+const NAMESAKE = { 'Corin Vale': [{ user: OUTSIDER, level: 9 }] };
+const WROTE = { posts: 5, length: 2000 };
+/// Who got Corin Vale's part of the award
+const getCorin = ({ dm: [post] }) => awardOf(post).participants.find(p => p.char === 'Corin Vale').user;
+/// Whether someone was asked who played a character
+const isPlayerAsked = ({ followUps }) => followUps.some(post => post.embeds[0].title === 'Who played this character?');
+
+/// The player is known from Corin Vale's turn, or else from who wrote in the roleplay, and otherwise from the menu, where either can be picked
+test('a shared name goes to the player from the turn, the roleplay or the menu', async (t) => {
+	const both = { [OUTSIDER]: WROTE };
+	const cases = [
+		[{ writers: both }, CORIN, false],
+		[{ noTurn: 'Corin Vale' }, CORIN, false],
+		[{ noTurn: 'Corin Vale', writers: both, player: CORIN }, CORIN, true],
+		[{ noTurn: 'Corin Vale', writers: both, player: OUTSIDER }, OUTSIDER, true],
+	];
+	for (const [options, expected, isAsked] of cases)
+	{
+		const result = await closeDuel(t, { dev: false, namesakes: NAMESAKE, ...options });
+		assert.deepEqual([result.isClosed, getCorin(result), isPlayerAsked(result)], [true, expected, isAsked], JSON.stringify(options));
+	}
+});
+
+/// Nobody else has the name, so the only record is used, as the initiative doesn't show the player
+test('a character with one record and no turn is still found', async (t) => {
+	const result = await closeDuel(t, { dev: false, noTurn: 'Corin Vale' });
+	assert.deepEqual([getCorin(result), isPlayerAsked(result)], [CORIN, false]);
+});
+
+/// Corin Vale's player had a turn but never ran !setup. Someone else's Corin Vale must not get the exp: the duel is refused, and says what to do
+test('a player without a record isn\'t replaced by someone else', async (t) => {
+	await assert.rejects(closeDuel(t, { dev: false, unknown: 'Corin Vale', namesakes: NAMESAKE }), ({ message }) =>
+	{
+		const [, missing] = message.split('No level on record');
+		return missing.includes(`<@${CORIN}>`) && missing.includes('!setup') && !message.includes(OUTSIDER);
+	});
+});
+
+/// Canceling or not answering leaves the duel open. Nothing is posted
+test('a duel stays open if nobody says who played a character', async (t) => {
+	for (const player of ['cancel', null])
+	{
+		const { reply, rp, mech, dm, isClosed } = await closeDuel(t, { dev: false, namesakes: NAMESAKE, noTurn: 'Corin Vale', writers: { [OUTSIDER]: WROTE }, player });
+		assert.equal(reply.embeds[0].data.title, 'Duel Canceled');
+		assert.deepEqual([rp.length, mech.length, dm.length, isClosed], [0, 0, 0, false]);
+	}
+});
+
+/// Two players have a character named Wolf. If neither wrote anything, the wolf in the duel is just a wolf, and nobody is asked. If both did, they
+/// can say that it is nobody's. Without any roleplay, which only staff can close, it is asked too
+test('a companion with a character\'s name is left out', async (t) => {
+	const third = '100000000000000008', namesakes = { Wolf: [{ user: OUTSIDER, level: 3 }, { user: third, level: 4 }] };
+	const cases = [
+		[{}, false],
+		[{ writers: { [OUTSIDER]: WROTE, [third]: WROTE }, player: 'nobody' }, true],
+		[{ rp: null, message: MESSAGE, isPrivate: true, player: 'nobody' }, true],
+	];
+	for (const [options, isAsked] of cases)
+	{
+		const result = await closeDuel(t, { dev: false, namesakes, ...options });
+		assert.deepEqual([result.isClosed, isPlayerAsked(result)], [true, isAsked]);
+		assert.deepEqual(awardOf(result.dm[0]).meta.leftOut, [{ name: 'Wolf', user: null, hp: 3, maxHp: 11, group: 'Pack', rp: null }]);
+	}
+});
+
+/// Nobody can be asked when a thread is archived, so the duel stays open and staff are told whose character it could be
+test('an archived duel with an unclear player stays open', async (t) => {
+	const result = await closeDuel(t, { dev: false, auto: true, namesakes: NAMESAKE, noTurn: 'Corin Vale', writers: { [OUTSIDER]: WROTE } });
+	assert.deepEqual([result.rp.length, result.mech.length, result.dm.length, result.isClosed, result.isArchived], [0, 0, 0, false, true]);
+	assert.match(debugText(result), new RegExp(`DUEL_PLAYER[^]*Corin Vale[^]*<@${OUTSIDER}>, <@${CORIN}>`));
 });
 
 // ── Closing by itself, when the thread is archived ──────────────────────
@@ -2305,12 +2391,61 @@ test('an archived duel without a clear winner is closed undecided', async (t) =>
 	assert.deepEqual(results(file), NOBODY_WON);
 });
 
-/// The same if both are down
-test('an archived duel with nobody standing is undecided too', async (t) => {
-	t.after(((before) => () => { log.messages[0].content = before; })(log.messages[0].content));
-	log.messages[0].content = log.messages[0].content.replace('<47/55 HP', '<0/55 HP');
-	const { dm: [post] } = await closeDuel(t, { dev: false, auto: true });
-	assert.deepEqual(results(awardOf(post)), NOBODY_WON);
+/// Put Alder at 0 HP too, for one test. Corin Vale already is
+function setBothDown(t)
+{
+	const [initiative] = log.messages, before = initiative.content;
+	t.after(() => { initiative.content = before; });
+	initiative.content = before.replace('<47/55 HP', '<0/55 HP');
+}
+
+const DRAW_TITLES = ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)'];
+
+/// If both are down, it is a draw, which needs no Edit before it can be approved
+test('an archived duel with nobody standing is a draw', async (t) => {
+	setBothDown(t);
+	const { rp, dm: [post], debug } = await closeDuel(t, { dev: false, auto: true });
+	const embed = post.embeds[0].toJSON(), file = awardOf(post);
+	assert.ok(embed.description.startsWith(warningsOf('Auto-closed (unconfirmed)')));
+	assert.equal(embed.description.includes('No clear winner'), false);
+	assert.deepEqual([titlesOf(embed), titlesOf(rp[0].embeds[0].data), debug.length], [DRAW_TITLES, DRAW_TITLES, 0]);
+	assert.deepEqual([file.meta.draw, exp(file), canApprove(post)], [true, [[275, null], [275, null]], true]);
+});
+
+/// Picking Draw with /duel: the players confirm a draw, and every post says so. Picking a winner is still a normal win
+test('both being down can be closed as a draw or with a winner', async (t) => {
+	setBothDown(t);
+	const { rp, dm: [post], followUps } = await closeDuel(t, { dev: false, pick: 'draw' });
+	const confirmation = followUps.at(-1).embeds[0];
+	const embed = post.embeds[0].toJSON(), file = awardOf(post);
+	assert.deepEqual([confirmation.data, embed, rp[0].embeds[0].data].map(titlesOf), Array(3).fill(DRAW_TITLES));
+	assert.ok(embed.description.includes(`Draw manually selected by <@${ALDER}>`), embed.description);
+	assert.ok(embed.fields[0].value.includes('`275`xp') && embed.fields[1].value.includes('`275`xp'));
+	assert.deepEqual([file.meta.draw, exp(file)], [true, [[275, null], [275, null]]]);
+
+	const won = awardOf((await closeDuel(t, { dev: false, pick: '1' })).dm[0]);
+	assert.deepEqual([won.meta.draw, results(won)], [undefined, [['Alder', false, 125], ['Corin Vale', true, 375]]]);
+});
+
+/// A test shows the draw too
+test('a test of a draw says so', async (t) => {
+	setBothDown(t);
+	const { reply } = await closeDuel(t, { dev: true, isPrivate: true, pick: 'draw' });
+	assert.deepEqual(titlesOf(reply.embeds[0].data), DRAW_TITLES);
+});
+
+/// The DMs can give a duel that was closed as a draw a winner. Taking that back makes it the same draw again
+test('a duel closed as a draw can be edited and put back', async (t) => {
+	setBothDown(t);
+	const closing = { auto: true };
+	const won = await approve(t, { closing, first: ['duel.edit'], editAs: 'outcome-1' });
+	assert.deepEqual([won.file.meta.draw, results(won.file)], [undefined, [['Alder', false, 125], ['Corin Vale', true, 375]]]);
+	for (const back of ['reverse', 'clear'])
+	{
+		const { file, log: [reward] } = await approve(t, { closing, first: ['duel.edit', 'duel.edit'], editAs: ['outcome-1', back] });
+		assert.deepEqual([file.meta.draw, file.corrections, exp(file).map(([calc]) => calc)], [true, undefined, [275, 275]], back);
+		assert.deepEqual(titlesOf(reward.embeds[0].data), DRAW_TITLES);
+	}
 });
 
 /// With a winner it can be approved, with the exp of any other duel. The warning stays, because the HP still doesn't show it

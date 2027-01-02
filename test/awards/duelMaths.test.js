@@ -113,6 +113,13 @@ test('the setting for a draw is one of the rules', () => {
 	assert.ok(Object.hasOwn(DRAW_POOLS, DRAW.POOL));
 });
 
+/// Players can pick a draw themselves when both are down, so it must never pay more than winning would. Goes by the real setting
+test('a draw never gives more than a win', () => {
+	for (const a of CAP.DUEL.EXP.keys())
+		for (const b of CAP.DUEL.EXP.keys())
+			assert.ok(calcDuelExp(a, b, true).winner.xp <= calcDuelExp(a, b).winner.xp, `${a} against ${b}`);
+});
+
 /// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a
 /// winner at their limit, a loser below theirs, and a level whose limit is 0.
 test('mult is the exp as a part of the character\'s own limit', () => {

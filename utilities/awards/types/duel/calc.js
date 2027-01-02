@@ -9,7 +9,7 @@ const { calcDuelGold } = require('../../rules/gold.js');
 ///
 /// Fill in both characters' exp and gold. Changes the award it is given.
 /// Works in three steps: clear any earlier amounts, find the winner and the loser, then write what each has earned.
-///   award.meta.draw      true if a DM made it a draw (edit.js). The winner and the loser stay marked, but share equally
+///   award.meta.draw      true for a draw, from closing (award.js) or from a DM (edit.js). The winner and the loser stay marked, but share equally
 ///   award.participants   the two characters, each with:
 ///     level
 ///     win                true, false, or null while nobody knows who won
@@ -44,7 +44,7 @@ function populateDuelRewards(award)
 
 ///
 /// Both characters of a duel, in the order its posts show them, and how it ended.
-/// → { winner, loser, draw, isUndecided }. In a draw one is still marked as the winner (changeOutcome in edit.js). isUndecided is true while nobody
+/// → { winner, loser, draw, isUndecided }. In a draw one is still marked as the winner (setOutcome in award.js, changeOutcome in edit.js). isUndecided is true while nobody
 ///   knows who won: winner and loser are then only the first and the second character. Only a duel that closed by itself can be undecided
 ///
 function getDuelSides({ participants, meta })

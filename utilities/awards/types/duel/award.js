@@ -5,7 +5,6 @@
 ///
 const mod = process.env.mod || "";
 const config = require(`../../../../config/${mod}_config.json`);
-const LevelUtils = require('../../../levelUtils.js');
 const { THUMB } = require('../../constants.js');
 const { Refusal } = require('../../errors.js');
 const { checkAward, createAward, createDuelCharacter } = require('../../record.js');
@@ -13,6 +12,7 @@ const { BUILDER_PING, reportFault } = require('../../report.js');
 const { DEBUG_FILE_NAME, createJsonAttachment } = require('../../awardFile.js');
 const time = require('../../time.js');
 const { populateDuelRewards } = require('./calc.js');
+const { findDuelCharacter } = require('./players.js');
 
 /// What whoever closes a duel is told when something broke. A refusal has its own reason
 const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
@@ -22,7 +22,8 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// Works in two steps: put the characters in an award, then work out the exp and gold. If one breaks, the error post says which it was.
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
-///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]. With isUndecided: true nobody knows who won, and winner and loser are
+///   combatants is everyone in the initiative: [{ name, user, hp, maxHp, group }]. user is 0 if nobody knows the player, and group is missing for
+///   someone who isn't in one. With draw: true nobody won, and with isUndecided: true nobody knows who did. winner and loser are then
 ///   only its two characters
 /// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
@@ -64,23 +65,23 @@ async function createDuelAward(client, duel, details)
 }
 
 ///
-/// Put the duel's characters in the award, with the level they have on record now. Everyone without one is only listed by name: those
-/// are companions, summons and monsters, or a character who was never set up.
+/// Put the duel's characters in the award, with the level they have on record now. Everyone without one is only listed in meta.leftOut: those
+/// are companions, summons and monsters, or a character who was never set up. What is known about them is kept: { name, user, hp, maxHp, group, rp },
+/// with null for what isn't. addDuelDetails fills in rp. Files from before Duel 18 only have their names.
 ///
 async function addDuelCharacters(award, { rounds, combatants })
 {
 	award.meta.rounds = Number(rounds);
-	// Kept for looking into problems
 	award.meta.leftOut = [];
-	for (const { name, user, hp, maxHp } of combatants)
+	for (const { name, user, hp, maxHp, group = null } of combatants)
 	{
-		// The player is 0 if the combatant never had a turn. getLevelData then searches by name alone
-		const data = await LevelUtils.getLevelData({ name, user });
-		// The player on record is used, because the messages may not have shown one
-		if (data?.user && data.level)
-			award.participants.push(createDuelCharacter({ user: data.user, char: name, level: data.level, hp: Number(hp), maxHp: Number(maxHp) }));
+		// funcsDuel.js has settled by now who plays whom, so a name that still isn't clear was left out
+		const { record } = await findDuelCharacter({ name, user });
+		const health = { hp: Number(hp), maxHp: Number(maxHp) };
+		if (record)
+			award.participants.push(createDuelCharacter({ user: record.user, char: name, level: record.level, ...health }));
 		else
-			award.meta.leftOut.push(name);
+			award.meta.leftOut.push({ name, user: user || null, ...health, group, rp: null });
 	}
 }
 
@@ -99,14 +100,15 @@ function checkParticipants(award)
 	// Say who was found and who wasn't, so the reason shows what to fix
 	const found = participants.map(p => `${p.char} (${p.level}, <@${p.user}>)`).join(', ') || 'nobody';
 	throw new Refusal('DUEL_PARTICIPANTS', 'A duel needs exactly 2 characters, played by 2 different players.\n'
-		+ `Found: ${found}\nNo level on record: ${meta.leftOut.join(', ') || 'nobody'}`, award);
+		+ `Found: ${found}\nNo level on record: ${meta.leftOut.map(({ name }) => name).join(', ') || 'nobody'}`, award);
 }
 
 ///
-/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. Refuses the duel if one of them isn't in the award with the same player, rather than give the
+/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. A draw is marked in meta.draw,
+/// and its two characters are still marked as the winner and the loser, as when a DM makes it one (changeOutcome in edit.js). Refuses the duel if one of them isn't in the award with the same player, rather than give the
 /// exp to someone else.
 ///
-function setOutcome(award, { winner, loser, isUndecided = false })
+function setOutcome(award, { winner, loser, draw = false, isUndecided = false })
 {
 	for (const [side, win] of [[winner, true], [loser, false]])
 	{
@@ -116,6 +118,8 @@ function setOutcome(award, { winner, loser, isUndecided = false })
 		if (!isUndecided)
 			found.win = win;
 	}
+	if (draw)
+		award.meta.draw = true;
 }
 
 ///
@@ -153,6 +157,8 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 	Object.assign(award.sources[0], { roleplay, transcript: null });
 	for (const p of award.participants)
 		p.rp = rp[p.user] ?? null;
+	for (const one of award.meta.leftOut)
+		one.rp = rp[one.user] ?? null;
 	award.closure = { mode: closing.mode, by: closing.by };
 	// A duel without any has no list
 	const issues = findDuelIssues(award, closing);
@@ -168,7 +174,7 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 ///   mode        'command' for /duel, 'menu' for the message menu, or 'archive' if the duel closed by itself. The last two don't enforce the
 ///               amount of roleplay
 ///   by          the id of whoever closed the duel, or null if it closed by itself
-///   pickedBy    the id of whoever picked the winner, or null if the HP showed it
+///   pickedBy    the id of whoever picked the winner or a draw, or null if it went by the HP
 ///   minRp       how much each player has to write: { posts, length }
 ///   isPinned    true if an initiative was still pinned in the mechanics channel, as Avrae does while a duel is going on
 ///   isUnmarked  true if the combat ended, but its initiative post doesn't say so
@@ -187,7 +193,7 @@ function findDuelIssues({ participants, meta }, { mode, by, pickedBy, minRp, isP
 	if (mode === 'command' && !participants.some(p => p.user === by))
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
 	if (pickedBy)
-		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy } });
+		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy, ...(meta.draw && { draw: true }) } });
 	// Not possible with /duel, which refuses it
 	if (isPinned)
 		issues.push({ code: 'SOURCE.ACTIVE_INIT', data: {} });
@@ -202,7 +208,7 @@ function findDuelIssues({ participants, meta }, { mode, by, pickedBy, minRp, isP
 	if (mode === 'menu')
 		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
 	if (meta.leftOut.length > 0)
-		issues.push({ code: 'DUEL.LEFT_OUT', data: { names: meta.leftOut } });
+		issues.push({ code: 'DUEL.LEFT_OUT', data: { names: meta.leftOut.map(({ name }) => name) } });
 	return issues;
 }
 

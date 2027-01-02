@@ -39,7 +39,7 @@ test('the initiative post gives the rounds, and everyone with their HP', () => {
 	assert.deepEqual(characters, {
 		'Alder': { name: 'Alder', hp: '47', maxHp: '55', user: 0 },
 		'Corin Vale': { name: 'Corin Vale', hp: '0', maxHp: '47', user: 0 },
-		'Wolf': { name: 'Wolf', hp: '3', maxHp: '11', user: 0 },
+		'Wolf': { name: 'Wolf', hp: '3', maxHp: '11', user: 0, group: 'Pack' },
 	});
 });
 
@@ -74,6 +74,39 @@ test('the events of each round are kept, up to the end of the combat', () => {
 test('the turn messages say who plays each character', () => {
 	const { characters } = parseDuel(makeMessages());
 	assert.deepEqual(Object.values(characters).map(c => [c.name, c.user]), [['Alder', ALDER], ['Corin Vale', CORIN], ['Wolf', 0]]);
+});
+
+/// The sample with other text in its initiative post, and more messages by Avrae right after that post
+/// @post: Changes the post's text
+function makeGroupDuel(post, contents)
+{
+	const [start, ...rest] = makeMessages();
+	return [{ ...start, content: post(start.content) }, ...contents.map(content => ({ ...start, content })), ...rest];
+}
+
+/// On a group's turn Avrae names the group and its player, not its members. Everyone in it is then theirs, except Corin Vale, who has a turn of his own too.
+/// Alder comes right after another group, and isn't in it
+test('a group\'s turn says who plays its members', () => {
+	const post = (text) => text.replace(/  8: Corin Vale.*\n/, '').replace('===\n', '===\n# 18: Scouts\n     - "Old" Crow <1/1 HP>\n')
+		.replace('     - Wolf', '     - Corin Vale <0/47 HP>\n     - Wolf');
+	const { characters } = parseDuel(makeGroupDuel(post, [`**Initiative 5 (round 1)**: Pack (<@${ALDER}>)`]));
+	assert.deepEqual(Object.values(characters).map(c => [c.name, c.group, c.user]),
+		[['Old Crow', 'Scouts', 0], ['Alder', undefined, ALDER], ['Corin Vale', 'Pack', CORIN], ['Wolf', 'Pack', ALDER]]);
+});
+
+/// With several players in the group it isn't clear who plays whom, but the round still counts for the events after it
+test('a group\'s turn with several players only says the round', () => {
+	const messages = makeGroupDuel(text => text, [`**Initiative 5 (round 2)**: Pack (<@${ALDER}>, <@${CORIN}>)`, 'Something happened']);
+	const { characters, events } = parseDuel(messages);
+	assert.equal(characters.Wolf.user, 0);
+	assert.deepEqual([events[0].round, events[0].event], ['2', 'Something happened']);
+});
+
+/// Several group lines right after each other. None may end up in the transcript
+test('every group line is left out of the events', () => {
+	const line = 'Wolf was added to combat with initiative 5 as part of group Pack.';
+	const { events } = parseDuel(makeGroupDuel(text => text, [line, line, line, 'Wolf was added to group Pack.', line]));
+	assert.deepEqual(events, parseDuel(makeMessages()).events);
 });
 
 // ── Finding the duel ────────────────────────────────────────────────────
