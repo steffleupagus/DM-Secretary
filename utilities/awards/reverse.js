@@ -69,7 +69,7 @@ function reverseLatestEdit(award)
 		populateDuelRewards(award);
 	}
 	else
-		restoreOutcome(award, change.from);
+		restoreOutcome(award, change);
 	// Set Exp never clears anything
 	for (const { char, xp } of change.cleared ?? [])
 		setExpOverride(findDuelCharacter(award, char), xp);
@@ -89,16 +89,17 @@ function reverseAllEdits(award)
 /// Put an earlier outcome back, and work out both sides' exp for it.
 /// In a draw, one side is still marked as the winner, because the loser's level can decide the exp (changeOutcome in edit.js). That is
 /// whoever was winning when the draw was made, so the change that made it says who. It is the latest change of outcome left. If nobody was, or the duel
-/// was closed as a draw and no change made it one, it is the first character, as in changeOutcome.
-/// @outcome: The winner's name, Draw, or null if nobody had won, as a change of outcome keeps it in `from`
+/// was closed as a draw and no change made it one, it is the first character, as in changeOutcome. With more than two characters, the change says it itself.
+/// @change: The change of outcome that is taken back. from is the winner's name, a list of names for several, Draw, or null if nobody had won.
+///   markedWinners is the side that was marked as the winner in a draw, with more than two characters
 ///
-function restoreOutcome(award, outcome)
+function restoreOutcome(award, { from, markedWinners })
 {
-	const draw = outcome === EDIT.DRAW_OPTION.label;
-	const name = draw ? award.corrections.findLast(change => change.field === 'winner')?.from ?? award.participants[0].char : outcome;
-	const winner = name === null ? null : findDuelCharacter(award, name);
+	const draw = from === EDIT.DRAW_OPTION.label;
+	const names = draw ? markedWinners ?? award.corrections.findLast(change => change.field === 'winner')?.from ?? award.participants[0].char : from;
+	const winners = names === null ? null : [names].flat().map(name => findDuelCharacter(award, name));
 	for (const p of award.participants)
-		p.win = winner ? p === winner : null;
+		p.win = winners ? winners.includes(p) : null;
 	if (draw)
 		award.meta.draw = true;
 	else

@@ -88,13 +88,12 @@ function calcCappedDuelExp(level, xp, { prevMult, appliedMult })
 	return { xp: earned > 0 ? Math.round(xp * appliedMult / earned) : 0, total: Math.round((prevMult + appliedMult) * limit), cap: limit * CAP.DUEL.DAY_MULT };
 }
 
-/// The winner by the standard rule: the only character still standing. Used by Edit's Recalculate
-/// (edit.js)
-/// → one of the participants, or null if both or neither are standing, as the HP can't tell then
-function findLastStanding(participants)
+/// The winners by the standard rule: whoever is still standing, when someone else isn't. In a 1v1 that is one. Used by Edit's Recalculate (edit.js)
+/// → a list of participants, or null if all or none of them are standing, as the HP can't tell then
+function findWinnersByHp(participants)
 {
 	const standing = participants.filter(p => p.hp > 0);
-	return standing.length === 1 ? standing[0] : null;
+	return standing.length > 0 && standing.length < participants.length ? standing : null;
 }
 
 /// Write one character's amounts.
@@ -107,4 +106,4 @@ function setCalcReward(p, mult, xp, gp)
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { populateDuelRewards, getDuelSides, calcDuelMult, calcCappedDuelExp, findLastStanding };
+module.exports = { populateDuelRewards, getDuelSides, calcDuelMult, calcCappedDuelExp, findWinnersByHp };

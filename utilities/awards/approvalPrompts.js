@@ -52,12 +52,13 @@ async function askRejectionReason(interaction, type, note = null)
 /// menu with whom it is for, then a pop-up for the reason. Every change needs a reason. Taking changes back needs neither a second
 /// menu nor a reason, so the first menu is all it asks.
 /// @interaction: The click on Edit, already answered privately (deferReply)
-/// @kinds: The kinds of change: [{ value, label, description, emoji, question, placeholder, people }]. question is the words above
+/// @kinds: The kinds of change: [{ value, label, description, emoji, question, placeholder, people, max }]. question is the words above
 ///   the second menu, placeholder what it says before anything is picked (EDIT.PLACEHOLDER if not given), and people its options: [{ value, label, description, emoji, amount, blocked }]. amount is only for a change that needs
 ///   one typed: { label, value }, the words above its box and what the box starts with. blocked is true for one that can't be made
 ///   now, so that nobody types a reason for nothing: it gets no pop-up. Both menus get Cancel below their options. A kind without
-///   people is done once it is picked
-/// → { what, who, reason, amount }: the values picked in the first and the second menu, the typed reason (null if blocked), and the
+///   people is done once it is picked. max is only for a kind where several people can be picked: the most of them. `alone` is then true for one that can't be
+///   picked together with others, which gets no pop-up either
+/// → { what, who, reason, amount }: the values picked in the first and the second menu (who is a list if the kind has max), the typed reason (null if blocked), and the
 ///   typed amount as text (null for a change without one). For a kind without people, all but `what` are null. null if they
 ///   cancelled, closed the pop-up or didn't answer
 ///
@@ -77,14 +78,16 @@ async function askDuelEditDetails(interaction, kinds)
 }
 
 /// The second and third step of askDuelEditDetails, for one kind of change. → what askDuelEditDetails gives back
-async function askDuelEditTarget(interaction, { value: what, question, placeholder, people })
+async function askDuelEditTarget(interaction, { value: what, question, placeholder, people, max })
 {
 	// The menu gets everything but what is for the pop-up
-	const options = people.map(({ amount, blocked, ...option }) => option);
-	return await showEditMenu(interaction, 'editWho', question, options, async (choice, who) =>
+	const options = people.map(({ amount, blocked, alone, ...option }) => option);
+	return await showEditMenu(interaction, 'editWho', question, options, async (choice, value, values) =>
 	{
-		const { amount, blocked } = people.find(person => person.value === who);
-		if (blocked)
+		const who = max ? values : value;
+		const picked = people.filter(person => values.includes(person.value));
+		const [{ amount }] = picked;
+		if (picked.some(({ blocked, alone }) => blocked || (alone && picked.length > 1)))
 		{
 			await choice.deferUpdate();
 			return { what, who, reason: null, amount: null };
@@ -99,7 +102,7 @@ async function askDuelEditTarget(interaction, { value: what, question, placehold
 		await submit.deferUpdate();
 		const typed = (id) => submit.fields.getTextInputValue(id);
 		return { what, who, reason: typed('reason'), amount: amount ? typed('amount') : null };
-	}, placeholder);
+	}, placeholder, null, max);
 }
 
 ///
@@ -143,15 +146,16 @@ async function askSceneEditDetails(interaction, menu, getNext, answers = [])
 /// other choice
 /// @placeholder: What the menu says before anything is picked
 /// @buttons: The rows of buttons below the menu, if it has them. At least one row
+/// @max: How many options can be picked. Cancel counts also if it is picked with others
 ///
-async function showEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER, buttons = null)
+async function showEditMenu(interaction, id, text, options, next, placeholder = EDIT.PLACEHOLDER, buttons = null, max = 1)
 {
 	const answers = buttons ? { options, buttons: buttons.with(0, [...buttons[0], EDIT.CANCEL]) } : { options: [...options, EDIT.CANCEL] };
-	const question = { id, text, placeholder, ...answers };
-	return await showMenu(interaction, question, async (choice, value) =>
+	const question = { id, text, placeholder, max, ...answers };
+	return await showMenu(interaction, question, async (choice, value, values) =>
 	{
-		if (value !== EDIT.CANCEL.value)
-			return await next(choice, value);
+		if (!values.includes(EDIT.CANCEL.value))
+			return await next(choice, value, values);
 		await choice.deferUpdate();
 		return null;
 	});
@@ -161,19 +165,20 @@ async function showEditMenu(interaction, id, text, options, next, placeholder = 
 /// Show a menu in a click's private reply, wait for the DM to pick an option or click a button below it, and hand the choice to `next`.
 /// The menu is taken off the reply once `next` is done, whatever the answer, so it can't be clicked again.
 /// @interaction: The click, already answered privately (deferReply)
-/// @question: { id, text, options, placeholder, buttons }: a name for the menu, the words above it, its options, and what it says before
-///   one is picked. buttons are the rows of buttons below it, each a list of { value, label, emoji }. With no options, there are only the buttons
-/// @next: Gets the choice, not yet answered, and the value of the picked option or button: next(choice, value)
+/// @question: { id, text, options, placeholder, buttons, max }: a name for the menu, the words above it, its options, and what it says before
+///   one is picked. buttons are the rows of buttons below it, each a list of { value, label, emoji }. With no options, there are only the buttons.
+///   max is how many options can be picked, 1 if not given
+/// @next: Gets the choice, not yet answered, the value of the picked option or button, and a list of all that were picked: next(choice, value, values)
 /// → what next gives back, or null if the DM didn't answer in time
 ///
-async function showMenu(interaction, { id, text, options, placeholder, buttons = [] }, next)
+async function showMenu(interaction, { id, text, options, placeholder, buttons = [], max = 1 }, next)
 {
 	// The reply is seen only by this DM. The ids of the menu and the buttons have no dot, so no command takes their clicks
 	const customId = `${id}-${interaction.id}`, getButtonId = ({ value }) => `${customId}-${value}`;
 	const buttonRows = buttons.map(row => Prompt.createButtonRow(row.map(button =>
 		({ style: ButtonStyle.Secondary, label: button.label, emoji: button.emoji, custom_id: getButtonId(button) }))));
 	// Discord refuses an empty menu
-	const menuRow = options.length ? [Prompt.createSelectRow(customId, options, 1, 1, placeholder)] : [];
+	const menuRow = options.length ? [Prompt.createSelectRow(customId, options, 1, max, placeholder)] : [];
 	const reply = await interaction.editReply({ embeds: [{ description: `${text}\n${LAYOUT.SPACER}` }], components: [...menuRow, ...buttonRows] });
 	try
 	{
@@ -182,7 +187,10 @@ async function showMenu(interaction, { id, text, options, placeholder, buttons =
 		const findButton = (i) => buttons.flat().find(button => getButtonId(button) === i.customId);
 		const filter = (i) => i.user.id === interaction.user.id && (i.customId === customId || Boolean(findButton(i)));
 		const choice = await reply.awaitMessageComponent({ time: ANSWER_TIME.MENU, filter }).catch(() => null);
-		return choice ? await next(choice, findButton(choice)?.value ?? choice.values[0]) : null;
+		if (!choice)
+			return null;
+		const button = findButton(choice), values = button ? [button.value] : choice.values;
+		return await next(choice, values[0], values);
 	}
 	finally
 	{

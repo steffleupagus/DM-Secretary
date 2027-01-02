@@ -17,6 +17,7 @@ const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
 const { DRAW, DUEL, EDIT, ISSUE, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { CLICK_REPLY } = require('../../utilities/awards/replies.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const { placeNote } = require('../../utilities/awards/notes.js');
 const { checkAward } = require('../../utilities/awards/record.js');
@@ -1027,7 +1028,7 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 	// The answers still to give to Edit, in order. The last one is used again if there are more questions
 	const picks = [].concat(editAs), amounts = [].concat(amountAs);
 	const next = (list) => (list.length > 1 ? list.shift() : list[0]);
-	// What was picked for the Edit that is being answered: the first menu's option, and the second's
+	// What was picked for the Edit that is being answered: the first menu's option, and the second's. Several in one menu have a + between them
 	let edit = [];
 
 	// Reject's private menu, answered as rejectAs says, or Edit's, answered as editAs says. Explain's pop-up is sent with "Too
@@ -1045,7 +1046,7 @@ async function approve(t, { button = 'duel.approve', closing = {}, change = null
 			const pick = editing ? edit.shift() : rejectAs;
 			if (!pick)
 				throw new Error('time');
-			const choice = { id: '801', customId: custom_id, user: { id: ALDER }, values: [pick], deferUpdate: async () => {},
+			const choice = { id: '801', customId: custom_id, user: { id: ALDER }, values: pick.split('+'), deferUpdate: async () => {},
 				showModal: async (modal) =>
 				{
 					const json = modal.toJSON();
@@ -2425,6 +2426,105 @@ test('editing a duel between teams rewrites every character\'s field', async (t)
 	assert.deepEqual(embed.fields.slice(0, 5).map(field => field.name), [...TEAM_TITLES.slice(0, 2), '💀 Loss: Corin Vale (Level 5)', OMITTED, 'Links']);
 	assert.deepEqual(teamExpOf(file).map(([, calc]) => calc), [170, 300, 136]);
 	assert.deepEqual(reward.embeds[0].data.fields.slice(0, 3).map(({ value }) => value.includes('!xp')), [false, false, true]);
+});
+
+/// What a 2 v 1 says about its outcome: everyone's win, whether it is a draw, and the exp
+const outcomeOf = ({ participants, meta }) => [participants.map(p => p.win), meta.draw === true, participants.map(p => p.reward.xp.calc)];
+const TEAM_WON = [[true, false, true], false, [205, 300, 164]];
+const TEAM_DRAW = [[true, false, true], true, [136, 550, 164]];
+
+/// Several can be picked as the winners, and everyone else lost. The post, the amounts and the log of changes follow. The menu has room for all but one
+test('Change Outcome can pick several winners in a duel between teams', async (t) => {
+	// Alder and Corin Vale instead of Alder and Bran
+	const { file, embed, asked } = await approve(t, { change: makeTeamDuel(), button: 'duel.edit', editAs: 'outcome-0+1' });
+	// The pool is Bran's 600. Alder has 500 of the winners' 1100, and Corin Vale 600 at 50%, because they are at 0 HP. That makes it a partial victory
+	assert.deepEqual(outcomeOf(file), [[true, true, false], false, [205, 164, 300]]);
+	assert.match(embed.title, / \(2 v 1\)$/);
+	assert.deepEqual(embed.fields.slice(0, 3).map(field => field.name), ['👑 Win: Alder (Level 5)', '👑 Win: Corin Vale (Level 6)', '💀 Loss: Bran (Level 6)']);
+	const [{ from, to }] = file.corrections;
+	assert.deepEqual([from, to], [['Alder', 'Bran'], ['Alder', 'Corin Vale']]);
+
+	const [menu] = asked[1].components[0].toJSON().components;
+	assert.deepEqual([menu.placeholder, menu.min_values, menu.max_values], ['Select the Winner(s)', 1, 2]);
+	assert.deepEqual(menu.options.map(o => o.label), ['Alder', 'Corin Vale', 'Bran', 'Draw', 'Recalculate', 'Cancel']);
+
+	// One against two
+	const alone = await approve(t, { change: makeTeamDuel(), button: 'duel.edit', editAs: 'outcome-1' });
+	assert.deepEqual(outcomeOf(alone.file)[0], [false, true, false]);
+	assert.match(alone.embed.title, / \(1 v 2\)$/);
+});
+
+/// The same winners in another order are no change. Draw, Recalculate or Cancel together with names changes nothing either
+test('Change Outcome refuses what doesn\'t go together', async (t) => {
+	for (const [editAs, reply] of [['outcome-2+0', 'ALREADY_SET'], ['outcome-0+draw', 'MIXED_OUTCOME'], ['outcome-recalculate+0', 'MIXED_OUTCOME'],
+		['outcome-draw+recalculate', 'MIXED_OUTCOME'], ['outcome-0+cancel', 'NOTHING_CHANGED']])
+	{
+		const { file, replies, edits, popups } = await approve(t, { change: makeTeamDuel(), button: 'duel.edit', editAs });
+		assert.deepEqual([outcomeOf(file), file.corrections, edits.length], [TEAM_WON, undefined, 0], editAs);
+		const text = CLICK_REPLY.DUEL_EDIT[reply] ?? CLICK_REPLY.COMMON[reply];
+		assert.deepEqual(replies, [text], editAs);
+		// Only the change that could have been one was asked a reason
+		assert.equal(popups.length, reply === 'ALREADY_SET' ? 1 : 0, editAs);
+	}
+});
+
+/// A draw keeps who fought on which side. Each side shares half of the other's limits: 300 for Alder and Bran, and 550 for Corin Vale
+test('a duel between teams can become a draw, and Reverse brings its sides back', async (t) => {
+	// The rule that is live, instead of this file's (above)
+	t.after(() => { DRAW.POOL = 'average'; });
+	DRAW.POOL = 'opponent';
+	const draw = await approve(t, { change: makeTeamDuel(), button: 'duel.edit', editAs: 'outcome-draw' });
+	assert.deepEqual(outcomeOf(draw.file), TEAM_DRAW);
+
+	// Draw, then Corin Vale wins, then that is taken back, and then the draw too
+	const drawn = await approve(t, { change: makeTeamDuel(), first: ['duel.edit', 'duel.edit'], button: 'duel.edit', editAs: ['outcome-draw', 'outcome-1', 'reverse'] });
+	assert.deepEqual(outcomeOf(drawn.file), TEAM_DRAW);
+	const won = await approve(t, { change: makeTeamDuel(), first: ['duel.edit', 'duel.edit'], button: 'duel.edit', editAs: ['outcome-draw', 'outcome-1', 'clear'] });
+	assert.deepEqual([outcomeOf(won.file), won.file.corrections], [TEAM_WON, undefined]);
+
+	// A duel that was closed as a draw has no change that says who was on which side, so the change that ends the draw does
+	const closedAsDraw = (award) => { makeTeamDuel()(award); award.meta.draw = true; populateDuelRewards(award); };
+	const back = await approve(t, { change: closedAsDraw, first: ['duel.edit'], button: 'duel.edit', editAs: ['outcome-1', 'reverse'] });
+	assert.deepEqual(outcomeOf(back.file), TEAM_DRAW);
+});
+
+/// While nobody has won, nothing says who fought on which side, so Draw asks for the winners first. Then it works. Reversing goes back to undecided
+test('an undecided duel between teams needs its winners before a draw', async (t) => {
+	// The rule that is live, instead of this file's (above)
+	t.after(() => { DRAW.POOL = 'average'; });
+	DRAW.POOL = 'opponent';
+	const change = makeTeamDuel({ win: null });
+	const { file, replies, asked, popups } = await approve(t, { change, button: 'duel.edit', editAs: 'outcome-draw' });
+	assert.deepEqual([replies, popups.length, file.corrections], [[CLICK_REPLY.DUEL_EDIT.DRAW_NEEDS_SIDES], 0, undefined]);
+	const options = asked[1].components[0].toJSON().components[0].options;
+	assert.equal(options.find(o => o.value === 'draw').description, EDIT.DRAW_UNAVAILABLE);
+
+	const drawn = await approve(t, { change, first: ['duel.edit'], button: 'duel.edit', editAs: ['outcome-0+2', 'outcome-draw'] });
+	assert.deepEqual(outcomeOf(drawn.file), TEAM_DRAW);
+	const back = await approve(t, { change, first: ['duel.edit'], button: 'duel.edit', editAs: ['outcome-0+2', 'reverse'] });
+	assert.deepEqual(outcomeOf(back.file), [[null, null, null], false, [0, 0, 0]]);
+});
+
+/// Recalculate goes by HP: whoever still stands won. Here Bran is at 0, so Alder and Corin Vale won. With everyone or nobody standing, it can't tell
+test('Recalculate finds several winners by HP', async (t) => {
+	const standing = (...hp) => (award) => { makeTeamDuel()(award); award.participants.forEach((p, i) => { p.hp = hp[i]; }); populateDuelRewards(award); };
+	const { file, asked } = await approve(t, { change: standing(20, 5, 0), button: 'duel.edit', editAs: 'outcome-recalculate' });
+	assert.deepEqual([outcomeOf(file)[0], file.corrections[0].recalculated], [[true, true, false], true]);
+	assert.match(asked[1].components[0].toJSON().components[0].options[4].description, /^Alder, Corin Vale won by HP/);
+	for (const hp of [[20, 5, 3], [0, 0, 0]])
+	{
+		const { replies } = await approve(t, { change: standing(...hp), button: 'duel.edit', editAs: 'outcome-recalculate' });
+		assert.deepEqual(replies, [CLICK_REPLY.DUEL_EDIT.WINNER_UNCLEAR]);
+	}
+});
+
+/// Inspect names the winners before and after a change, and only the first three of a large team
+test('Inspect shows a change of several winners', async (t) => {
+	const { shown } = await approve(t, { change: makeTeamDuel(), first: ['duel.edit'], button: 'duel.inspect', editAs: 'outcome-0+1' });
+	assert.ok(shown.at(-1).fields[1].value.includes('`Alder`, `Bran` → `Alder`, `Corin Vale`'), shown.at(-1).fields[1].value);
+	const addTeam = (award) => { makeTeamDuel()(award); award.corrections = [{ user: ALDER, at: 1, field: 'winner', from: null, to: ['A', 'B', 'C', 'D', 'E'], reason: 'Late' }]; };
+	const large = await approve(t, { change: addTeam, button: 'duel.inspect' });
+	assert.ok(large.shown.at(-1).fields[1].value.includes('`A`, `B`, `C` +2'), large.shown.at(-1).fields[1].value);
 });
 
 /// Calcs only has the steps of a 1v1 so far, so it says that instead of showing wrong ones. Inspect doesn't depend on who fought

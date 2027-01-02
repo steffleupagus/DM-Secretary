@@ -224,9 +224,11 @@ const EDIT =
 	/// PLACEHOLDER is what a menu says before anything is picked, unless its kind has its own
 	QUESTION: 'What should change?',
 	PLACEHOLDER: 'Pick one',
-	/// Its placeholder becomes "Winner(s)" once a duel can have more than two sides (Duel 21)
 	OUTCOME: { value: 'outcome', label: 'Change Outcome', description: 'Pick who won, or a draw', emoji: '👑',
 			   question: 'Who won? Both sides\' exp is worked out again, and any exp set by hand is cleared.', placeholder: 'Select the Winner' },
+	/// The same menu with more than two characters, where several can be picked
+	OUTCOME_TEAMS: { question: 'Who won? Pick everyone on the winning side. All others lost. Everyone\'s exp is worked out again, and any exp set by hand is cleared.',
+					 placeholder: 'Select the Winner(s)' },
 	EXP: { value: 'xp', label: 'Set Exp', description: 'Set one character\'s exp by hand', emoji: '🔢',
 		   question: 'Whose exp should change?' },
 	LEVEL: { value: 'level', label: 'Level Correction', description: 'Fix a character\'s level, for this duel only', emoji: '🎚️',
@@ -258,6 +260,9 @@ const EDIT =
 	WINNER_OPTION: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won === null ? 'undecided' : won ? 'winner' : 'loser'}` }),
 	/// Change Outcome also has a draw, below the characters
 	DRAW_OPTION: { value: 'draw', label: 'Draw', description: 'Nobody won', emoji: '⚖️' },
+	/// Draw's descriptions with more than two characters. Who is on which side decides the exp, also in a draw, so that has to be known first
+	DRAW_TEAMS: 'Nobody won. The two sides stay as they are',
+	DRAW_UNAVAILABLE: 'Not possible yet: pick one side as the winners first',
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	EXP_OPTION: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
@@ -266,9 +271,9 @@ const EDIT =
 	/// Level Correction's options, one for each character
 	LEVEL_OPTION: (char, level) => ({ label: char.slice(0, 100), description: `Currently: level ${level}` }),
 	/// Change Outcome's and Set Exp's menus can also start the duel over, below the characters
-	/// @winner: Who won by the HP, or undefined if it doesn't show that
-	RECALCULATE: (winner) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
-		description: winner ? `${winner.slice(0, 40)} won by HP. Clears exp set by hand` : 'Not possible: the HP doesn\'t show who won' }),
+	/// @winners: The names of who won by the HP, or undefined if it doesn't show that
+	RECALCULATE: (winners) => ({ value: 'recalculate', label: 'Recalculate', emoji: '🔄',
+		description: winners ? `${winners.join(', ').slice(0, 40)} won by HP. Clears exp set by hand` : 'Not possible: the HP doesn\'t show who won' }),
 	/// The last option of every menu
 	CANCEL: { value: 'cancel', label: 'Cancel', description: 'Change nothing', emoji: '❌' },
 	/// The pop-up: its title, and the labels above its boxes (45 characters at most each). Only an exp or a level change

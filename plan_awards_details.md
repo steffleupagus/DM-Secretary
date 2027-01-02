@@ -1255,7 +1255,7 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
   - Its line in `corrections` is `{ user, at, field: 'xp', char, calc, from, to, reason }`. null in `from` or `to` is the calculated exp.
   - The cap counts the exp set by hand (decision 52), the same way as calculated exp: 0 uses none of it, and more than is left of it is
     cut to what is left. Levels 0-2 have a cap of 0, so they get nothing, also by hand.
-  - **Recalculate (decision 55),** in both menus, is one change: `changeOutcome` with the winner by HP (`findLastStanding` in `calc.js`, which
+  - **Recalculate (decision 55),** in both menus, is one change: `changeOutcome` with the winner by HP (`findWinnersByHp` in `calc.js`, which
     follows the same rule as closing a duel). Its line in `corrections` has `recalculated: true`. If both or neither are standing it changes nothing and
     says so, without asking for a reason (`blocked` in `askDuelEditDetails`).
 - **Part 3, how it works:**
@@ -1282,7 +1282,7 @@ Where this says gold, it applies from Duel 22 on.
   `duel.decline` button maps to `reject`. *Done when:* changing the winner on a fixture duel recalculates xp and gold
   for both sides, and an override can reproduce each old preset's xp.
   - **Main use:** the players closed the duel before a character's HP was updated, so the wrong side won. The result can be
-    changed whatever the logged HP says. (The HP itself can't be corrected in duels, decision 59.) Single characters and several winners: Duel 21.
+    changed whatever the logged HP says. (The HP itself can't be corrected in duels, decision 59.) Several winners: Duel 19. Single characters: Duel 21.
   - **Check:** an xp override of 0 for one side uses none of their cap (decision 52).
 
 ### Duel 11 — Reverse corrections
@@ -1597,7 +1597,7 @@ On the shelf: D1b (see "Finished on the shelf").
 - `SHARE.PARTIAL` is 50%. `PARTIAL_VICTORY.ENABLED` turns it off. Whether the losers have a partial victory goes by the exp limits, for gold too.
 - **Draws (decision 131):** `getPoolLevels` and `calcTeamDrawPool` in `rules/pool.js` give a pool for each side, which are only different with `DRAW.POOL` 'opponent'. Calcs then has a line for each.
 - **Part 2** has to keep Calcs from breaking on a group duel until Duel 20: `buildDuelCalcs` needs one winner and one loser.
-- **Part 3** has to decide what a draw is if nobody was marked as a winner yet, because the maths needs two sides.
+- **Part 3** had to decide what a draw is if nobody was marked as a winner yet: see there.
 - **Part 4** has to refuse more than `DUEL.MAX_CHARACTERS` in `constants.js`, which is 20 (owner, 2027-01-02). 21 would fit, see part 2. Until then nothing reads it, because more than two are refused anyway.
 
 **Part 2, built 2027-01-02 on `duel_teams`: posts and decisions.**
@@ -1609,6 +1609,15 @@ On the shelf: D1b (see "Finished on the shelf").
 - Closing still hands over one winner and one loser (`duelData.outcome`). Part 4 changes that.
 - Tests: "Deciding a duel with more than two characters" in `closeDuel.test.js` turns the sample duel's file into a 2 v 1.
 
+**Part 3, built 2027-01-02 on `duel_teams`: several winners in Edit.**
+
+- With more than two characters, Change Outcome's second menu takes up to all but one of them (`max` in `askDuelEditDetails`). `who` is then a list. With 20 characters, Draw, Recalculate and Cancel, that is 23 of Discord's 25 options.
+- Discord can't keep Draw or Recalculate from being picked together with names, so `getPickRefusal` in `edit.js` refuses that, without asking for a reason. Cancel together with anything cancels.
+- **Draw:** whoever was marked as the winner before says who fought on which side. While nobody was (undecided), Draw is refused, and the menu says to pick one side as the winners first. To change the sides of a draw, pick the winners, then Draw again. A 1v1 works as before.
+- **Recalculate** uses `findWinnersByHp` in `calc.js`: everyone standing, if someone isn't. The archived duels of part 4 go by the same rule.
+- A change's `from` and `to` in `corrections` are a list of names if there are several winners. A change that ends a draw also has `markedWinners`, so that Reverse brings the same sides back (`restoreOutcome` in `reverse.js`). Inspect names the first three winners (`INSPECT_LIMIT.WINNERS`).
+- Tests: in the same section of `closeDuel.test.js`. "Editing" a real group duel waits for part 4.
+
 ### Duel 20 — Group duels: Calcs
 
 - The Calcs breakdown for team maths: exp here, gold with Duel 22.
@@ -1618,10 +1627,9 @@ On the shelf: D1b (see "Finished on the shelf").
 - The team editor, after Duel 19, at closing and as `edit:teams` on the approval post. Move a player (with all their
   characters) to another team or Solo, or reset to the teams first detected; there must always be at least two. Then the
   winner is picked again and everything is recalculated. `edit:outcome` can then name more than one winning team, as long as
-  one team lost. Adds `DUEL.MANUAL_GROUP`. *Done when:* a 2 v 1 fixture can be changed to 1 v 1 v 1 with two winners and back,
+  one team lost (several winning characters can be picked since Duel 19). Adds `DUEL.MANUAL_GROUP`. *Done when:* a 2 v 1 fixture can be changed to 1 v 1 v 1 with two winners and back,
   with the first amounts restored.
-- Change Outcome's second menu then says "Winner(s)" before anything is picked, instead of "Select the Winner" (owner, 2026-12-21;
-  `EDIT.OUTCOME.placeholder`).
+- Change Outcome's second menu says "Select the Winner(s)" (owner, 2026-12-21): done in Duel 19, `EDIT.OUTCOME_TEAMS`.
 
 ### Duel 22 — Gold
 

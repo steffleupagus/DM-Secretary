@@ -58,6 +58,11 @@ const CLICK_REPLY =
 		/// Recalculate, when the HP can't tell
 		WINNER_UNCLEAR: 'The HP doesn\'t show who won, because both or neither are still standing, so nothing was changed. Pick the winner with '
 			+ 'Change Outcome instead.',
+		/// Change Outcome, with more than two characters: names picked together with Draw or Recalculate
+		MIXED_OUTCOME: 'Draw and Recalculate can\'t be picked together with anything else, so nothing was changed.',
+		/// Draw, with more than two characters, while nobody has won
+		DRAW_NEEDS_SIDES: 'The exp of a draw depends on who fought on which side, so nothing was changed. Use Change Outcome to pick one side as the '
+			+ 'winners first, then again for Draw.',
 		NOT_YOUR_CHANGE: 'Cannot reverse someone else\'s change, so nothing was changed. Only Moderators and Builders can do that.',
 	},
 

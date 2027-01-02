@@ -4,7 +4,7 @@
 /// may use it.
 ///   editDuel       the Edit button: asks what to change and why, then saves it
 ///   changeOutcome  Change Outcome: makes another character the winner, or the duel a draw, and works out what both earn from the
-///                  start. Also Recalculate, in this menu and Set Exp's: the same, with the winner by HP
+///                  start. With more than two characters, several can win. Also Recalculate, in this menu and Set Exp's: the same, with the winner by HP
 ///   setExp         Set Exp: sets one character's exp, or goes back to the calculated one
 ///   setLevel       Level Correction: sets one character's level for this duel, and works out what both earn again
 ///   placeEditedMark     puts the "Manually updated" line in an embed, or takes it out: the approval post's, or the exp log post's
@@ -30,7 +30,7 @@ const { reverseAllEdits, canReverseEdits, getReverseOptions, reverseLatestEdit }
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('./statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('./awardFile.js');
-const { populateDuelRewards, findLastStanding, getDuelSides } = require('./types/duel/calc.js');
+const { populateDuelRewards, findWinnersByHp, getDuelSides } = require('./types/duel/calc.js');
 
 /// The highest level a character can have: the last one in the exp table
 const MAX_LEVEL = CAP.DUEL.EXP.length - 1;
@@ -64,8 +64,9 @@ async function editDuel(interaction)
 		const answer = await askDuelEditDetails(interaction, [...getEditOptions(award), ...getReverseOptions(award)]);
 		if (!answer)
 			return await sendClickReply(interaction, CLICK_REPLY.COMMON.NOTHING_CHANGED);
-		if (answer.who === EDIT.RECALCULATE().value && !findLastStanding(award.participants))
-			return await sendClickReply(interaction, CLICK_REPLY.DUEL_EDIT.WINNER_UNCLEAR);
+		const impossible = getPickRefusal(award, [answer.who].flat());
+		if (impossible)
+			return await sendClickReply(interaction, impossible);
 		// Set Exp for a character who can't earn any. Recalculate, in the same menu, isn't for one character, so it finds nobody here
 		const person = answer.what === EDIT.EXP.value ? award.participants[Number(answer.who)] : null;
 		if (person && !canEarnDuelExp(person))
@@ -124,6 +125,25 @@ async function getDuelEditRefusal(message, award)
 }
 
 ///
+/// Why what was picked in the second menu can't be done: Recalculate without clear HP, or with more than two characters, Draw while nobody has won, or several
+/// things that don't go together. null if it can
+/// @picked: The values that were picked, in a list
+///
+function getPickRefusal(award, picked)
+{
+	const isRecalculating = picked.includes(EDIT.RECALCULATE().value), isDraw = picked.includes(EDIT.DRAW_OPTION.value);
+	if (picked.length > 1 && (isRecalculating || isDraw))
+		return CLICK_REPLY.DUEL_EDIT.MIXED_OUTCOME;
+	if (isRecalculating && !findWinnersByHp(award.participants))
+		return CLICK_REPLY.DUEL_EDIT.WINNER_UNCLEAR;
+	return isDraw && !canBecomeDraw(award) ? CLICK_REPLY.DUEL_EDIT.DRAW_NEEDS_SIDES : null;
+}
+
+/// Whether a draw can be worked out. In a 1v1 always. With more than two characters, only once one side was marked as the winners, because nothing
+/// else says who fought on which side
+const canBecomeDraw = (award) => award.participants.length === 2 || !getDuelSides(award).isUndecided;
+
+///
 /// Do what was picked in Edit's menus. Changes the award it is given.
 /// @answer: What askDuelEditDetails gave back
 /// @amount: The typed exp or level as a number, or null
@@ -143,15 +163,15 @@ function applyDuelEdit(award, { what, who, reason }, amount, user)
 		reverseAllEdits(award);
 		return true;
 	}
-	// For whom: the character's place in the award, a draw, or Recalculate, which is the same change in Change Outcome's menu and Set Exp's
-	const recalculating = who === EDIT.RECALCULATE().value;
-	const chosen = recalculating ? findLastStanding(award.participants)
-		: who === EDIT.DRAW_OPTION.value ? null : award.participants[Number(who)];
+	// For whom: the characters' places in the award (only Change Outcome can have several), a draw, or Recalculate, which is the same change in Change
+	// Outcome's menu and Set Exp's
+	const picked = [who].flat(), recalculating = picked.includes(EDIT.RECALCULATE().value);
+	const chosen = recalculating ? findWinnersByHp(award.participants)
+		: picked.includes(EDIT.DRAW_OPTION.value) ? null : picked.map(place => award.participants[Number(place)]);
 	const why = { user, at: Date.now(), reason };
-	if (what === EDIT.LEVEL.value)
-		return setLevel(award, chosen, amount, why);
-	return recalculating || what === EDIT.OUTCOME.value
-		? changeOutcome(award, chosen, why, recalculating) : setExp(award, chosen, amount, why);
+	if (recalculating || what === EDIT.OUTCOME.value)
+		return changeOutcome(award, chosen, why, recalculating);
+	return what === EDIT.LEVEL.value ? setLevel(award, chosen[0], amount, why) : setExp(award, chosen[0], amount, why);
 }
 
 /// Whether a character's level can earn exp from duels. Levels 0-2 have a limit of 0, so approving would cut any exp set for them to 0
@@ -163,7 +183,7 @@ function canEarnDuelExp({ level })
 ///
 /// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. Then
 /// Level Correction, with only the characters. A character's value is their place in the award. Without a winner there is no Set Exp: picking one
-/// clears exp set by hand, and the duel can't be approved before that
+/// clears exp set by hand, and the duel can't be approved before that. With more than two characters, several winners can be picked, but not everyone
 /// → the kinds of change, as askDuelEditDetails takes them
 ///
 function getEditOptions(award)
@@ -182,10 +202,13 @@ function getEditOptions(award)
 	const levels = award.participants.map((p, i) => ({ ...EDIT.LEVEL_OPTION(p.char, p.level), value: String(i),
 		amount: { label: EDIT.LEVEL_LABEL(MAX_LEVEL), value: String(p.level) } }));
 	// If the HP doesn't show who won, the menu says so, and no reason is asked
-	const byHp = findLastStanding(award.participants);
-	const recalculate = { ...EDIT.RECALCULATE(byHp?.char), blocked: !byHp };
+	const byHp = findWinnersByHp(award.participants);
+	const recalculate = { ...EDIT.RECALCULATE(byHp?.map(p => p.char)), blocked: !byHp, alone: true };
 	const canSetExp = !getDuelSides(award).isUndecided;
-	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW_OPTION, recalculate] }, ...(canSetExp ? [{ ...EDIT.EXP, people: [...amounts, recalculate] }] : []),
+	const isTeams = award.participants.length > 2, canDraw = canBecomeDraw(award);
+	const draw = { ...EDIT.DRAW_OPTION, ...(isTeams && { description: canDraw ? EDIT.DRAW_TEAMS : EDIT.DRAW_UNAVAILABLE }), blocked: !canDraw, alone: true };
+	const outcome = { ...EDIT.OUTCOME, ...(isTeams && { ...EDIT.OUTCOME_TEAMS, max: award.participants.length - 1 }), people: [...winners, draw, recalculate] };
+	return [outcome, ...(canSetExp ? [{ ...EDIT.EXP, people: [...amounts, recalculate] }] : []),
 			{ ...EDIT.LEVEL, people: levels }];
 }
 
@@ -211,37 +234,43 @@ function parseLevel(text)
 }
 
 ///
-/// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
+/// Make one or more characters the winners, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Everyone else lost. Changes the
 /// award it is given.
 /// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because with DRAW.POOL 'loser' (constants.js) that level decides how much
-/// exp there is to share. If nobody had won yet, the first character is marked as the winner for that.
+/// exp there is to share, and with more than two characters they say who fought on which side. If nobody had won yet in a 1v1, the first character is marked as the winner for that.
 /// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
 /// won. The log keeps what was cleared.
-/// @chosen: The new winner, one of the award's participants, or null for a draw
+/// @chosen: The new winners, a list of the award's participants, or null for a draw
 /// @why: Who changed it, when, and the reason: { user, at, reason }
 /// @recalculating: For Recalculate. Exp set by hand is then cleared even if the outcome stays the same
 /// → false if that is the outcome already, and nothing was changed
 ///
 function changeOutcome(award, chosen, { user, at, reason }, recalculating = false)
 {
-	// The winner, or null for a draw, as in `chosen`. undefined while nobody has won
-	const { winner, draw, isUndecided } = getDuelSides(award);
-	const before = draw ? null : isUndecided ? undefined : winner;
+	// The winners, or null for a draw, as in `chosen`. undefined while nobody has won
+	const { sides, winner, draw, isUndecided } = getDuelSides(award);
+	const marked = sides.filter(p => p.win);
+	const before = draw ? null : isUndecided ? undefined : marked;
+	const isSame = chosen && before ? chosen.length === before.length && chosen.every(p => before.includes(p)) : chosen === before;
 	const byHand = award.participants.some(p => p.reward.xp.override !== undefined);
-	if (chosen === before && !(recalculating && byHand))
+	if (isSame && !(recalculating && byHand))
 		return false;
 	if (chosen)
 		delete award.meta.draw;
 	else
 		award.meta.draw = true;
+	// Kept before the marks change
+	const markedWinners = marked.map(p => p.char);
 	if (chosen || isUndecided)
 		for (const p of award.participants)
-			p.win = p === (chosen ?? winner);
+			p.win = (chosen ?? [winner]).includes(p);
 	const cleared = clearExpOverrides(award);
 	populateDuelRewards(award);
-	// The winner's name, or Draw. `from` is null if nobody had won. `recalculated` is only there for Recalculate
-	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW_OPTION.label;
+	// The winner's name, a list of names for several, or Draw. `from` is null if nobody had won. `recalculated` is only there for Recalculate
+	const nameOf = (winners) => (!winners ? EDIT.DRAW_OPTION.label : winners.length === 1 ? winners[0].char : winners.map(p => p.char));
 	addCorrection(award, { user, at, field: 'winner', from: isUndecided ? null : nameOf(before), to: nameOf(chosen), ...cleared,
+						   // The sides of a draw that ends, so that Reverse can bring them back
+						   ...(draw && award.participants.length > 2 && { markedWinners }),
 						   ...(recalculating && { recalculated: true }), reason });
 	return true;
 }

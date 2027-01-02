@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, 17 and 18, Scenes 1-11 · **Now:** Duel 19 (teams) on `duel_teams`. Part 2 of 4 is built, to be run on Replit and in DEV · **Next:** Duel 19 part 3
+**Updated:** 2027-01-02 · **On `main`:** Duels 1-15, 17 and 18, Scenes 1-11 · **Now:** Duel 19 (teams) on `duel_teams`. Part 3 of 4 is built, to be run on Replit and in DEV · **Next:** Duel 19 part 4
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -614,8 +614,8 @@ One pull request on `duel_teams`, in four parts. Duels with more than two charac
 | Part | What | Status |
 |---|---|---|
 | **1** | The exp and gold for teams, partial victory, and the setting to turn it off | Done 2027-01-02 |
-| **2** | Every post, Approve and Undo work with any number of characters | Built 2027-01-02, to be run on Replit and in DEV |
-| **3** | Edit's Change Outcome can pick several winners | |
+| **2** | Every post, Approve and Undo work with any number of characters | Done 2027-01-02 |
+| **3** | Edit's Change Outcome can pick several winners | Built 2027-01-02, to be run on Replit and in DEV |
 | **4** | Closing asks for the winning side, archived duels go by HP, more than 20 characters are refused (`DUEL.MAX_CHARACTERS` in `constants.js`), and group duels are switched on | |
 
 - **Partial victory** is `PARTIAL_VICTORY` in `constants.js`: `true` or `false`. The comment there says what each does, with examples.
@@ -634,6 +634,13 @@ One pull request on `duel_teams`, in four parts. Duels with more than two charac
   3. Edit: change the winner, set exp, and correct a level. Approve it: the exp log has the `!xp` reminder under the right character.
   4. "Conclude (Auto)" with both standing: both are "❔ Undecided", and Approve is greyed out.
   5. Calcs and Inspect.
+
+**Part 3: several winners in Edit.**
+
+- **Nothing changes for a 1v1.** With more characters, Change Outcome says "Select the Winner(s)", and everyone who isn't picked lost. At least one has to lose.
+- **Draw** keeps the two sides as they are, because they decide the exp. While the duel is undecided, the winners have to be picked first, and then Draw.
+- **Recalculate** makes everyone who still stands a winner. With all or none standing, it isn't possible.
+- **Test in DEV:** only a 1v1, because closing a group duel is still refused. In Edit: change the winner, Draw, Recalculate, Reverse Last Change and Clear All Changes. Then Inspect.
 
 #### Duel 22: Gold
 

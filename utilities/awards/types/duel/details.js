@@ -19,8 +19,9 @@ const { reportFault } = require('../../report.js');
 const { calcPool, getPoolLevels } = require('../../rules/pool.js');
 const { calcCappedDuelExp, calcDuelMult, getDuelSides, populateDuelRewards } = require('./calc.js');
 
-/// How much Inspect shows. Discord allows 25 fields and 6000 characters in an embed, and 1024 characters in a field
-const INSPECT_LIMIT = { CHANGES: 20, LENGTH: 4500, FIELD: 1024 };
+/// How much Inspect shows. Discord allows 25 fields and 6000 characters in an embed, and 1024 characters in a field.
+/// WINNERS is how many names a change of winner shows, before and after it
+const INSPECT_LIMIT = { CHANGES: 20, LENGTH: 4500, FIELD: 1024, WINNERS: 3 };
 
 /// A time in ms, as Discord shows it in each reader's own time zone
 const formatTime = (ms) => `<t:${Math.floor(ms / 1000)}:f>`;
@@ -184,8 +185,11 @@ function buildDuelInspect(award)
 ///
 function buildCorrectionField({ user, at, field, char, calc, from, to, cleared, recalculated, reason })
 {
-	// For exp, null means the calculated amount. For the winner, that nobody had won yet
-	const describe = (value) => (value === null ? (field === 'winner' ? '*undecided*' : `\`${calc}\` (calculated)`) : `\`${value}\``);
+	// For exp, null means the calculated amount. For the winner, that nobody had won yet. Several winners are a list, and only the first few are named, so that
+	// there is room for the reason
+	const describe = (value) => (Array.isArray(value)
+		? `${value.slice(0, INSPECT_LIMIT.WINNERS).map(name => `\`${name}\``).join(', ')}${value.length > INSPECT_LIMIT.WINNERS ? ` +${value.length - INSPECT_LIMIT.WINNERS}` : ''}`
+		: value === null ? (field === 'winner' ? '*undecided*' : `\`${calc}\` (calculated)`) : `\`${value}\``);
 	const kind = { winner: recalculated ? EDIT.RECALCULATE().label : EDIT.OUTCOME.label, xp: EDIT.EXP.label, level: EDIT.LEVEL.label }[field];
 	const lines = [`${formatTime(at)} <@${user}>`, `${char ? `${char}: ` : ''}${describe(from)} → ${describe(to)}`];
 	if (cleared)
