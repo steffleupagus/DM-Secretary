@@ -42,6 +42,21 @@ function populateDuelRewards(award)
 	setCalcReward(loser, exp.loser.mult, exp.loser.xp, gold.loser);
 }
 
+///
+/// Both characters of a duel, in the order its posts show them, and how it ended.
+/// → { winner, loser, draw, isUndecided }. In a draw one is still marked as the winner (changeOutcome in edit.js). isUndecided is true while nobody
+///   knows who won: winner and loser are then only the first and the second character. Only a duel that closed by itself can be undecided
+///
+function getDuelSides({ participants, meta })
+{
+	const winner = participants.find(p => p.win === true), loser = participants.find(p => p.win === false);
+	const isUndecided = participants.every(p => p.win === null);
+	// Edit, Reverse and closing always set both, so this would be a bug
+	if (participants.length !== 2 || (!isUndecided && !(winner && loser)))
+		throw new Error('The award has no winner and loser');
+	return { winner: winner ?? participants[0], loser: loser ?? participants[1], draw: meta?.draw === true, isUndecided };
+}
+
 /// An amount of exp as a part of the limit for a level, which is what the cap record counts in. Levels 0-2 have a limit of 0, and earn nothing
 function calcDuelMult(level, xp)
 {
@@ -81,4 +96,4 @@ function setCalcReward(p, mult, xp, gp)
 	p.reward.gp.calc = gp;
 }
 
-module.exports = { populateDuelRewards, calcDuelMult, calcCappedDuelExp, findLastStanding };
+module.exports = { populateDuelRewards, getDuelSides, calcDuelMult, calcCappedDuelExp, findLastStanding };

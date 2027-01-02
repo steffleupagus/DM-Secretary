@@ -309,8 +309,6 @@ test('an archived duel that can\'t be closed is posted in the debug channel', as
 		// Three characters, each with a player, and then only one
 		[{ wolfPlayer: OUTSIDER }, /DUEL_PARTICIPANTS[^]*Not a 1v1[^]*Found \(3\)/],
 		[{ unknown: 'Alder' }, /DUEL_PARTICIPANTS[^]*Found \(1\)[^]*Alder/],
-		// Both are standing
-		[{ corinHp: 12 }, /DUEL_WINNER/],
 	];
 	for (const [options, expected] of cases)
 	{
@@ -2284,6 +2282,107 @@ test('Edit notices another change even if there are as many as before', async (t
 	const { replies, edits } = await approve(t, { ...editTimes(2), editAs: 'xp-0', amountAs: ['600', '700'], meanwhile });
 	assert.ok(replies[0].startsWith('Someone else changed this duel'), replies[0]);
 	assert.equal(edits.length, 1);
+});
+
+// ── A duel that closed by itself without a clear winner ────────────────
+
+/// Both are still standing, and nobody could be asked
+const UNDECIDED = { auto: true, corinHp: 12 };
+/// What its file has while nobody has won
+const NOBODY_WON = [['Alder', null, 0], ['Corin Vale', null, 0]];
+const UNDECIDED_TITLES = ['❔ Undecided: Alder (Level 5)', '❔ Undecided: Corin Vale (Level 6)'];
+const titlesOf = (embed) => embed.fields.slice(0, 2).map(field => field.name);
+
+/// It is closed like any other, but nobody gets exp, and Approve is greyed out
+test('an archived duel without a clear winner is closed undecided', async (t) => {
+	const { isClosed, isArchived, mech, rp, dm: [post], debug } = await closeDuel(t, { dev: false, ...UNDECIDED });
+	assert.deepEqual([isClosed, isArchived, hasBreak(mech), debug.length], [true, true, true, 0]);
+	const embed = post.embeds[0].toJSON(), file = awardOf(post);
+	assert.ok(embed.description.startsWith(warningsOf('Auto-closed (unconfirmed)', 'No clear winner by HP')));
+	assert.deepEqual([titlesOf(embed), titlesOf(rp[0].embeds[0].data)], [UNDECIDED_TITLES, UNDECIDED_TITLES]);
+	assert.ok(embed.fields[0].value.includes('`0`xp'));
+	assert.equal(canApprove(post), false);
+	assert.deepEqual(results(file), NOBODY_WON);
+});
+
+/// The same if both are down
+test('an archived duel with nobody standing is undecided too', async (t) => {
+	t.after(((before) => () => { log.messages[0].content = before; })(log.messages[0].content));
+	log.messages[0].content = log.messages[0].content.replace('<47/55 HP', '<0/55 HP');
+	const { dm: [post] } = await closeDuel(t, { dev: false, auto: true });
+	assert.deepEqual(results(awardOf(post)), NOBODY_WON);
+});
+
+/// With a winner it can be approved, with the exp of any other duel. The warning stays, because the HP still doesn't show it
+test('Edit sets the winner of an undecided duel', async (t) => {
+	for (const [editAs, won] of [['outcome-0', [['Alder', true, 450], ['Corin Vale', false, 150]]], ['outcome-1', [['Alder', false, 125], ['Corin Vale', true, 375]]]])
+	{
+		const edited = await approve(t, { closing: UNDECIDED, button: 'duel.edit', editAs });
+		assert.deepEqual(results(edited.file), won);
+		assert.ok(canApprove(edited.edits.at(-1)));
+		assert.ok(edited.embed.description.includes('No clear winner by HP'));
+		assert.match(edited.embed.fields[0].name, /^👑 Win/);
+		assert.equal(edited.file.corrections[0].from, null);
+		const { file, log: [reward] } = await approve(t, { closing: UNDECIDED, first: ['duel.edit'], editAs });
+		assert.deepEqual([file.status, file.participants.map(p => p.reward.xp.applied)], ['approved', won.map(([, , xp]) => xp)]);
+		assert.match(reward.embeds[0].data.fields[0].name, /^👑 Win/);
+	}
+});
+
+/// The exp is the same as for a draw that had a winner before
+test('an undecided duel can be made a draw', async (t) => {
+	const { file, embed, log: [reward] } = await approve(t, { closing: UNDECIDED, first: ['duel.edit'], editAs: 'outcome-draw' });
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [275, 275]);
+	assert.deepEqual([titlesOf(embed), titlesOf(reward.embeds[0].data)], Array(2).fill(['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)']));
+});
+
+/// Back to nobody having won, with Approve greyed out again. Also through a draw and a winner after it
+test('taking the winner back leaves the duel undecided', async (t) => {
+	for (const editAs of [['outcome-1', 'reverse'], ['outcome-draw', 'reverse'], ['outcome-draw', 'outcome-1', 'reverse', 'reverse'], ['outcome-draw', 'outcome-1', 'clear']])
+	{
+		const { file, embed, edits } = await approve(t, { closing: UNDECIDED, ...editTimes(editAs.length), editAs });
+		assert.deepEqual(results(file), NOBODY_WON, editAs.join());
+		assert.deepEqual([file.meta.draw, file.corrections], [undefined, undefined]);
+		assert.deepEqual(titlesOf(embed), UNDECIDED_TITLES);
+		assert.equal(canApprove(edits.at(-1)), false);
+	}
+	// Only the winner after the draw is taken back
+	const { file } = await approve(t, { closing: UNDECIDED, ...editTimes(3), editAs: ['outcome-draw', 'outcome-1', 'reverse'] });
+	assert.deepEqual([file.meta.draw, results(file)], [true, [['Alder', true, 275], ['Corin Vale', false, 275]]]);
+});
+
+/// A level can be corrected first. Exp can't be set before there is a winner, and the HP can't decide it
+test('Edit offers no exp while a duel is undecided', async (t) => {
+	const { asked } = await approve(t, { closing: UNDECIDED, button: 'duel.edit', editAs: null });
+	assert.deepEqual(asked[0].components[0].toJSON().components[0].options.map(option => option.value), ['outcome', 'level', 'cancel']);
+	const { file, embed } = await approve(t, { closing: UNDECIDED, button: 'duel.edit', editAs: 'level-0', amountAs: '7' });
+	assert.deepEqual(results(file), NOBODY_WON);
+	assert.equal(embed.fields[0].name, '❔ Undecided: Alder (Level 7)');
+	assert.deepEqual(EDIT.WINNER_OPTION('Alder', null).description, 'Currently: undecided');
+});
+
+/// Approve is greyed out, but a click may have been on its way while someone took the winner back. Nothing is started then
+test('an undecided duel can\'t be approved', async (t) => {
+	const { replies, edits, log: rewards, status, debug } = await approve(t, { closing: UNDECIDED });
+	assert.match(replies[0], /^This duel has no winner yet/);
+	assert.deepEqual([edits.length, rewards.length, debug.length, await status.loadStatus('600000000000000001')], [0, 0, 0, null]);
+});
+
+/// Rejecting needs no winner, and Reopen leaves it undecided
+test('an undecided duel can be rejected and reopened', async (t) => {
+	const { file, log: [reward], debug } = await approve(t, { closing: UNDECIDED, button: 'duel.decline' });
+	assert.deepEqual([file.status, debug.length], ['rejected', 0]);
+	assert.deepEqual(titlesOf(reward.embeds[0].data), UNDECIDED_TITLES);
+	const reopened = await approve(t, { closing: UNDECIDED, first: ['duel.decline'], button: 'duel.reopen' });
+	assert.deepEqual([reopened.file.status, results(reopened.file), canApprove(reopened.edits.at(-1))], ['pending', NOBODY_WON, false]);
+});
+
+/// Calcs has nothing to show yet. Inspect says that nobody had won before the change
+test('Calcs and Inspect work on an undecided duel', async (t) => {
+	const calcs = lastShown(await approve(t, { closing: UNDECIDED, button: 'duel.calcs' }));
+	assert.deepEqual([calcs.description, calcs.fields], [`**No winner set**\n${LAYOUT.SPACER}`, []]);
+	const inspect = lastShown(await approve(t, { closing: UNDECIDED, first: ['duel.edit'], button: 'duel.inspect', editAs: 'outcome-1' }));
+	assert.ok(inspect.fields[1][1].includes('*undecided* → `Corin Vale`'));
 });
 
 // ── Calcs and Inspect ───────────────────────────────────────────────────

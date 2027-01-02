@@ -33,6 +33,8 @@ const CLICK_REPLY =
 	/// Approve and Reject on a duel (approval.js). `button` is a button's id
 	DUEL_DECISION:
 	{
+		/// Approve on a duel that closed by itself without a clear winner
+		NO_WINNER: 'This duel has no winner yet. Staff, a Moderator or a Builder has to set it with Edit first.',
 		/// After FAILED, when the decision stopped part way
 		CLICK_AGAIN: 'Click any button again to finish it. It carries on with the button that was clicked first.',
 		FINISHED_EARLIER_CLICK: (button) => `This duel was already being decided with \`${button}\`, so that was finished instead.`,

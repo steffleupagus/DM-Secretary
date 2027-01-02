@@ -22,7 +22,8 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// Works in two steps: put the characters in an award, then work out the exp and gold. If one breaks, the error post says which it was.
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
-///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]
+///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]. With isUndecided: true nobody knows who won, and winner and loser are
+///   only its two characters
 /// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
 ///     { award }
@@ -102,17 +103,18 @@ function checkParticipants(award)
 }
 
 ///
-/// Mark the confirmed winner and loser. Refuses the duel if one of them isn't in the award with the same player, rather than give the
+/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. Refuses the duel if one of them isn't in the award with the same player, rather than give the
 /// exp to someone else.
 ///
-function setOutcome(award, { winner, loser })
+function setOutcome(award, { winner, loser, isUndecided = false })
 {
 	for (const [side, win] of [[winner, true], [loser, false]])
 	{
 		const found = award.participants.find(p => p.user === side.uid && p.char === side.char);
 		if (!found)
 			throw new Refusal('DUEL_CHANGED', `${side.char} isn't on record for <@${side.uid}> any more.`, award);
-		found.win = win;
+		if (!isUndecided)
+			found.win = win;
 	}
 }
 
@@ -178,6 +180,9 @@ function findDuelIssues({ participants, meta }, { mode, by, pickedBy, minRp, isP
 	const issues = [];
 	if (mode === 'archive')
 		issues.push({ code: 'CLOSE.AUTO', data: {} });
+	// Only possible if it closed by itself, as otherwise someone is asked
+	if (participants.every(p => p.win === null))
+		issues.push({ code: 'DUEL.OUTCOME_UNRESOLVED', data: {} });
 	// Staff closing it from the message menu is nothing unusual, so that is only a note, further down
 	if (mode === 'command' && !participants.some(p => p.user === by))
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });

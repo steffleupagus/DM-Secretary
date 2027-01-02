@@ -23,7 +23,7 @@ const { reportFault } = require('./report.js');
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('./statusRecordDB.js');
 const { createJsonAttachment, hasAwardFile, readAwardForChange, saveAwardToPost } = require('./awardFile.js');
-const { calcCappedDuelExp, calcDuelMult } = require('./types/duel/calc.js');
+const { calcCappedDuelExp, calcDuelMult, getDuelSides } = require('./types/duel/calc.js');
 const time = require('./time.js');
 
 /// The Reject button. The other button that decides a duel is Approve
@@ -158,6 +158,9 @@ async function applyDuelDecision(interaction, { answer = null, seenAt = null } =
 			// The decision that kept askDuelRejection from asking has just been finished or undone, so another click can start afresh
 			if (interaction.customId === REJECT_BUTTON && !answer)
 				return await reply(CLICK_REPLY.COMMON.BUSY);
+			// Approve is greyed out then, but someone may have taken the winner back just before this click. Reject is fine
+			if (interaction.customId !== REJECT_BUTTON && getDuelSides(award).isUndecided)
+				return await reply(CLICK_REPLY.DUEL_DECISION.NO_WINNER);
 			// The typed reason replaces the note, which must still be the one the pop-up showed. Otherwise it would be lost unseen
 			if (answer?.reason && (getNote(award)?.at ?? null) !== seenAt)
 				return await reply(CLICK_REPLY.COMMON.NOTE_CHANGED('Reject'));
@@ -343,20 +346,16 @@ async function countDuelAgainstCap(award, awardId, button, sides)
 
 ///
 /// The duel from its award, in the shape approveDuel in funcsDuel.js takes, with the exp set by hand where there is one
-/// → { winner, loser, draw, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM made it a
-///   draw (edit.js). closedAt is when the duel was closed, and logDate the same on the server clock,
+/// → { winner, loser, draw, isUndecided, logDate, closedAt, channel, id }: each side is { uid, char, level, xp: { xp, cap } }. draw is true if a DM made it a
+///   draw (edit.js), and isUndecided if nobody has won, which can only be rejected. closedAt is when the duel was closed, and logDate the same on the server clock,
 ///   as funcsDuel.js keeps it, for the date in the exp log post's title
 ///
 function getDuelFromAward(award)
 {
 	const side = (p) => ({ uid: p.user, char: p.char, level: p.level, xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
-	const winner = award.participants.find(p => p.win === true);
-	const loser = award.participants.find(p => p.win === false);
-	// The post is only sent once the winner is known, so this would be a bug
-	if (!winner || !loser)
-		throw new Error('The award has no winner and loser');
+	const { winner, loser, draw, isUndecided } = getDuelSides(award);
 	const [{ channel, start }] = award.sources;
-	return { winner: side(winner), loser: side(loser), draw: award.meta?.draw === true, logDate: time.toServerClock(award.loggedAt),
+	return { winner: side(winner), loser: side(loser), draw, isUndecided, logDate: time.toServerClock(award.loggedAt),
 			 closedAt: award.loggedAt, channel, id: start };
 }
 

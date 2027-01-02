@@ -1531,16 +1531,18 @@ What is decided automatically is in §10.
 - `isDuelMechanicsThread` in `channelUtils.js`: a thread in a duel's RP channel that isn't a roleplay thread.
 - `postFinishedDuel` has the last steps of closing, for `/duel`, the message menu and archiving. It was part of `processLockedDuel` before.
 - `closing.mode` takes the place of `closing.fromMenu`: 'command', 'menu' or 'archive'. `CLOSE.AUTO` comes from `findDuelIssues`.
-- **Left open (decision 126):** `postDuelRefusal` posts `DUEL_ACTIVE`, `DUEL_PARTICIPANTS` or `DUEL_WINNER`. Nothing is posted in the thread, so it stays archived. `DUEL_WINNER` goes with part 2.
+- **Left open (decision 126):** `postDuelRefusal` posts `DUEL_ACTIVE` or `DUEL_PARTICIPANTS`. Nothing is posted in the thread, so it stays archived.
 - `DUEL_ACTIVE` goes by the pin. So it also comes for a pin that Avrae left without the mark, as when the DMs of whoever ended the combat are closed.
 - Tests: in `closeDuel.test.js` ("Closing by itself") and `awardDuel.test.js`.
 
-**Part 2, not built: duels without a clear winner.** Every `win` stays null, with `DUEL.OUTCOME_UNRESOLVED` and Approve greyed out until Edit sets the outcome (decision 127). What expects a winner today:
+**Part 2, built 2027-01-01 on `duel_archive`: duels without a clear winner.**
 
-- the approval post's fields, and `cleanData` and `setOutcome` when closing
-- `changeOutcome` in `edit.js`: a draw marks nobody as the winner, and the exp is then 0. `buildEditedDuelEmbed`
-- `reverse.js`, which goes back to the earlier winner, and then has to go back to none
-- `buildDuelCalcs` in `details.js`
+- Every `win` is null, which is how the file says that nobody has won. `getDuelSides` in `types/duel/calc.js` gives both characters in the order of the posts, with `isUndecided`. Approving, Edit and Calcs use it.
+- While it is closed, the two characters take the places of the winner and the loser (`getUndecidedOutcome` in `funcsDuel.js`), so that the posts are made the same way.
+- `DUEL.OUTCOME_UNRESOLVED` only says what the HP showed, so it stays once a winner is set. Approve is greyed out because nobody earns anything. `applyDuelDecision` also refuses a click that was on its way (`CLICK_REPLY.DUEL_DECISION.NO_WINNER`).
+- **A draw from undecided** marks the first character as the winner, because approving needs both. That only matters for `DRAW.POOL` 'loser'.
+- A correction from undecided has `from: null`. `restoreOutcome` in `reverse.js` goes by that.
+- Tests: in `closeDuel.test.js` ("A duel that closed by itself without a clear winner").
 
 ### Duel 18 — Group duels: reading them
 

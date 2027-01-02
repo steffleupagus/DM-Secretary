@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, Scenes 1-11 · **Now:** Duel 17 (archived threads) on `duel_archive`. Part 1 is built, to be run on Replit and in DEV · **Next:** part 2, duels without a clear winner
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, Scenes 1-11 · **Now:** Duel 17 (archived threads) on `duel_archive`. Both parts are built. Part 1 was tested by the owner, and part 2 is to be run on Replit and in DEV · **Next:** Duel 18 (reading group duels)
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -51,7 +51,7 @@ publish → watch it live → next piece.
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | **Live on `main`** (PR 295, 2026-12-31), with Scene 8, in [parts](#duel-14-with-scene-8-the-parts) |
 | **Duel 15** | DMs can see how an award was worked out, and its history | **Live on `main`** (PR 299, 2027-01-01) |
 | **Duel 16** | Duel approval posts get the Travel button | Dropped (decision 124) |
-| **Duel 17** | Duels are closed when their thread is archived | On `duel_archive`, in [parts](#duel-17-the-parts). Part 1 built (2027-01-01) |
+| **Duel 17** | Duels are closed when their thread is archived | On `duel_archive`, in [parts](#duel-17-the-parts). Both built (2027-01-01) |
 | *Group duels* | | |
 | **Duels 18-21** | Reading them, teams, the maths view, the team editor | |
 | *Rewards* | | |
@@ -379,23 +379,35 @@ Their own steps and tests are written here just before each is built.
 
 #### Duel 17: the parts
 
-**Part 1: duels with a clear winner (built 2027-01-01, to be run on Replit and in DEV).**
+**Part 1: duels with a clear winner (built and tested 2027-01-01).**
 
 - **What players notice:** archiving a duel's mechanics thread closes its duel. They get the usual transcript, summary and scene breaks, and aren't asked anything. The summary's footer says "Duel auto-closed", and the thread ends archived.
 - **What DMs notice:** the post has the warning "Auto-closed (unconfirmed)". Too little roleplay, or none, is only a warning too. Inspect says "Auto-closed".
-- **What stays open, with a post in the debug channel that pings the Builders:** a duel whose initiative is still pinned, one that isn't a 1v1 (until group duels are supported), and, until part 2, one without a clear winner. It is posted again each time the thread is archived, until someone cleans it up.
+- **What stays open, with a post in the debug channel that pings the Builders:** a duel whose initiative is still pinned, and one that isn't a 1v1 (until group duels are supported). It is posted again each time the thread is archived, until someone cleans it up.
 - **Nothing happens** if there is no duel, or the latest one is closed already.
 - **Only the live bot does it** (decision 110). In DEV, the menu "Conclude (Auto)", before "Conclude Scene (Auto)", closes the latest duel when used in a duel's mechanics thread, and a scene anywhere else. Its name changed, so the DEV commands have to be deployed again.
 - **Way back:** revert the pull request.
 - **Test in DEV,** with "Conclude (Auto)" in a duel's thread:
   1. After a finished duel: the DMs' post is orange with "Auto-closed (unconfirmed)". The thread has the transcript and a scene break, and the RP channel has the summary. Once more: "No duel was closed", and nothing is posted.
   2. Before `!i end`: nothing is closed, and the debug channel links to the initiative.
-  3. After a duel with three characters, and after one where both are standing: the same, with the reason.
+  3. After a duel with three characters: the same, with the reason.
   4. Close a duel with `/duel` and one from the message menu, because their last steps were moved into a function of their own.
   5. In a scene's channel, the menu still closes the scene.
 - **Watch on the live bot,** because DEV can't show it: the first archived duel thread ends archived. Duels that were finished but never closed are sent to the DMs when their thread is archived, also old ones, and ones from DEV in the same channels.
 
-**Part 2: duels without a clear winner (not built).** They are closed too, with Approve greyed out until the winner, or a draw, is set with Edit. Edit keeps its roles (decision 127), so a Helper can only reject until then. Edit, Reverse, Calcs and the approval post all expect a winner today.
+**Part 2: duels without a clear winner (built 2027-01-01, to be run on Replit and in DEV).**
+
+- **What players notice:** the duel is closed as in part 1. The summary says "❔ Undecided" for both.
+- **What DMs notice:** the post has the warning "No clear winner by HP", "❔ Undecided" for both, and 0 exp. Approve is greyed out until Staff, a Moderator or a Builder sets the winner, or a draw, with Edit (decision 127). Helpers can reject it. The warning stays afterwards.
+- **Edit** has no Set Exp until there is a winner, because picking one clears exp set by hand. Reverse can take the winner back, and Approve is then greyed out again.
+- **Calcs** says "No winner set". Inspect shows that the duel was undecided before the change.
+- **Way back:** decide the undecided duels first, then revert the pull request. The older version can't handle a duel without a winner.
+- **Test in DEV:** close a duel where both are standing with "Conclude (Auto)".
+  1. Approve is greyed out, and both are "❔ Undecided". Try Calcs.
+  2. Edit: pick a winner. Approve works, and the exp is as usual. Reverse it: Approve is greyed out again.
+  3. Edit: a draw. Both get the same, and it can be approved.
+  4. Reject another one, then Reopen it: it is undecided again.
+  5. `/duel` on such a duel still asks who won, and a normal duel can still be edited, reversed and approved.
 
 #### Duel 14 with Scene 8: the parts
 

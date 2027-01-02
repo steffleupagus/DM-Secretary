@@ -17,7 +17,7 @@ const { getRewardBeforeCap } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
 const { calcPool, getPoolLevels } = require('../../rules/pool.js');
-const { calcCappedDuelExp, calcDuelMult, populateDuelRewards } = require('./calc.js');
+const { calcCappedDuelExp, calcDuelMult, getDuelSides, populateDuelRewards } = require('./calc.js');
 
 /// How much Inspect shows. Discord allows 25 fields and 6000 characters in an embed, and 1024 characters in a field
 const INSPECT_LIMIT = { CHANGES: 20, LENGTH: 4500, FIELD: 1024 };
@@ -73,18 +73,21 @@ async function showDetails(interaction, step, build)
 ///
 function buildDuelCalcs(award, caps)
 {
+	const { winner, loser, draw, isUndecided } = getDuelSides(award);
+	// There is nothing to work out yet
+	if (isUndecided)
+		return new EmbedBuilder().setTitle('🧮 Calcs').setThumbnail(THUMB.DUEL).setDescription(`**No winner set**\n${LAYOUT.SPACER}`);
+
 	// A copy, so that the amounts in the file stay as they are
 	const fresh = structuredClone(award);
 	populateDuelRewards(fresh);
 	const hasChanged = award.participants.some((p, i) => isOtherAmount(p, fresh.participants[i]));
 
 	// The loser's level decides what there is to share. A draw can go by both levels
-	const winner = award.participants.find(p => p.win === true), loser = award.participants.find(p => p.win === false);
-	const draw = award.meta.draw === true;
 	const levels = getPoolLevels(winner.level, loser.level, draw);
 	const pool = { xp: calcPool(levels, CAP.DUEL.EXP), gp: calcPool(levels, CAP.DUEL.GP) };
 	const source = levels.length > 1 ? `Average of levels ${levels.join(' and ')}` : `Level ${levels[0]}`;
-	const titles = DuelUtils.getDuelResultTitles(winner, loser, draw);
+	const titles = DuelUtils.getDuelResultTitles(winner, loser, { draw });
 	const fields = [winner, loser].map((p, i) =>
 	{
 		const at = award.participants.indexOf(p);
@@ -174,8 +177,8 @@ function buildDuelInspect(award)
 ///
 function buildCorrectionField({ user, at, field, char, calc, from, to, cleared, recalculated, reason })
 {
-	// For exp, null means the calculated amount
-	const describe = (value) => (value === null ? `\`${calc}\` (calculated)` : `\`${value}\``);
+	// For exp, null means the calculated amount. For the winner, that nobody had won yet
+	const describe = (value) => (value === null ? (field === 'winner' ? '*undecided*' : `\`${calc}\` (calculated)`) : `\`${value}\``);
 	const kind = { winner: recalculated ? EDIT.RECALCULATE().label : EDIT.OUTCOME.label, xp: EDIT.EXP.label, level: EDIT.LEVEL.label }[field];
 	const lines = [`${formatTime(at)} <@${user}>`, `${char ? `${char}: ` : ''}${describe(from)} → ${describe(to)}`];
 	if (cleared)

@@ -41,7 +41,7 @@ RPP awards that DMs approve.
 
 - **Award code:** `utilities/awards/`, live for duels. Scenes use `participants/`, and carry an award file (Scene 2). Approving them uses the cap record (Scene 3) and pays RPP (Scene 4).
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
-  - `autoCloseDuel` in `funcsDuel.js` closes a duel when its thread is archived, without asking anyone. One that can't be closed that way stays open, and the debug channel is told. `postFinishedDuel` has the last steps of closing, the same for every way.
+  - `autoCloseDuel` in `funcsDuel.js` closes a duel when its thread is archived, without asking anyone. One that is still going on or isn't a 1v1 stays open, and the debug channel is told. One without a clear winner is closed undecided: every `win` is null, and Approve is greyed out until Edit sets the outcome (`getDuelSides` in `types/duel/calc.js`). `postFinishedDuel` has the last steps of closing, the same for every way.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`, and what of it fits under the daily cap.
   - `rules/pool.js` says what a duel has to share. For a draw, that goes by `DRAW.POOL` in `constants.js`.

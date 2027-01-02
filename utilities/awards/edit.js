@@ -30,7 +30,7 @@ const { reverseAllEdits, canReverseEdits, getReverseOptions, reverseLatestEdit }
 // Called through the file, so that tests can swap the database for one in memory
 const StatusRecordDB = require('./statusRecordDB.js');
 const { readAwardForChange, saveAwardToPost } = require('./awardFile.js');
-const { populateDuelRewards, findLastStanding } = require('./types/duel/calc.js');
+const { populateDuelRewards, findLastStanding, getDuelSides } = require('./types/duel/calc.js');
 
 /// The highest level a character can have: the last one in the exp table
 const MAX_LEVEL = CAP.DUEL.EXP.length - 1;
@@ -162,7 +162,8 @@ function canEarnDuelExp({ level })
 
 ///
 /// What Edit's menus offer: Change Outcome and Set Exp, each with every character and Recalculate, and a draw for the outcome. Then
-/// Level Correction, with only the characters. A character's value is their place in the award
+/// Level Correction, with only the characters. A character's value is their place in the award. Without a winner there is no Set Exp: picking one
+/// clears exp set by hand, and the duel can't be approved before that
 /// → the kinds of change, as askDuelEditDetails takes them
 ///
 function getEditOptions(award)
@@ -183,7 +184,8 @@ function getEditOptions(award)
 	// If the HP doesn't show who won, the menu says so, and no reason is asked
 	const byHp = findLastStanding(award.participants);
 	const recalculate = { ...EDIT.RECALCULATE(byHp?.char), blocked: !byHp };
-	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW_OPTION, recalculate] }, { ...EDIT.EXP, people: [...amounts, recalculate] },
+	const canSetExp = !getDuelSides(award).isUndecided;
+	return [{ ...EDIT.OUTCOME, people: [...winners, EDIT.DRAW_OPTION, recalculate] }, ...(canSetExp ? [{ ...EDIT.EXP, people: [...amounts, recalculate] }] : []),
 			{ ...EDIT.LEVEL, people: levels }];
 }
 
@@ -212,7 +214,7 @@ function parseLevel(text)
 /// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
 /// award it is given.
 /// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because with DRAW.POOL 'loser' (constants.js) that level decides how much
-/// exp there is to share.
+/// exp there is to share. If nobody had won yet, the first character is marked as the winner for that.
 /// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
 /// won. The log keeps what was cleared.
 /// @chosen: The new winner, one of the award's participants, or null for a draw
@@ -222,8 +224,9 @@ function parseLevel(text)
 ///
 function changeOutcome(award, chosen, { user, at, reason }, recalculating = false)
 {
-	// The winner, or null for a draw, as in `chosen`
-	const before = award.meta.draw ? null : award.participants.find(p => p.win === true);
+	// The winner, or null for a draw, as in `chosen`. undefined while nobody has won
+	const { winner, draw, isUndecided } = getDuelSides(award);
+	const before = draw ? null : isUndecided ? undefined : winner;
 	const byHand = award.participants.some(p => p.reward.xp.override !== undefined);
 	if (chosen === before && !(recalculating && byHand))
 		return false;
@@ -231,14 +234,14 @@ function changeOutcome(award, chosen, { user, at, reason }, recalculating = fals
 		delete award.meta.draw;
 	else
 		award.meta.draw = true;
-	if (chosen)
+	if (chosen || isUndecided)
 		for (const p of award.participants)
-			p.win = p === chosen;
+			p.win = p === (chosen ?? winner);
 	const cleared = clearExpOverrides(award);
 	populateDuelRewards(award);
-	// The winner's name, or Draw. `recalculated` is only there for Recalculate
+	// The winner's name, or Draw. `from` is null if nobody had won. `recalculated` is only there for Recalculate
 	const nameOf = (outcome) => outcome?.char ?? EDIT.DRAW_OPTION.label;
-	addCorrection(award, { user, at, field: 'winner', from: nameOf(before), to: nameOf(chosen), ...cleared,
+	addCorrection(award, { user, at, field: 'winner', from: isUndecided ? null : nameOf(before), to: nameOf(chosen), ...cleared,
 						   ...(recalculating && { recalculated: true }), reason });
 	return true;
 }
@@ -318,14 +321,11 @@ function addCorrection(award, correction)
 function buildEditedDuelEmbed(embed, award)
 {
 	// The side in the shape buildDuelResultFields in funcsDuel.js needs
-	const side = (won) =>
-	{
-		const p = award.participants.find(one => one.win === won);
-		return { uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
-				 xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } };
-	};
+	const describe = (p) => ({ uid: p.user, char: p.char, level: p.level, rp: p.rp, hp: p.hp, maxHp: p.maxHp,
+							   xp: { xp: getRewardBeforeCap(p, 'xp'), cap: CAP.DUEL.EXP[p.level] } });
+	const { winner, loser, ...result } = getDuelSides(award);
 	const json = embed.toJSON();
-	const fields = [...DuelUtils.buildDuelResultFields(side(true), side(false), award.meta.draw), ...json.fields.slice(2)];
+	const fields = [...DuelUtils.buildDuelResultFields(describe(winner), describe(loser), result), ...json.fields.slice(2)];
 	return placeEditedMark(placeIssues(new EmbedBuilder({ ...json, fields }), award), award);
 }
 
