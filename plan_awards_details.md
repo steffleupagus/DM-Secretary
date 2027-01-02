@@ -1567,6 +1567,16 @@ What is decided automatically is in §10.
   - *Done when:* with two players' characters of one name, the right one is found from a turn, from the roleplay and from the menu; a player
     with a turn but no record is told about `!setup`, and nobody else gets the award; a character with one record and no turn is still found.
 
+**Built 2027-01-01 on `duel_group_read`.**
+
+- `findDuelCharacter` in `types/duel/players.js` has the rules for the right player. `funcsDuel.js` and `award.js` both use it. `getLevelData` is as it was, and only `admincmd_CleanDB.js` still uses it.
+- `consolidateData` lists who isn't clear (`unclear`), and `settleUnclear` asks with `askDuelPlayer` in `closingPrompts.js`. `award.js` never asks: a name that still isn't clear by then was answered with Nobody, so it is left out.
+- **If several players have the name and none of them wrote any roleplay,** it counts as a companion or a monster, so that no menu comes for those. Without any roleplay at all it is asked. To be confirmed by the owner.
+- **An archived duel** with an unclear player stays open, with `DUEL_PLAYER` in the debug channel. To be confirmed by the owner.
+- **Reader:** the turn of an Avrae group gives the player to everyone in it who has none yet, if it names only one. With several, only the round is read. Each character has its Avrae `group`, if any. The text of a group's turn with several players is from memory of how Avrae writes it, not from a real message, so check it in DEV.
+- `meta.leftOut` is now a list of `{ name, user, hp, maxHp, group, rp }`, with null for what isn't known. There are no teams yet, so it has the Avrae group. In older files it has only names.
+- **Room (decision 47), measured:** the exp log post with a full note fits up to 23 characters, which is Discord's limit of 25 fields, also with names of 100 letters (5475 of 6000). Duel 19 has to refuse more than 23. The approval post has more in it and wasn't measured: check it there.
+
 ### Duel 19 — Group duels: teams and shares
 
 - **Archived group duels (decision 126).** Until group duels can be awarded, an archived one stays open with `DUEL_PARTICIPANTS` in the debug channel. From then on it must close like any other.

@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, Scenes 1-11 · **Now:** Duel 17 (archived threads) on `duel_archive`. Both parts are built. Part 1 was tested by the owner, and part 2 is to be run on Replit and in DEV · **Next:** Duel 18 (reading group duels)
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-15 and 17, Scenes 1-11 · **Now:** Duel 18 (reading group duels) on `duel_group_read`. Built, to be run on Replit and in DEV · **Next:** Duel 19 (teams)
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -51,9 +51,9 @@ publish → watch it live → next piece.
 | **Duel 14** | DMs see warnings, such as "closed by someone who wasn't in it" | **Live on `main`** (PR 295, 2026-12-31), with Scene 8, in [parts](#duel-14-with-scene-8-the-parts) |
 | **Duel 15** | DMs can see how an award was worked out, and its history | **Live on `main`** (PR 299, 2027-01-01) |
 | **Duel 16** | Duel approval posts get the Travel button | Dropped (decision 124) |
-| **Duel 17** | Duels are closed when their thread is archived | On `duel_archive`, in [parts](#duel-17-the-parts). Both built (2027-01-01) |
+| **Duel 17** | Duels are closed when their thread is archived | On `main` (PR 300, 2027-01-01), in [parts](#duel-17-the-parts) |
 | *Group duels* | | |
-| **Duels 18-21** | Reading them, teams, the maths view, the team editor | |
+| **Duels 18-21** | Reading them, teams, the maths view, the team editor | Duel 18 is built on `duel_group_read` (2027-01-01) |
 | *Rewards* | | |
 | **Duel 22** | Duels award gold | |
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
@@ -584,6 +584,17 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 | **Duel 19: Teams** | Exp is shared out between teams, including partial victories. Gold for teams comes with Duel 22 |
 | **Duel 20: Group maths view** | Calcs for teams |
 | **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
+
+#### Duel 18 (built 2027-01-01; to be run on Replit and in DEV)
+
+Duels with more than two characters are still refused until Duel 19. What changes:
+
+- **A name that several players use** goes to the player whose turn it was. Without a turn, it goes to the only one who wrote in the roleplay. If that isn't clear either, a menu asks, also with Nobody (a companion or a monster) and Cancel.
+- **A player who never ran `!setup`** is told so, even if someone else has a character with that name.
+- **Group turns** are read: with one player in an Avrae group, everyone in it is theirs.
+- **Who was omitted** is saved with their player, HP, group and how much was written, for Duel 25.
+- **Chosen while building, for the owner to confirm:** an archived duel with an unclear player stays open, and the debug channel is told. And nobody is asked about a shared name if none of its players wrote any roleplay: it is taken for a companion or a monster.
+- **Test in DEV:** a normal duel. Two players with a character of the same name, one of them in the duel without a turn: once where only one of them writes, and once where both do. Pick a player, Nobody and Cancel. Archive one that isn't clear (Conclude (Auto)). Let an Avrae group take a turn, with one player and with two.
 
 ### Rewards
 

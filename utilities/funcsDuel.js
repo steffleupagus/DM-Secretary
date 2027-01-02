@@ -6,11 +6,10 @@ const Utils = require(`./utilFuncs.js`)
 const Prompt = require(`./promptUtils.js`);
 const MsgUtils = require(`./messageUtils.js`);
 const ChanUtils = require(`./channelUtils.js`);
-const LevelUtils = require(`./levelUtils.js`);
 
 const Mutex = require(`./mutexUtils.js`);
 const { CAP, DUEL_DETAILS_ROW, EDIT, LAYOUT, NOTE, STAGE, THUMB } = require(`./awards/constants.js`);
-const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
+const { showProgress, describeHP, describePlayer, postQuestion, askWinner, askDuelPlayer, askCloseType, askAbort } = require(`./awards/closingPrompts.js`);
 const { addReaction, buildLogRewardsField } = require(`./awards/posts.js`);
 const { placeIssues } = require(`./awards/issues.js`);
 const { hasDuelRewards } = require(`./awards/record.js`);
@@ -18,6 +17,7 @@ const { reportFault } = require(`./awards/report.js`);
 const { calcDuelExp } = require(`./awards/rules/exp.js`);
 const { createDuelAward, postDuelRefusal } = require(`./awards/types/duel/award.js`);
 const { getDuelData, isInitiative, isActiveInitiative, generateTranscriptFromData } = require(`./awards/types/duel/parse.js`);
+const { findDuelCharacter } = require(`./awards/types/duel/players.js`);
 
 const DEBUG = config.DEV;
 const MIN_CHARS = DEBUG ? 0 : 750;
@@ -48,6 +48,7 @@ const CONFIRM_FOOTER = `👍 confirm (both players) / 👎 cancel (one player).\
 /// Why a duel stays open when its thread is archived, and what staff can do about it. For the debug channel
 const AUTO_ACTIVE = (url) => `The thread was archived, but [an initiative](${url}) is still pinned.\nEnd it with \`!i end\` and run \`/duel\`, or close it from the message menu and unpin it.`
 const AUTO_NOT_1V1 = (list) => `${ERROR_PARTICIPANTS}\n${list}\n\nRun \`/duel\` in the thread to abort it.`
+const AUTO_UNCLEAR = (list) => `**Player unclear**\nSeveral players have a character with this name:\n${list}\n\nRun \`/duel\` in the thread to pick the player.`
 /// 
 
 const Debug = config.DEV;
@@ -130,6 +131,9 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 
 	//Consolidate the RP and Duel data
 	duelData = await consolidateData(duelData, rpData);
+	//Ask whose character someone is, if several players have one with that name
+	const canceled = await settleUnclear(interaction, duelData, rpData);
+	if (canceled) return buildDuelCanceledReply(canceled);
 	//Noted now, because verifyParticipants removes everyone who isn't a character: all combatants for the award, and who was left out
 	const combatants = listEveryone(duelData);
 	const leftOut = Object.values(duelData.characters).filter(char => !char.pc).map(char => char.name);
@@ -192,7 +196,7 @@ async function processLockedDuel({interaction, rpChan, mechChan, message, isPinn
 }
 
 /// Everyone in the initiative, as the award needs them. Before verifyParticipants, which removes those who aren't characters
-const listEveryone = (duelData) => Object.values(duelData.characters).map(({name, user, hp, maxHp}) => ({name, user, hp, maxHp}));
+const listEveryone = (duelData) => Object.values(duelData.characters).map(({name, user, hp, maxHp, group}) => ({name, user, hp, maxHp, group}));
 
 ///
 /// The last steps of closing a duel, once it has a winner and nobody has to be asked anything more: make the award, then post the transcript, the
@@ -223,8 +227,11 @@ async function postFinishedDuel({guild, rpChan, mechChan, duelData, cleanedData,
 
 	//Make the award while nothing has been posted yet. Without one, the duel stays open and can be closed again later
 	const {winner, loser} = cleanedData;
+	//How much was written for everyone else whose player is known. It is kept in the file, also for those who were left out
+	const others = Object.fromEntries(combatants.filter(({user}) => rpData?.[user])
+							.map(({user}) => [user, {posts:rpData[user].posts, length:rpData[user].length}]));
 	const {award, changed, problem} = await createDuelAward(guild.client, cleanedData, {
-		rp:{[winner.uid]:winner.rp, [loser.uid]:loser.rp},
+		rp:{...others, [winner.uid]:winner.rp, [loser.uid]:loser.rp},
 		roleplay:rpData ? {channel:rpChan.id, start:rpData.startId} : null,
 		closing:{
 			...closing,
@@ -284,7 +291,7 @@ async function autoCloseDuel(thread)
 
 ///
 /// Does the work of autoCloseDuel. A duel that can't be closed this way stays open, and staff are told in the debug channel: one that is still being
-/// fought, or isn't a 1v1. One without a clear winner is closed, and a DM has to set the winner with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
+/// fought, isn't a 1v1, or has a character who could be one of several players'. One without a clear winner is closed, and a DM has to set the winner with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
 ///
 async function processAutoClose(thread)
 {
@@ -306,6 +313,9 @@ async function processAutoClose(thread)
 	//Too little roleplay, or none, doesn't stop it: the DMs see a warning
 	const rpData = await MsgUtils.getRoleplayData(rpChan, null);
 	duelData = await consolidateData(duelData, rpData);
+	if (duelData.unclear.length > 0)
+		return await leaveOpen("DUEL_PLAYER", AUTO_UNCLEAR(duelData.unclear.map(({name, candidates}) =>
+			`- \`${name.slice(0, 50)}\`: ${candidates.slice(0, 10).map(({user}) => `<@${user}>`).join(", ")}`).join("\n")));
 	const combatants = listEveryone(duelData);
 	if (verifyParticipants(duelData) !== true)
 		return await leaveOpen("DUEL_PARTICIPANTS", AUTO_NOT_1V1(listCombatants(Object.values(duelData.characters), "")));
@@ -493,41 +503,60 @@ async function resetDuelButton(rpChan)
 
 ///
 /// Consolidate the RP, duel, and level data into the duel data
+/// → the same duel, with unclear: [{ name, candidates }], everyone who could be the character of several players (findDuelCharacter in players.js).
+///   They don't count as characters, unless settleUnclear finds out who plays them
 ///
 async function consolidateData(duelData, rpData)
 {
 	duelData.players = duelData.players || {};	
+	duelData.unclear = [];
 	var chars = duelData.characters;
 	var charNames = Object.keys(chars)
 	await Utils.asyncArrayForEach(charNames, async (name)=>
 	{			
 		//Identify the levels of the characters
-		const char = chars[name];
-		const query = {name:char.name, user:char.user};
-		const charData = await LevelUtils.getLevelData(query);
-
-		//If the database doesn't have any level, bail
-		if (!charData||!charData.user||!charData.level)
-			return null;
-		
-		duelData.characters[name].user = charData.user;
-		duelData.characters[name].level = charData.level;
-		var user = charData.user;
-
-		//Organize the participants by player rather than character
-		duelData.players[user] = duelData.players[user] || {chars:[],rp:{}};
-		duelData.players[user].chars.push(name);
-		duelData.characters[name].pc = true;
-	});
-
-	//Bring in the RP data	
-	var players = Object.keys(duelData.players);
-	players.forEach( user => 
-	{
-		const record = rpData?.[user] || {posts:0, length:0};
-		duelData.players[user].rp = {posts:record.posts, length:record.length};
+		const {record, candidates} = await findDuelCharacter(chars[name], rpData);
+		if (candidates.length > 0)
+			duelData.unclear.push({name, candidates});
+		//Without a level on record, they don't count as a character
+		if (record)
+			addCharacter(duelData, name, record, rpData);
 	});
 	return duelData;
+}
+
+///
+/// Note in the duel data whose character someone is, with their level and how much the player wrote
+/// @record: Their level record: { user, level }
+///
+function addCharacter(duelData, name, {user, level}, rpData)
+{
+	Object.assign(duelData.characters[name], {user, level, pc:true});
+	//Organize the participants by player rather than character
+	const {posts, length} = rpData?.[user] || {posts:0, length:0};
+	duelData.players[user] = duelData.players[user] || {chars:[], rp:{posts, length}};
+	duelData.players[user].chars.push(name);
+}
+
+///
+/// Ask whose character each unclear name is, one after the other, and note the answers in the duel data
+/// @interaction: The command, for asking
+/// @duelData, @rpData: The duel, from consolidateData, and its roleplay
+/// → null, or why there is no answer, as text. The duel then stays open
+///
+async function settleUnclear(interaction, duelData, rpData)
+{
+	for (const {name, candidates} of duelData.unclear)
+	{
+		//Whoever ran the command may answer too
+		const users = [...Object.keys(duelData.players), interaction.user.id];
+		const {user, canceled} = await askDuelPlayer(interaction, users, name, candidates);
+		if (canceled) return canceled;
+		//Nobody's, so a companion or a monster: they are left out like any other
+		if (user)
+			addCharacter(duelData, name, candidates.find(record => record.user == user), rpData);
+	}
+	return null;
 }
 
 ///

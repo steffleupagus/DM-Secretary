@@ -23,8 +23,16 @@ function makeDuel()
 		loser: { uid: CORIN, char: 'Corin Vale', level: 6 },
 		// Everyone in the initiative, as parse.js gives them. The wolf never had a turn, so its player is unknown
 		rounds: '2', combatants: [{ name: 'Alder', user: ALDER, hp: '47', maxHp: '55' }, { name: 'Corin Vale', user: CORIN, hp: '0', maxHp: '47' },
-								  { name: 'Wolf', user: 0, hp: '3', maxHp: '11' }],
+								  { name: 'Wolf', user: 0, hp: '3', maxHp: '11', group: 'Pack' }],
 	};
+}
+
+/// The same duel, but the messages don't show who plays someone
+function withoutPlayer(name)
+{
+	const duel = makeDuel();
+	duel.combatants.find(one => one.name === name).user = 0;
+	return duel;
 }
 
 /// What the award can't read itself: how much each wrote, where the roleplay starts, and how the duel was closed: here with /duel by Alder's player
@@ -36,18 +44,19 @@ const DETAILS = { rp: { [ALDER]: { posts: 10, length: 5000 } }, roleplay: { chan
 ///   duel      the duel that was confirmed
 ///   levels    the level on record for each character now; anyone else has none
 ///   owners    who plays each character, on record
+///   namesakes  more records: { name: [{ user, level }] }, of other players' characters with the same name
 ///   fails     an error that looking up a level throws
 ///   closing   what is different about how the duel was closed, see DETAILS
 /// → { award, changed, problem, sent }: what createDuelAward gives back, and what reached the debug channel
 ///
-async function makeAward(t, { duel = makeDuel(), levels = { 'Alder': 5, 'Corin Vale': 6 }, owners = {}, fails = null, closing = {} } = {})
+async function makeAward(t, { duel = makeDuel(), levels = { 'Alder': 5, 'Corin Vale': 6 }, owners = {}, namesakes = {}, fails = null, closing = {} } = {})
 {
 	const users = { 'Alder': ALDER, 'Corin Vale': CORIN, 'Wolf': ALDER, ...owners };
-	t.mock.method(LevelUtils, 'getLevelData', async ({ name }) =>
+	t.mock.method(LevelUtils, 'findLevelData', async ({ name }) =>
 	{
 		if (fails)
 			throw fails;
-		return levels[name] ? { user: users[name], level: levels[name] } : null;
+		return [...(namesakes[name] ?? []), ...(levels[name] ? [{ user: users[name], level: levels[name] }] : [])];
 	});
 
 	// Only the debug channel can be reached: the duel's messages aren't read again
@@ -67,7 +76,7 @@ test('the award has the amounts and the details', async (t) => {
 	assert.deepEqual(award.participants.map(p => [p.char, p.level, p.win, p.reward.xp.calc]), [['Alder', 5, true, 450], ['Corin Vale', 6, false, 150]]);
 	assert.deepEqual(award.participants.map(p => [p.user, p.hp, p.maxHp]), [[ALDER, 47, 55], [CORIN, 0, 47]]);
 	// Wolf has no level on record, so it isn't a character
-	assert.deepEqual(award.meta, { rounds: 2, leftOut: ['Wolf'] });
+	assert.deepEqual(award.meta, { rounds: 2, leftOut: [{ name: 'Wolf', user: null, hp: 3, maxHp: 11, group: 'Pack', rp: null }] });
 	assert.equal(award.loggedAt, CLOSED_AT);
 	// Nothing is known about how much Corin Vale's player wrote
 	assert.deepEqual(award.participants.map(p => p.rp), [{ posts: 10, length: 5000 }, null]);
@@ -127,7 +136,10 @@ test('a duel that isn\'t the confirmed 1v1 any more is refused', async (t) => {
 	const cases = [
 		[{ levels: { 'Alder': 5, 'Corin Vale': 6, 'Wolf': 3 } }, 'DUEL_PARTICIPANTS', /Wolf \(3, /],
 		[{ owners: { 'Corin Vale': ALDER } }, 'DUEL_PARTICIPANTS', /2 different players/],
-		[{ owners: { 'Corin Vale': '100000000000000003' } }, 'DUEL_CHANGED', /Corin Vale isn't on record for/],
+		// The player is known from the messages, so someone else's character with that name isn't used
+		[{ owners: { 'Corin Vale': '100000000000000003' } }, 'DUEL_PARTICIPANTS', /No level on record: Corin Vale/],
+		// Here they aren't, so the only record counts, but that isn't the player who was confirmed
+		[{ owners: { 'Corin Vale': '100000000000000003' }, duel: withoutPlayer('Corin Vale') }, 'DUEL_CHANGED', /Corin Vale isn't on record for/],
 	];
 	for (const [options, code, reason] of cases)
 	{
@@ -152,8 +164,24 @@ test('a refused duel is posted with the reason and the data so far', async (t) =
 	assert.deepEqual(files.map(file => file.name), ['award.json', 'data.json']);
 	const [award, duel] = files.map(file => JSON.parse(file.attachment.toString()));
 	assert.deepEqual(award.participants.map(p => p.char), ['Alder']);
-	assert.ok(award.meta.leftOut.includes('Corin Vale'));
+	// Everything known about them is kept. How much they wrote isn't added to an award that was refused
+	assert.deepEqual(award.meta.leftOut[0], { name: 'Corin Vale', user: CORIN, hp: 0, maxHp: 47, group: null, rp: null });
 	assert.deepEqual(duel, makeDuel());
+});
+
+/// Someone else has a character with the same name, and their record comes first. The award goes to the player from the messages. A wolf that two
+/// players have a character named after stays left out, because funcsDuel.js would have said whose it is. What its player wrote is kept
+test('a name that several players use goes to the right one', async (t) => {
+	const other = { user: '100000000000000003', level: 9 };
+	const { award } = await makeAward(t, { namesakes: { 'Alder': [other], 'Wolf': [other, { user: CORIN, level: 4 }] } });
+	assert.deepEqual(award.participants.map(p => [p.char, p.user, p.level]), [['Alder', ALDER, 5], ['Corin Vale', CORIN, 6]]);
+	assert.deepEqual(award.meta.leftOut.map(({ name }) => name), ['Wolf']);
+
+	// A turn showed that Alder's player controls the wolf
+	const duel = makeDuel();
+	duel.combatants[2].user = ALDER;
+	const known = await makeAward(t, { duel, namesakes: { 'Wolf': [other] } });
+	assert.deepEqual(known.award.meta.leftOut, [{ name: 'Wolf', user: ALDER, hp: 3, maxHp: 11, group: 'Pack', rp: DETAILS.rp[ALDER] }]);
 });
 
 /// Looking up a level breaks with an error. It is reported and never thrown, and whoever closed the duel is only told that something broke

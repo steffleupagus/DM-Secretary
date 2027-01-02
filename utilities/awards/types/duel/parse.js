@@ -11,10 +11,14 @@ const Embed = require(`../../../EmbedPaginator.js`)
 const { LAYOUT, THUMB } = require(`../../constants.js`);
 
 /// What Avrae's messages look like
-//"Initiative 17 (round 1): Alder (<@id>)", posted when a turn starts: the round, the character and the player
-const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(<@([0-9]+)>\).*/gim;
+//"Initiative 17 (round 1): Alder (<@id>)", posted when a turn starts: the round, the character and the player. For a group it has the
+//group's name, and every player in it: "Pack (<@id>, <@id>)"
+const PLAYER_MATCH = /.* \(Round ([0-9]+)\).*: (.*) \(((?:<@!?[0-9]+>(?:, )?)+)\).*/i;
 //"17: Alder <47/55 HP, 5 temp>", or "- Wolf <3/11 HP>" inside a group: the name, the HP left and the full HP
-const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/([0-9]+) HP(?:, [0-9]+ temp)?>.*/gim;
+const CHAR_MATCH = /(?:[0-9]+:| +-) (.*) <([0-9]+)\/([0-9]+) HP(?:, [0-9]+ temp)?>.*/i;
+//"5: Pack", the line above a group's members: its name. Any other line with an initiative ends the group, and has <HP> behind the name
+const GROUP_LINE = /^[# ]*[0-9]+: ([^<]*)$/;
+const SINGLE_LINE = /^[# ]*[0-9]+: .*</;
 //The round shown at the top of the initiative post
 const ROUND_MATCH = /.*\(round ([0-9]+)\)/i;
 //How the initiative post starts: "Current initiative: 17 (round 1)" and a line below it. A combat can have another name there
@@ -23,9 +27,8 @@ const INIT_POST = /^```md\n.*: .* \(round [0-9]+\)\n=/i;
 const INIT_REGEX = /Initiative [0-9]+ \(round [0-9]+\)/i;
 //Avrae adds this to the initiative post when the combat ends
 const INIT_MATCH = /\-*COMBAT ENDED\-*/i;
-//"Wolf was added to combat with initiative 5 as part of group Pack." The g flag makes test() remember where it stopped, so the
-//second of two such lines in a row can end up in the transcript. Fixed in Duel 18
-const GROUP_REGEX = /.* (?:was )?added to (?:combat with initiative [0-9]+ as part of )?group .*\./gim;
+//"Wolf was added to combat with initiative 5 as part of group Pack." Without a g flag, because test() would then remember where it stopped
+const GROUP_REGEX = /.* (?:was )?added to (?:combat with initiative [0-9]+ as part of )?group .*\./im;
 
 //What Avrae says when the combat ends. The last event of a duel
 const COMBAT_END = "Combat ended.";
@@ -112,9 +115,12 @@ function findUnmarkedStart(messages, message)
 	return -1;
 }
 
+/// A name as the duel data has it, so that the initiative post and the turn messages give the same one
+const cleanName = (name) => name.replace(/\"/g,'').trim();
+
 ///
-/// Start the duel data from the initiative post: the rounds, and everyone in it with their HP. It doesn't say who plays them, so
-/// each user is 0 for now
+/// Start the duel data from the initiative post: the rounds, and everyone in it with their HP, and their group if they are in one. It doesn't say
+/// who plays them, so each user is 0 for now
 /// @hasEnded: True if the combat is known to have ended, although the post doesn't say so
 /// → the duel data, or null if this isn't an initiative post or its combat hasn't ended
 ///
@@ -136,12 +142,20 @@ function parseInitiative(message, hasEnded=false)
 	duelData.rounds = message.content.match(ROUND_MATCH)[1];
 
 	//Parse for character names & generate the char data for the duel
-	var matches = [...message.content.matchAll(CHAR_MATCH)];
-	matches.forEach(match=>{
-		var name = match[1].replace(/\"/g,'');
+	let group = null;
+	message.content.split('\n').forEach(line=>{
+		//A group's members are listed below its name, up to the next line with an initiative
+		if (GROUP_LINE.test(line))
+			group = cleanName(line.match(GROUP_LINE)[1]);
+		else if (SINGLE_LINE.test(line))
+			group = null;
+
+		const match = line.match(CHAR_MATCH);
+		if (!match) return;
+		var name = cleanName(match[1]);
 		var hp   = match[2];
 		var maxHp = match[3];
-		duelData.characters[name] = { name: name, hp: hp, maxHp: maxHp, user: 0};
+		duelData.characters[name] = { name: name, hp: hp, maxHp: maxHp, user: 0, ...(group && {group})};
 	});
 
 	return duelData;
@@ -181,14 +195,21 @@ function parseDuel(messages, hasEnded=false)
 		else if (message.content)
 		{				
 			//Use it to track the round, and map the UID to the character
-			var match = [...message.content.matchAll(PLAYER_MATCH)];
-			if (match.length > 0)
+			const match = message.content.match(PLAYER_MATCH);
+			if (match)
 			{	
- 					 round = match[0][1];
-				const name = match[0][2];
-				const id   = match[0][3];
-				if (duelData.characters.hasOwnProperty(name))
-					duelData.characters[name].user = id;
+					 round = match[1];
+				const name = cleanName(match[2]);
+				const ids  = match[3].match(/[0-9]+/g);
+				//With several players in a group, it doesn't say who plays whom
+				if (ids.length == 1)
+				{
+					if (duelData.characters.hasOwnProperty(name))
+						duelData.characters[name].user = ids[0];
+					//On a group's turn, everyone in it is played by the same player. A turn of their own says more, so it isn't replaced
+					else
+						Object.values(duelData.characters).filter(char => char.group == name && !char.user).forEach(char => { char.user = ids[0]; });
+				}
 			}
 			//Save everything else as an event (no result)
 			event.event = message.content;
