@@ -4,7 +4,7 @@
 ///   placeIssues          puts them on a post, and turns it orange if one is a warning. Used by funcsDuel.js and edit.js, and for scenes by award.js
 ///                        and edit.js in types/scene
 /// Which issues there are is worked out when the session is closed (findDuelIssues and findSceneIssues in the award.js of each type). Nothing here stops a DM from approving, but a
-/// scene with PART.SOLO can't be approved (isSoloScene in types/scene/award.js).
+/// scene with PART.SOLO can't be approved (isSoloScene in types/scene/award.js), nor a duel that nobody has won yet (getDuelSides in types/duel/calc.js).
 ///
 const { EmbedBuilder } = require('discord.js');
 const { ISSUE, ISSUE_STYLE } = require('./constants.js');

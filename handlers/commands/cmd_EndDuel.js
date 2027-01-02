@@ -29,6 +29,11 @@ async function execute(interaction, message=null) {
 	}
 }
 
+/// Close the latest duel in a thread without asking anyone, as when the thread is archived. Gives whether one was closed
+async function autoClose(thread) {
+	return await DuelUtils.autoCloseDuel(thread);
+}
+
 async function button(interaction) {
 	const subCommand = interaction.customId;
 
@@ -105,6 +110,7 @@ module.exports = {
 	data: data,
 	execute: execute,
 	button: button,
+	autoClose: autoClose,
 	// Exported for the tests, which add a pop-up action of their own
 	duelButtonActions: duelButtonActions,
 

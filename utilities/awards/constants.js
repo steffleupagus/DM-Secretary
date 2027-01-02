@@ -218,8 +218,9 @@ const EDIT =
 	/// Clear All's description. "change" for one, "changes" for more
 	CLEAR_TEXT: (count) => `Back to how the duel was closed. Reverses ${count} change${count === 1 ? '' : 's'}`,
 	/// The second menu's options: one for each character. Discord allows 100 characters in a label, so a long name is cut
+	/// @won: true, false, or null while nobody knows who won
 	/// @draw: Whether the duel is a draw now
-	WINNER_OPTION: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won ? 'winner' : 'loser'}` }),
+	WINNER_OPTION: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won === null ? 'undecided' : won ? 'winner' : 'loser'}` }),
 	/// Change Outcome also has a draw, below the characters
 	DRAW_OPTION: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
@@ -319,7 +320,7 @@ const ISSUE =
 	/// What was read
 	SOURCE:
 	{
-		/// Only from the message menu: /duel refuses it
+		/// From the message menu, or if the duel closed by itself: /duel refuses it
 		ACTIVE_INIT: { isWarning: true, isPersonal: false, text: () => 'Initiative still pinned' },
 		/// The combat ended, but Avrae never marked its post, as when the player who ended it has their DMs closed. Only from the message menu
 		UNMARKED_END: { isWarning: true, isPersonal: false, text: () => 'Initiative not marked as ended' },
@@ -360,6 +361,9 @@ const ISSUE =
 	},
 	DUEL:
 	{
+		/// Only if it closed by itself: both or neither were still standing, and nobody could be asked. Approve is greyed out until Edit sets the outcome.
+		/// It stays on the post after that
+		OUTCOME_UNRESOLVED: { isWarning: true, isPersonal: false, text: () => 'No clear winner by HP' },
 		/// @user: Whoever picked the winner
 		PICKED_WINNER: { isWarning: true, isPersonal: false, text: ({ user }) => `Winner manually selected by <@${user}>` },
 		/// @names: Everyone in the initiative without a level, each on a line of their own. Only the first 5 are listed

@@ -1,5 +1,5 @@
 ///
-/// Makes the award for a duel that is about to be closed, from what /duel has read and the players have confirmed (funcsDuel.js). Looks up
+/// Makes the award for a duel that is about to be closed, from what funcsDuel.js has read and, for /duel, the players have confirmed. Looks up
 /// everyone's level once more, as it may have changed meanwhile, and works out what each character earns. funcsDuel.js puts the award on
 /// the approval post. Without one, the duel stays open.
 ///
@@ -22,7 +22,8 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// Works in two steps: put the characters in an award, then work out the exp and gold. If one breaks, the error post says which it was.
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
-///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]
+///   combatants is everyone in the initiative: [{ name, user, hp, maxHp }]. With isUndecided: true nobody knows who won, and winner and loser are
+///   only its two characters
 /// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
 ///     { award }
@@ -102,17 +103,18 @@ function checkParticipants(award)
 }
 
 ///
-/// Mark the confirmed winner and loser. Refuses the duel if one of them isn't in the award with the same player, rather than give the
+/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. Refuses the duel if one of them isn't in the award with the same player, rather than give the
 /// exp to someone else.
 ///
-function setOutcome(award, { winner, loser })
+function setOutcome(award, { winner, loser, isUndecided = false })
 {
 	for (const [side, win] of [[winner, true], [loser, false]])
 	{
 		const found = award.participants.find(p => p.user === side.uid && p.char === side.char);
 		if (!found)
 			throw new Refusal('DUEL_CHANGED', `${side.char} isn't on record for <@${side.uid}> any more.`, award);
-		found.win = win;
+		if (!isUndecided)
+			found.win = win;
 	}
 }
 
@@ -151,7 +153,7 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 	Object.assign(award.sources[0], { roleplay, transcript: null });
 	for (const p of award.participants)
 		p.rp = rp[p.user] ?? null;
-	award.closure = { mode: closing.fromMenu ? 'menu' : 'command', by: closing.by };
+	award.closure = { mode: closing.mode, by: closing.by };
 	// A duel without any has no list
 	const issues = findDuelIssues(award, closing);
 	if (issues.length > 0)
@@ -162,9 +164,10 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 ///
 /// What the DMs should know about how a duel was closed. It is shown on the approval post (issues.js), and says nothing about the exp.
 /// @award: The award, with its characters, how much each wrote, and who was left out
-/// @closing: { by, fromMenu, pickedBy, minRp, isPinned, isUnmarked, partlyRead }
-///   by          the id of whoever closed the duel
-///   fromMenu    true if it was closed from the message menu, which doesn't enforce the amount of roleplay
+/// @closing: { mode, by, pickedBy, minRp, isPinned, isUnmarked, partlyRead }
+///   mode        'command' for /duel, 'menu' for the message menu, or 'archive' if the duel closed by itself. The last two don't enforce the
+///               amount of roleplay
+///   by          the id of whoever closed the duel, or null if it closed by itself
 ///   pickedBy    the id of whoever picked the winner, or null if the HP showed it
 ///   minRp       how much each player has to write: { posts, length }
 ///   isPinned    true if an initiative was still pinned in the mechanics channel, as Avrae does while a duel is going on
@@ -172,26 +175,31 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 ///   partlyRead  what had too many messages to read them all: a list with 'RP', 'duel', both or neither
 /// → a list of { code, data }. The codes are in ISSUE in constants.js
 ///
-function findDuelIssues({ participants, meta }, { by, fromMenu, pickedBy, minRp, isPinned, isUnmarked, partlyRead })
+function findDuelIssues({ participants, meta }, { mode, by, pickedBy, minRp, isPinned, isUnmarked, partlyRead })
 {
 	const issues = [];
+	if (mode === 'archive')
+		issues.push({ code: 'CLOSE.AUTO', data: {} });
+	// Only possible if it closed by itself, as otherwise someone is asked
+	if (participants.every(p => p.win === null))
+		issues.push({ code: 'DUEL.OUTCOME_UNRESOLVED', data: {} });
 	// Staff closing it from the message menu is nothing unusual, so that is only a note, further down
-	if (!fromMenu && !participants.some(p => p.user === by))
+	if (mode === 'command' && !participants.some(p => p.user === by))
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
 	if (pickedBy)
 		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy } });
-	// Only possible from the message menu, as /duel refuses it
+	// Not possible with /duel, which refuses it
 	if (isPinned)
 		issues.push({ code: 'SOURCE.ACTIVE_INIT', data: {} });
 	if (isUnmarked)
 		issues.push({ code: 'SOURCE.UNMARKED_END', data: {} });
 	if (partlyRead.length > 0)
 		issues.push({ code: 'SOURCE.TRUNCATED', data: { parts: partlyRead } });
-	// Only possible from the message menu, as /duel refuses it. In DEV, where any amount is enough, also with /duel for a player who wrote nothing
+	// Not possible with /duel, which refuses it. In DEV, where any amount is enough, also with /duel for a player who wrote nothing
 	for (const { user, char, rp } of participants)
 		if ((rp?.posts ?? 0) < minRp.posts || (rp?.length ?? 0) < minRp.length)
 			issues.push({ code: 'RP.INSUFFICIENT', data: { user, char } });
-	if (fromMenu)
+	if (mode === 'menu')
 		issues.push({ code: 'CLOSE.FORCED', data: { user: by } });
 	if (meta.leftOut.length > 0)
 		issues.push({ code: 'DUEL.LEFT_OUT', data: { names: meta.leftOut } });
@@ -200,10 +208,12 @@ function findDuelIssues({ participants, meta }, { by, fromMenu, pickedBy, minRp,
 
 ///
 /// Tell the debug channel that a duel was refused: the reason, and everything known up to then. If that fails too, report it.
+/// funcsDuel.js also uses it for a duel that has to stay open when its thread is archived.
+/// @duel: The duel as it was confirmed, or only its { channel }
 /// @refusal: Its code, its reason, and the award as far as it got, or null if it was refused before there was one
 /// Attaches that award as award.json, and the duel as it was confirmed as data.json
 ///
-async function postDuelRefusal(client, duel, { code, message, award })
+async function postDuelRefusal(client, duel, { code, message, award = null })
 {
 	try
 	{
@@ -221,4 +231,4 @@ async function postDuelRefusal(client, duel, { code, message, award })
 	catch (error) { await reportFault(error, { client, type: 'duel', channel: duel.channel, step: 'post', data: duel }); }
 }
 
-module.exports = { createDuelAward };
+module.exports = { createDuelAward, postDuelRefusal };

@@ -29,7 +29,7 @@ function makeDuel()
 
 /// What the award can't read itself: how much each wrote, where the roleplay starts, and how the duel was closed: here with /duel by Alder's player
 const DETAILS = { rp: { [ALDER]: { posts: 10, length: 5000 } }, roleplay: { channel: RP, start: '9' },
-				  closing: { by: ALDER, fromMenu: false, pickedBy: null, minRp: { posts: 0, length: 0 }, isPinned: false, isUnmarked: false, partlyRead: [] } };
+				  closing: { mode: 'command', by: ALDER, pickedBy: null, minRp: { posts: 0, length: 0 }, isPinned: false, isUnmarked: false, partlyRead: [] } };
 
 ///
 /// Make the award for a duel, with stand-ins for Discord and the level database.
@@ -84,19 +84,21 @@ test('the award says what was unusual about closing the duel', async (t) => {
 		[{}, []],
 		[{ by: outsider }, [{ code: 'CLOSE.UNINVOLVED', data: { user: outsider } }]],
 		// From the message menu it is only a note, also for someone who wasn't in the duel
-		[{ fromMenu: true, by: outsider }, [{ code: 'CLOSE.FORCED', data: { user: outsider } }]],
+		[{ mode: 'menu', by: outsider }, [{ code: 'CLOSE.FORCED', data: { user: outsider } }]],
 		[{ pickedBy: CORIN }, [{ code: 'DUEL.PICKED_WINNER', data: { user: CORIN } }]],
 		[{ partlyRead: ['RP', 'duel'] }, [{ code: 'SOURCE.TRUNCATED', data: { parts: ['RP', 'duel'] } }]],
 		// Only possible from the message menu, which also gives the note
-		[{ isPinned: true, fromMenu: true }, [{ code: 'SOURCE.ACTIVE_INIT', data: {} }, { code: 'CLOSE.FORCED', data: { user: ALDER } }]],
-		[{ isUnmarked: true, fromMenu: true }, [{ code: 'SOURCE.UNMARKED_END', data: {} }, { code: 'CLOSE.FORCED', data: { user: ALDER } }]],
+		[{ isPinned: true, mode: 'menu' }, [{ code: 'SOURCE.ACTIVE_INIT', data: {} }, { code: 'CLOSE.FORCED', data: { user: ALDER } }]],
+		[{ isUnmarked: true, mode: 'menu' }, [{ code: 'SOURCE.UNMARKED_END', data: {} }, { code: 'CLOSE.FORCED', data: { user: ALDER } }]],
+		// Closed by itself, so nobody did it
+		[{ mode: 'archive', by: null }, [{ code: 'CLOSE.AUTO', data: {} }]],
 		[{ minRp }, [{ code: 'RP.INSUFFICIENT', data: { user: CORIN, char: 'Corin Vale' } }]],
 	];
 	for (const [closing, expected] of cases)
 	{
 		const { award } = await makeAward(t, { closing });
 		assert.deepEqual(award.issues, [...expected, leftOut]);
-		assert.deepEqual(award.closure, { mode: closing.fromMenu ? 'menu' : 'command', by: closing.by ?? ALDER });
+		assert.deepEqual(award.closure, { mode: closing.mode ?? 'command', by: closing.by === undefined ? ALDER : closing.by });
 	}
 	// Without any, there is no list
 	const { combatants, ...duel } = makeDuel();
