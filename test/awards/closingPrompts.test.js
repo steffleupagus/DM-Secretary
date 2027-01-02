@@ -245,6 +245,21 @@ test('the winner is picked from a menu', async () => {
 	]);
 });
 
+/// A draw is only offered if both are at 0 HP, above Cancel. With one of them standing, or both, the menu has no Draw
+test('a draw can only be picked if both are down', async () => {
+	const ask = (hps, choices = []) => pickWinner({ choices, question: (interaction) =>
+		askWinner(interaction, [ALDER, CORIN], STANDING.map((character, i) => ({ ...character, hp: hps[i] }))) });
+	const labelsOf = ({ post }) => JSON.parse(JSON.stringify(post.components[0])).components[0].options.map(o => o.label);
+
+	const down = await ask([0, 0], [{ id: CORIN, value: 'draw' }]);
+	assert.deepEqual(labelsOf(down), ['Alder (5)', 'Corin Vale (6)', 'Draw', 'Cancel', 'Abort Duel']);
+	assert.deepEqual(down.result, { draw: true, by: CORIN });
+	// A winner can still be picked
+	assert.deepEqual((await ask([0, 0], [{ id: CORIN, value: '0' }])).result, { index: 0, by: CORIN });
+	for (const hps of [[12, 30], [12, 0], [0, 30]])
+		assert.equal(labelsOf(await ask(hps)).includes('Draw'), false, hps);
+});
+
 /// The question itself shows the same characters, with their players.
 test('the winner question shows each character, player and HP', async () => {
 	const { post } = await pickWinner({});

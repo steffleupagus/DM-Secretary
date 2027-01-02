@@ -8,7 +8,7 @@
 const { ButtonStyle, MessageFlags } = require('discord.js');
 const mod = process.env.mod || "";
 const config = require(`../../config/${mod}_config.json`);
-const { LAYOUT, STAGE, THUMB } = require('./constants.js');
+const { EDIT, LAYOUT, STAGE, THUMB } = require('./constants.js');
 const Prompt = require('../promptUtils.js');
 const Utils = require('../utilFuncs.js');
 
@@ -86,12 +86,13 @@ function buildAnswerFilter(users)
 }
 
 ///
-/// Ask who won a duel, with a menu of its characters. The first answer counts.
+/// Ask who won a duel, with a menu of its characters. If all of them are at 0 HP, it can also be a draw. The first answer counts.
 /// @interaction: The command, already deferred
 /// @players: Ids of the people who may answer. Staff and Moderators always may
 /// @characters: [{ char, user, level, hp, maxHp }], in the order to list them. `user` is the player's id
-/// → one of three:
+/// → one of four:
 ///   { index, by }  the winner's place in @characters, and the id of whoever picked it
+///   { draw, by }   draw is true: nobody won. With the id of whoever picked that
 ///   { aborted }    the id of whoever chose to end the duel without a winner
 ///   { canceled }   why nobody was picked, in plain words. The duel stays as it was
 ///
@@ -105,6 +106,10 @@ async function askWinner(interaction, players, characters)
 	const options = characters.map((c, index) => ({
 		label: nameOf(c), description: `HP: <${c.hp}/${c.maxHp}>`, value: String(index),
 	}));
+	// Someone still standing can't have drawn, so a draw is only offered when everyone is down
+	const canDraw = characters.every(({ hp }) => hp <= 0);
+	if (canDraw)
+		options.push(EDIT.DRAW_OPTION);
 	options.push({ label: 'Cancel', description: 'Don\'t close the duel yet', value: 'cancel', emoji: config.emoji.no });
 	options.push({ label: 'Abort Duel', description: 'End it with no winner and no exp', value: 'abort', emoji: '🛑' });
 
@@ -113,7 +118,7 @@ async function askWinner(interaction, players, characters)
 	const { message, users } = await postQuestion(interaction, players, {
 		title: 'Who won the duel?',
 		thumbnail: { url: THUMB.DUEL },
-		description: `The HP left doesn't show it, so please pick the winner.\n${LAYOUT.SPACER}`,
+		description: `The HP left doesn't show it, so please pick the winner${canDraw ? ' or a draw' : ''}.\n${LAYOUT.SPACER}`,
 		fields,
 		footer: { text: 'Cancels after 30 seconds without an answer.' },
 	}, [menu]);
@@ -126,6 +131,8 @@ async function askWinner(interaction, players, characters)
 			return { canceled: 'Winner selection was canceled.' };
 		if (value === 'abort')
 			return { aborted: choice.user.id };
+		if (value === EDIT.DRAW_OPTION.value)
+			return { draw: true, by: choice.user.id };
 		return { index: Number(value), by: choice.user.id };
 	}
 	catch (error)

@@ -122,6 +122,15 @@ test('the confirmed winner wins', async (t) => {
 	assert.deepEqual(award.participants.map(p => [p.char, p.win, p.reward.xp.calc]), [['Alder', false, 125], ['Corin Vale', true, 375]]);
 });
 
+/// A draw is marked in the award, with half of the pool for each. The warning says that it was picked, if it was
+test('a duel can be closed as a draw', async (t) => {
+	const { award } = await makeAward(t, { duel: { ...makeDuel(), draw: true }, closing: { pickedBy: CORIN } });
+	assert.equal(award.meta.draw, true);
+	// Half of the limit for level 5, the lower one
+	assert.deepEqual(award.participants.map(p => p.reward.xp.calc), [250, 250]);
+	assert.deepEqual(award.issues[0], { code: 'DUEL.PICKED_WINNER', data: { user: CORIN, draw: true } });
+});
+
 /// Both levels were updated after the players confirmed. There is no award, and whoever closed the duel hears what changed. Nothing is
 /// wrong, so the debug channel stays quiet
 test('a level that changed after it was confirmed gives no award and no error', async (t) => {

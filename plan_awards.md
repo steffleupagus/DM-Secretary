@@ -397,6 +397,7 @@ Their own steps and tests are written here just before each is built.
 
 **Part 2: duels without a clear winner (built 2027-01-01, to be run on Replit and in DEV).**
 
+- **Since Duel 18, only if both are standing** (decision 128). With both at 0 HP, it is a draw.
 - **What players notice:** the duel is closed as in part 1. The summary says "❔ Undecided" for both.
 - **What DMs notice:** the post has the warning "No clear winner by HP", "❔ Undecided" for both, and 0 exp. Approve is greyed out until Staff, a Moderator or a Builder sets the winner, or a draw, with Edit (decision 127). Helpers can reject it. The warning stays afterwards.
 - **Edit** has no Set Exp until there is a winner, because picking one clears exp set by hand. Reverse can take the winner back, and Approve is then greyed out again.
@@ -593,8 +594,16 @@ Duels with more than two characters are still refused until Duel 19. What change
 - **A player who never ran `!setup`** is told so, even if someone else has a character with that name.
 - **Group turns** are read: with one player in an Avrae group, everyone in it is theirs.
 - **Who was omitted** is saved with their player, HP, group and how much was written, for Duel 25.
+- **If both are at 0 HP, it can be a draw** (owner, 2027-01-01, decision 128). `/duel` and the message menu still ask who won, now with Draw in the menu. Picking a winner gives 75% and 25% as before. An archived duel is a draw, which DMs can approve. Before, it was undecided.
+- **A draw goes by the lower level** (decision 129): both get half of that level's limit. Also when a DM makes it one with Edit. Level 20 against 5 is 250 each. Draws on posts from before keep their exp, and Calcs says that the rules changed.
 - **Chosen while building, for the owner to confirm:** an archived duel with an unclear player stays open, and the debug channel is told. And nobody is asked about a shared name if none of its players wrote any roleplay: it is taken for a companion or a monster.
 - **Test in DEV:** a normal duel. Two players with a character of the same name, one of them in the duel without a turn: once where only one of them writes, and once where both do. Pick a player, Nobody and Cancel. Archive one that isn't clear (Conclude (Auto)). Let an Avrae group take a turn, with one player and with two.
+- **Test draws in DEV:** set both characters to 0 HP and end the combat.
+  1. `/duel`: the menu has Draw. Pick it: the confirmation, the summary and the DMs' post say "⚖️ Draw", both get the same, and the post has the warning "Draw manually selected by". Approve it.
+  2. Another one: pick a winner. It is 75% and 25%.
+  3. "Conclude (Auto)": a draw, and Approve isn't greyed out. Edit: pick a winner, then Reverse. It is the same draw again.
+  4. With both standing: the menu has no Draw.
+  5. Use two different levels at least once. Both get half of the lower level's limit.
 
 ### Rewards
 

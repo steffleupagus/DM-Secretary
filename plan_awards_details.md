@@ -1575,9 +1575,13 @@ What is decided automatically is in §10.
 - **An archived duel** with an unclear player stays open, with `DUEL_PLAYER` in the debug channel. To be confirmed by the owner.
 - **Reader:** the turn of an Avrae group gives the player to everyone in it who has none yet, if it names only one. With several, only the round is read. Each character has its Avrae `group`, if any. The text of a group's turn with several players is from memory of how Avrae writes it, not from a real message, so check it in DEV.
 - `meta.leftOut` is now a list of `{ name, user, hp, maxHp, group, rp }`, with null for what isn't known. There are no teams yet, so it has the Avrae group. In older files it has only names.
+- **Draws (decisions 128 and 129), added 2027-01-01.** `askWinner` offers `EDIT.DRAW_OPTION` if everyone is at 0 HP. `getOutcomeWithoutWinner` in `funcsDuel.js` gives a draw then, and otherwise an undecided duel, which only archiving uses. `setOutcome` in `award.js` marks `meta.draw`, with the first character as the winner underneath.
+  Such a draw has no correction, so `restoreOutcome` in `reverse.js` takes the first character when going back to it. Edit's Recalculate still doesn't make it a draw: with both at 0 HP it stays unavailable, and Draw can be picked.
 - **Room (decision 47), measured:** the exp log post with a full note fits up to 23 characters, which is Discord's limit of 25 fields, also with names of 100 letters (5475 of 6000). Duel 19 has to refuse more than 23. The approval post has more in it and wasn't measured: check it there.
 
 ### Duel 19 — Group duels: teams and shares
+
+- **Who won, and partial victory:** decision 130.
 
 - **Archived group duels (decision 126).** Until group duels can be awarded, an archived one stays open with `DUEL_PARTICIPANTS` in the debug channel. From then on it must close like any other.
 
@@ -2746,7 +2750,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
     outcome; Raw, if scenes get it (59), still keeps them.
 54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
-    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125:** the average of both limits). Replaces 16 for draws;
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125 and 129:** the limit for the lower level). Replaces 16 for draws;
     the old buttons themselves still go.
 55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
     everyone's exp worked out from that, with exp set by hand cleared.
@@ -2882,9 +2886,16 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 124. **No Travel button on duels — decided (2027-01-01).** Duel 16 is dropped. Scenes keep theirs. Changes 24.
 125. **A draw shares the average of both levels' limits — decided (2027-01-01).** For exp and gold, half to each, held to their own limit. Before, it was the limit for the level of whoever was marked as the loser, so the same draw could pay differently. Built with Duel 15.
     The rule is `DRAW.POOL` in `constants.js`: `'average'`, `'lower'`, `'higher'` or `'loser'` (the rule before), worked out in `rules/pool.js`. If half isn't whole exp, both are rounded up. A draw that was made before a change keeps its amounts, and Calcs says that the rules changed.
-    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw.
+    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw. **Changed by 129:** `'lower'`.
 126. **An archived duel that is still going on, or isn't a 1v1, is posted in the debug channel — decided (2027-01-01).** It stays open, and staff clean it up. Duels that aren't 1v1 must close properly once group duels are supported (Duel 19).
 127. **Edit keeps its roles for a duel without a winner — decided (2027-01-01).** Only Staff, Moderators and Builders set the winner of an auto-closed duel that has none. Helpers can't approve it until then.
+128. **A duel where both fell can be a draw — decided (2027-01-01).** The menu that asks who won offers a draw, only if both are at 0 HP. Picking a winner stays 75% and 25%. An archived one is a draw without asking. Built with Duel 18.
+129. **A draw shares the limit for the lower level — decided (2027-01-01).** Changes 125, because players can now pick a draw themselves. A draw then never gives more than a win.
+130. **Duel 19: who won, and partial victory — decided (2027-01-01).**
+    - **Closing** a duel with more than two characters always asks for the winning side, with a menu where several can be picked. Everyone else lost.
+    - **Archived,** it goes by HP: whoever is standing won, with a warning. If everyone or nobody is standing, it is undecided. Edit has to take several winners for that, so this moves from Duel 21 to Duel 19.
+    - **Partial victory** is as in the older attempt, for more than two characters only. A winner at 0 HP gets 50% instead of 75% for their part. If the limits of the knocked-out winners add up to at least the losers' own, the losing side shares 50% of those instead of 25% of its own.
+      One setting turns it off. Its comment says what each choice does to the award.
 
 ## 17. Risks
 

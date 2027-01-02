@@ -2391,12 +2391,61 @@ test('an archived duel without a clear winner is closed undecided', async (t) =>
 	assert.deepEqual(results(file), NOBODY_WON);
 });
 
-/// The same if both are down
-test('an archived duel with nobody standing is undecided too', async (t) => {
-	t.after(((before) => () => { log.messages[0].content = before; })(log.messages[0].content));
-	log.messages[0].content = log.messages[0].content.replace('<47/55 HP', '<0/55 HP');
-	const { dm: [post] } = await closeDuel(t, { dev: false, auto: true });
-	assert.deepEqual(results(awardOf(post)), NOBODY_WON);
+/// Put Alder at 0 HP too, for one test. Corin Vale already is
+function setBothDown(t)
+{
+	const [initiative] = log.messages, before = initiative.content;
+	t.after(() => { initiative.content = before; });
+	initiative.content = before.replace('<47/55 HP', '<0/55 HP');
+}
+
+const DRAW_TITLES = ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)'];
+
+/// If both are down, it is a draw, which needs no Edit before it can be approved
+test('an archived duel with nobody standing is a draw', async (t) => {
+	setBothDown(t);
+	const { rp, dm: [post], debug } = await closeDuel(t, { dev: false, auto: true });
+	const embed = post.embeds[0].toJSON(), file = awardOf(post);
+	assert.ok(embed.description.startsWith(warningsOf('Auto-closed (unconfirmed)')));
+	assert.equal(embed.description.includes('No clear winner'), false);
+	assert.deepEqual([titlesOf(embed), titlesOf(rp[0].embeds[0].data), debug.length], [DRAW_TITLES, DRAW_TITLES, 0]);
+	assert.deepEqual([file.meta.draw, exp(file), canApprove(post)], [true, [[275, null], [275, null]], true]);
+});
+
+/// Picking Draw with /duel: the players confirm a draw, and every post says so. Picking a winner is still a normal win
+test('both being down can be closed as a draw or with a winner', async (t) => {
+	setBothDown(t);
+	const { rp, dm: [post], followUps } = await closeDuel(t, { dev: false, pick: 'draw' });
+	const confirmation = followUps.at(-1).embeds[0];
+	const embed = post.embeds[0].toJSON(), file = awardOf(post);
+	assert.deepEqual([confirmation.data, embed, rp[0].embeds[0].data].map(titlesOf), Array(3).fill(DRAW_TITLES));
+	assert.ok(embed.description.includes(`Draw manually selected by <@${ALDER}>`), embed.description);
+	assert.ok(embed.fields[0].value.includes('`275`xp') && embed.fields[1].value.includes('`275`xp'));
+	assert.deepEqual([file.meta.draw, exp(file)], [true, [[275, null], [275, null]]]);
+
+	const won = awardOf((await closeDuel(t, { dev: false, pick: '1' })).dm[0]);
+	assert.deepEqual([won.meta.draw, results(won)], [undefined, [['Alder', false, 125], ['Corin Vale', true, 375]]]);
+});
+
+/// A test shows the draw too
+test('a test of a draw says so', async (t) => {
+	setBothDown(t);
+	const { reply } = await closeDuel(t, { dev: true, isPrivate: true, pick: 'draw' });
+	assert.deepEqual(titlesOf(reply.embeds[0].data), DRAW_TITLES);
+});
+
+/// The DMs can give a duel that was closed as a draw a winner. Taking that back makes it the same draw again
+test('a duel closed as a draw can be edited and put back', async (t) => {
+	setBothDown(t);
+	const closing = { auto: true };
+	const won = await approve(t, { closing, first: ['duel.edit'], editAs: 'outcome-1' });
+	assert.deepEqual([won.file.meta.draw, results(won.file)], [undefined, [['Alder', false, 125], ['Corin Vale', true, 375]]]);
+	for (const back of ['reverse', 'clear'])
+	{
+		const { file, log: [reward] } = await approve(t, { closing, first: ['duel.edit', 'duel.edit'], editAs: ['outcome-1', back] });
+		assert.deepEqual([file.meta.draw, file.corrections, exp(file).map(([calc]) => calc)], [true, undefined, [275, 275]], back);
+		assert.deepEqual(titlesOf(reward.embeds[0].data), DRAW_TITLES);
+	}
 });
 
 /// With a winner it can be approved, with the exp of any other duel. The warning stays, because the HP still doesn't show it

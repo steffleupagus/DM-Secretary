@@ -291,7 +291,7 @@ async function autoCloseDuel(thread)
 
 ///
 /// Does the work of autoCloseDuel. A duel that can't be closed this way stays open, and staff are told in the debug channel: one that is still being
-/// fought, isn't a 1v1, or has a character who could be one of several players'. One without a clear winner is closed, and a DM has to set the winner with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
+/// fought, isn't a 1v1, or has a character who could be one of several players'. If both are at 0 HP, it is a draw. If both are standing, it is closed without a winner, and a DM has to set one with Edit before it can be approved. Nothing is said if there is no duel, or the latest one is closed already
 ///
 async function processAutoClose(thread)
 {
@@ -320,7 +320,7 @@ async function processAutoClose(thread)
 	if (verifyParticipants(duelData) !== true)
 		return await leaveOpen("DUEL_PARTICIPANTS", AUTO_NOT_1V1(listCombatants(Object.values(duelData.characters), "")));
 
-	duelData.outcome = findWinnerByHP(duelData) ?? getUndecidedOutcome(duelData);
+	duelData.outcome = findWinnerByHP(duelData) ?? getOutcomeWithoutWinner(duelData);
 	duelData = calculateExp(duelData);
 
 	const closing = {mode:"archive", by:null, pickedBy:null, isPinned:pins.some(isInitiative)};
@@ -389,19 +389,21 @@ function sendPrivately(interaction, post)
 /// duel can still be closed for real.
 /// @interaction: The command
 /// @duelData: The duel, with its events
-/// @winner, @loser: The finished duel's two sides
+/// @cleanedData: The finished duel's two sides and how it ended, from cleanData
 /// → the command's reply
 ///
-async function showDuelTestResult(interaction, duelData, {winner, loser})
+async function showDuelTestResult(interaction, duelData, cleanedData)
 {
+	const {winner, loser} = cleanedData;
+	const [winTitle, lossTitle] = getDuelResultTitles(winner, loser, cleanedData);
 	await sendTranscript(duelData, post => sendPrivately(interaction, post));
 	const embed = new EmbedBuilder()
 		.setTitle("Duel Test")
 		.setThumbnail(THUMB.DUEL)
 		.setDescription(`This is what the duel would earn, before the daily cap.\n${LAYOUT.SPACER}`)
 		.addFields([
-			{name:`👑 Win: ${winner.char} (Level ${winner.level})`, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
-			{name:`💀 Loss: ${loser.char} (Level ${loser.level})`, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
+			{name:winTitle, value:`${getExpField(winner, true, true)}\n${describeHP(duelData.characters[winner.char])}`},
+			{name:lossTitle, value:`${getExpField(loser, true, true)}\n${describeHP(duelData.characters[loser.char])}`}
 		])
 		.setFooter({text:"Nothing was posted or logged. The duel can still be closed officially."});
 	//The empty content clears what showProgress wrote
@@ -679,20 +681,22 @@ function findWinnerByHP(duelData)
 
 
 ///
-/// The outcome of a duel whose winner nobody can be asked about: the two characters take the places of the winner and the loser, in the order of the
-/// initiative, which is also their order in the award
-/// → { winner, loser, isUndecided: true }
+/// The outcome of a duel without a winner: a draw, or one whose winner nobody can be asked about. The two characters take the places of the winner and
+/// the loser, in the order of the initiative, which is also their order in the award
+/// → { winner, loser, draw, isUndecided }. It is a draw if both are at 0 HP, and otherwise undecided
 ///
-function getUndecidedOutcome(duelData)
+function getOutcomeWithoutWinner(duelData)
 {
-	const [winner, loser] = Object.entries(duelData.characters).map(([char, {user}]) => ({uid:user, char}));
-	return {winner, loser, isUndecided:true};
+	const chars = Object.entries(duelData.characters);
+	const [winner, loser] = chars.map(([char, {user}]) => ({uid:user, char}));
+	const draw = chars.every(([, {hp}]) => hp <= 0);
+	return {winner, loser, draw, isUndecided:!draw};
 }
 
 ///
-/// If we couldn't find the winner automatically, ask with a menu
+/// If we couldn't find the winner automatically, ask with a menu. If both are at 0 HP, it also offers a draw
 /// @duelData, @interaction: as for determineWinner
-/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
+/// → { winner, loser, pickedBy }, with the id of whoever picked the winner, the same with draw: true for a draw, { aborted } with the id of whoever ended the duel, or the reason as text if nobody was picked
 ///
 async function promptWinner(duelData, interaction)
 {
@@ -703,11 +707,13 @@ async function promptWinner(duelData, interaction)
 	//Whoever ran the command may answer too
 	const users = [...players, interaction.user.id];
 	const options = chars.map(char => ({...duelData.characters[char], char}));
-	const {index, by, aborted, canceled} = await askWinner(interaction, users, options);
+	const {index, draw, by, aborted, canceled} = await askWinner(interaction, users, options);
 	if (canceled)
 		return canceled;
 	if (aborted)
 		return {aborted};
+	if (draw)
+		return {...getOutcomeWithoutWinner(duelData), pickedBy:by};
 
 	const winName = chars[index];
 	const lossName = chars[1-index];
@@ -730,7 +736,7 @@ function calculateExp(duelData)
 {
 	const winner = duelData.characters[duelData.outcome.winner.char];
 	const loser  = duelData.characters[duelData.outcome.loser.char];
-	const exp    = duelData.outcome.isUndecided ? {winner:{xp:0}, loser:{xp:0}} : calcDuelExp(winner.level, loser.level);
+	const exp    = duelData.outcome.isUndecided ? {winner:{xp:0}, loser:{xp:0}} : calcDuelExp(winner.level, loser.level, duelData.outcome.draw);
 
 	winner.xp = { xp:exp.winner.xp, cap:CAP.DUEL.EXP[winner.level] };
 	loser.xp  = { xp:exp.loser.xp,  cap:CAP.DUEL.EXP[loser.level] };
@@ -770,6 +776,7 @@ function cleanData(duelData)
 		xp: char.xp
 	};
 
+	cleanData.draw = duelData.outcome.draw === true;
 	cleanData.isUndecided = duelData.outcome.isUndecided === true;
 	cleanData.logDate = duelData.logDate;
 	duelData = cleanData;
@@ -792,8 +799,7 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 	const title = "Confirmation";
 	const desc = [CONFIRM_INSTRUCTIONS, REFRESH_INSTRUCTIONS, WRONG_WINNER_INSTRUCTIONS, LAYOUT.SPACER].join('\n');
 	const footer = CONFIRM_FOOTER;
-	const win = `${winner.char} (Level ${winner.level})`;
-	const loss = `${loser.char} (Level ${loser.level})`;
+	const [winTitle, lossTitle] = getDuelResultTitles(winner, loser, duelData);
 
 	//Who was left out, with what to do about it. Only the first 10, because a field has limited room
 	const leftOutFields = [];
@@ -809,8 +815,8 @@ async function awaitConfirmation(interaction, duelData, characters, leftOut)
 	const getFields = (approved=[]) =>
 	{
 		const describe = ({uid, char}) => describePlayer(characters[char]) + (approved.includes(uid) ? " 👍" : "");
-		return [{name:`👑 Win: ${win}`, value:describe(winner)},
-				{name:`💀 Loss: ${loss}`, value:describe(loser)},
+		return [{name:winTitle, value:describe(winner)},
+				{name:lossTitle, value:describe(loser)},
 				...leftOutFields];
 	};
 
@@ -891,8 +897,9 @@ function buildDuelResultFields(winner, loser, result)
 }
 
 ///
-/// The names of the winner's and the loser's fields, on the approval post, the exp log post, the players' summary and in Calcs
-/// @draw: Whether a DM made it a draw (awards/edit.js)
+/// The names of the winner's and the loser's fields: in the players' confirmation and summary, on the approval post and the exp log post, for a test and in
+/// Calcs
+/// @draw: Whether it was a draw, from closing or from a DM (awards/edit.js)
 /// @isUndecided: Whether nobody knows who won yet. Only possible for a duel that closed by itself
 /// → [winner's, loser's]
 ///

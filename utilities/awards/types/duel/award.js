@@ -23,7 +23,7 @@ const DUEL_FAULT_TEXT = 'Something went wrong while working out the exp.';
 /// @client: The Discord client
 /// @duel: The duel as it was confirmed: { channel, id, logDate, rounds, combatants, winner, loser }. id is its initiative post, and
 ///   combatants is everyone in the initiative: [{ name, user, hp, maxHp, group }]. user is 0 if nobody knows the player, and group is missing for
-///   someone who isn't in one. With isUndecided: true nobody knows who won, and winner and loser are
+///   someone who isn't in one. With draw: true nobody won, and with isUndecided: true nobody knows who did. winner and loser are then
 ///   only its two characters
 /// @details: The roleplay, and how the duel was closed: { rp, roleplay, closing }, see addDuelDetails
 /// → one of these three. The last two say why there is no award, in plain words for whoever closed the duel:
@@ -104,10 +104,11 @@ function checkParticipants(award)
 }
 
 ///
-/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. Refuses the duel if one of them isn't in the award with the same player, rather than give the
+/// Mark the confirmed winner and loser, or nobody if the duel is undecided: a DM then has to pick the winner with Edit. A draw is marked in meta.draw,
+/// and its two characters are still marked as the winner and the loser, as when a DM makes it one (changeOutcome in edit.js). Refuses the duel if one of them isn't in the award with the same player, rather than give the
 /// exp to someone else.
 ///
-function setOutcome(award, { winner, loser, isUndecided = false })
+function setOutcome(award, { winner, loser, draw = false, isUndecided = false })
 {
 	for (const [side, win] of [[winner, true], [loser, false]])
 	{
@@ -117,6 +118,8 @@ function setOutcome(award, { winner, loser, isUndecided = false })
 		if (!isUndecided)
 			found.win = win;
 	}
+	if (draw)
+		award.meta.draw = true;
 }
 
 ///
@@ -171,7 +174,7 @@ function addDuelDetails(award, duel, { rp, roleplay, closing })
 ///   mode        'command' for /duel, 'menu' for the message menu, or 'archive' if the duel closed by itself. The last two don't enforce the
 ///               amount of roleplay
 ///   by          the id of whoever closed the duel, or null if it closed by itself
-///   pickedBy    the id of whoever picked the winner, or null if the HP showed it
+///   pickedBy    the id of whoever picked the winner or a draw, or null if it went by the HP
 ///   minRp       how much each player has to write: { posts, length }
 ///   isPinned    true if an initiative was still pinned in the mechanics channel, as Avrae does while a duel is going on
 ///   isUnmarked  true if the combat ended, but its initiative post doesn't say so
@@ -190,7 +193,7 @@ function findDuelIssues({ participants, meta }, { mode, by, pickedBy, minRp, isP
 	if (mode === 'command' && !participants.some(p => p.user === by))
 		issues.push({ code: 'CLOSE.UNINVOLVED', data: { user: by } });
 	if (pickedBy)
-		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy } });
+		issues.push({ code: 'DUEL.PICKED_WINNER', data: { user: pickedBy, ...(meta.draw && { draw: true }) } });
 	// Not possible with /duel, which refuses it
 	if (isPinned)
 		issues.push({ code: 'SOURCE.ACTIVE_INIT', data: {} });

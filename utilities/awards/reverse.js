@@ -88,14 +88,14 @@ function reverseAllEdits(award)
 ///
 /// Put an earlier outcome back, and work out both sides' exp for it.
 /// In a draw, one side is still marked as the winner, because the loser's level can decide the exp (changeOutcome in edit.js). That is
-/// whoever was winning when the draw was made, so the change that made it says who. It is the latest change of outcome left. If nobody was, it is the
-/// first character, as in changeOutcome.
+/// whoever was winning when the draw was made, so the change that made it says who. It is the latest change of outcome left. If nobody was, or the duel
+/// was closed as a draw and no change made it one, it is the first character, as in changeOutcome.
 /// @outcome: The winner's name, Draw, or null if nobody had won, as a change of outcome keeps it in `from`
 ///
 function restoreOutcome(award, outcome)
 {
 	const draw = outcome === EDIT.DRAW_OPTION.label;
-	const name = draw ? award.corrections.findLast(change => change.field === 'winner').from ?? award.participants[0].char : outcome;
+	const name = draw ? award.corrections.findLast(change => change.field === 'winner')?.from ?? award.participants[0].char : outcome;
 	const winner = name === null ? null : findDuelCharacter(award, name);
 	for (const p of award.participants)
 		p.win = winner ? p === winner : null;
