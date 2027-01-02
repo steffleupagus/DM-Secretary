@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { CAP } = require('../../utilities/awards/constants.js');
+const { CAP, DRAW } = require('../../utilities/awards/constants.js');
 const { calcDuelExp } = require('../../utilities/awards/rules/exp.js');
 const { calcDuelGold } = require('../../utilities/awards/rules/gold.js');
 const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
@@ -60,19 +60,57 @@ test('exp follows the rule for every pair of levels', () => {
 		}
 });
 
-/// A draw gives both sides half of the limit for the loser's level, each held to their own limit. Tries every pair of levels, and checks
-/// that it is always whole exp
-test('a draw follows the rule for every pair of levels', () => {
-	for (const w of LEVELS)
-		for (const l of LEVELS)
-		{
-			const half = CAP.DUEL.EXP[l] / 2;
-			const { winner, loser } = calcDuelExp(w, l, true);
-			assert.deepEqual([winner.xp, loser.xp], [Math.min(half, CAP.DUEL.EXP[w]), half], `${w} draws with ${l}`);
-			assert.ok(Number.isInteger(winner.xp) && Number.isInteger(loser.xp));
-		}
-	// Gold is shared the same way: half of the prize of 24 each
-	assert.deepEqual(calcDuelGold(5, 6, true), { winner: 12, loser: 12 });
+/// Use one of the rules for a draw in a test, and put the real setting back afterwards
+function setDrawPool(t, rule)
+{
+	const before = DRAW.POOL;
+	DRAW.POOL = rule;
+	t.after(() => { DRAW.POOL = before; });
+}
+
+/// What each rule for a draw (DRAW.POOL) takes as the pool, from the marked winner's and the marked loser's limit
+const DRAW_POOLS = { average: (w, l) => (w + l) / 2, lower: Math.min, higher: Math.max, loser: (w, l) => l };
+
+/// A draw gives both sides half of the pool, each held to their own limit. Tries every pair of levels with every rule, and checks that it is
+/// always whole exp
+for (const [rule, poolOf] of Object.entries(DRAW_POOLS))
+	test(`a draw follows the rule for every pair of levels: ${rule}`, (t) => {
+		setDrawPool(t, rule);
+		const { EXP, GP } = CAP.DUEL;
+		for (const w of LEVELS)
+			for (const l of LEVELS)
+			{
+				const exp = calcDuelExp(w, l, true), half = Math.round(poolOf(EXP[w], EXP[l]) / 2);
+				assert.deepEqual([exp.winner.xp, exp.loser.xp], [Math.min(half, EXP[w]), Math.min(half, EXP[l])], `${w} draws with ${l}`);
+				const halfGold = poolOf(GP[w], GP[l]) / 2;
+				assert.deepEqual(calcDuelGold(w, l, true), { winner: Math.min(halfGold, GP[w]), loser: Math.min(halfGold, GP[l]) });
+			}
+	});
+
+/// The rule that the owner chose, written out: level 5 and level 6 have 550 exp and 20 gold together, whoever was ahead
+test('a draw with the average gives the same whoever was ahead', (t) => {
+	setDrawPool(t, 'average');
+	for (const [w, l] of [[5, 6], [6, 5]])
+	{
+		const { winner, loser } = calcDuelExp(w, l, true);
+		assert.deepEqual([winner.xp, loser.xp], [275, 275]);
+		assert.deepEqual(calcDuelGold(w, l, true), { winner: 10, loser: 10 });
+	}
+	// 375 can't be halved in whole exp, and both still get the same
+	const { winner, loser } = calcDuelExp(4, 5, true);
+	assert.deepEqual([winner.xp, loser.xp], [188, 188]);
+});
+
+/// A typo in the setting is an error, not another amount. The setting only matters for draws
+test('an unknown rule for a draw is refused', (t) => {
+	setDrawPool(t, 'avarage');
+	assert.throws(() => calcDuelExp(5, 6, true), TypeError);
+	assert.equal(calcDuelExp(5, 6).winner.xp, 450);
+});
+
+/// The setting as it is in constants.js must be one of the rules
+test('the setting for a draw is one of the rules', () => {
+	assert.ok(Object.hasOwn(DRAW_POOLS, DRAW.POOL));
 });
 
 /// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a

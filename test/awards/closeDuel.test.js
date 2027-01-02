@@ -14,7 +14,7 @@ const LevelUtils = require('../../utilities/levelUtils.js');
 const MsgUtils = require('../../utilities/messageUtils.js');
 const Mutex = require('../../utilities/mutexUtils.js');
 const Prompt = require('../../utilities/promptUtils.js');
-const { EDIT, ISSUE, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
+const { DRAW, EDIT, ISSUE, LAYOUT, NOTE, STAGE, THUMB } = require('../../utilities/awards/constants.js');
 const CapRecordDB = require('../../utilities/awards/capRecordDB.js');
 const { placeNote } = require('../../utilities/awards/notes.js');
 const { checkAward } = require('../../utilities/awards/record.js');
@@ -23,6 +23,8 @@ const time = require('../../utilities/awards/time.js');
 const { memoryStore, memoryStatus } = require('./memoryStore.js');
 const log = require('../../data/tests/duelMessages.json');
 
+// The amounts for a draw below are for this rule, so that they stay right if the setting is changed. duelMaths.test.js tries every rule
+DRAW.POOL = 'average';
 // The setting as the code read it when it loaded. Some tests change config.DEV afterwards
 const LOADED_IN_DEV = config.DEV;
 const ALDER = '100000000000000001', CORIN = '100000000000000002';
@@ -1818,18 +1820,18 @@ test('changing the winner clears exp set by hand', async (t) => {
 	assert.ok(!('cleared' in (await approve(t, { button: 'duel.edit' })).file.corrections[0]));
 });
 
-/// A draw gives both the same exp: half of the 600 at stake, as Corin Vale is level 6. Both posts show
+/// A draw gives both the same exp: half of 550, the average of 500 for level 5 and 600 for level 6. Both posts show
 /// a draw instead of a winner and a loser, and exp set by hand before it is cleared
 test('Edit can make a duel a draw', async (t) => {
 	const { file, embed, log } = await approve(t, { first: [{ button: 'duel.edit' }, { button: 'duel.edit' }], editAs: ['xp-0', 'outcome-draw'] });
-	assert.deepEqual(exp(file), [[300, null], [300, null]]);
+	assert.deepEqual(exp(file), [[275, null], [275, null]]);
 	assert.equal(file.meta.draw, true);
 	assert.deepEqual([file.corrections[1].from, file.corrections[1].to], ['Alder', 'Draw']);
 	const names = ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)'];
 	assert.deepEqual(embed.fields.slice(0, 2).map(field => field.name), names);
 	assert.deepEqual(log[0].embeds[0].data.fields.slice(0, 2).map(field => field.name), names);
 
-	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [300, 300]);
+	assert.deepEqual(file.participants.map(p => p.reward.xp.applied), [275, 275]);
 });
 
 /// Picking a winner ends the draw, with the exp of a normal win. Picking Draw again changes nothing
@@ -2000,11 +2002,11 @@ test('a corrected level clears exp set by hand, and reversing brings it back', a
 	assert.ok(!('cleared' in again.file.corrections[0]));
 });
 
-/// A draw stays a draw. Its exp goes by the loser's level, so both amounts change, and reversing gives the ones from before
+/// A draw stays a draw. Its exp goes by both levels, so both amounts change, and reversing gives the ones from before
 test('a corrected level keeps a draw', async (t) => {
 	const draw = { editAs: ['outcome-draw', 'level-1', 'reverse'], amountAs: '5' };
 	assert.deepEqual(exp((await approve(t, { ...editTimes(2), ...draw })).file), [[250, null], [250, null]]);
-	assert.deepEqual(exp((await approve(t, { ...editTimes(3), ...draw })).file), [[300, null], [300, null]]);
+	assert.deepEqual(exp((await approve(t, { ...editTimes(3), ...draw })).file), [[275, null], [275, null]]);
 });
 
 // ── Edit: taking changes back ───────────────────────────────────────────
@@ -2044,12 +2046,17 @@ test('reversing an outcome brings back the exp it cleared', async (t) => {
 	}
 });
 
-/// A draw's exp goes by the loser's level, so going back to one needs to know who was winning when it was made: Alder, so 300 each.
-/// With Corin Vale, who won afterwards, it would be 250
+/// Going back to a draw also puts back who was winning when it was made: Alder, not Corin Vale, who won afterwards. That decides the exp if a
+/// draw goes by the loser's level: 300 each, and with Corin Vale as the winner it would be 250
 test('reversing back to a draw gives the draw\'s exp', async (t) => {
 	const editAs = ['outcome-draw', 'outcome-1', 'reverse'];
+	t.after(() => { DRAW.POOL = 'average'; });
+	DRAW.POOL = 'loser';
+	const byLoser = await approve(t, { ...editTimes(3), editAs });
+	assert.deepEqual(results(byLoser.file), [['Alder', true, 300], ['Corin Vale', false, 300]]);
+	DRAW.POOL = 'average';
 	const draw = await approve(t, { ...editTimes(3), editAs });
-	assert.deepEqual(results(draw.file), [['Alder', true, 300], ['Corin Vale', false, 300]]);
+	assert.deepEqual(results(draw.file), [['Alder', true, 275], ['Corin Vale', false, 275]]);
 	assert.equal(draw.file.meta.draw, true);
 	assert.equal(draw.embed.fields[0].name, '⚖️ Draw: Alder (Level 5)');
 
@@ -2143,11 +2150,11 @@ test('Calcs shows how a waiting duel\'s amounts were worked out', async (t) => {
 	const result = await approve(t, { button: 'duel.calcs' });
 	const { title, description, fields, footer } = lastShown(result);
 	assert.deepEqual([title, description, footer.text],
-		['🧮 Calcs', `**To share** (level 6): \`600\` exp, \`24\` gold\n${LAYOUT.SPACER}`, 'If approved now. Gold isn\'t given yet']);
+		['🧮 Calcs', `**Total Pool**\nLevel 6: \`600\` exp, \`24\` gold\n${LAYOUT.SPACER}`, 'If approved now. Gold isn\'t given yet']);
 	// Three quarters of 24 gold is 18, but level 5 can only get 16
 	assert.deepEqual(fields, [
-		['👑 Win: Alder (Level 5)', 'Exp: `600` × 75% = `450`\nGold: `24` × 75% = `16` (level 5 limit)\nDaily cap: `0` + `450` = `450` / `500`\n**Gets `450` exp**'],
-		['💀 Loss: Corin Vale (Level 6)', 'Exp: `600` × 25% = `150`\nGold: `24` × 25% = `6`\nDaily cap: `0` + `150` = `150` / `600`\n**Gets `150` exp**'],
+		['👑 Win: Alder (Level 5)', 'Exp: `600` × 75% = `450`\nGold: `24` × 75% = `16` (level 5 limit)\nDaily cap: `0` + `450` = `450` / `500`\n**Awarded `450` exp**'],
+		['💀 Loss: Corin Vale (Level 6)', 'Exp: `600` × 25% = `150`\nGold: `24` × 25% = `6`\nDaily cap: `0` + `150` = `150` / `600`\n**Awarded `150` exp**'],
 	]);
 });
 
@@ -2173,7 +2180,7 @@ test('Calcs says what Approve gives, before and after it', async (t) => {
 	await approve(t, { store });
 	const next = { store, postId: '600000000000000002' };
 	const before = await approve(t, { ...next, button: 'duel.calcs' });
-	assert.deepEqual(calcLines(before)[0].slice(2), ['Daily cap: `450` + `50` = `500` / `500`', 'Over the cap: `400` (not given)', '**Gets `50` exp**']);
+	assert.deepEqual(calcLines(before)[0].slice(2), ['Daily cap: `450` + `50` = `500` / `500`', 'Over the cap: `400` (not given)', '**Awarded `50` exp**']);
 	const after = await approve(t, { ...next, first: ['duel.approve'], button: 'duel.calcs' });
 	assert.deepEqual(after.file.participants.map(p => p.reward.xp.applied), [50, 150]);
 	assert.deepEqual(calcLines(after), calcLines(before));
@@ -2188,29 +2195,30 @@ test('Calcs says what Approve gives, before and after it', async (t) => {
 test('Calcs leaves out the daily cap once its record was cleared', async (t) => {
 	const { file } = await approve(t);
 	const result = await approve(t, { change: (award) => Object.assign(award, file), button: 'duel.calcs' });
-	assert.deepEqual(calcLines(result)[0].slice(2), ['**Gets `450` exp**']);
+	assert.deepEqual(calcLines(result)[0].slice(2), ['**Awarded `450` exp**']);
 });
 
 /// A rejected duel gives nothing, and uses none of the cap
 test('Calcs on a rejected duel', async (t) => {
 	const result = await approve(t, { first: ['duel.decline'], button: 'duel.calcs' });
-	assert.deepEqual(calcLines(result).map(lines => lines.slice(2)), [['**Gets `0` exp** (rejected)'], ['**Gets `0` exp** (rejected)']]);
+	assert.deepEqual(calcLines(result).map(lines => lines.slice(2)), [['**Awarded `0` exp** (rejected)'], ['**Awarded `0` exp** (rejected)']]);
 });
 
-/// A draw shares the loser's level in halves, and exp set by hand is shown next to the calculated amount
+/// A draw shares the average of both levels in halves, and exp set by hand is shown next to the calculated amount
 test('Calcs shows a draw and exp set by hand', async (t) => {
 	const result = await approve(t, { first: ['duel.edit', 'duel.edit'], button: 'duel.calcs', editAs: ['outcome-draw', 'xp-1'], amountAs: '100' });
+	assert.equal(lastShown(result).description, `**Total Pool**\nAverage of levels 5 and 6: \`550\` exp, \`20\` gold\n${LAYOUT.SPACER}`);
 	assert.deepEqual(lastShown(result).fields.map(([name]) => name), ['⚖️ Draw: Alder (Level 5)', '⚖️ Draw: Corin Vale (Level 6)']);
 	const [alder, corin] = calcLines(result);
-	assert.equal(alder[0], 'Exp: `600` × 50% = `300`');
-	assert.deepEqual([corin[0], ...corin.slice(2)], ['Exp: `600` × 50% = `300`', '✏️ Exp set by a DM: `100`', 'Daily cap: `0` + `100` = `100` / `600`', '**Gets `100` exp**']);
+	assert.equal(alder[0], 'Exp: `550` × 50% = `275`');
+	assert.deepEqual([corin[0], ...corin.slice(2)], ['Exp: `550` × 50% = `275`', '✏️ Exp set by a DM: `100`', 'Daily cap: `0` + `100` = `100` / `600`', '**Awarded `100` exp**']);
 });
 
 /// A level that earns nothing has no daily cap to show
 test('Calcs on a level that can\'t earn exp', async (t) => {
 	const result = await approve(t, { first: ['duel.edit'], button: 'duel.calcs', editAs: 'level-0', amountAs: '2' });
 	const [alder] = calcLines(result);
-	assert.deepEqual(alder, ['Exp: `600` × 75% = `0` (level 2 limit)', 'Gold: `24` × 75% = `0` (level 2 limit)', '**Gets `0` exp**']);
+	assert.deepEqual(alder, ['Exp: `600` × 75% = `0` (level 2 limit)', 'Gold: `24` × 75% = `0` (level 2 limit)', '**Awarded `0` exp**']);
 });
 
 /// If the rules changed after a duel was closed, the steps no longer lead to its amounts. Calcs then says so, and goes on with the saved ones
@@ -2218,7 +2226,7 @@ test('Calcs says so if the rules have changed', async (t) => {
 	const result = await approve(t, { button: 'duel.calcs', change: (award) => { award.participants.find(p => p.win).reward.xp.calc = 400; } });
 	assert.match(lastShown(result).description, /^⚠️ The rules changed since\. The saved amounts count\n/);
 	const [alder, corin] = calcLines(result);
-	assert.deepEqual([alder[0], ...alder.slice(2)], ['Exp: `600` × 75% = `450`', '⚠️ Saved: `400` exp, `16` gold', 'Daily cap: `0` + `400` = `400` / `500`', '**Gets `400` exp**']);
+	assert.deepEqual([alder[0], ...alder.slice(2)], ['Exp: `600` × 75% = `450`', '⚠️ Saved: `400` exp, `16` gold', 'Daily cap: `0` + `400` = `400` / `500`', '**Awarded `400` exp**']);
 	assert.ok(!corin.some(line => line.includes('Saved')));
 });
 

@@ -34,7 +34,7 @@ function populateDuelRewards(award)
 	if (!winner || !loser)
 		return;
 
-	// Both levels go in, because the loser's level decides the amounts and each side's own level sets their limit
+	// Both levels go in: the loser's level decides the amounts, or for a draw DRAW.POOL in constants.js, and each side's own level sets their limit
 	const draw = award.meta?.draw === true;
 	const exp = calcDuelExp(winner.level, loser.level, draw), gold = calcDuelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award

@@ -11,11 +11,12 @@ const config = require(`../../../../config/${mod}_config.json`);
 const DuelUtils = require('../../../funcsDuel.js');
 const { readAwardForDisplay } = require('../../awardFile.js');
 const { createLedger } = require('../../capTracker.js');
-const { CAP, EDIT, LAYOUT, SHARE, STATUS, THUMB } = require('../../constants.js');
+const { CAP, DRAW, EDIT, LAYOUT, SHARE, STATUS, THUMB } = require('../../constants.js');
 const { sendClickReply } = require('../../posts.js');
 const { getRewardBeforeCap } = require('../../record.js');
 const { CLICK_REPLY } = require('../../replies.js');
 const { reportFault } = require('../../report.js');
+const { calcPool, getPoolLevels } = require('../../rules/pool.js');
 const { calcCappedDuelExp, calcDuelMult, populateDuelRewards } = require('./calc.js');
 
 /// How much Inspect shows. Discord allows 25 fields and 6000 characters in an embed, and 1024 characters in a field
@@ -65,7 +66,7 @@ async function showDetails(interaction, step, build)
 }
 
 ///
-/// What Calcs shows: what there is to share, then a field for the winner and one for the loser. The steps aren't in the file, so they are worked out
+/// What Calcs shows: the total pool, which is what there is to share, then a field for the winner and one for the loser. The steps aren't in the file, so they are worked out
 /// again. If that gives other amounts than the file has, the rules have changed since, and it says so: the saved amounts are what counts.
 /// @caps: For each character, what previewAwardCap (capTracker.js) gives. null for a rejected duel
 /// → an embed
@@ -77,20 +78,22 @@ function buildDuelCalcs(award, caps)
 	populateDuelRewards(fresh);
 	const hasChanged = award.participants.some((p, i) => isOtherAmount(p, fresh.participants[i]));
 
-	// The loser's level decides what there is to share, also in a draw
+	// The loser's level decides what there is to share. A draw can go by both levels
 	const winner = award.participants.find(p => p.win === true), loser = award.participants.find(p => p.win === false);
 	const draw = award.meta.draw === true;
-	const pool = { xp: CAP.DUEL.EXP[loser.level] ?? 0, gp: CAP.DUEL.GP[loser.level] ?? 0 };
+	const levels = getPoolLevels(winner.level, loser.level, draw);
+	const pool = { xp: calcPool(levels, CAP.DUEL.EXP), gp: calcPool(levels, CAP.DUEL.GP) };
+	const source = levels.length > 1 ? `Average of levels ${levels.join(' and ')}` : `Level ${levels[0]}`;
 	const titles = DuelUtils.getDuelResultTitles(winner, loser, draw);
 	const fields = [winner, loser].map((p, i) =>
 	{
 		const at = award.participants.indexOf(p);
-		const share = draw ? 0.5 : p === winner ? SHARE.VICTOR : SHARE.DEFEAT;
+		const share = draw ? DRAW.SHARE : p === winner ? SHARE.VICTOR : SHARE.DEFEAT;
 		return { name: titles[i], value: buildCalcsLines(award, p, { fresh: fresh.participants[at], pool, share, counted: caps?.[at] }).join('\n') };
 	});
 
 	const description = [hasChanged && `${config.emoji.warn} The rules changed since. The saved amounts count`,
-		`**To share** (level ${loser.level}): \`${pool.xp}\` exp, \`${pool.gp}\` gold`, LAYOUT.SPACER].filter(Boolean).join('\n');
+		`**Total Pool**\n${source}: \`${pool.xp}\` exp, \`${pool.gp}\` gold`, LAYOUT.SPACER].filter(Boolean).join('\n');
 	const embed = new EmbedBuilder().setTitle('🧮 Calcs').setThumbnail(THUMB.DUEL).setDescription(description).addFields(fields);
 	return award.status === STATUS.PENDING ? embed.setFooter({ text: 'If approved now. Gold isn\'t given yet' }) : embed.setFooter({ text: 'Gold isn\'t given yet' });
 }
@@ -121,7 +124,7 @@ function buildCalcsLines(award, p, { fresh, pool, share, counted })
 	if (p.reward.xp.override !== undefined)
 		lines.push(`✏️ Exp set by a DM: \`${earned}\``);
 	if (award.status === STATUS.REJECTED)
-		return [...lines, '**Gets `0` exp** (rejected)'];
+		return [...lines, '**Awarded `0` exp** (rejected)'];
 
 	const { xp: fits, total, cap } = calcCappedDuelExp(p.level, earned, counted);
 	// A decided duel's file says what was given
@@ -131,7 +134,7 @@ function buildCalcsLines(award, p, { fresh, pool, share, counted })
 		lines.push(`Daily cap: \`${total - fits}\` + \`${fits}\` = \`${total}\` / \`${cap}\``);
 	if (earned > given)
 		lines.push(`Over the cap: \`${earned - given}\` (not given)`);
-	return [...lines, `**Gets \`${given}\` exp**`];
+	return [...lines, `**Awarded \`${given}\` exp**`];
 }
 
 ///

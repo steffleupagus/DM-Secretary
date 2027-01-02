@@ -1246,8 +1246,8 @@ and Scene 7 say "the notes post" for a correction, read `corrections`, shown in 
 - **Part 2, how it works:** Set Exp in Edit's menu. The pop-up then has a box for the amount above the reason. Refused for levels 0-2, which can't earn exp from duels.
   - **Two menus (owner, 2026-12-19),** so that the list stays short with more than two characters. Duel 21 makes Change Outcome's menu take
     several winners.
-  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the exp limit for the loser's level, as with ⏸️. The
-    winner and the loser stay marked underneath, because that level is needed. Both posts then say "⚖️ Draw" for both (`getDuelResultTitles` in
+  - **Draw (decision 54),** in Change Outcome: `meta.draw` is true, and both get half of the average of both levels' limits (125; before, of the limit for the loser's level). The
+    winner and the loser stay marked underneath, because the rule can be set back to the loser's level. Both posts then say "⚖️ Draw" for both (`getDuelResultTitles` in
     `funcsDuel.js`). In `corrections` its name is "Draw".
   - A whole number up to 99,999 is saved as `reward.xp.override`, next to `calc`. An empty box removes it. `getRewardBeforeCap` in `record.js`
     gives the one that counts. It stays through Undo and Reopen, but a new winner clears it for everyone (decision 53). The winner's
@@ -2715,7 +2715,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
     outcome; Raw, if scenes get it (59), still keeps them.
 54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
-    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit. Replaces 16 for draws;
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125:** the average of both limits). Replaces 16 for draws;
     the old buttons themselves still go.
 55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
     everyone's exp worked out from that, with exp set by hand cleared.
@@ -2849,6 +2849,9 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
    Claude's reading: a scene can't be closed from the channel where nobody wrote, and the DMs' post has no extra warning that one half wasn't confirmed, only the note about the paired channels and the notes about names.
 123. **No separate exp log post for each player of a paired scene — decided (2027-01-01).** Scene 13 is dropped. The one exp log post lists and pings everyone and links to both channels, so it shows who was in the other one. The channel summaries still don't (120, 121). Changes 4. Claude's reading: this goes for tables too.
 124. **No Travel button on duels — decided (2027-01-01).** Duel 16 is dropped. Scenes keep theirs. Changes 24.
+125. **A draw shares the average of both levels' limits — decided (2027-01-01).** For exp and gold, half to each, held to their own limit. Before, it was the limit for the level of whoever was marked as the loser, so the same draw could pay differently. Built with Duel 15.
+    The rule is `DRAW.POOL` in `constants.js`: `'average'`, `'lower'`, `'higher'` or `'loser'` (the rule before), worked out in `rules/pool.js`. If half isn't whole exp, both are rounded up. A draw that was made before a change keeps its amounts, and Calcs says that the rules changed.
+    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw.
 
 ## 17. Risks
 

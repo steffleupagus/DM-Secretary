@@ -211,7 +211,7 @@ function parseLevel(text)
 ///
 /// Make a character the winner, whatever the HP says, or the duel a draw, and work out both sides' amounts from the start. Changes the
 /// award it is given.
-/// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because the loser's level decides how much
+/// A draw is marked in award.meta.draw. The winner and the loser stay marked as they were, because with DRAW.POOL 'loser' (constants.js) that level decides how much
 /// exp there is to share.
 /// Exp set by hand is cleared for everyone, because it was meant for the result as it was: 0 for the loser makes no sense once they
 /// won. The log keeps what was cleared.
@@ -266,7 +266,7 @@ function setExp(award, chosen, amount, { user, at, reason })
 }
 
 ///
-/// Correct one character's level, and work out both sides' amounts again: the loser's level decides them, and each side's own level
+/// Correct one character's level, and work out both sides' amounts again: the loser's level decides them (in a draw maybe both), and each side's own level
 /// limits them. Exp set by hand is cleared for everyone, because it was meant for the old level: staff can set it again if it is still
 /// needed. The log keeps what was cleared. The winner or a draw stays. Only this award changes, not the level the bot has on record.
 /// Changes the award it is given.

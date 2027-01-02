@@ -43,6 +43,7 @@ RPP awards that DMs approve.
   - `types/duel/award.js` is the way in: `funcsDuel.js` calls its `createDuelAward` before a duel is closed. Without an award, the duel stays open.
   - `types/duel/parse.js` finds a duel and reads Avrae's messages (used by `funcsDuel.js`). `award.js` works from that, so a duel is read once.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`, and what of it fits under the daily cap.
+  - `rules/pool.js` says what a duel has to share. For a draw, that goes by `DRAW.POOL` in `constants.js`.
   - `types/duel/details.js` is the Calcs and Inspect buttons on a duel's post: two private views that change nothing.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.
   - `issues.js` shows the warnings and notes about a duel's closing on the approval post. Their texts are `ISSUE` in `constants.js`, and `findDuelIssues` in `types/duel/award.js` works out which a duel has, and `findSceneIssues` in `types/scene/award.js` which a scene has.
