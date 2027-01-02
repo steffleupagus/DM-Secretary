@@ -84,6 +84,9 @@ async function createSceneAward(client, guild, scene, closing)
 		award.closure = { mode: closing.mode, by: closing.by, ...(guesses.length > 0 ? { guesses } : {}) };
 		step = 'issues';
 		const { participants } = award;
+		// An edit may show that an unknown player is the one that is known (updateIssues)
+		if (countKnownPlayers(participants) <= 1)
+			award.closure.mayBeSolo = true;
 		return checkAward(setIssues(award, [...findSceneIssues(award, closing), ...await findMemberIssues(guild, participants), ...findCharacterIssues(award)]));
 	}
 	catch (error)
@@ -127,6 +130,9 @@ function findSceneIssues({ participants, sources }, { mode, by, isTruncated, isP
 
 /// Whether only one player took part, with however many characters. Everyone counts, also who is skipped. An unknown player counts as another one
 const hasOnePlayer = (participants) => new Set(participants.map(p => p.user)).size === 1;
+
+/// How many players took part that the bot knows
+const countKnownPlayers = (participants) => new Set(participants.map(p => p.user).filter(user => user !== ROLEPLAY.UNKNOWN_PLAYER)).size;
 
 /// Whether a scene can't be approved, because nobody earns anything by playing alone. It goes by the warning, not by who is on the post: a long scene has several
 /// posts, and one of them can have just one of its players
@@ -209,8 +215,8 @@ async function findMembers(guild, users)
 /// Work out the issues about each character again, after an edit: merging, splitting and changing characters or players changes them. Only the players
 /// whose entries changed are looked up, so an edit never changes what is said about the others. The issues about the closing stay too. A scene that was
 /// closed before issues were kept has no closure, and gets none.
-/// "Only one player" goes once there are two. The file then remembers that it was there (closure.wasSolo), so that it comes back if another edit, such as Reset,
-/// leaves one player again. Without that, it never comes, because of scenes with several posts (isSoloScene).
+/// "Only one participant" goes once there are two. It comes, or comes back, if an edit leaves one player: after Reset, or when an unknown player turns out to be the
+/// same person. That only goes for a scene that was closed with one known player at most (closure.mayBeSolo), because of scenes with several posts (isSoloScene).
 /// @guild: The server, to look up the players
 /// @before: The award's characters before the edit
 /// @award: The edited award. It isn't changed. → a copy with the new list
@@ -220,15 +226,16 @@ async function updateIssues(guild, before, award)
 	if (!award.closure)
 		return award;
 	const { participants } = award;
-	const wasSolo = award.closure.wasSolo || isSoloScene(award);
+	// A scene that was closed before the file noted this can still have the warning
+	const mayBeSolo = award.closure.mayBeSolo || isSoloScene(award);
 	// Everything of one player, as a text to compare. The order doesn't matter
 	const describe = (list, player) => JSON.stringify(list.filter(({ user }) => user === player).map(({ char, level, names }) => JSON.stringify([char, level, names])).sort());
 	const isChanged = ({ user }) => describe(before, user) !== describe(participants, user);
 	// Nobody is left out: a player who has no entry any more was in it before, so they changed
 	const kept = (award.issues ?? []).filter(({ code, data }) =>
 		code !== 'PART.SOLO' && !EDITABLE_ISSUES.CHARACTER.includes(code) && !(EDITABLE_ISSUES.MEMBER.includes(code) && isChanged(data)));
-	const solo = wasSolo && hasOnePlayer(participants) ? [{ code: 'PART.SOLO', data: {} }] : [];
-	const edited = { ...award, closure: { ...award.closure, ...(wasSolo ? { wasSolo } : {}) } };
+	const solo = mayBeSolo && hasOnePlayer(participants) ? [{ code: 'PART.SOLO', data: {} }] : [];
+	const edited = { ...award, closure: { ...award.closure, ...(mayBeSolo ? { mayBeSolo } : {}) } };
 	return setIssues(edited, [...kept, ...solo, ...await findMemberIssues(guild, participants.filter(isChanged)), ...findCharacterIssues(award)]);
 }
 

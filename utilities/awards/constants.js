@@ -318,7 +318,7 @@ const ISSUE =
 	PART:
 	{
 		/// Only for scenes, which can't be approved then (isSoloScene in types/scene/award.js)
-		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one player' },
+		SOLO: { isWarning: true, isPersonal: false, text: () => 'Only one participant' },
 		/// Nobody knows who played them, so they get nothing. Edit can set the player
 		UNKNOWN_USER: { isWarning: true, isPersonal: true, text: () => 'Unknown player' },
 		/// The player left the server, or their account was deleted

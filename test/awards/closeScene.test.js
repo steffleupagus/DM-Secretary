@@ -393,7 +393,7 @@ test('the DMs are warned about an unusual scene', async (t) =>
 	const { dm: [post] } = await closeScene(t, { names, characters, truncated: true });
 	const { color, description, fields } = post.embeds[0].data;
 	assert.equal(color, ORANGE);
-	assert.equal(description, `### ⚠️ Warnings\n- Auto-closed (unconfirmed)\n- Only partly read: RP\n- Only one player\n${LAYOUT.SPACER}`);
+	assert.equal(description, `### ⚠️ Warnings\n- Auto-closed (unconfirmed)\n- Only partly read: RP\n- Only one participant\n${LAYOUT.SPACER}`);
 	assert.deepEqual(fields.map(field => field.name), ['Alder (5)', 'Brann (Skip)', 'Scene', 'Approval']);
 	assert.ok(!fields[0].value.includes('Low RP'));
 	assert.ok(fields[1].value.endsWith('**Length:** `300` ⚠️ Low RP'), fields[1].value);
@@ -488,7 +488,7 @@ test('every post of a long scene has the warnings that are about it', async (t) 
 	{
 		const { color, description, fields } = post.embeds[0].data;
 		assert.equal(color, ORANGE);
-		assert.ok(description.includes('- Auto-closed (unconfirmed)\n- Only one player'));
+		assert.ok(description.includes('- Auto-closed (unconfirmed)\n- Only one participant'));
 		const isLowHere = awardOf(post).participants.some(p => p.char === 'Guest 30');
 		assert.equal(fields.some(field => field.value.includes('Low RP')), isLowHere);
 		assert.equal(awardOf(post).issues.some(({ code }) => code === 'RP.INSUFFICIENT'), isLowHere);

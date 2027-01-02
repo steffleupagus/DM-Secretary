@@ -415,7 +415,7 @@ async function getSceneEditRefusal(message, award)
 }
 
 /// The approval post with the award's characters. The link to the scene, the field that says it is waiting, and the note stay. The issues are put on
-/// again (issues.js), at the top too, because "Only one player" can come or go. So is the orange, which goes if the edit took away the last warning
+/// again (issues.js), at the top too, because "Only one participant" can come or go. So is the orange, which goes if the edit took away the last warning
 function buildEditedSceneEmbed(message, award)
 {
 	const { color, ...embed } = message.embeds[0].toJSON();

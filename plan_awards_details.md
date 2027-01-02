@@ -2170,9 +2170,9 @@ As planned:
 **Part 3, only one player. Built 2027-01-01; to be run on Replit and in DEV.**
 
 - `attachAwardFiles` and `buildSceneButtons` grey out Approve while the award has `PART.SOLO` (`isSoloScene`). `approveScene` refuses as well, for a click on a post that Discord hasn't refreshed, or from before this rule. An approval that was cut off can still be finished.
-- Edit (`updateIssues`) takes `PART.SOLO` away once the post has two players, from the post too. It never adds it to another scene: a long scene has several posts, and one of them can have just one player. The file remembers a scene that had it (`closure.wasSolo`),
-  so that it comes back if Reset or another edit leaves one player again.
-- An unknown player counts as another one, as before. So a player with a Tupper that nobody could identify can be approved, with the warning "Unknown player".
+- Edit (`updateIssues`) takes `PART.SOLO` away once the post has two players, from the post too. It adds it if an edit leaves one player: after Reset, or when an unknown player turns out to be the same person.
+  That only goes for a scene that was closed with one known player at most (`closure.mayBeSolo`), because a long scene has several posts, and one of them can have just one of its players.
+- An unknown player counts as another one (decision 122). So a player with a Tupper that nobody could identify can be approved, with the warning "Unknown player".
 - Undo keeps it greyed out. Reject, Edit and Note always work.
 - *Done when:* a scene with one player can't be approved until Edit gives it a second one, and one player in each of two paired channels can be approved.
 
@@ -2791,7 +2791,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 94. **Closing from the message menu isn't a warning — decided (2026-12-28).** Staff close sessions that way as part of their work, so the approval post only has a note with who did it, and doesn't turn orange for it. For duels and scenes. "Closed by someone who didn't take part" is only a warning for the commands.
 95. **No notes about the daily cap or about long scenes — decided (2026-12-28).** `AWARD.CAPPED` and `SOURCE.LONG_SPAN` are dropped from the approval posts of every type: they are irrelevant to the DMs.
 96. **Replaced by 116.** **Scenes with only one player are refused — decided (2026-12-28), to be built with split-channel scenes (Scene 11).** Not before, because a player who is alone in one channel may be playing with someone in its paired channel.
-97. **"Only one player" is a warning, not a note — decided (2026-12-28).** Until 96 is built.
+97. **"Only one participant" is a warning, not a note — decided (2026-12-28).** Until 96 is built.
 98. **What a name match gives — decided (2026-12-28).** 90% or more: that character. 75% to 90%, or whole words that match just one character: that character, with a note. Less: the player's only character, with a note, or an NPC with a note if they have several. The same with
     and without Tupperbox. An NPC whose player has none of `npcRoles` and `legacyRoles` gets a warning. Part 5 of the warnings (Scene 8).
 99. **An unknown player only gets a warning — decided (2026-12-28).** They are rare, and Edit can set the player afterwards. No automatic Tupper lookup when a scene is closed.
@@ -2833,6 +2833,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 119. **Characters with the same name are kept apart by their player — decided (2027-01-01).** Before, two players with the same name kept a scene from being closed, and if the bot couldn't tell their Tuppers apart by name and picture, all posts would have gone to the first one. Tupper posts are looked up all at once, one lookup per channel, and name and picture are only used for posts without a record.
 120. **In paired channels, each summary only shows the characters of its own channel — decided (2027-01-01).** So nobody sees there who was in the other one. Only the players in the command's own channel are asked to confirm (Claude's reading, as a ping shows who it is).
 121. **In paired channels, the other channel is closed like an auto-closed scene — decided (2027-01-01).** Whoever closes the scene may not know what went on there. So its names aren't asked about, it gets the auto-closed summary and a scene break, and neither channel's summary mentions the other. The DMs still get one approval post for both.
+122. **An unknown player counts as a second player — decided (2027-01-01).** So a scene with one known and one unknown player can be approved. The DMs see the warning "Unknown player", and can set the player with Edit. If that turns out to be the same person, Approve is greyed out after all, with the warning "Only one participant" (owner, 2027-01-01).
    Claude's reading: a scene can't be closed from the channel where nobody wrote, and the DMs' post has no extra warning that one half wasn't confirmed, only the note about the paired channels and the notes about names.
 
 ## 17. Risks

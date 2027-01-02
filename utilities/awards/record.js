@@ -32,7 +32,7 @@ function createAward({ type, sources = [] })
 		// The award.js of each type adds:
 		//   closure   who closed it, and from where: { mode: 'command' or 'menu', by }. For a scene that closed by itself: { mode: 'archive', by: null }.
 		//             A scene can also have guesses, the names that the bot chose a character for (findCharacterIssues in types/scene/award.js),
-		//             and wasSolo: true if it was closed with only one player and has been edited (updateIssues there)
+		//             and mayBeSolo: true if it was closed with one known player at most, whether or not there were unknown ones (updateIssues there)
 		//   issues    the warnings and notes for DMs, if there are any: [{ code, data }], see ISSUE in constants.js
 	};
 }

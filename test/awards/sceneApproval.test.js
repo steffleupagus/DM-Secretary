@@ -1032,7 +1032,7 @@ test('the warnings stay through Note, Edit, Reject and Undo', async (t) =>
 {
 	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: CORIN }])));
 	const { post, award, logs, click } = await makeScene(t, { answers: ['Corin Vale', 'Brann'] });
-	const hasWarning = () => post.embeds[0].data.description.split('Only one player').length === 2 && post.embeds[0].data.color === 0xE67E22;
+	const hasWarning = () => post.embeds[0].data.description.split('Only one participant').length === 2 && post.embeds[0].data.color === 0xE67E22;
 	assert.ok(hasWarning());
 	writeNote('Kept');
 	answerWith({ silent: false, reason: null });
@@ -1042,7 +1042,7 @@ test('the warnings stay through Note, Edit, Reject and Undo', async (t) =>
 		assert.ok(hasWarning(), button);
 	}
 	const [log] = logs.values();
-	assert.ok(!JSON.stringify(log.embeds).includes('Only one player'));
+	assert.ok(!JSON.stringify(log.embeds).includes('Only one participant'));
 	await click('scene.undo');
 	assert.ok(hasWarning(), 'scene.undo');
 	assert.deepEqual([award().status, award().issues.map(({ code }) => code)], ['pending', ['CLOSE.AUTO', 'PART.SOLO']]);
@@ -1076,7 +1076,7 @@ test('a scene with only one player can\'t be approved, but it can be rejected an
 test('a scene with one player can be approved once Edit gives it a second, and not after Reset', async (t) =>
 {
 	const { post, award, click } = await makeSoloScene(t, { answers: ['Corin Vale', 'Skip', 'Guard', 'Change Player', ALDER, 'Alder', 'Alder', 'Reset', 'Guard', 'Change Player', ALDER, 'Alder'] });
-	const before = buttonsOf(post), read = () => [greyedOut(post), award().issues.some(({ code }) => code === 'PART.SOLO'), post.embeds[0].data.description.includes('Only one player')];
+	const before = buttonsOf(post), read = () => [greyedOut(post), award().issues.some(({ code }) => code === 'PART.SOLO'), post.embeds[0].data.description.includes('Only one participant')];
 	// Another character of the same player changes nothing
 	for (const expected of [[['scene.approve'], true, true], [[], false, false], [['scene.approve'], true, true], [[], false, false]])
 	{
@@ -1089,6 +1089,21 @@ test('a scene with one player can be approved once Edit gives it a second, and n
 	assert.equal(award().status, 'approved');
 	await click('scene.undo');
 	assert.deepEqual(greyedOut(post), []);
+});
+
+// An unknown player counts as a second one, until a DM finds out that it was the same person. Another edit, or another player, changes nothing
+test('a scene with an unknown player can\'t be approved any more once Edit says it is the same player', async (t) =>
+{
+	t.mock.method(CharUtils, 'getCharacters', () => []);
+	changeScene(t, Object.fromEntries(Object.entries(SCENE).map(([name, one]) => [name, { ...one, user: name === 'Guard' ? 'Unknown' : CORIN }])));
+	const { post, award, click } = await makeScene(t, { answers: ['Innkeeper', 'Skip', 'Guard', 'Change Player', CORIN, 'NPC', 'Guard', 'Reset', 'Guard', 'Change Player', ALDER, 'NPC'] });
+	const read = () => [greyedOut(post), award().issues.some(({ code }) => code === 'PART.SOLO'), post.embeds[0].data.description?.includes('Only one participant') ?? false];
+	assert.deepEqual(read(), [[], false, false]);
+	for (const expected of [[[], false, false], [['scene.approve'], true, true], [[], false, false], [[], false, false]])
+	{
+		await click('scene.edit');
+		assert.deepEqual(read(), expected);
+	}
 });
 
 // A long scene has more than one post, and one of them can have just one of its players. So an edit alone never makes a scene one with one player

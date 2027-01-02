@@ -460,13 +460,13 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
 #### Scene 8, part 4: warnings on how a scene was closed (built 2026-12-29; works in DEV, owner, 2026-12-30)
 
 - **What DMs notice** on a scene's approval post, shown as on duels: the warnings at the top, an orange post, and "ℹ️ Info" below the warnings (owner, 2026-12-30).
-  - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one player. In a character's field, behind the length: ⚠️ Low RP
+  - Warnings: Closed by non-participant @name (only with `/scene`) · Only partly read: RP · Only one participant. In a character's field, behind the length: ⚠️ Low RP
   - Info: Force close by @name (from the message menu)
   - The footer ends with when the scene was closed, in their own time zone, instead of the server's time.
 - **What players notice on an approved scene's exp log post:** the field "Log Your Rewards", as on duels (owner, 2026-12-30). It comes last, below the link to the scene. A rejected scene doesn't have it.
 - **When the daily cap resets** is now a line in that field, "**Daily Cap Reset**" with the time, on duels and scenes (owner, 2026-12-31). It was a field of its own, "Daily Cap". Posts sent before keep it.
 - **Low RP** is for a character who wrote too little to earn anything. They already showed as "Skip", the same as someone who was left out on purpose. Edit works it out again, because merging or splitting changes it.
-- **Only one player** counts everyone on the post, also who is skipped. An unknown player counts as another one.
+- **Only one participant** counts everyone on the post, also who is skipped. An unknown player counts as another one (decision 122).
 - **Only partly read** comes from 500 messages on (in each direction, from the message menu).
 - **A long scene** has several posts, which DMs decide one by one. What is about the whole scene is on each of them.
 - **Nothing is blocked,** no exp changes, and players see none of it.
@@ -478,7 +478,7 @@ Proposed on 2026-12-28, with the owner's changes. Too much for one review, so ea
   1. A normal `/scene` that you took part in, with a second player: no warnings, and "Closed" with your own time.
   2. `/scene` by someone who wrote nothing: "Closed by non-participant".
   3. Close a scene from the message menu: only "Force close" in Info, and the post isn't orange for it.
-  4. A scene with only your own characters, one of whom wrote about 300 characters: "Only one player", and "Low RP" on that character. Then use Edit to merge them into another: "Low RP" goes. Reset brings it back.
+  4. A scene with only your own characters, one of whom wrote about 300 characters: "Only one participant", and "Low RP" on that character. Then use Edit to merge them into another: "Low RP" goes. Reset brings it back.
   5. Note, Approve and Undo on such a post: the warnings stay. The exp log post has none.
   6. "Conclude Scene (Auto)": the footer ends with "Scene auto-closed" and the time.
   7. `/scene` with two players: one 👍 is enough. Again, run by a Helper who isn't in the scene and has no Staff or Moderator role: their 👍 counts.
@@ -1039,9 +1039,10 @@ on one branch. They go live together, because a scene with one player in each ch
    - The approval post links to both starts and has the note "From 2 paired channels". A partner that can't be read gives a warning instead.
    - In a channel where nobody wrote, the answer is "No Scene To Close", and the partner stays open too. Otherwise someone would close a scene that they know nothing about.
    - **Test in DEV:** DEV is on the same server, so `/scenedev` posts in both real channels. Start with its "private" option or "Just a test", or pair two test channels in the DEV config.
-3. **Only one player (built 2027-01-01; to be run on Replit and in DEV).** The scene is still closed, with the warning, but Approve is greyed out. The players of both channels count. If a DM changes the player of a character with Edit, so that there are two, Approve works again.
+3. **Only one participant (built 2027-01-01; to be run on Replit and in DEV).** The scene is still closed, with the warning, but Approve is greyed out. The players of both channels count. If a DM changes the player of a character with Edit, so that there are two, Approve works again.
    If Reset or another edit then leaves one player again, it is greyed out again. Archived threads do the same.
-   - **Test in DEV:** alone, a scene can't be approved any more. Use two characters, and give one to another player with Change Player, or click Unknown (DEV) for it.
+   An unknown player counts as a second one. If a DM sets them to the same person with Change Player, Approve is greyed out after all (decision 122).
+   - **Test in DEV:** alone, a scene can't be approved any more. Use two characters, and give one to another player with Change Player, or click Unknown (DEV) for it. Then set that one to yourself with Change Player: Approve is greyed out again.
 
 Things to know:
 - **A thread isn't part of a pair,** because nothing says which thread belongs to which. A thread of a paired channel closes by itself, as now. Only threads are archived, so archiving never closes a partner (changes decision 5).
