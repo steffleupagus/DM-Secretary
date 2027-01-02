@@ -1590,6 +1590,16 @@ On the shelf: D1b (see "Finished on the shelf").
 - Teams/multi-party exp (including `poolShare`, which is 1v1 only until then) with `SHARE` pool maths and partial victory behind a constant.
 - Gold isn't shown yet. Team gold uses the same shares (§8.4) and is checked and shown in Duel 22.
 
+**Part 1, built 2027-01-02 on `duel_teams`: the maths.** Apart from the rule for draws, nothing live uses it yet, because `checkParticipants` in `award.js` and `verifyParticipants` in `funcsDuel.js` still refuse more than two characters.
+
+- `calcTeamRewards` in `rules/team.js` works out exp and gold for three or more, and `populateDuelRewards` uses it. It only needs `win`, `level` and `hp`, so there are no teams in the file: there is the winning side and everyone else. Duel 21 adds teams if they are still needed.
+- A 1v1 keeps its own sums. There the loser gets the rest of the pool, where here each amount is rounded by itself, which can differ by 1.
+- `SHARE.PARTIAL` is 50%. `PARTIAL_VICTORY.ENABLED` turns it off. Whether the losers have a partial victory goes by the exp limits, for gold too.
+- **Draws (decision 131):** `getPoolLevels` and `calcTeamDrawPool` in `rules/pool.js` give a pool for each side, which are only different with `DRAW.POOL` 'opponent'. Calcs then has a line for each.
+- **Part 2** has to keep Calcs from breaking on a group duel until Duel 20: `buildDuelCalcs` needs one winner and one loser.
+- **Part 3** has to decide what a draw is if nobody was marked as a winner yet, because the maths needs two sides.
+- **Part 4** has to refuse more than 23 characters, and measure the approval post.
+
 ### Duel 20 — Group duels: Calcs
 
 - The Calcs breakdown for team maths: exp here, gold with Duel 22.
@@ -2750,7 +2760,7 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
     set by hand was meant for the result as it was. The log keeps what was cleared. Replaces "overrides stay on top" for a change of
     outcome; Raw, if scenes get it (59), still keeps them.
 54. **Draw is an outcome — decided (2026-12-19).** Change Outcome offers a Draw next to the characters, so a draw isn't made by typing both
-    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125 and 129:** the limit for the lower level). Replaces 16 for draws;
+    amounts. It gives what ⏸️ gives: half of the limit for the loser's level to each, held to their own limit (**changed by 125, 129 and 131:** half of the limit for the other side's level). Replaces 16 for draws;
     the old buttons themselves still go.
 55. **Recalculate — decided (2026-12-19).** Both of Edit's menus offer it: the winner by the standard rule (the only one standing), and
     everyone's exp worked out from that, with exp set by hand cleared.
@@ -2886,16 +2896,18 @@ only Table 3), and **35** (exp past the daily cap; blocks Duel 22 and Duel 23).
 124. **No Travel button on duels — decided (2027-01-01).** Duel 16 is dropped. Scenes keep theirs. Changes 24.
 125. **A draw shares the average of both levels' limits — decided (2027-01-01).** For exp and gold, half to each, held to their own limit. Before, it was the limit for the level of whoever was marked as the loser, so the same draw could pay differently. Built with Duel 15.
     The rule is `DRAW.POOL` in `constants.js`: `'average'`, `'lower'`, `'higher'` or `'loser'` (the rule before), worked out in `rules/pool.js`. If half isn't whole exp, both are rounded up. A draw that was made before a change keeps its amounts, and Calcs says that the rules changed.
-    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw. **Changed by 129:** `'lower'`.
+    With levels far apart, the higher level gets more from a draw than from a win (level 20 against 5: 1550, not 375). The owner knows and keeps the average, as only staff can declare a draw. **Changed by 129:** `'lower'`, and by **131:** `'opponent'`.
 126. **An archived duel that is still going on, or isn't a 1v1, is posted in the debug channel — decided (2027-01-01).** It stays open, and staff clean it up. Duels that aren't 1v1 must close properly once group duels are supported (Duel 19).
 127. **Edit keeps its roles for a duel without a winner — decided (2027-01-01).** Only Staff, Moderators and Builders set the winner of an auto-closed duel that has none. Helpers can't approve it until then.
 128. **A duel where both fell can be a draw — decided (2027-01-01).** The menu that asks who won offers a draw, only if both are at 0 HP. Picking a winner stays 75% and 25%. An archived one is a draw without asking. Built with Duel 18.
-129. **A draw shares the limit for the lower level — decided (2027-01-01).** Changes 125, because players can now pick a draw themselves. A draw then never gives more than a win.
+129. **A draw shares the limit for the lower level — decided (2027-01-01), changed by 131.** Changes 125, because players can now pick a draw themselves. A draw then never gives more than a win.
 130. **Duel 19: who won, and partial victory — decided (2027-01-01).**
     - **Closing** a duel with more than two characters always asks for the winning side, with a menu where several can be picked. Everyone else lost.
     - **Archived,** it goes by HP: whoever is standing won, with a warning. If everyone or nobody is standing, it is undecided. Edit has to take several winners for that, so this moves from Duel 21 to Duel 19.
     - **Partial victory** is as in the older attempt, for more than two characters only. A winner at 0 HP gets 50% instead of 75% for their part. If the limits of the knocked-out winners add up to at least the losers' own, the losing side shares 50% of those instead of 25% of its own.
       One setting turns it off. Its comment says what each choice does to the award.
+131. **In a draw, each side gets half of the other side's limit — decided (2027-01-02).** The owner's idea, for 1v1 and for teams, where the limits of a side are added up. Held to everyone's own limit. Changes 129, which stays as the setting `'lower'`.
+    A draw still never gives more than a win, and with everyone down it gives the same as partial victory. A side whose opponent has at least twice its limit gets its full limit, as for a win. The owner knows.
 
 ## 17. Risks
 

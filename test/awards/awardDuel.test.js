@@ -122,12 +122,12 @@ test('the confirmed winner wins', async (t) => {
 	assert.deepEqual(award.participants.map(p => [p.char, p.win, p.reward.xp.calc]), [['Alder', false, 125], ['Corin Vale', true, 375]]);
 });
 
-/// A draw is marked in the award, with half of the pool for each. The warning says that it was picked, if it was
+/// A draw is marked in the award, with half of the other's limit for each. The warning says that it was picked, if it was
 test('a duel can be closed as a draw', async (t) => {
 	const { award } = await makeAward(t, { duel: { ...makeDuel(), draw: true }, closing: { pickedBy: CORIN } });
 	assert.equal(award.meta.draw, true);
-	// Half of the limit for level 5, the lower one
-	assert.deepEqual(award.participants.map(p => p.reward.xp.calc), [250, 250]);
+	// Level 5 gets half of level 6's limit, and the other way around
+	assert.deepEqual(award.participants.map(p => p.reward.xp.calc), [300, 250]);
 	assert.deepEqual(award.issues[0], { code: 'DUEL.PICKED_WINNER', data: { user: CORIN, draw: true } });
 });
 

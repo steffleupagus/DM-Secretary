@@ -5,13 +5,15 @@
 const { CAP } = require('../../constants.js');
 const { calcDuelExp } = require('../../rules/exp.js');
 const { calcDuelGold } = require('../../rules/gold.js');
+const { calcTeamRewards } = require('../../rules/team.js');
 
 ///
-/// Fill in both characters' exp and gold. Changes the award it is given.
-/// Works in three steps: clear any earlier amounts, find the winner and the loser, then write what each has earned.
-///   award.meta.draw      true for a draw, from closing (award.js) or from a DM (edit.js). The winner and the loser stay marked, but share equally
-///   award.participants   the two characters, each with:
+/// Fill in everyone's exp and gold. Changes the award it is given.
+/// Works in three steps: clear any earlier amounts, check that someone won and someone lost, then write what each has earned.
+///   award.meta.draw      true for a draw, from closing (award.js) or from a DM (edit.js). The winner and the loser stay marked, but each gets half of their pool
+///   award.participants   the characters, two or more, each with:
 ///     level
+///     hp                 what they had left. Only read with more than two characters (PARTIAL_VICTORY in constants.js)
 ///     win                true, false, or null while nobody knows who won
 ///     mult               filled in: the exp as a part of the character's limit (see rules/exp.js)
 ///     reward.xp.calc     filled in: exp, before the daily limit
@@ -19,11 +21,11 @@ const { calcDuelGold } = require('../../rules/gold.js');
 ///
 function populateDuelRewards(award)
 {
-	// Both characters, in whichever order they were listed
+	// Everyone, in whichever order they were listed
 	const all = award.participants;
-	// Only 1v1 duels are supported, so anything else is a bug: stop rather than give a wrong amount
-	if (all.length !== 2)
-		throw new TypeError(`Duel maths needs exactly 2 characters, got ${all.length}`);
+	// A duel with nobody to fight is a bug: stop rather than give a wrong amount
+	if (all.length < 2)
+		throw new TypeError(`Duel maths needs at least 2 characters, got ${all.length}`);
 
 	// Start from nothing, so that working the same award out again can't leave old amounts behind
 	for (const p of all)
@@ -34,8 +36,15 @@ function populateDuelRewards(award)
 	if (!winner || !loser)
 		return;
 
-	// Both levels go in: the loser's level decides the amounts, or for a draw DRAW.POOL in constants.js, and each side's own level sets their limit
 	const draw = award.meta?.draw === true;
+	// More than two: one side against everyone else
+	if (all.length > 2)
+	{
+		calcTeamRewards(all, draw).forEach(({ xp, gp }, i) => setCalcReward(all[i], calcDuelMult(all[i].level, xp), xp, gp));
+		return;
+	}
+
+	// A 1v1. Both levels go in: the loser's level decides the amounts, or for a draw DRAW.POOL in constants.js, and each side's own level sets their limit
 	const exp = calcDuelExp(winner.level, loser.level, draw), gold = calcDuelGold(winner.level, loser.level, draw);
 	// Write each side's amounts on the award
 	setCalcReward(winner, exp.winner.mult, exp.winner.xp, gold.winner);

@@ -12,7 +12,7 @@ RPP awards that DMs approve.
   or a decision changes, update both files.
 - **Why small pieces:** several earlier attempts, and one finished 100-file version, were too big for the owner to review.
   Each piece is something the live bot uses straight away, about 300 lines of new bot code or less.
-- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (done), Scene 11 with 12 (done), Scene 13 (dropped), Duel 15 (done), Duel 16 (dropped), Duel 17 (done), Duel 18 (in progress), Duels 19-25, then tables.
+- **Order:** Duels 1-13 (done), Scenes 1-7 (done), Duel 14 with Scene 8 (done), Scene 9 (done), Scene 10 (done), Scene 11 with 12 (done), Scene 13 (dropped), Duel 15 (done), Duel 16 (dropped), Duel 17 (done), Duel 18 (done), Duel 19 (in progress), Duels 20-25, then tables.
   Work only on the current piece. Don't build anything for a later one.
 - **Branches:** each piece gets a fresh branch from `main`, built in parts that the owner reviews one at a time.
 - **The owner must be able to explain every part.** After each part, describe in plain words what each file does, what
@@ -46,6 +46,7 @@ RPP awards that DMs approve.
   - `types/duel/players.js` finds out whose character a name in a duel is: from their turn, or else from who wrote in the roleplay. `funcsDuel.js` asks if that isn't clear
     (`askDuelPlayer` in `closingPrompts.js`). An archived duel then stays open.
   - `types/duel/calc.js` works out what an award earns, with the sums in `rules/`, and what of it fits under the daily cap.
+  - `rules/team.js` has the sums for more than two characters, with partial victory (`PARTIAL_VICTORY` in `constants.js`). Nothing live uses it until the last part of Duel 19.
   - `rules/pool.js` says what a duel has to share. For a draw, that goes by `DRAW.POOL` in `constants.js`.
   - `types/duel/details.js` is the Calcs and Inspect buttons on a duel's post: two private views that change nothing.
   - `approval.js`, `undo.js`, `notes.js` and `edit.js` are the buttons on the approval post, sent there by `cmd_EndDuel.js`.

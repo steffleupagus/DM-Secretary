@@ -2587,6 +2587,17 @@ test('Calcs on a rejected duel', async (t) => {
 	assert.deepEqual(calcLines(result).map(lines => lines.slice(2)), [['**Awarded `0` exp** (rejected)'], ['**Awarded `0` exp** (rejected)']]);
 });
 
+/// If each side has a pool of its own, Calcs shows both, with whose they are. Each gets half of the other's limit
+test('Calcs shows a draw that goes by the opponent', async (t) => {
+	t.after(() => { DRAW.POOL = 'average'; });
+	DRAW.POOL = 'opponent';
+	const result = await approve(t, { first: ['duel.edit'], button: 'duel.calcs', editAs: 'outcome-draw' });
+	assert.equal(lastShown(result).description,
+		`**Total Pool**\nAlder · Level 6: \`600\` exp, \`24\` gold\nCorin Vale · Level 5: \`500\` exp, \`16\` gold\n${LAYOUT.SPACER}`);
+	assert.deepEqual(calcLines(result).map(([xp, gold]) => [xp, gold]), [
+		['Exp: `600` × 50% = `300`', 'Gold: `24` × 50% = `12`'], ['Exp: `500` × 50% = `250`', 'Gold: `16` × 50% = `8`']]);
+});
+
 /// A draw shares the average of both levels in halves, and exp set by hand is shown next to the calculated amount
 test('Calcs shows a draw and exp set by hand', async (t) => {
 	const result = await approve(t, { first: ['duel.edit', 'duel.edit'], button: 'duel.calcs', editAs: ['outcome-draw', 'xp-1'], amountAs: '100' });

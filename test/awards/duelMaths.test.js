@@ -2,15 +2,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { CAP, DRAW } = require('../../utilities/awards/constants.js');
+const { CAP, DRAW, PARTIAL_VICTORY } = require('../../utilities/awards/constants.js');
 const { calcDuelExp } = require('../../utilities/awards/rules/exp.js');
 const { calcDuelGold } = require('../../utilities/awards/rules/gold.js');
+const { calcTeamRewards } = require('../../utilities/awards/rules/team.js');
 const { populateDuelRewards } = require('../../utilities/awards/types/duel/calc.js');
 
 /// Every level there is: 0 to 20
 const LEVELS = Array.from({ length: 21 }, (_, level) => level);
 
-/// An award with two characters, holding only what populateDuelRewards() uses. The first one wins unless `wins` says otherwise.
+/// An award with these characters, holding only what populateDuelRewards() uses, without the HP. The first one wins unless `wins` says otherwise.
 function makeAward(levels, wins = [true, false])
 {
 	return { participants: levels.map((level, i) =>
@@ -68,10 +69,11 @@ function setDrawPool(t, rule)
 	t.after(() => { DRAW.POOL = before; });
 }
 
-/// What each rule for a draw (DRAW.POOL) takes as the pool, from the marked winner's and the marked loser's limit
-const DRAW_POOLS = { average: (w, l) => (w + l) / 2, lower: Math.min, higher: Math.max, loser: (w, l) => l };
+/// What each rule for a draw (DRAW.POOL) takes as the pool, from the marked winner's and the marked loser's limit: [the winner's, the loser's]
+const DRAW_POOLS = { opponent: (w, l) => [l, w], average: (w, l) => Array(2).fill((w + l) / 2), lower: (w, l) => Array(2).fill(Math.min(w, l)),
+	higher: (w, l) => Array(2).fill(Math.max(w, l)), loser: (w, l) => [l, l] };
 
-/// A draw gives both sides half of the pool, each held to their own limit. Tries every pair of levels with every rule, and checks that it is
+/// A draw gives both sides half of their pool, each held to their own limit. Tries every pair of levels with every rule, and checks that it is
 /// always whole exp
 for (const [rule, poolOf] of Object.entries(DRAW_POOLS))
 	test(`a draw follows the rule for every pair of levels: ${rule}`, (t) => {
@@ -80,14 +82,27 @@ for (const [rule, poolOf] of Object.entries(DRAW_POOLS))
 		for (const w of LEVELS)
 			for (const l of LEVELS)
 			{
-				const exp = calcDuelExp(w, l, true), half = Math.round(poolOf(EXP[w], EXP[l]) / 2);
-				assert.deepEqual([exp.winner.xp, exp.loser.xp], [Math.min(half, EXP[w]), Math.min(half, EXP[l])], `${w} draws with ${l}`);
-				const halfGold = poolOf(GP[w], GP[l]) / 2;
-				assert.deepEqual(calcDuelGold(w, l, true), { winner: Math.min(halfGold, GP[w]), loser: Math.min(halfGold, GP[l]) });
+				const exp = calcDuelExp(w, l, true), [won, lost] = poolOf(EXP[w], EXP[l]).map(pool => Math.round(pool / 2));
+				assert.deepEqual([exp.winner.xp, exp.loser.xp], [Math.min(won, EXP[w]), Math.min(lost, EXP[l])], `${w} draws with ${l}`);
+				const [wonGold, lostGold] = poolOf(GP[w], GP[l]).map(pool => pool / 2);
+				assert.deepEqual(calcDuelGold(w, l, true), { winner: Math.min(wonGold, GP[w]), loser: Math.min(lostGold, GP[l]) });
 			}
 	});
 
-/// The rule that the owner chose, written out: level 5 and level 6 have 550 exp and 20 gold together, whoever was ahead
+/// The examples in constants.js, written out, for level 5 and level 20. The comment there has to be changed with these
+test('a draw between level 5 and level 20 gives what the setting\'s comment says', (t) => {
+	const expOf = (w, l, draw) => { const { winner, loser } = calcDuelExp(w, l, draw); return [winner.xp, loser.xp]; };
+	for (const [rule, expected] of [['opponent', [500, 250]], ['average', [500, 1550]], ['lower', [250, 250]], ['higher', [500, 2850]]])
+	{
+		setDrawPool(t, rule);
+		assert.deepEqual(expOf(5, 20, true), expected, rule);
+		// The same whoever was ahead
+		assert.deepEqual(expOf(20, 5, true), [...expected].reverse(), rule);
+	}
+	assert.deepEqual([expOf(5, 20, false), expOf(20, 5, false)], [[500, 1425], [375, 125]]);
+});
+
+/// The rule 'average', written out: level 5 and level 6 have 550 exp and 20 gold together, whoever was ahead
 test('a draw with the average gives the same whoever was ahead', (t) => {
 	setDrawPool(t, 'average');
 	for (const [w, l] of [[5, 6], [6, 5]])
@@ -113,12 +128,14 @@ test('the setting for a draw is one of the rules', () => {
 	assert.ok(Object.hasOwn(DRAW_POOLS, DRAW.POOL));
 });
 
-/// Players can pick a draw themselves when both are down, so it must never pay more than winning would. Goes by the real setting
-test('a draw never gives more than a win', () => {
-	for (const a of CAP.DUEL.EXP.keys())
-		for (const b of CAP.DUEL.EXP.keys())
-			assert.ok(calcDuelExp(a, b, true).winner.xp <= calcDuelExp(a, b).winner.xp, `${a} against ${b}`);
-});
+/// Players can pick a draw themselves when both are down, so it must never pay more than winning would. Goes by the real setting, and by the safer one
+for (const rule of new Set([DRAW.POOL, 'lower']))
+	test(`a draw never gives more than a win: ${rule}`, (t) => {
+		setDrawPool(t, rule);
+		for (const a of LEVELS)
+			for (const b of LEVELS)
+				assert.ok(calcDuelExp(a, b, true).winner.xp <= calcDuelExp(a, b).winner.xp, `${a} against ${b}`);
+	});
 
 /// Besides the exp, each side gets a "mult": how much of their own limit the exp is, from 0 to 1. Checks it for a
 /// winner at their limit, a loser below theirs, and a level whose limit is 0.
@@ -175,8 +192,114 @@ test('populateDuelRewards gives nothing without a winner, and clears earlier amo
 	assert.deepEqual(award.participants.map(p => p.mult), [0, 0]);
 });
 
-/// The duel maths only works for a 1v1. One character or three must give an error, not a wrong amount.
-test('populateDuelRewards refuses anything but two characters', () => {
+/// A duel needs an opponent. One character or none must give an error, not a wrong amount.
+test('populateDuelRewards refuses fewer than two characters', () => {
 	assert.throws(() => populateDuelRewards(makeAward([5])), TypeError);
-	assert.throws(() => populateDuelRewards(makeAward([5, 6, 7], [true, false, false])), TypeError);
+	assert.throws(() => populateDuelRewards(makeAward([])), TypeError);
+});
+
+// ── More than two characters ────────────────────────────────────────────
+
+/// Use a setting for partial victory in a test, and put the real one back afterwards
+function setPartialVictory(t, isEnabled)
+{
+	const before = PARTIAL_VICTORY.ENABLED;
+	PARTIAL_VICTORY.ENABLED = isEnabled;
+	t.after(() => { PARTIAL_VICTORY.ENABLED = before; });
+}
+
+/// The exp of a duel between teams. Each side is a list of [level, hp], the winners first. → the winners' exp, then the losers'
+function teamExp(winners, losers, draw = false)
+{
+	const characters = [[winners, true], [losers, false]].flatMap(([side, win]) => side.map(([level, hp]) => ({ level, hp, win })));
+	return calcTeamRewards(characters, draw).map(({ xp }) => xp);
+}
+
+/// Duels between teams: name, winners and losers as [level, hp], then the exp with partial victory on and off, winners first. Level 5 has a limit
+/// of 500 and level 6 of 600. The rows with everyone at level 6 are the examples in constants.js
+const TEAM_DUELS = [
+	['2 v 1, both winners standing',			[[6, 9], [6, 9]], [[6, 0]],				[225, 225, 150],		[225, 225, 150]],
+	['2 v 1, one winner down',					[[6, 9], [6, 0]], [[6, 0]],				[225, 150, 300],		[225, 225, 150]],
+	['2 v 2, both winners standing',			[[6, 9], [6, 9]], [[6, 0], [6, 0]],		[450, 450, 150, 150],	[450, 450, 150, 150]],
+	['2 v 2, one winner down',					[[6, 9], [6, 0]], [[6, 0], [6, 0]],		[450, 300, 150, 150],	[450, 450, 150, 150]],
+	['2 v 2, both winners down',				[[6, 0], [6, 0]], [[6, 0], [6, 0]],		[300, 300, 300, 300],	[450, 450, 150, 150]],
+	// The pool is 1200, and 75% of it is more than one character can get
+	['1 v 2, winner at the limit',				[[6, 9]], [[6, 0], [6, 0]],				[600, 150, 150],		[600, 150, 150]],
+	// The one who is down can get 500, which is less than the loser's 600
+	['2 v 1, too little taken down',			[[6, 9], [5, 0]], [[6, 0]],				[245, 136, 150],		[245, 205, 150]],
+	// A level 2 has no limit: they get nothing, and add nothing to the pool
+	['with a level 2 on each side',				[[6, 9], [2, 9]], [[6, 0], [2, 0]],		[450, 0, 150, 0],		[450, 0, 150, 0]],
+	['losers who can\'t get any',				[[6, 9], [6, 0]], [[2, 0]],				[0, 0, 0],				[0, 0, 0]],
+];
+
+/// Runs each row with the setting on, and then off
+for (const [label, winners, losers, on, off] of TEAM_DUELS)
+	test(`teams: ${label}`, (t) => {
+		setPartialVictory(t, true);
+		assert.deepEqual(teamExp(winners, losers), on);
+		PARTIAL_VICTORY.ENABLED = false;
+		assert.deepEqual(teamExp(winners, losers), off);
+	});
+
+/// Two characters would get the same from these sums as from those for a 1v1, apart from the last point of rounding. So adding a third doesn't suddenly
+/// change the rules. Tries every pair of levels, for a win and for a draw
+test('teams of one give what a 1v1 does', (t) => {
+	setPartialVictory(t, false);
+	for (const w of LEVELS)
+		for (const l of LEVELS)
+			for (const draw of [false, true])
+			{
+				const [won, lost] = teamExp([[w, 9]], [[l, 0]], draw), { winner, loser } = calcDuelExp(w, l, draw);
+				assert.ok(Math.abs(won - winner.xp) <= 1 && Math.abs(lost - loser.xp) <= 1, `${w} against ${l}, draw: ${draw}`);
+			}
+});
+
+/// In a draw each side gets half of its pool, whoever is down. With 'opponent' that is what the other side can get together: 600 for the two, and 1200
+/// for the one on their own. With 'lower' it is 600 for both. The other rules go by both sides as well
+test('a draw between teams shares half to each side', (t) => {
+	const both = [[6, 0], [6, 0]], alone = [[6, 0]];
+	for (const [rule, expected] of [['opponent', [150, 150, 600]], ['lower', [150, 150, 300]], ['loser', [150, 150, 300]], ['average', [225, 225, 450]], ['higher', [300, 300, 600]]])
+	{
+		setDrawPool(t, rule);
+		assert.deepEqual(teamExp(both, alone, true), expected, rule);
+	}
+	setDrawPool(t, 'loser');
+	assert.deepEqual(teamExp(alone, both, true), [600, 300, 300]);
+	setDrawPool(t, 'avarage');
+	assert.throws(() => teamExp(both, alone, true), TypeError);
+});
+
+/// With everyone down, a draw gives the same as partial victory does for the two if they are picked as winners. So nobody gets more by calling it one
+/// or the other
+test('a draw between teams fits partial victory', (t) => {
+	setPartialVictory(t, true);
+	setDrawPool(t, 'opponent');
+	const both = [[6, 0], [6, 0]], alone = [[6, 0]];
+	assert.deepEqual(teamExp(both, alone, true), teamExp(both, alone));
+});
+
+/// Gold is shared by the same rule, by the gold limits: 24 for level 6 and 16 for level 5. Whether it is a partial victory goes by the exp limits
+test('teams share gold like exp', (t) => {
+	setPartialVictory(t, true);
+	const gold = (downHp) => calcTeamRewards([{ level: 6, hp: 9, win: true }, { level: 6, hp: downHp, win: true }, { level: 6, hp: 0, win: false }]).map(({ gp }) => gp);
+	assert.deepEqual(gold(9), [9, 9, 6]);
+	assert.deepEqual(gold(0), [9, 6, 12]);
+});
+
+/// The whole award: the amounts go to the right characters in whichever order they are listed, with the exp as a part of each one's limit. Nobody earns
+/// anything while it is undecided, or if everyone is on one side
+test('populateDuelRewards fills in a duel between teams', (t) => {
+	setPartialVictory(t, true);
+	const award = makeAward([6, 6, 6], [true, false, true]);
+	[0, 0, 20].forEach((hp, i) => { award.participants[i].hp = hp; });
+	populateDuelRewards(award);
+	assert.deepEqual(amountsOf(award), [[150, 6], [300, 12], [225, 9]]);
+	assert.deepEqual(award.participants.map(p => p.mult), [0.25, 0.5, 0.375]);
+
+	for (const win of [null, true, false])
+	{
+		award.participants.forEach(p => { p.win = win; });
+		populateDuelRewards(award);
+		assert.deepEqual(amountsOf(award), Array(3).fill([0, 0]), String(win));
+	}
 });

@@ -63,19 +63,46 @@ const TIME =
 	OFFSET: 0,
 };
 
-/// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out
-const SHARE = { VICTOR: 0.75, DEFEAT: 0.25 };
+/// Each side's part of what a duel gives, for exp and for gold: the limit for the loser's level is shared out, or with more than two characters, the
+/// limits of everyone who lost. PARTIAL takes the place of the other two for a partial victory
+const SHARE = { VICTOR: 0.75, PARTIAL: 0.5, DEFEAT: 0.25 };
+
+///
+/// Partial victory, for exp and for gold: whether knocking out someone on the winning side changes what people get. Only in duels with more than two
+/// characters. A 1v1 is always 75% and 25%, or a draw.
+///
+///   ENABLED: true    Winners at 0 HP get less, and losers who took enough of them down get more:
+///                      - A winner at 0 HP gets their part at 50% instead of 75%. Nobody else gets the difference.
+///                      - If the limits of the winners at 0 HP add up to at least the losers' own, every loser shares in 50% of those limits, instead
+///                        of 25% of the losers' own.
+///   ENABLED: false   HP doesn't matter. Winners always share 75%, and losers 25%.
+///
+/// What that does to the exp, with everyone at Level 6 (a limit of 600 each):
+///                                             true                                           false
+///   2 v 1, one winner at 0 HP                 standing winner 225, other 150, loser 300      winners 225 each, loser 150
+///   2 v 2, one winner at 0 HP                 standing winner 450, other 300, losers 150     winners 450 each, losers 150
+///   2 v 1 or 2 v 2, both winners standing     the same as false                              75% and 25%
+///
+/// Set it to false if it is abused, for example by letting an ally fall to get a friend more exp. Only duels that are worked out after the change
+/// are different: when they are closed, or changed with Edit.
+///
+const PARTIAL_VICTORY = { ENABLED: true };
 
 /// A duel that is a draw, for exp and for gold. Either both characters of a 1v1 were at 0 HP, or a DM made it one with Edit
 const DRAW =
 {
-	/// What there is to share (rules/pool.js). To change the rule, put another of these here:
-	///   'average'   the average of the limits for both levels. With levels far apart, the higher one then gets more from a draw than from a win
-	///   'lower'     the limit for the lower level. A draw then never gives more than a win would
-	///   'higher'    the limit for the higher level
+	/// What each side gets half of (rules/pool.js). To change the rule, put another of these here. The examples are the exp for Level 5 and Level 20,
+	/// whose limits are 500 and 5700. For comparison, Level 5 gets 500 for winning and 125 for losing, and Level 20 375 and 1425:
+	///   'opponent'  the limit for the other side's level: 500 and 250. A draw never gives more than a win. But a side whose opponent has at least
+	///               twice its limit gets its full limit, as for a win
+	///   'average'   the average of the limits for both levels: 500 and 1550. The higher level can then get more from a draw than from a win
+	///   'lower'     the limit for the lower level, for both: 250 and 250. The safest: a draw never gives more than a win, and the lower level gets less than
+	///               with 'opponent'
+	///   'higher'    the limit for the higher level, for both: 500 and 2850. This can also be more than for a win
 	///   'loser'     the limit for the level of whoever was marked as the loser before it became a draw
+	/// With more than two characters, it goes by each side's limits added up, instead of by one level's
 	/// A draw that was made before a change keeps its amounts
-	POOL: 'lower',
+	POOL: 'opponent',
 	/// What each side gets of it
 	SHARE: 0.5,
 };
@@ -222,7 +249,7 @@ const EDIT =
 	/// @draw: Whether the duel is a draw now
 	WINNER_OPTION: (char, won, draw) => ({ label: char.slice(0, 100), description: `Currently: ${draw ? 'draw' : won === null ? 'undecided' : won ? 'winner' : 'loser'}` }),
 	/// Change Outcome also has a draw, below the characters
-	DRAW_OPTION: { value: 'draw', label: 'Draw', description: 'Nobody won, and both get half', emoji: '⚖️' },
+	DRAW_OPTION: { value: 'draw', label: 'Draw', description: 'Nobody won', emoji: '⚖️' },
 	/// @calc, @override: The calculated exp, and the one set by hand, or undefined
 	EXP_OPTION: (char, calc, override) => ({ label: char.slice(0, 100),
 		description: override === undefined ? `Currently: ${calc} (calculated)` : `Currently: ${override} (set by hand, calculated: ${calc})` }),
@@ -399,5 +426,5 @@ const LAYOUT =
 	SPACER: `\`${' '.repeat(69)}\``,
 };
 
-module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, DRAW, DUEL_DETAILS_ROW, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
+module.exports = { ANSWER_TIME, ASSIGN, CAP, COMMAND_CANCELED, DRAW, DUEL_DETAILS_ROW, EDIT, ISSUE, ISSUE_STYLE, LAYOUT, LEDGER, LEVEL, MULT, NOTE, PARTIAL_VICTORY, PLAYER_PROMPT, PREFIX, REJECT_PROMPT, ROLEPLAY, SCENE_EDIT, SHARE, STAGE, STATUS, TEXT_LIMIT, THUMB,
 	TIME };

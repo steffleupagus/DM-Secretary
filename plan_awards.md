@@ -1,6 +1,6 @@
 # Plan: awards in small pieces (duels → scenes → tables)
 
-**Updated:** 2027-01-01 · **On `main`:** Duels 1-15 and 17, Scenes 1-11 · **Now:** Duel 18 (reading group duels) on `duel_group_read`. Built, to be run on Replit and in DEV · **Next:** Duel 19 (teams)
+**Updated:** 2027-01-01 · **On `main`:** Duels 1-15, 17 and 18, Scenes 1-11 · **Now:** Duel 19 (teams) on `duel_teams`. Part 1 of 4 is built, to be run on Replit · **Next:** Duel 19 part 2
 
 **This file says what is built next. [plan_awards_details.md](plan_awards_details.md) says how each feature works, in full.**
 Read the details for a piece before building it.
@@ -53,7 +53,7 @@ publish → watch it live → next piece.
 | **Duel 16** | Duel approval posts get the Travel button | Dropped (decision 124) |
 | **Duel 17** | Duels are closed when their thread is archived | On `main` (PR 300, 2027-01-01), in [parts](#duel-17-the-parts) |
 | *Group duels* | | |
-| **Duels 18-21** | Reading them, teams, the maths view, the team editor | Duel 18 is built on `duel_group_read` (2027-01-01) |
+| **Duels 18-21** | Reading them, teams, the maths view, the team editor | Duel 18 is done. Duel 19 is in progress on `duel_teams` |
 | *Rewards* | | |
 | **Duel 22** | Duels award gold | |
 | **Duel 23** | To be decided with gold: what happens to exp over the daily cap | On hold |
@@ -586,7 +586,7 @@ This part can change who gets the exp (decision 98). When nobody answers, when D
 | **Duel 20: Group maths view** | Calcs for teams |
 | **Duel 21: Team editor** | Teams and winners can be changed when closing and on the approval post |
 
-#### Duel 18 (built 2027-01-01; to be run on Replit and in DEV)
+#### Duel 18 (done 2027-01-01)
 
 Duels with more than two characters are still refused until Duel 19. What changes:
 
@@ -595,7 +595,7 @@ Duels with more than two characters are still refused until Duel 19. What change
 - **Group turns** are read: with one player in an Avrae group, everyone in it is theirs.
 - **Who was omitted** is saved with their player, HP, group and how much was written, for Duel 25.
 - **If both are at 0 HP, it can be a draw** (owner, 2027-01-01, decision 128). `/duel` and the message menu still ask who won, now with Draw in the menu. Picking a winner gives 75% and 25% as before. An archived duel is a draw, which DMs can approve. Before, it was undecided.
-- **A draw goes by the lower level** (decision 129): both get half of that level's limit. Also when a DM makes it one with Edit. Level 20 against 5 is 250 each. Draws on posts from before keep their exp, and Calcs says that the rules changed.
+- **A draw goes by the lower level** (decision 129, changed in Duel 19 by 131): both get half of that level's limit. Also when a DM makes it one with Edit. Level 20 against 5 is 250 each. Draws on posts from before keep their exp, and Calcs says that the rules changed.
 - **Chosen while building, for the owner to confirm:** an archived duel with an unclear player stays open, and the debug channel is told. And nobody is asked about a shared name if none of its players wrote any roleplay: it is taken for a companion or a monster.
 - **Test in DEV:** a normal duel. Two players with a character of the same name, one of them in the duel without a turn: once where only one of them writes, and once where both do. Pick a player, Nobody and Cancel. Archive one that isn't clear (Conclude (Auto)). Let an Avrae group take a turn, with one player and with two.
 - **Test draws in DEV:** set both characters to 0 HP and end the combat.
@@ -606,6 +606,24 @@ Duels with more than two characters are still refused until Duel 19. What change
   5. Use two different levels at least once. Both get half of the lower level's limit.
 
 ### Rewards
+
+#### Duel 19: the parts
+
+One pull request on `duel_teams`, in four parts. Duels with more than two characters stay refused until the last one, so the parts before it change nothing for players, apart from draws.
+
+| Part | What | Status |
+|---|---|---|
+| **1** | The exp and gold for teams, partial victory, and the setting to turn it off | Built 2027-01-01, to be run on Replit |
+| **2** | Every post, Approve and Undo work with any number of characters | |
+| **3** | Edit's Change Outcome can pick several winners | |
+| **4** | Closing asks for the winning side, archived duels go by HP, and group duels are switched on | |
+
+- **Partial victory** is `PARTIAL_VICTORY` in `constants.js`: `true` or `false`. The comment there says what each does, with examples.
+- **Draws change, for 1v1 too** (owner, 2027-01-02, decision 131): each side gets half of the other side's limit, or with teams, of their limits added up. Nobody gets more than their own limit. Before, both got half of the lower level's.
+  - Level 5 against 20: 500 and 250. Before, 250 each. Level 6 against 6 stays 300 each. 2 v 1 at level 6: 150 each for the two, and 600 for the one.
+  - `DRAW.POOL` in `constants.js` is the setting: `'opponent'` now, and `'lower'` to go back. Draws on posts from before keep their exp, and Calcs says that the rules changed.
+  - Calcs shows a pool for each side if they differ.
+  - **Test in DEV:** make a duel between two different levels a draw with Edit. Look at the exp and at Calcs, then approve it.
 
 #### Duel 22: Gold
 

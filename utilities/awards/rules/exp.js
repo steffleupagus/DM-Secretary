@@ -9,17 +9,19 @@ const { roundToStep } = require('./round.js');
 /// Exp for both sides of a 1v1. Used for the award (types/duel/calc.js) and for the posts (funcsDuel.js), so the two can't differ.
 /// The limit for the loser's level is what there is to share: the winner gets 75% of it, in whole exp, and the loser the rest. Then
 /// nobody gets more than the limit for their own level.
-/// @draw: Both get half of the pool for a draw instead (pool.js), rounded up if that isn't whole exp, so that both get the same
+/// @draw: Each gets half of their pool for a draw instead (pool.js), rounded up if that isn't whole exp
 /// → { winner: { xp, mult }, loser: { xp, mult } }
 ///     mult   the exp as a part of that limit: 1 is the full limit, 0.5 is half
 ///
 function calcDuelExp(winnerLevel, loserLevel, draw = false)
 {
 	// A level outside the tables earns nothing
-	const pool = calcPool(getPoolLevels(winnerLevel, loserLevel, draw), CAP.DUEL.EXP);
-	const won = Math.round(pool * (draw ? DRAW.SHARE : SHARE.VICTOR));
+	const levels = getPoolLevels(winnerLevel, loserLevel, draw);
+	const pool = { winner: calcPool(levels.winner, CAP.DUEL.EXP), loser: calcPool(levels.loser, CAP.DUEL.EXP) };
+	const won = Math.round(pool.winner * (draw ? DRAW.SHARE : SHARE.VICTOR));
 	// After a win, the loser gets the rest, not a rounded 25%, so that both together always get the whole pool
-	return { winner: limitDuelExp(won, winnerLevel), loser: limitDuelExp(draw ? won : pool - won, loserLevel) };
+	const lost = draw ? Math.round(pool.loser * DRAW.SHARE) : pool.loser - won;
+	return { winner: limitDuelExp(won, winnerLevel), loser: limitDuelExp(lost, loserLevel) };
 }
 
 /// Hold a duel's amount to the limit for a level

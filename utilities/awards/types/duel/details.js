@@ -66,7 +66,7 @@ async function showDetails(interaction, step, build)
 }
 
 ///
-/// What Calcs shows: the total pool, which is what there is to share, then a field for the winner and one for the loser. The steps aren't in the file, so they are worked out
+/// What Calcs shows: the total pool, which is what there is to share (in a draw maybe one for each side), then a field for the winner and one for the loser. The steps aren't in the file, so they are worked out
 /// again. If that gives other amounts than the file has, the rules have changed since, and it says so: the saved amounts are what counts.
 /// @caps: For each character, what previewAwardCap (capTracker.js) gives. null for a rejected duel
 /// → an embed
@@ -83,20 +83,24 @@ function buildDuelCalcs(award, caps)
 	populateDuelRewards(fresh);
 	const hasChanged = award.participants.some((p, i) => isOtherAmount(p, fresh.participants[i]));
 
-	// The loser's level decides what there is to share. A draw can go by both levels
+	// The loser's level decides what there is to share. A draw can go by both levels, or by another one for each side
 	const levels = getPoolLevels(winner.level, loser.level, draw);
-	const pool = { xp: calcPool(levels, CAP.DUEL.EXP), gp: calcPool(levels, CAP.DUEL.GP) };
-	const source = levels.length > 1 ? `Average of levels ${levels.join(' and ')}` : `Level ${levels[0]}`;
+	const pools = [levels.winner, levels.loser].map(from => ({ xp: calcPool(from, CAP.DUEL.EXP), gp: calcPool(from, CAP.DUEL.GP),
+		source: from.length > 1 ? `Average of levels ${from.join(' and ')}` : `Level ${from[0]}` }));
+	const describePool = ({ source, xp, gp }) => `${source}: \`${xp}\` exp, \`${gp}\` gold`;
+	// One line if it is the same for both, and otherwise one for each, with whose it is
+	const poolLines = pools[0].source === pools[1].source ? [describePool(pools[0])]
+		: [winner, loser].map((p, i) => `${p.char} · ${describePool(pools[i])}`);
 	const titles = DuelUtils.getDuelResultTitles(winner, loser, { draw });
 	const fields = [winner, loser].map((p, i) =>
 	{
 		const at = award.participants.indexOf(p);
 		const share = draw ? DRAW.SHARE : p === winner ? SHARE.VICTOR : SHARE.DEFEAT;
-		return { name: titles[i], value: buildCalcsLines(award, p, { fresh: fresh.participants[at], pool, share, counted: caps?.[at] }).join('\n') };
+		return { name: titles[i], value: buildCalcsLines(award, p, { fresh: fresh.participants[at], pool: pools[i], share, counted: caps?.[at] }).join('\n') };
 	});
 
 	const description = [hasChanged && `${config.emoji.warn} The rules changed since. The saved amounts count`,
-		`**Total Pool**\n${source}: \`${pool.xp}\` exp, \`${pool.gp}\` gold`, LAYOUT.SPACER].filter(Boolean).join('\n');
+		`**Total Pool**\n${poolLines.join('\n')}`, LAYOUT.SPACER].filter(Boolean).join('\n');
 	const embed = new EmbedBuilder().setTitle('🧮 Calcs').setThumbnail(THUMB.DUEL).setDescription(description).addFields(fields);
 	return award.status === STATUS.PENDING ? embed.setFooter({ text: 'If approved now. Gold isn\'t given yet' }) : embed.setFooter({ text: 'Gold isn\'t given yet' });
 }
@@ -107,7 +111,7 @@ const isOtherAmount = (one, other) => one.reward.xp.calc !== other.reward.xp.cal
 ///
 /// One character's lines in Calcs, in the order the amounts are worked out.
 /// @fresh: The same character, worked out again with today's rules
-/// @pool: What there is to share: { xp, gp }
+/// @pool: What they get their part of: { xp, gp }
 /// @share: Their part of it, such as 0.75
 /// @counted: How much fits under their daily cap, from previewAwardCap. Missing for a rejected duel
 /// → a list of lines
